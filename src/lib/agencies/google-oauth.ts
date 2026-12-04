@@ -66,6 +66,14 @@ const CLIENT_SCOPES: Record<ClientGoogleService, string> = {
   GOOGLE_GSC: "openid email https://www.googleapis.com/auth/webmasters.readonly",
 };
 
+/**
+ * One grant for an agency "reporting login": GBP, Ads, GA and GSC read scopes
+ * (the union of CLIENT_SCOPES, each scope once) plus the address it signed in as.
+ */
+export const REPORTING_SCOPES: string = [
+  ...new Set(Object.values(CLIENT_SCOPES).flatMap((s) => s.split(" "))),
+].join(" ");
+
 function redirectUri(): string {
   return `${(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "")}/api/integrations/google/oauth/callback`;
 }
@@ -76,6 +84,10 @@ export function buildAgencyGoogleAuthUrl(service: AgencyGoogleService, state: st
 
 export function buildClientGoogleAuthUrl(service: ClientGoogleService, state: string): string {
   return authUrl(CLIENT_SCOPES[service], state);
+}
+
+export function buildReportingLoginAuthUrl(state: string): string {
+  return authUrl(REPORTING_SCOPES, state);
 }
 
 function authUrl(scope: string, state: string): string {
@@ -184,4 +196,22 @@ export function verifyClientGoogleState(state: string): ClientGoogleState | null
   const service = v?.extra?.service ?? null;
   if (!v || !isClientGoogleService(service) || !v.userId.startsWith("link:")) return null;
   return { clientAccountId: v.clientAccountId, service, linkId: v.userId.slice("link:".length) };
+}
+
+// Agency reporting logins (spec §5.3): started by the agency's own staff (portal)
+// or the team (admin). The state names the agency, who started it, and which
+// page to return to; the callback re-checks the signed-in user against it.
+const REPORTING_PURPOSE = "agency-reporting-login";
+
+export type ReportingLoginState = { agencyId: string; userId: string; host: "portal" | "admin" };
+
+export function signReportingLoginState(s: ReportingLoginState, now = Date.now()): string {
+  return signOAuthState(REPORTING_PURPOSE, { clientAccountId: s.agencyId, userId: s.userId, extra: { host: s.host } }, now);
+}
+
+export function verifyReportingLoginState(state: string): ReportingLoginState | null {
+  const v = verifyOAuthState(REPORTING_PURPOSE, state);
+  const host = v?.extra?.host;
+  if (!v || (host !== "portal" && host !== "admin")) return null;
+  return { agencyId: v.clientAccountId, userId: v.userId, host };
 }

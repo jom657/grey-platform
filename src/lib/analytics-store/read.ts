@@ -1934,3 +1934,49 @@ export async function readTopQueries(q: Queryable, client: StoreClient, days = 3
   );
   return r.map((x) => String(x.query_text));
 }
+
+/** One tracked query's impressions and impressions-weighted position sum in one 7-day week (`week` counts from the window start). */
+export type WeeklyQueryRow = { week: number; query: string; impressions: number; posx: number };
+
+/**
+ * The window's top 100 queries by impressions (`tracked`) and their per-week Search Console totals, in
+ * 7-day weeks counted from the window start (a trailing part-week is returned too; the caller drops it).
+ * Stored data only, for the client report's ranking bars.
+ */
+export async function readWeeklyQueryPositions(
+  q: Queryable,
+  client: StoreClient,
+  win: WindowRange,
+): Promise<{ tracked: string[]; rows: WeeklyQueryRow[] }> {
+  const scope = scopeOf([client], ["GOOGLE_GSC"]);
+  if (empty(scope)) return { tracked: [], rows: [] };
+  const r = await rows(
+    q,
+    `WITH top AS (
+       SELECT query_text, SUM(impressions) AS total
+         FROM analytics_api.gsc_query_page_day
+        WHERE ${SCOPE_WHERE} AND day >= $3::date AND day < $4::date AND query_text <> ''
+        GROUP BY query_text
+       HAVING SUM(impressions) > 0
+        ORDER BY total DESC, query_text
+        LIMIT 100
+     )
+     SELECT floor((g.day - $3::date) / 7)::int AS week, g.query_text, t.total::float8 AS total,
+            SUM(g.impressions)::float8 AS impressions, SUM(g.position_x_impr)::float8 AS posx
+       FROM analytics_api.gsc_query_page_day g
+       JOIN top t ON t.query_text = g.query_text
+      WHERE g.client_key = ANY($1::int[]) AND g.source_id = ANY($2::int[]) AND g.day >= $3::date AND g.day < $4::date
+      GROUP BY 1, g.query_text, t.total
+      ORDER BY t.total DESC, g.query_text, 1`,
+    [scope.clientKeys, scope.sourceIds, win.currentStart, win.currentEnd]
+  );
+  const tracked: string[] = [];
+  for (const x of r) {
+    const name = String(x.query_text);
+    if (!tracked.includes(name)) tracked.push(name);
+  }
+  return {
+    tracked,
+    rows: r.map((x) => ({ week: num(x.week), query: String(x.query_text), impressions: num(x.impressions), posx: num(x.posx) })),
+  };
+}

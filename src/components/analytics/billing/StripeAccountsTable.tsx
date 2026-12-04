@@ -171,7 +171,7 @@ export function StripeAccountsTable({
           {rows.map((a) => (
             <tr
               key={a.customerId}
-              className="transition-colors hover:bg-[color-mix(in_oklab,var(--accent,#18cfe3)_5%,transparent)]"
+              className="transition-colors hover:bg-[color-mix(in_oklab,var(--accent, #64748B)_5%,transparent)]"
             >
               <Td>
                 <div className="flex flex-col">

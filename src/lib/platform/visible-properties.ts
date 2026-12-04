@@ -4,7 +4,7 @@
 // resolver picks for this client and service (pin, client → agency → grey);
 // there is no other login here. Reads only, so OUTBOUND_MODE doesn't apply.
 // Ids come back normalized the way ClientDataSourceId stores them.
-import { listClientLocations } from "@/lib/gbp/api";
+import { listClientLocations, listLocationsForToken } from "@/lib/gbp/api";
 import { GADS_API_VERSION, adsErrorMessage } from "@/lib/lsa/ads-api";
 import { accessTokenOf, resolveClientLogin, type GoogleService, type LoginKind, type ResolvedLogin } from "./client-login";
 import { normalizeExternalId } from "./data-source-ids";
@@ -27,7 +27,7 @@ async function getJson<T>(url: string, init: RequestInit, label: string): Promis
 
 const bearer = (login: ResolvedLogin) => ({ Authorization: `Bearer ${accessTokenOf(login)}` });
 
-async function adsCustomers(login: ResolvedLogin): Promise<VisibleProperty[]> {
+export async function adsCustomers(login: ResolvedLogin): Promise<VisibleProperty[]> {
   const headers: Record<string, string> = {
     ...bearer(login),
     ...(login.developerToken ? { "developer-token": login.developerToken } : {}),
@@ -60,16 +60,16 @@ async function adsCustomers(login: ResolvedLogin): Promise<VisibleProperty[]> {
   });
 }
 
-async function gaProperties(login: ResolvedLogin): Promise<VisibleProperty[]> {
+export async function gaProperties(login: ResolvedLogin, withWebsites = false, limit: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()): Promise<(VisibleProperty & { website?: string | null })[]> {
   type Page = {
     accountSummaries?: { displayName?: string; propertySummaries?: { property?: string; displayName?: string }[] }[];
     nextPageToken?: string;
   };
-  const out: VisibleProperty[] = [];
+  const out: (VisibleProperty & { website?: string | null })[] = [];
   let pageToken: string | undefined;
   do {
     const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-    const page = await getJson<Page>(`${GA_ADMIN}?pageSize=200${pt}`, { headers: bearer(login) }, "Google Analytics properties");
+    const page = await limit(() => getJson<Page>(`${GA_ADMIN}?pageSize=200${pt}`, { headers: bearer(login) }, "Google Analytics properties"));
     for (const a of page.accountSummaries ?? []) {
       for (const p of a.propertySummaries ?? []) {
         if (!p.property) continue;
@@ -79,10 +79,29 @@ async function gaProperties(login: ResolvedLogin): Promise<VisibleProperty[]> {
     }
     pageToken = page.nextPageToken;
   } while (pageToken);
+  if (withWebsites) {
+    // The web stream's default URI, one call per property; a failed call leaves the website unknown.
+    await Promise.all(
+      out.map(async (p) => {
+        try {
+          const json = await limit(() =>
+            getJson<{ dataStreams?: { type?: string; webStreamData?: { defaultUri?: string } }[] }>(
+              `https://analyticsadmin.googleapis.com/v1beta/properties/${p.id}/dataStreams`,
+              { headers: bearer(login) },
+              "Google Analytics streams",
+            ),
+          );
+          p.website = json.dataStreams?.find((d) => d.webStreamData?.defaultUri)?.webStreamData?.defaultUri ?? null;
+        } catch {
+          p.website = null;
+        }
+      }),
+    );
+  }
   return out;
 }
 
-async function gscSites(login: ResolvedLogin): Promise<VisibleProperty[]> {
+export async function gscSites(login: ResolvedLogin): Promise<VisibleProperty[]> {
   const json = await getJson<{ siteEntry?: { siteUrl?: string; permissionLevel?: string }[] }>(
     GSC_SITES,
     { headers: bearer(login) },
@@ -91,6 +110,18 @@ async function gscSites(login: ResolvedLogin): Promise<VisibleProperty[]> {
   return (json.siteEntry ?? [])
     .filter((s) => s.siteUrl && s.permissionLevel !== "siteUnverifiedUser")
     .map((s) => ({ id: normalizeExternalId("GOOGLE_GSC", s.siteUrl!), label: s.siteUrl! }));
+}
+
+export type GbpLocationRow = VisibleProperty & { website: string | null };
+
+/** Every Business Profile location this login can see, with each listing's website. */
+export async function gbpLocations(login: ResolvedLogin): Promise<GbpLocationRow[]> {
+  const locations = await listLocationsForToken(accessTokenOf(login));
+  return locations.map((l) => ({
+    id: normalizeExternalId("GOOGLE_GBP", l.name),
+    label: l.address ? `${l.title} · ${l.address}` : l.title,
+    website: l.websiteUri ?? null,
+  }));
 }
 
 /**

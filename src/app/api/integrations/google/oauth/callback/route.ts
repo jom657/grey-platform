@@ -3,7 +3,7 @@
 // member, or a sign-in link); the grant is saved only for that, together with the
 // OAuth client it was made on (the B4 reconnect flag reads it).
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/lib/auth";
+import { agencyAuth, auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
@@ -15,6 +15,8 @@ import {
   exchangeGoogleCode,
   verifyAgencyGoogleState,
   verifyClientGoogleState,
+  verifyReportingLoginState,
+  type ReportingLoginState,
   type AgencyGoogleService,
   type ClientGoogleState,
 } from "@/lib/agencies/google-oauth";
@@ -27,6 +29,8 @@ import {
   hasWorkingConnection,
   saveClientGrant,
 } from "@/lib/agencies/sign-in-links";
+import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
+import { saveReportingLogin } from "@/lib/agency-workspace/reporting-logins";
 import { dropClientLoginToken } from "@/lib/platform/client-login";
 import { agencyFixSelectors, clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
@@ -150,6 +154,39 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
   return done("connected");
 }
 
+/**
+ * An extra reporting login (spec §5.3). The signed-in user must be the one who
+ * started it (agency staff of the state's agency, or a team member); a mismatch
+ * saves nothing and the code is never exchanged.
+ */
+async function fromReportingLogin(state: ReportingLoginState, code: string | null) {
+  const back = (result: "ok" | "error") =>
+    NextResponse.redirect(
+      appUrl(
+        `${state.host === "portal" ? "/portal/add-clients" : `/admin/agencies/${state.agencyId}/add-clients`}?google=${result}`,
+      ),
+    );
+  let allowed = false;
+  if (state.host === "portal") {
+    const me = await agencyAuth();
+    allowed = !!me && me.userId === state.userId && me.agencyId === state.agencyId;
+  } else {
+    const session = await auth();
+    // Active ADMIN or MANAGER only (not MEMBER), the same check as startReportingLogin.
+    if (session?.user?.id && session.user.id === state.userId) {
+      allowed = await teamMayConnectReportingLogin(session.user.id);
+    }
+  }
+  if (!allowed || !code) return back("error");
+  try {
+    await saveReportingLogin(state.agencyId, await exchangeGoogleCode(code));
+  } catch (err) {
+    console.error("[reporting-login] connect failed:", err instanceof Error ? err.message : "error");
+    return back("error");
+  }
+  return back("ok");
+}
+
 export async function GET(req: NextRequest) {
   const params = new URL(req.url).searchParams;
   const rawState = params.get("state") ?? "";
@@ -157,6 +194,9 @@ export async function GET(req: NextRequest) {
   // Each flow signs its own purpose, so one flow's state never verifies as the other's.
   const clientState = verifyClientGoogleState(rawState);
   if (clientState) return fromClientLink(clientState, params.get("code"));
+
+  const reportingState = verifyReportingLoginState(rawState);
+  if (reportingState) return fromReportingLogin(reportingState, params.get("code"));
 
   const state = verifyAgencyGoogleState(rawState);
   if (!state) return new NextResponse("This sign-in link is invalid or has expired", { status: 400 });

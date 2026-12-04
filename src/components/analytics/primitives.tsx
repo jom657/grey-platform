@@ -480,13 +480,8 @@ export function AnalyticsDataTable<T>({
             className={cn(
               // Light: solid muted band with a clear primary underline.
               "bg-muted/70 border-b-2 border-primary/25",
-              // Dark: distinctly teal-tinted band so it has its own color
-              // identity vs the white-tinted body rows. Uses the design
-              // system's teal `#18cfe3` at low opacity layered on a darker
-              // navy base — yields a cool slate-teal that's clearly
-              // different from the rows above and below. Hairline teal
-              // underline pins the bottom edge.
-              "dark:bg-gradient-to-b dark:from-[rgba(24,207,227,0.18)] dark:to-[rgba(24,207,227,0.10)] dark:border-primary/60"
+              // Dark: a neutral lifted band with a primary hairline underline.
+              "dark:bg-muted dark:border-primary/60"
             )}
           >
             {columns.map((c) => (

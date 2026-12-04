@@ -10,12 +10,14 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/blog/config", () => ({ getBlogWpCreds: (c: { wpAppPasswordEnc?: string | null }) => (c.wpAppPasswordEnc ? {} : null) }));
+jest.mock("@/lib/blog/content-feature", () => ({ contentFeatureBlock: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: jest.fn() }));
 jest.mock("@/lib/blog/research/approve", () => ({ approveResearch: jest.fn() }));
 jest.mock("@/lib/blog/notify", () => ({ notifyTeamOfClientDecision: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets } from "@/lib/blog/publish";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { clientDecideBlogPost, clientApproveKeywords, clientRejectKeywords } from "@/actions/blog-client";
@@ -67,11 +69,20 @@ it("post now publishes to WordPress only, and only when WordPress is set up", as
   expect((await clientDecideBlogPost("p1", "b1", "POST_NOW")).ok).toBe(false);
   expect(publishBlogTargets).not.toHaveBeenCalled();
 
-  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x" });
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: false });
   (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
   db.blogPost.findUnique.mockResolvedValue({ wpUrl: "https://acme.com/post/", error: null });
   expect(await clientDecideBlogPost("p1", "b1", "POST_NOW")).toEqual({ ok: true, message: "Posted to your website." });
-  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [] }, { userId: "client-user" });
+  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [], drive: false }, { userId: "client-user" });
+});
+
+it("post now also delivers to Drive when the client's Drive switch is on", async () => {
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: true });
+  (publishBlogTargets as jest.Mock).mockResolvedValue({ ok: true, status: "PUBLISHED" });
+  db.blogPost.findUnique.mockResolvedValue({ wpUrl: "https://acme.com/post/", error: null });
+  await clientDecideBlogPost("p1", "b1", "POST_NOW");
+  expect(publishBlogTargets).toHaveBeenCalledWith("b1", { wordpress: true, channels: [], drive: true }, { userId: "client-user" });
+  expect(db.blogAutomationConfig.findUnique.mock.calls[0][0].select).toMatchObject({ deliverToDrive: true });
 });
 
 it("post now refuses a draft the team hasn't shared", async () => {
@@ -99,4 +110,15 @@ it("keyword rejection only touches the client's pending list", async () => {
     clientAccountId: "cla",
     status: "PENDING_APPROVAL",
   });
+});
+
+it("post now is refused with a neutral message when Content is off for the agency", async () => {
+  (contentFeatureBlock as jest.Mock).mockResolvedValueOnce("Content is off for this agency");
+  db.blogAutomationConfig.findUnique.mockResolvedValue({ wpAppPasswordEnc: "x", deliverToDrive: true });
+  expect(await clientDecideBlogPost("p1", "b1", "POST_NOW")).toEqual({
+    ok: false,
+    error: "Posting isn't available right now. Contact your agency.",
+  });
+  expect(contentFeatureBlock).toHaveBeenCalledWith("cla");
+  expect(publishBlogTargets).not.toHaveBeenCalled();
 });

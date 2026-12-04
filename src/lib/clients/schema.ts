@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseReportDay } from "./report-day";
 
 const trimToNull = (v: unknown) => {
   if (typeof v !== "string") return v;
@@ -43,6 +44,18 @@ export const clientAccountPatchSchema = z.object({
   geogridLinks: optStr(8192),
   reviewLink: optStr(2048),
   adviceLocalLink: optStr(2048),
+  // Day of the month the client's report goes out (1-31). Absent = unchanged, null = cleared.
+  reportDay: z
+    .unknown()
+    .transform((v, ctx) => {
+      try {
+        return parseReportDay(v);
+      } catch (e) {
+        ctx.addIssue({ code: "custom", message: (e as Error).message });
+        return z.NEVER;
+      }
+    })
+    .optional(),
   // Free-form internal notes.
   notes: optStr(8192),
   // Per-client AI context markdown (hub-only), injected into Claude Code runs.

@@ -132,6 +132,11 @@ Don't add `gmail.readonly` or full `drive`: the app no longer asks for them.
    - **Search Console / Analytics / Business Profile / Ads:** "Shows our agency customers' own marketing performance (search, traffic, profile and ad results) in their reporting dashboard. Read-only except Business Profile, which posts updates and replies to reviews the business approved."
    - **gmail.send:** "Sends the business's reports and notices from the agency's own Gmail, at the agency's request."
    - **drive.file:** "Creates each client's folder and saves delivered blog posts there."
+   Google's form has one box ("How will the scopes be used?", 1,000 characters) for the three sensitive scopes (`analytics.readonly`, `gmail.send`, `adwords`). Paste this (884 characters):
+
+   > Reporting CEO is a reporting dashboard for marketing agencies and the local businesses they serve. analytics.readonly: we read GA4 reports (sessions, users, traffic sources, conversions) for the business's own property and show them as charts in its dashboard. Read-only; we never change Analytics settings or data. adwords: we read Google Ads and Local Services Ads performance (spend, clicks, conversions, leads) for the accounts the agency manages, and post Local Services lead replies the agency has approved. We never create or edit campaigns, budgets or billing. Google Ads has no read-only scope, so adwords is required. gmail.send: reports and notices are sent from the agency's own Gmail, in the agency's name. We only send; we never read, list or delete mail, so gmail.send is the narrowest scope that works. Each scope is requested only when the user connects that service.
+
+   The form won't save without the video link, so fill both in at once.
 3. **Demo video:** a YouTube video (can be unlisted) showing the consent screen with the app name, the URL bar during sign-in, and where each scope's data is used in the app. Record it once the production app is up. I can write you a shot list.
 4. Answer Google's emails quickly. Reviews stall when replies take days.
 

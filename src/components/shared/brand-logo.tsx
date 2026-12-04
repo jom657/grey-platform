@@ -62,7 +62,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
             role="img"
             aria-label={brand.name}
             className="flex h-full w-full items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/25"
-            style={{ fontFamily: "var(--font-brand, sans-serif)", fontWeight: 800, fontSize: Math.round(px * 0.46) }}
+            style={{ fontFamily: "var(--font-outfit, sans-serif)", fontWeight: 800, fontSize: Math.round(px * 0.46) }}
           >
             {initial}
           </div>
@@ -75,7 +75,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
             <span
               className={darkTextClass}
               style={{
-                fontFamily: "var(--font-brand, sans-serif)",
+                fontFamily: "var(--font-outfit, sans-serif)",
                 fontWeight: 700,
                 letterSpacing: "0.03em",
                 fontSize,
@@ -95,7 +95,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
                 size === "sm" ? "text-sm" : size === "lg" ? "text-2xl" : "text-lg",
                 lightTextClass
               )}
-              style={{ fontFamily: "var(--font-brand, sans-serif)", fontWeight: 700, letterSpacing: "0.03em" }}
+              style={{ fontFamily: "var(--font-outfit, sans-serif)", fontWeight: 700, letterSpacing: "0.03em" }}
             >
               {brand.name}
             </span>
@@ -108,7 +108,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
                 size === "sm" ? "text-[9px]" : size === "lg" ? "text-[12px]" : "text-[10.5px]",
                 "text-foreground/55 dark:text-foreground/45"
               )}
-              style={{ fontFamily: "var(--font-brand, sans-serif)" }}
+              style={{ fontFamily: "var(--font-outfit, sans-serif)" }}
             >
               {tagline}
             </span>

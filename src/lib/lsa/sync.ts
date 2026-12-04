@@ -278,7 +278,7 @@ export async function syncClientLeads(
             {
               title: `LSA lead replied: ${existing.contactName ?? "Unknown"}`,
               description: latestConsumerText ?? "",
-              color: 0x18cfe3,
+              color: 0x334155,
             },
           ],
         });

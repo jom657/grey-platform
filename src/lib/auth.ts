@@ -146,20 +146,40 @@ const nextAuth = NextAuth({
 export const { handlers, signIn, signOut } = nextAuth;
 
 /**
- * NextAuth's own `auth`, which also sees AGENCY sessions. Only src/proxy.ts
- * and agencyAuth() may use it; everything else uses `auth()`.
+ * NextAuth's own `auth`, which also sees AGENCY and CLIENT sessions. Only
+ * src/proxy.ts, agencyAuth(), clientAuth() and the portal preview may use it;
+ * everything else uses `auth()`.
  */
 export const baseAuth = nextAuth.auth;
 
 /**
- * The session for team and client code (same use as before). Returns null for
- * AGENCY staff, so every existing check that relies on auth() treats an agency
- * user as signed out, however the request got there (spec §6.4).
+ * The session for team code. Returns null for AGENCY staff and CLIENT users,
+ * so every existing check that relies on auth() (server actions, /api routes,
+ * pages) treats them as signed out, however the request got there (spec §6.4).
+ * End clients are view-only: their one page, /my-report, uses clientAuth().
  */
 export async function auth(): Promise<Session | null> {
   const session = await baseAuth();
-  if (session?.user?.role === "AGENCY") return null;
+  const role = session?.user?.role;
+  if (role === "AGENCY" || role === "CLIENT") return null;
   return session;
+}
+
+/**
+ * The signed-in CLIENT user, re-read from the database on every call so a
+ * deactivated client loses access at once. Null unless the user is an active
+ * CLIENT. Only the client surface (/my-report, /client-login) may use it;
+ * never a server action or /api route (guard: src/lib/__tests__/auth-client.test.ts).
+ */
+export async function clientAuth(): Promise<{ userId: string } | null> {
+  const session = await baseAuth();
+  if (session?.user?.role !== "CLIENT" || !session.user.id) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { id: true, role: true, isActive: true },
+  });
+  if (!user || user.role !== "CLIENT" || !user.isActive) return null;
+  return { userId: user.id };
 }
 
 /**

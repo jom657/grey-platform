@@ -6,10 +6,14 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-brand), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-outfit), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-brand), var(--font-geist-sans), sans-serif;
+  --font-display: var(--font-outfit), var(--font-geist-sans), sans-serif;
   --font-serif: var(--font-serif), ui-serif, serif;
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-ink: var(--sidebar);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,108 +53,130 @@
 }
 
 :root {
-  --radius: 0.875rem;
+  --radius: 1rem;
 
   /* Brand — refined for light: deep enough to read on white */
-  --brand-purple: oklch(0.52 0.18 252);
-  --brand-blue: oklch(0.58 0.15 220);
+  --brand-purple: #F40300;
+  --brand-blue: #A80000;
 
   /* Core (light) — pure neutral near-white, zero chroma so no perceptible
      blue/cool tint in bare-canvas areas like the navbar */
-  --background: oklch(0.965 0.003 250);
-  --foreground: oklch(0.13 0.005 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.13 0.005 250);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.13 0.005 250);
-  --primary: oklch(0.50 0.17 248);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.94 0.008 248);
-  --secondary-foreground: oklch(0.20 0.025 250);
-  --muted: oklch(0.975 0.003 250);
-  --muted-foreground: oklch(0.430 0.028 252);
-  --accent: oklch(0.55 0.13 218);
-  --accent-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.58 0.22 25);
-  --border: oklch(0.852 0.016 252);
-  --input: oklch(0.812 0.018 252);
-  --ring: oklch(0.55 0.17 245);
+  --background: #F2F2F4;
+  --foreground: #141416;
+  --card: #FFFFFF;
+  --card-foreground: #141416;
+  --popover: #FFFFFF;
+  --popover-foreground: #141416;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EAEAEE;
+  --secondary-foreground: #141416;
+  --muted: #F7F7F9;
+  --muted-foreground: #5C5C66;
+  --accent: #64748B;
+  --accent-foreground: #FFFFFF;
+  --destructive: #F40300;
+  --border: #E3E3E8;
+  --input: #D5D5DC;
+  --ring: #F40300;
 
   /* Charts — toned for light, still vivid enough on white */
-  --chart-1: oklch(0.55 0.18 245);
-  --chart-2: oklch(0.62 0.16 200);
-  --chart-3: oklch(0.62 0.16 165);
-  --chart-4: oklch(0.70 0.16 75);
-  --chart-5: oklch(0.62 0.22 25);
+  --chart-1: #F40300;
+  --chart-2: #3E6E12;
+  --chart-3: #6FA22C;
+  --chart-4: #B86E00;
+  --chart-5: #5C5C66;
 
   /* Sidebar (light) — blends into canvas, distinguished only by border-r,
      hover states, and the active accent line. Linear/Notion idiom. */
-  --sidebar: oklch(0.965 0.003 250);
-  --sidebar-foreground: oklch(0.18 0.030 250);
-  --sidebar-primary: oklch(0.50 0.17 248);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.93 0.008 248);
-  --sidebar-accent-foreground: oklch(0.13 0.030 250);
-  --sidebar-border: oklch(0.88 0.006 250);
-  --sidebar-ring: oklch(0.50 0.17 248);
+  --sidebar: #141416;
+  --sidebar-foreground: #F2F2F4;
+  --sidebar-primary: #F40300;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #26262B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #2C2C33;
+  --sidebar-ring: #F40300;
 
   --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.05);
   --shadow-sm: 0 1px 2px oklch(0.18 0.04 250 / 0.06), 0 1px 3px oklch(0.18 0.04 250 / 0.05);
   --shadow-md: 0 4px 12px -2px oklch(0.18 0.04 250 / 0.08), 0 2px 4px oklch(0.18 0.04 250 / 0.05);
   --shadow-lg: 0 12px 28px -8px oklch(0.18 0.04 250 / 0.12), 0 4px 10px -2px oklch(0.18 0.04 250 / 0.06);
   --shadow-xl: 0 24px 48px -12px oklch(0.18 0.04 250 / 0.18), 0 8px 16px -4px oklch(0.18 0.04 250 / 0.08);
+
+  --radius-input: 10px;
+  --accent-soft: rgba(100, 116, 139, 0.12);
+  --accent-line: rgba(100, 116, 139, 0.28);
+  --primary-gradient: linear-gradient(90deg, #F40300, #A80000);
+  --good: #2F8A3E;
+  --good-soft: #E6F3E8;
+  --warn: #B86E00;
+  --warn-soft: #FBEFD9;
+  --bad: #F40300;
+  --bad-soft: #FDE4E3;
+  --chart-rank-1: #3E6E12;
+  --chart-rank-2: #6FA22C;
+  --chart-rank-3: #B6D36B;
+  --chart-rank-4: #E3EDC4;
 }
 
 .dark {
   /* Brand — luminous tech blue, the single accent that lights up dark UI */
-  --brand-purple: oklch(0.74 0.16 240);
-  --brand-blue: oklch(0.82 0.15 220);
+  --brand-purple: #FF4A47;
+  --brand-blue: #F40300;
 
   /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
-  --background: oklch(0.090 0.026 250);
-  --foreground: oklch(0.985 0.003 250);
-  --card: oklch(0.222 0.046 252);
-  --card-foreground: oklch(0.985 0.003 250);
-  --popover: oklch(0.242 0.048 252);
-  --popover-foreground: oklch(0.985 0.003 250);
-  --primary: oklch(0.795 0.135 200);
-  --primary-foreground: oklch(0.13 0.050 250);
-  --secondary: oklch(0.260 0.050 252);
-  --secondary-foreground: oklch(0.985 0.003 250);
-  --muted: oklch(0.175 0.038 250);
-  --muted-foreground: oklch(0.860 0.020 250);
-  --accent: oklch(0.74 0.16 240);
-  --accent-foreground: oklch(0.13 0.050 250);
-  --destructive: oklch(0.660 0.230 15);
-  --border: oklch(0.300 0.043 248);
-  --input: oklch(0.340 0.043 248);
-  --ring: oklch(0.795 0.135 200);
+  --background: #0F0F11;
+  --foreground: #F4F4F6;
+  --card: #1A1A1E;
+  --card-foreground: #F4F4F6;
+  --popover: #1A1A1E;
+  --popover-foreground: #F4F4F6;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --secondary: #26262B;
+  --secondary-foreground: #F4F4F6;
+  --muted: #17171A;
+  --muted-foreground: #A8A8B3;
+  --accent: #94A3B8;
+  --accent-foreground: #0F0F11;
+  --destructive: #F40300;
+  --border: #2C2C33;
+  --input: #3A3A43;
+  --ring: #F40300;
 
   /* Charts — luminous tech palette */
-  --chart-1: oklch(0.78 0.16 230);
-  --chart-2: oklch(0.82 0.15 200);
-  --chart-3: oklch(0.78 0.18 165);
-  --chart-4: oklch(0.84 0.16 75);
-  --chart-5: oklch(0.74 0.22 25);
+  --chart-1: #FF4A47;
+  --chart-2: #6FA22C;
+  --chart-3: #B6D36B;
+  --chart-4: #E6A23A;
+  --chart-5: #A8A8B3;
 
   /* Sidebar — lifted clearly above the canvas so the chrome reads as an
      elevated frame. The navbar is updated below to share this same tone
      (instead of basing off --background) so the two surfaces stay unified
      while the canvas now sits visibly recessed below them. */
-  --sidebar: oklch(0.128 0.030 250);
-  --sidebar-foreground: oklch(0.965 0.005 250);
-  --sidebar-primary: oklch(0.795 0.135 200);
-  --sidebar-primary-foreground: oklch(0.10 0.050 250);
-  --sidebar-accent: oklch(0.215 0.055 245);
-  --sidebar-accent-foreground: oklch(0.985 0.005 250);
-  --sidebar-border: oklch(0.265 0.040 248);
-  --sidebar-ring: oklch(0.795 0.135 200);
+  --sidebar: #141416;
+  --sidebar-foreground: #F2F2F4;
+  --sidebar-primary: #F40300;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #26262B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #2C2C33;
+  --sidebar-ring: #F40300;
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.40), 0 1px 3px oklch(0 0 0 / 0.35);
   --shadow-md: 0 4px 14px -2px oklch(0 0 0 / 0.45), 0 2px 6px oklch(0 0 0 / 0.30);
   --shadow-lg: 0 16px 32px -10px oklch(0 0 0 / 0.55), 0 6px 12px -2px oklch(0 0 0 / 0.35);
   --shadow-xl: 0 28px 56px -14px oklch(0 0 0 / 0.65), 0 10px 20px -4px oklch(0 0 0 / 0.40);
+
+  --good: #4CB35C;
+  --good-soft: #17301C;
+  --warn: #E6A23A;
+  --warn-soft: #3A2A10;
+  --bad: #FF4A47;
+  --bad-soft: #3A1514;
 }
 
 @layer base {
@@ -160,8 +186,8 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: var(--font-brand), var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-    font-feature-settings: "ss01", "ss02", "cv11";
+    font-family: var(--font-outfit), var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-feature-settings: "tnum";
     letter-spacing: -0.005em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -193,28 +219,12 @@
      context in Chrome that contains `position: fixed` descendants — which
      was breaking the floating AI button's right-side anchor.) */
   .dark body::before {
-    background:
-      radial-gradient(circle at 15% 7%, rgba(24, 207, 227, 0.18), transparent 32rem),
-      radial-gradient(circle at 88% 0%, rgba(23, 61, 115, 0.38), transparent 36rem),
-      radial-gradient(circle at 55% 48%, rgba(209, 180, 111, 0.09), transparent 38rem),
-      linear-gradient(135deg, #06080d 0%, #0e1620 48%, #07090d 100%);
+    background: var(--background);
   }
 
-  /* Grid texture overlay — body::after covers the viewport uniformly and
-     stays fixed during scroll without affecting layout. */
+  /* No grid texture: flat canvas in both modes. */
   .dark body::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: -1;
-    opacity: 0.13;
-    background-image:
-      linear-gradient(rgba(220, 226, 222, 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(220, 226, 222, 0.05) 1px, transparent 1px);
-    background-size: 48px 48px;
-    -webkit-mask-image: linear-gradient(to bottom, black, transparent 82%);
-    mask-image: linear-gradient(to bottom, black, transparent 82%);
+    content: none;
   }
 
   /* Light mode: tame decorative corner blobs so they don't shout against white.
@@ -755,7 +765,7 @@
      #0b1118 (--panel-solid)   → --card / --popover
      #ffffff (--text)          → --foreground
      #c7d1d3 (--muted)         → --muted-foreground
-     #18cfe3 (--teal)          → --primary / --accent / --ring
+     #F40300 (--teal)          → --primary / --accent / --ring
      #173d73 (--blue)          → --secondary
      rgba(220,226,222,0.12)    → --border (luminous hairline)
 
@@ -782,15 +792,15 @@
    render outside the dashboard layout's <main>. The atmosphere stays
    scoped to .app-canvas below so auth/landing pages don't get painted. */
 .dark {
-  --bg: #05070b;
-  --panel: rgba(14, 18, 21, 0.88);
-  --panel-solid: #0b1118;
-  --panel-soft: rgba(24, 207, 227, 0.07);
-  --line: rgba(220, 226, 222, 0.12);
-  --line-strong: rgba(220, 226, 222, 0.22);
+  --bg: #0F0F11;
+  --panel: #1A1A1E;
+  --panel-solid: #1A1A1E;
+  --panel-soft: rgba(148, 163, 184, 0.07);
+  --line: #2C2C33;
+  --line-strong: #3A3A43;
   --soft: #ecead8;
-  --teal: #18cfe3;
-  --blue: #173d73;
+  --teal: #F40300;
+  --blue: #26262B;
   --indigo: #6d83a5;
   --amber: #d1b46f;
   --green: #77c7a7;
@@ -798,24 +808,24 @@
   --analytics-shadow: 0 24px 66px rgba(0, 0, 0, 0.42);
 
   /* Shadcn token overrides — point every Tailwind utility at the reference */
-  --background: #05070b;
-  --card: #0b1118;
-  --card-foreground: #ffffff;
-  --popover: #0b1118;
-  --popover-foreground: #ffffff;
-  --foreground: #ffffff;
-  --muted: #11161b;
-  --muted-foreground: #c7d1d3;
-  --primary: #18cfe3;
-  --primary-foreground: #05070b;
-  --accent: #18cfe3;
-  --accent-foreground: #05070b;
-  --secondary: #173d73;
-  --secondary-foreground: #ecead8;
-  --border: rgba(220, 226, 222, 0.12);
-  --input: rgba(220, 226, 222, 0.22);
-  --ring: #18cfe3;
-  --destructive: #cf7d7d;
+  --background: #0F0F11;
+  --card: #1A1A1E;
+  --card-foreground: #F4F4F6;
+  --popover: #1A1A1E;
+  --popover-foreground: #F4F4F6;
+  --foreground: #F4F4F6;
+  --muted: #17171A;
+  --muted-foreground: #A8A8B3;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --accent: #94A3B8;
+  --accent-foreground: #0F0F11;
+  --secondary: #26262B;
+  --secondary-foreground: #F4F4F6;
+  --border: #2C2C33;
+  --input: #3A3A43;
+  --ring: #F40300;
+  --destructive: #F40300;
 
   /* ── Analytics redesign tokens (Dashboard-embed.html reference) ──────────
      Additive — not consumed by the rest of the dark theme. Used only by
@@ -827,7 +837,7 @@
   --text-3: #5b6577;
   --text-4: #3a4252;
   --c-spend: #d1b46f;
-  --c-leads: #18cfe3;
+  --c-leads: #6FA22C;
   --c-calls: #b794f6;
   --c-organic: #36d399;
   --c-llm: #f59e0b;
@@ -835,10 +845,8 @@
   --pos-soft: rgba(54, 211, 153, 0.12);
   --neg: #f87171;
   --neg-soft: rgba(248, 113, 113, 0.12);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
-  --accent-soft: rgba(24, 207, 227, 0.12);
-  --accent-line: rgba(24, 207, 227, 0.28);
+    --accent-soft: rgba(148, 163, 184, 0.14);
+  --accent-line: rgba(148, 163, 184, 0.30);
 }
 
 /* `.app-canvas` is now a marker class — the atmosphere (radial glows + grid)
@@ -865,23 +873,17 @@
 /* Override the legacy "elevated card" gradient (PulseCard / projects-table
    wrapper recipe). */
 .dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.09]"] {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
-    rgba(22, 28, 34, 0.82) !important;
-  border-color: rgba(220, 226, 222, 0.14) !important;
-  --tw-ring-color: rgba(220, 226, 222, 0.14) !important;
+  background: var(--card) !important;
+  border-color: var(--border) !important;
+  --tw-ring-color: var(--border) !important;
   --tw-ring-shadow: 0 0 #0000 !important;
-  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  box-shadow: none !important;
 }
 
 /* Override the legacy "sub-card" gradient (0.07 alpha variant). */
 .dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.07]"] {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
-    rgba(255, 255, 255, 0.07) !important;
-  border-color: rgba(220, 226, 222, 0.16) !important;
+  background: var(--muted) !important;
+  border-color: var(--border) !important;
   box-shadow: none !important;
 }
 
@@ -891,13 +893,9 @@
    don't go through shadcn <Card> or the `analytics-*` hooks. Excluded
    selectors prevent double-painting where chrome is already applied. */
 .dark [class*="bg-card"][class*="border"]:not([data-slot="card"]):not(.analytics-card-elevated):not(.analytics-card-container):not(.analytics-subcard) {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
-    rgba(22, 28, 34, 0.78) !important;
-  border-color: rgba(220, 226, 222, 0.14) !important;
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.2),
-    0 8px 22px rgba(0, 0, 0, 0.28) !important;
+  background: var(--card) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
 }
 
 /* Sub-headers inside those panels (e.g., `bg-muted/30` header bars on
@@ -912,21 +910,17 @@
    recipes using the exact hex/rgba values from the source HTML. */
 
 /* "elevated" — reference's .panel / .metric-card. The reference's exact
-   recipe is `rgba(15,18,19,0.72)` with a `rgba(24,207,227,0.055) →
+   recipe is `rgba(15,18,19,0.72)` with a `rgba(255, 255, 255, 0.04) →
    rgba(255,255,255,0.035)` 150° overlay. We lift the white overlay and base
    slightly so the card visibly reads as a panel on the canvas (the
    reference benefits from environmental rendering — backdrop-filter
    composition with the body — that doesn't reproduce 1:1 in every browser
    stack). The deviation is small but the visual lift matches the reference. */
 .dark .analytics-card-elevated {
-  border: 1px solid rgba(220, 226, 222, 0.14) !important;
-  border-radius: 8px !important;
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
-    rgba(22, 28, 34, 0.82) !important;
-  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: var(--card) !important;
+  box-shadow: none !important;
   /* Strip the light-mode Tailwind ring + gradient that would otherwise stack */
   --tw-ring-shadow: 0 0 #0000 !important;
 }
@@ -936,14 +930,10 @@
    not (e.g., the "Connected Sample Data" panel holds `.data-card`s inside
    and is still fully filled). */
 .dark .analytics-card-container {
-  border: 1px solid rgba(220, 226, 222, 0.14) !important;
-  border-radius: 8px !important;
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
-    rgba(22, 28, 34, 0.82) !important;
-  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: var(--card) !important;
+  box-shadow: none !important;
   --tw-ring-shadow: 0 0 #0000 !important;
 }
 
@@ -953,16 +943,12 @@
    paint a priority-color highlight on the left edge, and we want to
    preserve that. */
 .dark [data-slot="card"] {
-  border-top: 1px solid rgba(220, 226, 222, 0.14) !important;
-  border-right: 1px solid rgba(220, 226, 222, 0.14) !important;
-  border-bottom: 1px solid rgba(220, 226, 222, 0.14) !important;
-  border-radius: 8px !important;
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
-    rgba(22, 28, 34, 0.82) !important;
-  box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  border-top: 1px solid var(--border) !important;
+  border-right: 1px solid var(--border) !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: var(--card) !important;
+  box-shadow: none !important;
 }
 
 /* Sub-card — reference's `.data-card` recipe plus the same 150° teal→white
@@ -970,11 +956,9 @@
    without competing. Grid pattern removed (it was creating a "box-in-box"
    effect on small metric tiles — charts draw their own gridlines via SVG). */
 .dark .analytics-subcard {
-  border: 1px solid rgba(220, 226, 222, 0.16) !important;
-  border-radius: 8px !important;
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
-    rgba(255, 255, 255, 0.07) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: var(--muted) !important;
   box-shadow: none !important;
 }
 
@@ -984,23 +968,16 @@
    use. KPI tiles, metric tiles, and breakdown Tiles keep the teal-tinted
    .analytics-subcard above so the page still has color variation. */
 .dark .analytics-subcard-flat {
-  background:
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04)) !important;
+  background: var(--muted) !important;
 }
 
 /* AI chat assistant bubble — lifted panel chrome matching the analytics
    card recipe (teal/white gradient over translucent navy + hairline border
    + backdrop blur) but tuned to a softer shadow for a chat bubble feel. */
 .dark .ai-msg {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.085), rgba(255, 255, 255, 0.055)),
-    rgba(22, 28, 34, 0.82) !important;
-  border-color: rgba(220, 226, 222, 0.14) !important;
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.22),
-    0 8px 22px rgba(0, 0, 0, 0.25) !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--card) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
 }
 
 /* Markdown typography inside the AI message body. Replaces the
@@ -1119,15 +1096,11 @@
    table container's effective surface so the sticky column blends in. */
 .dark thead th.sticky,
 .dark tbody td.sticky {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
-    rgba(22, 28, 34, 0.92) !important;
+  background: var(--card) !important;
   border-left: 1px solid rgba(220, 226, 222, 0.08) !important;
 }
 .dark tbody tr:hover td.sticky {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.055)),
-    rgba(22, 28, 34, 0.94) !important;
+  background: var(--card) !important;
 }
 
 /* ── Sheets / Dialogs / Popovers / DropdownMenus ────────────────────────────
@@ -1136,29 +1109,21 @@
    panel chrome so AI assistant, modals, and dropdowns share the look. */
 .dark [data-slot="sheet-content"],
 .dark [data-slot="dialog-content"] {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
-    rgba(15, 18, 22, 0.94) !important;
+  background: var(--card) !important;
   border-color: rgba(220, 226, 222, 0.12) !important;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 .dark [data-slot="popover-content"],
 .dark [data-slot="dropdown-menu-content"],
 .dark [data-slot="select-content"],
 .dark [data-slot="command"] {
-  background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
-    rgba(15, 18, 22, 0.96) !important;
-  border-color: rgba(220, 226, 222, 0.14) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--card) !important;
+  border-color: var(--border) !important;
 }
 
 .dark [data-slot="sheet-overlay"],
 .dark [data-slot="dialog-overlay"] {
-  background-color: rgba(5, 7, 11, 0.78) !important;
+  background-color: rgba(0, 0, 0, 0.6) !important;
 }
 
 /* ── Form fields ────────────────────────────────────────────────────────────
@@ -1167,7 +1132,7 @@
 .dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 .dark select,
 .dark textarea {
-  background-color: rgba(16, 20, 22, 0.74) !important;
+  background-color: var(--card) !important;
   border-color: rgba(220, 226, 222, 0.12) !important;
   color: #ffffff !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -1198,54 +1163,31 @@
 
 /* Sidebar panel gradient — light: blends with canvas, dark: deep navy */
 .sidebar-panel {
-  background: linear-gradient(180deg,
-    oklch(0.99 0 0) 0%,
-    oklch(0.978 0.002 250) 100%
-  );
+  /* Ink rail in both modes: re-point the text and line tokens inside it. */
+  --foreground: #F2F2F4;
+  --muted-foreground: #A8A8B3;
+  --muted: #26262B;
+  --border: #2C2C33;
+  --accent: #94A3B8;
+  --accent-foreground: #0F0F11;
+  background: var(--sidebar);
+  color: #F2F2F4;
+  border-right-color: var(--sidebar-border);
 }
-.dark .sidebar-panel {
-  /* SEO Command Dashboard reference — near-black panel with a soft top→bottom
-     gradient and a 1px teal inner edge on the right. */
-  background:
-    linear-gradient(180deg, rgba(5, 9, 14, 0.95), rgba(8, 13, 17, 0.92)),
-    #05070b;
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  box-shadow: inset -1px 0 0 rgba(24, 207, 227, 0.08);
-  border-right-color: rgba(220, 226, 222, 0.12);
+.sidebar-panel .brand-mark {
+  border-radius: 10px;
+  background: #26262B;
+  box-shadow: none;
 }
-
-/* Brand mark — SEO Command Dashboard's glowing logo plate. Teal radial
-   backdrop behind the logo, outer teal halo + inner highlight ring. Scoped
-   to the dark sidebar so login/landing surfaces stay unaffected. */
-.dark .sidebar-panel .brand-mark {
-  border-radius: 8px;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(24, 207, 227, 0.22),
-    rgba(5, 7, 11, 0.94) 70%
-  );
-  box-shadow:
-    0 0 20px rgba(24, 207, 227, 0.22),
-    inset 0 0 14px rgba(220, 226, 222, 0.08);
-  overflow: hidden;
-}
-
-/* Active nav highlight — reference's teal→navy gradient + inset glow + teal
-   hairline border. The component sets `border border-transparent` on every
-   nav item so this rule can paint the border on the active row without
-   shifting layout. Light mode keeps the existing solid bg-sidebar-accent
-   treatment. */
-.dark .sidebar-panel .sidebar-active-highlight {
-  background:
-    linear-gradient(90deg, rgba(24, 207, 227, 0.14), rgba(23, 61, 115, 0.22));
-  border-color: rgba(24, 207, 227, 0.28);
-  box-shadow: inset 0 0 16px rgba(24, 207, 227, 0.10);
+.sidebar-panel .sidebar-active-highlight {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--primary);
   color: #ffffff;
 }
-.dark .sidebar-panel a:hover > span:not(.sidebar-active-highlight),
-.dark .sidebar-panel button:hover:not(.sidebar-active-highlight) {
-  background: linear-gradient(90deg, rgba(24, 207, 227, 0.07), rgba(23, 61, 115, 0.10));
+.sidebar-panel a:hover > span:not(.sidebar-active-highlight),
+.sidebar-panel button:hover:not(.sidebar-active-highlight) {
+  background: rgba(255, 255, 255, 0.05);
 }
 
 /* Premium scrollbar — dark UI */
@@ -1287,7 +1229,7 @@
    ──────────────────────────────────────────────────────────────────────── */
 .analytics-stage {
   /* Scope the reference's premium typography stack to the analytics surface.
-     The rest of the app keeps Plus Jakarta Sans (--font-brand). We override
+     The rest of the app keeps Outfit (--font-outfit). We override
      `--font-sans` (the Tailwind `font-sans` utility's resolved variable) so
      EVERY child that uses `font-sans` — including utility classes baked
      into shadcn primitives, tile labels, table cells, etc. — picks up
@@ -1338,20 +1280,16 @@
 .dark .analytics-stage .analytics-card-container,
 .dark .analytics-stage .analytics-subcard,
 .dark .analytics-stage [data-slot="card"] {
-  border: 1px solid rgba(232, 226, 220, 0.12) !important;
-  border-radius: 12px !important;
-  background: rgba(24, 34, 48, 0.88) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(232, 226, 220, 0.05),
-    0 12px 36px -14px rgba(0, 0, 0, 0.55) !important;
-  backdrop-filter: blur(14px) saturate(120%);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  border: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: var(--card) !important;
+  box-shadow: none !important;
   --tw-ring-shadow: 0 0 #0000 !important;
 }
 
 .dark .analytics-stage .analytics-card-elevated:hover,
 .dark .analytics-stage .analytics-card-container:hover {
-  border-color: rgba(232, 226, 220, 0.20) !important;
+  border-color: var(--line-strong) !important;
 }
 
 /* (Previously had `.source-view` rules that stripped chrome off every
@@ -1390,9 +1328,7 @@
      (`.analytics-card-container`) — slightly more opaque (0.96 vs 0.88) so
      it fully obscures rows scrolling past underneath. The `backdrop-filter`
      blur picks up any glow / grid pattern from the canvas behind. */
-  background: rgba(24, 34, 48, 0.96);
-  backdrop-filter: blur(14px) saturate(120%);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  background: var(--card);
 }
 /* Webkit-only: themed scrollbar to match the rest of the dark-mode chrome. */
 .analytics-stage .analytics-table-scroll::-webkit-scrollbar {
@@ -1530,7 +1466,7 @@
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent, #18cfe3);
+  color: var(--accent, #F40300);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1611,16 +1547,16 @@
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: var(--tab-accent, var(--accent, #18cfe3));
+  background: var(--tab-accent, var(--accent, #F40300));
 }
 .dark .analytics-stage .src-tab.active::after {
   box-shadow:
-    0 0 10px color-mix(in oklab, var(--tab-accent, #18cfe3) 70%, transparent),
-    0 0 22px color-mix(in oklab, var(--tab-accent, #18cfe3) 35%, transparent);
+    0 0 10px color-mix(in oklab, var(--tab-accent, #F40300) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--tab-accent, #F40300) 35%, transparent);
 }
 :root:not(.dark) .analytics-stage .src-tab.active::after {
   box-shadow:
-    0 0 8px color-mix(in oklab, var(--tab-accent, #18cfe3) 45%, transparent);
+    0 0 8px color-mix(in oklab, var(--tab-accent, #F40300) 45%, transparent);
 }
 
 /* Subtle accent-tinted hover wash so the bar feels interactive. */
@@ -1641,4 +1577,26 @@
   background: hsl(220 14% 96%);
   pointer-events: none;
   z-index: -1;
+}
+
+/* Small red text on the dark canvas needs the lighter red for contrast. */
+.dark .text-primary {
+  color: #FF4A47;
+}
+
+/* Client report pages never show the brand red: a ▼ uses a different, accessible red (spec §5.4). */
+.client-report {
+  --bad: #B42318;
+  --bad-soft: #FEE4E2;
+}
+.dark .client-report {
+  --bad: #F97066;
+  --bad-soft: #3A1B19;
+}
+
+/* Client surfaces: text selection uses a neutral tint, never the brand red (inputs use selection:bg-primary). */
+.client-surface *::selection,
+.client-report *::selection {
+  background: var(--client-accent, var(--muted-foreground));
+  color: #fff;
 }

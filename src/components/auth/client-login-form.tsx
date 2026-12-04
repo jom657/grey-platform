@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useTransition } from "react";
-import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,7 +73,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
         setError("Invalid or expired code.");
         return;
       }
-      window.location.href = "/dashboard";
+      window.location.href = "/my-report";
     });
   }
 
@@ -83,30 +82,10 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
 
   return (
     <div className="space-y-8">
-      {/* Header */}
+      {/* Header: shared by agency clients and agency staff, so plain copy and no labels. */}
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Client sign-in
-        </p>
         <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          {step === "email" ? (
-            <>
-              No passwords —{" "}
-              <span
-                className="text-brand-gradient"
-                style={{
-                  fontFamily: "var(--font-serif)",
-                  fontStyle: "italic",
-                  fontWeight: 400,
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                just easy access.
-              </span>
-            </>
-          ) : (
-            "Enter your code"
-          )}
+          {step === "email" ? "Sign in" : "Enter your code"}
         </h1>
         <p className="text-sm text-muted-foreground">
           {step === "email"
@@ -147,7 +126,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           <Button
             type="submit"
             disabled={isPending || !email}
-            className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+            className="group relative w-full h-11 rounded-xl bg-[color:var(--client-accent,#334155)] text-white text-sm font-semibold hover:opacity-90 transition-all"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -189,7 +168,7 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           <Button
             type="submit"
             disabled={isPending || code.length !== 6}
-            className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+            className="group relative w-full h-11 rounded-xl bg-[color:var(--client-accent,#334155)] text-white text-sm font-semibold hover:opacity-90 transition-all"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -224,28 +203,6 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
           </div>
         </form>
       )}
-
-      {/* Soft divider */}
-      <div className="relative flex items-center gap-3 py-1">
-        <div className="divider-soft flex-1" />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Team member
-        </span>
-        <div className="divider-soft flex-1" />
-      </div>
-
-      <Link
-        href="/login"
-        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <span>
-          Internal team?{" "}
-          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
-            Sign in with password
-          </span>
-        </span>
-        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-      </Link>
     </div>
   );
 }

@@ -67,7 +67,7 @@ export function AnalyticsKpiGrid({
         context={`Forms ${formatNumber(kpis.leads.ghlForms)} · LSA ${formatNumber(kpis.leads.lsa)}`}
         deltaPct={kpis.leads.deltaPct}
         spark={sparks.leads}
-        color="var(--c-leads, #18cfe3)"
+        color="var(--c-leads, #6FA22C)"
       />
       <FeatureKpi
         icon={PhoneCall}
@@ -94,7 +94,7 @@ export function AnalyticsKpiGrid({
         context={`${formatNumber(kpis.gscImpressions.current)} impressions`}
         deltaPct={kpis.gscClicks.deltaPct}
         spark={sparks.gscClicks}
-        color="var(--accent, #18cfe3)"
+        color="var(--accent, #64748B)"
       />
       <FeatureKpi
         icon={Eye}

@@ -4,10 +4,11 @@ import { Providers } from "@/components/providers";
 import { Toaster } from "sonner";
 import { BrandProvider } from "@/components/shared/brand-context";
 import { getPlatformBrand } from "@/lib/platform/brand";
+import { isClientSurface } from "@/lib/platform/client-surface";
 import "./globals.css";
 
 // Bundled in the repo (src/app/fonts, see its README) so a build never needs Google
-// Fonts: next/font/google fails the whole build when a font download fails.
+// Fonts: remote font loading fails the whole build when a font download fails.
 const geistSans = localFont({
   src: "./fonts/geist-latin-wght-normal.woff2",
   variable: "--font-geist-sans",
@@ -20,10 +21,10 @@ const geistMono = localFont({
   weight: "100 900",
 });
 
-const plusJakartaSans = localFont({
-  src: "./fonts/plus-jakarta-sans-latin-wght-normal.woff2",
-  variable: "--font-brand",
-  weight: "400 800",
+const outfit = localFont({
+  src: "./fonts/outfit-latin-wght-normal.woff2",
+  variable: "--font-outfit",
+  weight: "100 900",
 });
 
 const instrumentSerif = localFont({
@@ -34,7 +35,9 @@ const instrumentSerif = localFont({
   variable: "--font-serif",
 });
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata(): Promise<Metadata> {
+  // Client surfaces (report links) set their own title and icons; nothing of the platform's here.
+  if (await isClientSurface()) return {};
   const brand = getPlatformBrand();
   return {
     title: brand.name,
@@ -49,16 +52,19 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { name, logoLightUrl, logoDarkUrl } = getPlatformBrand();
+  // On a client surface the brand sent to the page is blank (it would otherwise sit in the payload).
+  const { name, logoLightUrl, logoDarkUrl } = (await isClientSurface())
+    ? { name: "", logoLightUrl: null, logoDarkUrl: null }
+    : getPlatformBrand();
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${plusJakartaSans.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${outfit.variable} antialiased`}
         suppressHydrationWarning
       >
         <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, houseName: "" }}>

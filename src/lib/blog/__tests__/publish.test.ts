@@ -26,7 +26,13 @@ jest.mock("@/lib/meta/public-media", () => ({
 }));
 jest.mock("@/lib/blog/template/map", () => ({ ...jest.requireActual("@/lib/blog/template/map"), localMapFor: jest.fn(async () => null) }));
 
+jest.mock("@/lib/blog/drive-delivery", () => ({
+  deliverPostToDrive: jest.fn(),
+  driveDeliveryOn: (c: { deliverToDrive: boolean } | null | undefined, hasWp: boolean) => !hasWp || !!c?.deliverToDrive,
+}));
+
 import prisma from "@/lib/prisma";
+import { deliverPostToDrive } from "@/lib/blog/drive-delivery";
 import { getOrCreateBlogConfig, getBlogWpCreds } from "@/lib/blog/config";
 import { wpUploadMedia, wpCreatePost, wpDetectSeoPlugin } from "@/lib/wordpress/client";
 import { getConnector } from "@/lib/blog/channels";
@@ -74,6 +80,7 @@ beforeEach(() => {
   (getConnector as jest.Mock).mockImplementation((c: string) => (c === "GBP" ? gbp : null));
   gbp.publish.mockResolvedValue({ externalId: "gbp/1" });
   gbp.isConnected.mockResolvedValue(true);
+  (deliverPostToDrive as jest.Mock).mockResolvedValue({ ok: true, folderUrl: "https://drive/f" });
 });
 
 const finalData = () => db.blogPost.update.mock.calls.at(-1)[0].data;
@@ -275,5 +282,80 @@ describe("LOCAL posts: map footer", () => {
     db.blogPost.findUnique.mockResolvedValue({ ...localPost(), kind: "AUTHORITY", localArea: null });
     await publishBlogTargets("b1", { wordpress: true, channels: [] });
     expect(localMapFor).not.toHaveBeenCalled();
+  });
+});
+
+describe("Drive as a publish destination", () => {
+  it("rollupStatus counts Drive like WordPress", () => {
+    expect(rollupStatus("untried", [], "delivered")).toBe("PUBLISHED");
+    expect(rollupStatus("published", [], "failed")).toBe("PARTIAL");
+    expect(rollupStatus("untried", [], "failed")).toBe("FAILED");
+  });
+
+  it("a Drive-only publish delivers once and is PUBLISHED with publishedAt", async () => {
+    expect(await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true })).toEqual({ ok: true, status: "PUBLISHED" });
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
+    expect(deliverPostToDrive).toHaveBeenCalledWith("b1");
+    expect(finalData().publishedAt).toBeInstanceOf(Date);
+  });
+
+  it("a failed Drive delivery never throws and is FAILED when nothing else went out", async () => {
+    (deliverPostToDrive as jest.Mock).mockResolvedValue({ ok: false, error: "no folder" });
+    expect(await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true })).toEqual({ ok: true, status: "FAILED" });
+    (deliverPostToDrive as jest.Mock).mockRejectedValue(new Error("boom"));
+    expect(await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true })).toEqual({ ok: true, status: "FAILED" });
+  });
+
+  it("WordPress failing does not stop Drive; socials are skipped; PARTIAL", async () => {
+    (wpCreatePost as jest.Mock).mockRejectedValue(new Error("403"));
+    expect(await publishBlogTargets("b1", { wordpress: true, channels: ["GBP"], drive: true })).toEqual({ ok: true, status: "PARTIAL" });
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
+    expect(gbp.publish).not.toHaveBeenCalled();
+  });
+
+  it("a throwing delivery stores a plain driveError and clears driveDeliveredAt", async () => {
+    (deliverPostToDrive as jest.Mock).mockRejectedValue(new Error("boom"));
+    await publishBlogTargets("b1", { wordpress: false, channels: [], drive: true });
+    expect(db.blogPost.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { driveError: "Drive delivery failed. Try again.", driveDeliveredAt: null },
+    });
+  });
+
+  it('drive: "force" re-delivers an already delivered post', async () => {
+    db.blogPost.findUnique.mockResolvedValue({ ...post, driveDeliveredAt: new Date() });
+    await publishBlogTargets("b1", { wordpress: false, channels: [], drive: "force" });
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
+  });
+
+  it("an already delivered post is not delivered again on a WordPress retry", async () => {
+    db.blogPost.findUnique.mockResolvedValue({ ...post, driveDeliveredAt: new Date() });
+    await publishBlogTargets("b1", { wordpress: true, channels: [], drive: true });
+    expect(deliverPostToDrive).not.toHaveBeenCalled();
+    expect(finalData().status).toBe("PUBLISHED");
+  });
+
+  it("publishBlogPostEverywhere turns Drive on without WordPress, or with the switch", async () => {
+    db.blogPost.findUnique.mockResolvedValue({ ...post, socialPosts: [] });
+    (getBlogWpCreds as jest.Mock).mockReturnValue(null);
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ deliverToDrive: false });
+    await publishBlogPostEverywhere("b1");
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
+
+    jest.clearAllMocks();
+    db.blogPost.findUnique.mockResolvedValue({ ...post, socialPosts: [] });
+    db.blogPost.updateMany.mockResolvedValue({ count: 1 });
+    (getBlogWpCreds as jest.Mock).mockReturnValue({ siteUrl: "https://acme.com", username: "u", appPassword: "p" });
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ deliverToDrive: false, wpCategoryId: 3 });
+    (wpCreatePost as jest.Mock).mockResolvedValue({ id: 42, url: "https://acme.com/t/", metaSet: true });
+    (wpDetectSeoPlugin as jest.Mock).mockResolvedValue(null);
+    (deliverPostToDrive as jest.Mock).mockResolvedValue({ ok: true, folderUrl: "x" });
+    await publishBlogPostEverywhere("b1");
+    expect(deliverPostToDrive).not.toHaveBeenCalled();
+
+    (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ deliverToDrive: true, wpCategoryId: 3 });
+    db.blogPost.findUnique.mockResolvedValue({ ...post, socialPosts: [] });
+    await publishBlogPostEverywhere("b1");
+    expect(deliverPostToDrive).toHaveBeenCalledTimes(1);
   });
 });

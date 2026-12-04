@@ -46,6 +46,8 @@ export type DataSourceView = {
   service: GoogleService;
   login: LoginState;
   pinned: LoginKind | null;
+  /** The agency reporting login this service is tied to (it wins over any pin), by its Google address. */
+  reportingLogin: { email: string | null } | null;
   ids: VisibleProperty[];
   /** Removed (inactive) ids that weren't released: they still belong to this client. */
   removed: VisibleProperty[];
@@ -132,6 +134,8 @@ export async function getDataSources(
     select: {
       service: true,
       pinned: true,
+      agencyLoginId: true,
+      agencyLogin: { select: { accountEmail: true } },
       // Active ids, plus removed ones not released yet (the card can release those).
       ids: {
         where: { OR: [{ active: true }, { releasedAt: null }] },
@@ -150,6 +154,7 @@ export async function getDataSources(
         service,
         login: check.ok ? { ok: true, kind: check.kind } : { ok: false, code: check.code, label: ERROR_LABEL[check.code] },
         pinned,
+        reportingLogin: src?.agencyLoginId ? { email: src.agencyLogin?.accountEmail ?? null } : null,
         ids: (src?.ids ?? []).filter((i) => i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
         removed: (src?.ids ?? []).filter((i) => !i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
       };
@@ -224,7 +229,10 @@ export async function setDataSourceIds(
   return { ok: true };
 }
 
-/** Pin the login this service uses (null: the automatic order client → agency → grey). */
+/**
+ * Pin the login this service uses (null: the automatic order client → agency → grey). An explicit
+ * choice replaces a tie to an agency reporting login (agencyLoginId), which would otherwise win.
+ */
 export async function setPinned(clientAccountId: string, service: GoogleService, pinned: LoginKind | null): Promise<Result> {
   await requireAdminOrManager();
   checkService(service);
@@ -233,9 +241,10 @@ export async function setPinned(clientAccountId: string, service: GoogleService,
   await prisma.clientDataSource.upsert({
     where: { clientAccountId_service: { clientAccountId, service } },
     create: { clientAccountId, service, pinned },
-    update: { pinned },
+    update: { pinned, agencyLoginId: null },
     select: { id: true },
   });
+  clearAgencyGoogleCache();
   await reconcileAfterFix(clientFixSelectors(clientAccountId));
   revalidate();
   return { ok: true };

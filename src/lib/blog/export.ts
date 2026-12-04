@@ -17,8 +17,8 @@ import {
   TextRun,
   WidthType,
   AlignmentType,
+  ImageRun,
 } from "docx";
-import { houseBrandName } from "@/lib/platform/brand";
 
 export type ExportPost = {
   title: string;
@@ -30,7 +30,60 @@ export type ExportPost = {
   angle?: string | null;
   serpScore?: number | null;
   clientName?: string | null;
+  /** The client's agency brand, written as the Word file's author. Never the house brand. */
+  authorName?: string | null;
 };
+
+export type DocxOptions = {
+  /** Images for [media:N] markers; must be JPEG (size is read from the SOF marker, type is hard-coded jpg). */
+  images?: Map<number, Buffer>;
+  /** Featured image, shown under the title. */
+  featured?: Buffer | null;
+};
+
+type Dims = { w: number; h: number };
+type ImgCtx = { images: Map<number, { data: Buffer } & Dims>; };
+
+const MAX_IMG_W = 600;
+
+function imageParagraph(data: Buffer, d: Dims): Paragraph {
+  const w = Math.min(MAX_IMG_W, d.w);
+  const h = Math.max(1, Math.round((w * d.h) / d.w));
+  return new Paragraph({
+    spacing: { after: 120 },
+    children: [new ImageRun({ type: "jpg", data, transformation: { width: w, height: h } })],
+  });
+}
+
+/** JPEG pixel size from its SOF marker (no native image library needed). */
+function jpegSize(buf: Buffer): Dims | null {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = buf[i + 1];
+    if (marker === 0xff) {
+      i++;
+      continue;
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+      return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  return null;
+}
+
+async function measure(data: Buffer): Promise<Dims> {
+  return jpegSize(data) ?? { w: MAX_IMG_W, h: Math.round(MAX_IMG_W * 0.5625) };
+}
 
 const isEl = (n: ChildNode): n is Element => n.type === "tag";
 const decode = (s: string) =>
@@ -201,7 +254,7 @@ function docxInline(list: ChildNode[], marks: Marks = {}): (TextRun | ExternalHy
 const textOf = (n: ChildNode): string =>
   n.type === "text" ? n.data : isEl(n) ? n.children.map(textOf).join("") : "";
 
-function docxBlocks(list: ChildNode[]): (Paragraph | Table)[] {
+function docxBlocks(list: ChildNode[], ctx: ImgCtx): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
   for (const n of list) {
     if (n.type === "text") {
@@ -217,11 +270,15 @@ function docxBlocks(list: ChildNode[]): (Paragraph | Table)[] {
       case "h3":
         out.push(new Paragraph({ heading: HeadingLevel.HEADING_3, children: docxInline(n.children) }));
         break;
-      case "p":
-        out.push(new Paragraph({ children: docxInline(n.children), spacing: { after: 120 } }));
+      case "p": {
+        const marker = /^\s*\[media:(\d+)\]\s*$/.exec(textOf(n));
+        const img = marker ? ctx.images.get(Number(marker[1])) : undefined;
+        if (img) out.push(imageParagraph(img.data, img));
+        else out.push(new Paragraph({ children: docxInline(n.children), spacing: { after: 120 } }));
         break;
+      }
       case "blockquote":
-        out.push(...docxBlocks(n.children));
+        out.push(...docxBlocks(n.children, ctx));
         break;
       case "ul":
       case "ol":
@@ -259,7 +316,7 @@ function docxBlocks(list: ChildNode[]): (Paragraph | Table)[] {
         break;
       }
       default:
-        out.push(...docxBlocks(n.children));
+        out.push(...docxBlocks(n.children, ctx));
     }
   }
   return out;
@@ -269,12 +326,14 @@ function docxBlocks(list: ChildNode[]): (Paragraph | Table)[] {
  * Word file: a short SEO block (keyword, SEO title, meta, slug) then the article.
  * Reviewer notes are internal, so they're left out (this file may go to the client).
  */
-export async function postToDocx(p: ExportPost): Promise<Buffer> {
+export async function postToDocx(p: ExportPost, opts: DocxOptions = {}): Promise<Buffer> {
+  const ctx: ImgCtx = { images: new Map() };
+  for (const [n, data] of opts.images ?? []) ctx.images.set(n, { data, ...(await measure(data)) });
+  const featured = opts.featured ? imageParagraph(opts.featured, await measure(opts.featured)) : null;
   const label = (k: string, v: string) =>
     new Paragraph({ children: [new TextRun({ text: `${k}: `, bold: true }), new TextRun(v)], spacing: { after: 60 } });
   const doc = new Document({
-    // TODO(brand): use the client's agency brand
-    creator: houseBrandName(),
+    creator: p.authorName ?? "",
     title: p.title,
     description: p.metaDescription,
     numbering: {
@@ -294,7 +353,8 @@ export async function postToDocx(p: ExportPost): Promise<Buffer> {
           label("URL slug", `/${p.slug}/`),
           new Paragraph({ text: "" }),
           new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(p.title)] }),
-          ...docxBlocks(nodes(p.html)),
+          ...(featured ? [featured] : []),
+          ...docxBlocks(nodes(p.html), ctx),
         ],
       },
     ],

@@ -5,8 +5,10 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { publishBlogTargets } from "@/lib/blog/publish";
+import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { notifyTeamOfClientDecision } from "@/lib/blog/notify";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 
 // Project → Content tab, CLIENT users: approve keyword lists and shared drafts, or
 // post a shared draft now. Clients can never run the agent or change settings.
@@ -77,14 +79,16 @@ export async function clientDecideBlogPost(
     // POST_NOW: publish to the client's own WordPress right away.
     if (post.status !== "CLIENT_REVIEW" && post.status !== "APPROVED")
       return { ok: false, error: "This post isn't waiting for your approval anymore" };
+    const block = await contentFeatureBlock(c.clientAccountId);
+    if (block) return { ok: false, error: "Posting isn't available right now. Contact your agency." };
     const config = await prisma.blogAutomationConfig.findUnique({
       where: { clientAccountId: c.clientAccountId },
-      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
     });
     if (!config || !getBlogWpCreds(config))
       return { ok: false, error: "Posting to your website isn't set up yet. Approve it instead and we'll publish it." };
     await prisma.blogPost.update({ where: { id: post.id }, data: { clientDecision: "POSTED", ...decided } });
-    const res = await publishBlogTargets(post.id, { wordpress: true, channels: [] }, { userId: c.userId });
+    const res = await publishBlogTargets(post.id, { wordpress: true, channels: [], drive: driveDeliveryOn(config, true) }, { userId: c.userId });
     if (!res.ok) return { ok: false, error: res.error };
     const live = await prisma.blogPost.findUnique({ where: { id: post.id }, select: { wpUrl: true, error: true } });
     if (!live?.wpUrl) return { ok: false, error: `Couldn't post it: ${live?.error ?? "unknown error"}. Our team has been notified.` };

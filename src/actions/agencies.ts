@@ -1,5 +1,6 @@
 "use server";
 
+import { parseAccentColor } from "@/lib/agencies/accent";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -141,6 +142,7 @@ export async function updateAgency(
     logoUrl?: string | null;
     reportEmail?: string | null;
     replyToEmail?: string | null;
+    accentColor?: string | null;
   },
 ): Promise<Result> {
   await requireAgencyManager();
@@ -150,6 +152,7 @@ export async function updateAgency(
     logoUrl?: string | null;
     reportEmail?: string | null;
     replyToEmail?: string | null;
+    accentColor?: string | null;
   } = {};
   if (patch.name !== undefined) {
     const name = clean(patch.name);
@@ -168,6 +171,13 @@ export async function updateAgency(
     const replyTo = clean(patch.replyToEmail)?.toLowerCase() ?? null;
     if (replyTo && !REPLY_TO_RE.test(replyTo)) return { ok: false, error: "Enter a valid reply-to email address" };
     data.replyToEmail = replyTo;
+  }
+  if (patch.accentColor !== undefined) {
+    try {
+      data.accentColor = parseAccentColor(patch.accentColor);
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
   }
   try {
     await prisma.agency.update({ where: { id }, data });
@@ -251,6 +261,7 @@ export async function getAgencyDetail(id: string) {
       logoUrl: true,
       reportEmail: true,
       replyToEmail: true,
+      accentColor: true,
       features: true,
       _count: { select: { clients: true } },
     },

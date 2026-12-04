@@ -60,6 +60,8 @@ export type BlogConfigInput = {
   cadence?: BlogCadence;
   autoPublish?: boolean;
   approveTopicsFirst?: boolean;
+  /** Also save each post to the client's Drive (always on without WordPress). */
+  deliverToDrive?: boolean;
   channels?: SocialChannel[];
   wpSiteUrl?: string | null;
   wpUsername?: string | null;
@@ -97,6 +99,7 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
   }
   if (input.autoPublish !== undefined) patch.autoPublish = input.autoPublish;
   if (input.approveTopicsFirst !== undefined) patch.approveTopicsFirst = input.approveTopicsFirst;
+  if (input.deliverToDrive !== undefined) patch.deliverToDrive = input.deliverToDrive;
   if (input.channels !== undefined) {
     const bad = input.channels.filter((c) => !ALL_CHANNELS.includes(c));
     if (bad.length) throw new BlogConfigError(`Unknown channel: ${bad.join(", ")}`);

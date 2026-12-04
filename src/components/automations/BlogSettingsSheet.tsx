@@ -27,6 +27,7 @@ import { BlogDesignSection } from './BlogDesignSection'
 import { YoutubeConnectRow } from './YoutubeConnectRow'
 import { MetaConnectRow } from './MetaConnectRow'
 import { SocialConnectRows } from './SocialConnectRows'
+import { BlogDriveSwitch, driveToStore } from './BlogDriveSwitch'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -95,12 +96,16 @@ export function BlogSettingsSheet({
   const toggleChannel = (ch: SocialChannel, on: boolean) =>
     s && setS({ ...s, channels: on ? [...s.channels, ch] : s.channels.filter((c) => c !== ch) })
 
+  // Live: unlocks the Drive switch as the WordPress logins are typed.
+  const wpNow = !!(s && wp.url && wp.user && (wp.password || s.hasWpPassword));
+
   function save() {
     if (!s) return
     startSaving(async () => {
       const res = await updateBlogSettings(clientAccountId, {
         cadence: s.cadence,
         autoPublish: s.autoPublish,
+        deliverToDrive: driveToStore(wpNow, s.deliverToDrive),
         approveTopicsFirst: s.approveTopicsFirst,
         channels: s.channels,
         wpSiteUrl: wp.url || null,
@@ -241,6 +246,11 @@ export function BlogSettingsSheet({
                 </div>
                 <Switch id="blog-auto" checked={s.autoPublish} onCheckedChange={(v) => setS({ ...s, autoPublish: v })} />
               </div>
+              <BlogDriveSwitch
+                checked={driveToStore(wpNow, s.deliverToDrive)}
+                hasWordPress={wpNow}
+                onChange={(v) => setS({ ...s, deliverToDrive: v })}
+              />
             </section>
 
             {SOCIAL_ENABLED && (

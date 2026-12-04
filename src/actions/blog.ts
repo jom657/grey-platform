@@ -14,7 +14,9 @@ import {
   BlogConfigError,
   type BlogConfigInput,
 } from "@/lib/blog/config";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
+import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { notifyClientOfShare } from "@/lib/blog/notify";
 import { defaultLocalAreas } from "@/lib/blog/local";
@@ -54,6 +56,9 @@ export async function getBlogSettings(clientAccountId: string) {
     cadence: c.cadence,
     autoPublish: c.autoPublish,
     approveTopicsFirst: c.approveTopicsFirst,
+    deliverToDrive: c.deliverToDrive,
+    // A boolean only: the login itself never leaves the server.
+    hasWordPress: !!(c.wpSiteUrl && c.wpUsername && c.wpAppPasswordEnc),
     channels: c.channels,
     wpSiteUrl: c.wpSiteUrl,
     wpUsername: c.wpUsername,
@@ -139,6 +144,7 @@ export async function updateBlogSettings(clientAccountId: string, input: BlogCon
   try {
     await getOrCreateBlogConfig(clientAccountId);
     await prisma.blogAutomationConfig.update({ where: { clientAccountId }, data: buildBlogConfigPatch(input) });
+    revalidatePath(CONTENT_PATH);
     return { ok: true };
   } catch (e) {
     if (e instanceof BlogConfigError) return { ok: false, error: e.message };
@@ -226,7 +232,7 @@ export async function getBlogPost(id: string) {
   if (!post) return null;
   const config = await prisma.blogAutomationConfig.findUnique({
     where: { clientAccountId: post.clientAccountId },
-    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
   });
   const designed = await renderDesignedPost(post, "preview").catch(() => null);
   return {
@@ -236,6 +242,7 @@ export async function getBlogPost(id: string) {
     designWarning: designed?.warning ?? null,
     mediaCount: parseMedia(post.media).length,
     wordpressConfigured: !!config && !!getBlogWpCreds(config),
+    driveDelivery: driveDeliveryOn({ deliverToDrive: config?.deliverToDrive ?? false }, !!config && !!getBlogWpCreds(config)),
   };
 }
 
@@ -285,21 +292,41 @@ export async function updateBlogDraft(
 /** "Publish now" / per-item "Post now": publish to exactly the chosen targets. */
 export async function publishBlogPostTo(id: string, targets: PublishTargets) {
   const { userId } = await requireAdminOrManager();
-  if (!targets.wordpress && targets.channels.length === 0)
+  if (!targets.wordpress && !targets.drive && targets.channels.length === 0)
     return { ok: false as const, error: "Choose at least one place to publish" };
+  const post = await prisma.blogPost.findUnique({ where: { id }, select: { clientAccountId: true } });
+  if (!post) return { ok: false as const, error: "Post not found" };
+  const block = await contentFeatureBlock(post.clientAccountId);
+  if (block) return { ok: false as const, error: block };
   const r = await publishBlogTargets(id, targets, { userId });
   revalidatePath(CONTENT_PATH);
   return r;
+}
+
+/** Try the Drive delivery again (same access as publishing; the post is found by id, then its client is checked). */
+export async function retryBlogDrive(id: string): Promise<ActionResult> {
+  const { userId } = await requireAdminOrManager();
+  const post = await prisma.blogPost.findUnique({ where: { id }, select: { id: true, clientAccountId: true } });
+  if (!post) return { ok: false, error: "Post not found" };
+  const block = await contentFeatureBlock(post.clientAccountId);
+  if (block) return { ok: false, error: block };
+  // "force": a retry re-delivers even when it was delivered before (files are replaced in place).
+  const r = await publishBlogTargets(id, { wordpress: false, channels: [], drive: "force" }, { userId });
+  revalidatePath(CONTENT_PATH);
+  if (!r.ok) return { ok: false, error: r.error };
+  const after = await prisma.blogPost.findUnique({ where: { id }, select: { driveError: true, driveDeliveredAt: true } });
+  if (after?.driveError && !after.driveDeliveredAt) return { ok: false, error: after.driveError };
+  return { ok: true };
 }
 
 export async function rejectBlogPost(id: string, note: string): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
   const post = await prisma.blogPost.findUnique({
     where: { id },
-    select: { id: true, status: true, topicId: true, wpPostId: true, socialPosts: { select: { status: true } } },
+    select: { id: true, status: true, topicId: true, wpPostId: true, driveDeliveredAt: true, socialPosts: { select: { status: true } } },
   });
   if (!post) return { ok: false, error: "Post not found" };
-  const live = !!post.wpPostId || post.socialPosts.some((s) => s.status === "PUBLISHED");
+  const live = !!post.wpPostId || !!post.driveDeliveredAt || post.socialPosts.some((s) => s.status === "PUBLISHED");
   if (live || post.status === "PUBLISHING" || post.status === "REJECTED")
     return { ok: false, error: "Only posts that haven't been published anywhere can be rejected" };
   await prisma.blogPost.update({ where: { id }, data: { status: "REJECTED", note: note.trim() || null, approvedById: userId } });

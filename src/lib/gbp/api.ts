@@ -95,14 +95,21 @@ async function listLocationsAs(who: Who, cacheKey: string, force: boolean): Prom
   if (!force && cached && Date.now() - cached.at < LOCATIONS_TTL_MS) {
     return cached.data;
   }
-  const acc = (await (await authed(`${ACCT}/accounts`, {}, who)).json()) as { accounts?: { name: string }[] };
+  const out = await collectLocations(async (url) => (await authed(url, {}, who)).json());
+  locationsCache.set(cacheKey, { at: Date.now(), data: out });
+  return out;
+}
+
+/** Walks the accounts and their locations with any GET-json function (the one listing loop). */
+async function collectLocations(getJson: (url: string) => Promise<unknown>): Promise<GbpLocation[]> {
+  const acc = (await getJson(`${ACCT}/accounts`)) as { accounts?: { name: string }[] };
   const out: GbpLocation[] = [];
   for (const a of acc.accounts ?? []) {
-    const mask = "readMask=name,title,storefrontAddress,metadata";
+    const mask = "readMask=name,title,storefrontAddress,metadata,websiteUri";
     let pageToken: string | undefined;
     do {
       const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-      const loc = (await (await authed(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`, {}, who)).json()) as {
+      const loc = (await getJson(`${INFO}/${a.name}/locations?${mask}&pageSize=100${pt}`)) as {
         locations?: { name?: string }[];
         nextPageToken?: string;
       };
@@ -116,8 +123,16 @@ async function listLocationsAs(who: Who, cacheKey: string, force: boolean): Prom
       pageToken = loc.nextPageToken;
     } while (pageToken);
   }
-  locationsCache.set(cacheKey, { at: Date.now(), data: out });
   return out;
+}
+
+/** Every location one Google access token can see (an agency reporting login: no client or agency row to resolve). Uncached. */
+export async function listLocationsForToken(accessToken: string): Promise<GbpLocation[]> {
+  return collectLocations(async (url) => {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`Business Profile locations ${res.status}`);
+    return res.json();
+  });
 }
 
 /** Reviews for one location (paginated, capped). */

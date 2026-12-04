@@ -55,3 +55,38 @@ it("builds a .docx (a zip archive)", async () => {
   expect(buf.length).toBeGreaterThan(1000);
   expect(buf.subarray(0, 2).toString()).toBe("PK");
 });
+
+describe("docx author and images", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const JSZip = require("jszip");
+  const unzip = async (buf: Buffer) => JSZip.loadAsync(buf);
+  // A 1x1 JPEG.
+  const JPEG_1X1 =
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+  const jpeg = async () => Buffer.from(JPEG_1X1, "base64");
+
+  it("has no brand and no creator without authorName", async () => {
+    const zip = await unzip(await postToDocx(post));
+    const core: string = await zip.file("docProps/core.xml").async("string");
+    expect(core).not.toContain("Magnet");
+    expect(core).not.toMatch(/<dc:creator>[^<]+<\/dc:creator>/); // empty: element omitted or blank
+  });
+
+  it("uses the agency brand as creator", async () => {
+    const zip = await unzip(await postToDocx({ ...post, authorName: "Canary A Marketing" }));
+    const core: string = await zip.file("docProps/core.xml").async("string");
+    expect(core).toContain("<dc:creator>Canary A Marketing</dc:creator>");
+  });
+
+  it("embeds supplied images for [media:N] markers", async () => {
+    const buf = await postToDocx({ ...post, html: "<p>[media:1]</p>" }, { images: new Map([[1, await jpeg()]]) });
+    const zip = await unzip(buf);
+    const media = Object.keys(zip.files).filter((f) => f.startsWith("word/media/") && !zip.files[f].dir);
+    expect(media).toHaveLength(1);
+  });
+
+  it("puts the featured image in too", async () => {
+    const zip = await unzip(await postToDocx(post, { featured: await jpeg() }));
+    expect(Object.keys(zip.files).filter((f) => f.startsWith("word/media/") && !zip.files[f].dir)).toHaveLength(1);
+  });
+});

@@ -1,5 +1,6 @@
 // The one login resolver for Google work (parity spec §6.1). For a client and
 // service it walks:
+//   an agency reporting login (ClientDataSource.agencyLoginId) alone if set, else
 //   pinned choice (ClientDataSource.pinned) if set, else
 //   the client's own login (ClientConnection) → its agency's own login
 //   (AgencyConnection) → the platform grey account (PlatformConnection) →
@@ -115,6 +116,11 @@ export type LoginTarget = {
   /** Absent for agency-level work: the walk starts at the agency's own login. */
   clientAccountId?: string;
   pinned?: LoginKind | null;
+  /**
+   * The data source is tied to one agency reporting login (AgencyGoogleLogin):
+   * the walk is that login alone, so nothing falls back to another one.
+   */
+  agencyLoginId?: string | null;
 };
 
 type Picked = {
@@ -124,6 +130,9 @@ type Picked = {
   managerCustomerId?: string;
   /** CLIENT and AGENCY: the grant to refresh. GREY refreshes through getPlatformGoogleToken. */
   refreshToken?: string;
+  /** Set for an agency reporting login: the id its token is fetched by. */
+  agencyLoginId?: string;
+  credentialKey?: string;
 };
 
 const stop = (code: ClientLoginErrorCode, t: LoginTarget, step: LoginKind) => new ClientLoginError(code, t.service, step);
@@ -173,6 +182,20 @@ async function agencyStep(t: LoginTarget): Promise<Picked | null> {
   };
 }
 
+/** The agency reporting login a data source is tied to. Missing, another agency's or not working: stops the walk. */
+async function agencyLoginStep(t: LoginTarget): Promise<Picked | null> {
+  const id = t.agencyLoginId as string;
+  const row = await prisma.agencyGoogleLogin.findUnique({
+    where: { id },
+    select: { id: true, agencyId: true, status: true, accountEmail: true, oauthClientId: true },
+  });
+  if (!row || row.agencyId !== t.agencyId) throw stop("not_connected", t, "AGENCY");
+  if (row.status !== "CONNECTED") throw stop("broken", t, "AGENCY");
+  if (googleReconnectNeeded(t.service, row.oauthClientId)) throw stop("broken", t, "AGENCY");
+  // The token (and its secrets) are read only when fetched: reportingLoginToken.
+  return { kind: "AGENCY", rowId: row.id, accountEmail: row.accountEmail, agencyLoginId: row.id, credentialKey: `AGENCY_LOGIN:${row.id}` };
+}
+
 async function greyStep(t: LoginTarget): Promise<Picked | null> {
   if (!GREY_SERVICES.includes(t.service)) return null;
   const grant = await platformConnectionState("GOOGLE");
@@ -202,6 +225,7 @@ const STEPS: Record<LoginKind, (t: LoginTarget) => Promise<Picked | null>> = {
  * Feature gates are the callers' (they already hold the agency).
  */
 export async function pickLogin(t: LoginTarget): Promise<Picked> {
+  if (t.agencyLoginId) return (await agencyLoginStep(t)) as Picked;
   const order: LoginKind[] = t.pinned ? [t.pinned] : t.clientAccountId ? ["CLIENT", "AGENCY", "GREY"] : ["AGENCY", "GREY"];
   for (const step of order) {
     const picked = await STEPS[step](t);
@@ -211,7 +235,7 @@ export async function pickLogin(t: LoginTarget): Promise<Picked> {
 }
 
 /** A fresh access token, or "revoked" on invalid_grant. Other failures throw without the grant in the message. */
-async function refreshAccessToken(
+export async function refreshAccessToken(
   client: { id: string; secret: string },
   refreshToken: string,
 ): Promise<{ accessToken: string; expiresIn: number } | "revoked"> {
@@ -238,6 +262,12 @@ async function refreshAccessToken(
 function cached(key: string): string | null {
   const hit = tokens.get(key);
   return hit && hit.expiresAt - REFRESH_BUFFER_MS > Date.now() ? hit.accessToken : null;
+}
+
+/** The shared access-token cache, for tokens fetched outside this file (reporting logins). */
+export const cachedAccessToken = cached;
+export function cacheAccessToken(key: string, accessToken: string, expiresInSeconds: number): void {
+  tokens.set(key, { accessToken, expiresAt: Date.now() + expiresInSeconds * 1000 });
 }
 
 async function agencyToken(t: LoginTarget, p: Picked): Promise<string> {
@@ -305,14 +335,21 @@ export type WalkedLogin = {
  */
 export async function resolveLogin(t: LoginTarget): Promise<WalkedLogin> {
   const p = await pickLogin(t);
-  const accessToken =
-    p.kind === "CLIENT" ? await clientToken(t, p) : p.kind === "AGENCY" ? await agencyToken(t, p) : await getPlatformGoogleToken();
+  let accessToken: string;
+  if (p.agencyLoginId) {
+    // Lazy: reporting-logins imports this file for the refresh and error types.
+    const { reportingLoginToken } = await import("@/lib/agency-workspace/reporting-logins");
+    accessToken = await reportingLoginToken(p.agencyLoginId, t.service);
+  } else {
+    accessToken =
+      p.kind === "CLIENT" ? await clientToken(t, p) : p.kind === "AGENCY" ? await agencyToken(t, p) : await getPlatformGoogleToken();
+  }
   return {
     kind: p.kind,
     accessToken,
     accountEmail: p.accountEmail,
     managerCustomerId: p.managerCustomerId,
-    credentialKey: `${p.kind}:${p.rowId}`,
+    credentialKey: p.credentialKey ?? `${p.kind}:${p.rowId}`,
   };
 }
 
@@ -325,7 +362,7 @@ async function clientTarget(clientAccountId: string, service: GoogleService): Pr
     select: {
       agencyId: true,
       agency: { select: { kind: true, features: true } },
-      dataSources: { where: { service }, select: { pinned: true } },
+      dataSources: { where: { service }, select: { pinned: true, agencyLoginId: true } },
     },
   });
   if (!client) throw new ClientLoginError("not_connected", service);
@@ -337,7 +374,8 @@ async function clientTarget(clientAccountId: string, service: GoogleService): Pr
   const rawPin = client.dataSources[0]?.pinned ?? null;
   if (rawPin !== null && !KINDS.includes(rawPin as LoginKind)) throw new ClientLoginError("not_connected", service);
   const pinned = rawPin as LoginKind | null;
-  return { target: { service, agencyId: client.agencyId, clientAccountId, pinned }, developerToken };
+  const agencyLoginId = client.dataSources[0]?.agencyLoginId ?? null;
+  return { target: { service, agencyId: client.agencyId, clientAccountId, pinned, agencyLoginId }, developerToken };
 }
 
 /**
@@ -363,7 +401,7 @@ function accessTokenAuth(accessToken: string): OAuth2Client {
  * there is none.
  */
 export async function resolveClientLogin(clientAccountId: string, service: GoogleService): Promise<ResolvedLogin> {
-  const { target, developerToken } = await clientTarget(clientAccountId, service);
+  const { target } = await clientTarget(clientAccountId, service);
 
   let login: WalkedLogin;
   try {
@@ -376,6 +414,12 @@ export async function resolveClientLogin(clientAccountId: string, service: Googl
     throw err;
   }
 
+  return resolvedLoginFrom(login, service);
+}
+
+/** A walked login as the ResolvedLogin the Google fetchers take (Ads adds the platform developer token when set). */
+export function resolvedLoginFrom(login: WalkedLogin, service: LoginService): ResolvedLogin {
+  const developerToken = service === "GOOGLE_ADS" ? adsDeveloperToken() : undefined;
   return {
     kind: login.kind,
     auth: accessTokenAuth(login.accessToken),
@@ -431,7 +475,7 @@ export async function checkClientLogins(clientAccountIds: string[], service: Goo
         id: true,
         agencyId: true,
         agency: { select: { kind: true, features: true } },
-        dataSources: { where: { service }, select: { pinned: true } },
+        dataSources: { where: { service }, select: { pinned: true, agencyLoginId: true } },
       },
     }),
     prisma.clientConnection.findMany({
@@ -458,7 +502,7 @@ export async function checkClientLogins(clientAccountIds: string[], service: Goo
       out.set(id, { ok: false, code: "not_connected" });
       continue;
     }
-    if (ownLogin.has(id) || (c.dataSources[0]?.pinned ?? null) !== null) {
+    if (ownLogin.has(id) || (c.dataSources[0]?.pinned ?? null) !== null || c.dataSources[0]?.agencyLoginId) {
       out.set(id, await checkClientLogin(id, service));
       continue;
     }
@@ -479,8 +523,13 @@ export async function checkClientLogins(clientAccountIds: string[], service: Goo
  */
 export async function forgetClientLogin(clientAccountId: string, service: GoogleService): Promise<void> {
   dropClientLoginToken(clientAccountId, service);
-  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { agencyId: true } });
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { agencyId: true, dataSources: { where: { service }, select: { agencyLoginId: true } } },
+  });
   if (client) dropAgencyLoginToken(client.agencyId, service);
+  const loginId = client?.dataSources?.[0]?.agencyLoginId;
+  if (loginId) tokens.delete(`agencylogin:${loginId}`);
   if (GREY_SERVICES.includes(service)) dropPlatformGoogleToken();
 }
 

@@ -63,6 +63,8 @@ export type TrackerPost = {
   /** Where the post goes and how far it got (src/lib/blog/placements.ts). */
   placementInput?: PlacementInput;
   wpEditUrl?: string | null;
+  /** driveDeliveryOn for this post's client: a manual publish includes Drive. */
+  driveDelivery?: boolean;
   videoProjectId?: string | null;
   videoSummary?: VideoSummary | null;
   /** Text of MANUAL channels, for Copy text. */
@@ -94,6 +96,7 @@ export type TrackerRow = {
   placements: Placement[];
   postStatus: BlogPostStatus | null;
   wpEditUrl: string | null;
+  driveDelivery: boolean;
   videoProjectId: string | null;
   video: VideoSummary | null;
   manualTexts: Partial<Record<SocialChannel, string>>;
@@ -170,6 +173,7 @@ function postFields(p: TrackerPost | null) {
     placements: p?.placementInput ? buildPlacements(p.placementInput) : [],
     postStatus: p?.status ?? null,
     wpEditUrl: p?.wpEditUrl ?? null,
+    driveDelivery: p?.driveDelivery ?? false,
     videoProjectId: p?.videoProjectId ?? null,
     video: p?.videoSummary ?? null,
     manualTexts: p?.manualTexts ?? {},

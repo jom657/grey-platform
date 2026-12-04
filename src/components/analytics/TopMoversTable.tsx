@@ -184,9 +184,9 @@ export function TopMoversTable({
                       className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-[7px] text-[11px] font-bold shrink-0"
                       style={{
                         background:
-                          "color-mix(in oklab, var(--accent, #18cfe3) 12%, rgba(255,255,255,0.04))",
+                          "color-mix(in oklab, var(--accent, #64748B) 12%, rgba(255,255,255,0.04))",
                         border: "1px solid var(--line, rgba(220,226,222,0.12))",
-                        color: "var(--accent, #18cfe3)",
+                        color: "var(--accent, #64748B)",
                       }}
                     >
                       {initials(row.businessName)}

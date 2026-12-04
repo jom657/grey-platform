@@ -3,13 +3,14 @@
 import prisma from "@/lib/prisma";
 import { countWords } from "@/lib/blog/validate";
 import { getBlogWpCreds } from "@/lib/blog/config";
+import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { buildTrackerRows, type TrackerRow } from "@/lib/blog/tracker";
 import { isStale } from "@/lib/blog/video/job";
 import { isMetaConfigured } from "@/lib/meta/graph";
 import { isYoutubeUploadConfigured } from "@/lib/youtube/oauth";
 import type { SocialChannel } from "@prisma/client";
 
-type Connections = { wordpressConfigured: boolean; wpSiteUrl: string | null; youtube: boolean; facebook: boolean; instagram: boolean };
+type Connections = { driveDelivery: boolean; wordpressConfigured: boolean; wpSiteUrl: string | null; youtube: boolean; facebook: boolean; instagram: boolean };
 
 /** Per client: WordPress set up, YouTube / Facebook / Instagram usable (same tests the publish paths use). */
 async function loadConnections(clientAccountIds: string[]): Promise<Map<string, Connections>> {
@@ -19,7 +20,7 @@ async function loadConnections(clientAccountIds: string[]): Promise<Map<string, 
   const [configs, yts, metas] = await Promise.all([
     prisma.blogAutomationConfig.findMany({
       where: { clientAccountId: { in: ids } },
-      select: { clientAccountId: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+      select: { clientAccountId: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
     }),
     prisma.youtubeConnection.findMany({ where: { clientAccountId: { in: ids } }, select: { clientAccountId: true, lastError: true } }),
     prisma.metaConnection.findMany({
@@ -34,8 +35,10 @@ async function loadConnections(clientAccountIds: string[]): Promise<Map<string, 
     const y = yts.find((x) => x.clientAccountId === id);
     const m = metas.find((x) => x.clientAccountId === id);
     const fb = metaOn && !!m?.pageId && !!m.pageTokenEnc && !m.lastError;
+    const hasWp = !!c && !!getBlogWpCreds(c);
     out.set(id, {
-      wordpressConfigured: !!c && !!getBlogWpCreds(c),
+      driveDelivery: driveDeliveryOn({ deliverToDrive: c?.deliverToDrive ?? false }, hasWp),
+      wordpressConfigured: hasWp,
       wpSiteUrl: c?.wpSiteUrl ?? null,
       youtube: ytOn && !!y && !y.lastError,
       facebook: fb,
@@ -152,6 +155,7 @@ export async function loadTrackerRows(clientAccountId?: string): Promise<Tracker
           connections: { youtube: c.youtube, facebook: c.facebook, instagram: c.instagram },
         },
         wpEditUrl: wpEditUrl(c.wpSiteUrl, wpPostId),
+        driveDelivery: c.driveDelivery,
         videoProjectId: videoProject?.id ?? null,
         videoSummary: {
           status: stale ? "FAILED" : (video?.status ?? null),

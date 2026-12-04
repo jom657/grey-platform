@@ -1,0 +1,99 @@
+const checkClientLogins = jest.fn();
+const findMany = jest.fn();
+const tenantDb = jest.fn(() => ({ clientAccount: { findMany } }));
+const home = jest.fn();
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: (...a: unknown[]) => (tenantDb as jest.Mock)(...a) }));
+jest.mock("@/lib/platform/client-login", () => ({ checkClientLogins: (...a: unknown[]) => checkClientLogins(...a) }));
+jest.mock("@/lib/portal/analytics", () => ({ getPortalAnalyticsHome: (...a: unknown[]) => home(...a) }));
+
+import { cellState, getAgencyBoard, nextReportDate } from "../board";
+
+describe("nextReportDate", () => {
+  it("picks the next occurrence, clamped to month end", () => {
+    expect(nextReportDate(18, new Date("2026-12-04"))).toBe("2026-12-18");
+    expect(nextReportDate(2, new Date("2026-12-04"))).toBe("2027-01-02");
+    expect(nextReportDate(31, new Date("2027-02-10"))).toBe("2027-02-28");
+    expect(nextReportDate(4, new Date("2026-12-04"))).toBe("2026-12-04");
+    expect(nextReportDate(null, new Date())).toBeNull();
+  });
+});
+
+describe("cellState", () => {
+  it("maps inputs to states", () => {
+    expect(cellState({ unused: true, hasActiveId: false, released: false, loginOk: null, service: "GOOGLE_GBP" })).toBe("not_used");
+    expect(cellState({ unused: false, hasActiveId: false, released: false, loginOk: null, service: "GOOGLE_ADS" })).toBe("not_used");
+    expect(cellState({ unused: false, hasActiveId: true, released: false, loginOk: false, service: "GOOGLE_GSC" })).toBe("connect_login");
+    expect(cellState({ unused: false, hasActiveId: false, released: true, loginOk: null, service: "GOOGLE_GSC" })).toBe("pick_site");
+    expect(cellState({ unused: false, hasActiveId: true, released: false, loginOk: true, service: "GOOGLE_GA" })).toBe("linked");
+    expect(cellState({ unused: false, hasActiveId: false, released: false, loginOk: null, service: "GOOGLE_GA" })).toBe("not_linked");
+  });
+});
+
+const src = (service: string, ids: { active: boolean; releasedAt: Date | null }[]) => ({ service, ids });
+const live = [{ active: true, releasedAt: null }];
+const client = (id: string, over: Record<string, unknown> = {}) => ({
+  id, businessName: `Biz ${id}`, website: null, unusedServices: [], reportDay: null, dataSources: [], ...over,
+});
+
+describe("getAgencyBoard", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    checkClientLogins.mockImplementation(async (ids: string[]) => new Map(ids.map((i) => [i, { ok: true, kind: "AGENCY" }])));
+    home.mockResolvedValue({ state: "ready", headlines: {} });
+  });
+
+  it("reads only the given agency, with one query and exactly 4 login checks for 20 clients", async () => {
+    findMany.mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) =>
+        client(`c${i}`, { dataSources: ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "GOOGLE_ADS"].map((s) => src(s, live)) }),
+      ),
+    );
+    const board = await getAgencyBoard("agencyA");
+    expect(tenantDb).toHaveBeenCalledTimes(1);
+    expect(tenantDb).toHaveBeenCalledWith("agencyA");
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(checkClientLogins).toHaveBeenCalledTimes(4);
+    expect(checkClientLogins.mock.calls.map((c) => c[1]).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GBP", "GOOGLE_GSC"]);
+    expect(home).toHaveBeenCalledWith("agencyA", "30d");
+    expect(board.rows).toHaveLength(20);
+    expect(board.counts).toEqual({ full: 20, partial: 0, none: 0 });
+  });
+
+  it("computes setup, needsYou order and the 5 item cap", async () => {
+    const rows = [
+      client("none1"),
+      client("none2"),
+      client("pick", { dataSources: [src("GOOGLE_GSC", [{ active: false, releasedAt: new Date() }])] }),
+      client("broken", { dataSources: [src("GOOGLE_GBP", live), src("GOOGLE_GSC", live), src("GOOGLE_GA", live)] }),
+      client("ok", { unusedServices: ["GOOGLE_GBP"], dataSources: [src("GOOGLE_GSC", live), src("GOOGLE_GA", live)], reportDay: 6 }),
+      client("x1"), client("x2"), client("x3"),
+    ];
+    findMany.mockResolvedValue(rows);
+    checkClientLogins.mockImplementation(async (ids: string[], service: string) =>
+      new Map(ids.map((i) => [i, i === "broken" && service === "GOOGLE_GBP" ? { ok: false, code: "broken" } : { ok: true, kind: "AGENCY" }])),
+    );
+    home.mockResolvedValue({ state: "ready", headlines: { ok: { gscClicks: 42 } } });
+    const b = await getAgencyBoard("agencyA", new Date("2026-12-04"));
+    const byId = Object.fromEntries(b.rows.map((r) => [r.clientAccountId, r]));
+    expect(byId.ok.setup).toBe("full");
+    expect(byId.ok.searchClicks30d).toBe(42);
+    expect(byId.ok.nextReport).toBe("2026-12-06");
+    expect(byId.broken.setup).toBe("partial");
+    expect(byId.broken.cells.GOOGLE_GBP).toBe("connect_login");
+    expect(byId.none1.setup).toBe("none");
+    expect(b.reportsDue7d).toBe(1);
+    const actions = b.needsYou.map((n) => n.action);
+    expect(actions).toEqual(["connect_login", "pick_site", "link", "link", "link", "review_reports"]);
+    expect(b.needsYou[0].text).toBe("Biz broken: its Business Profile login isn't working.");
+    expect(b.needsYou[1].text).toBe("Biz pick: pick the Search Console site.");
+    expect(b.needsYou[5].text).toBe("1 monthly report goes out this week.");
+  });
+
+  it("gives null clicks when analytics is unavailable or throws, and never breaks", async () => {
+    findMany.mockResolvedValue([client("a")]);
+    home.mockResolvedValue({ state: "unavailable" });
+    expect((await getAgencyBoard("agencyA")).rows[0].searchClicks30d).toBeNull();
+    home.mockRejectedValue(new Error("boom"));
+    expect((await getAgencyBoard("agencyA")).rows[0].searchClicks30d).toBeNull();
+  });
+});

@@ -10,7 +10,7 @@
 //   ANALYTICS_FAILING   analytics:<sourceKey>   latest fetch failed (not a login skip)
 //   ANALYTICS_STALE     stale:<sourceKey>       loaded > 2 days behind its window
 //   AUTOMATION_FAILED   run:<client|none>:<automationId>  latest finished run failed
-//                       publish:blog:<id>       WordPress publish failed (no live post)
+//                       publish:blog:<id>       WordPress or Drive publish failed
 //                       publish:social:<id>     social post failed
 //                       seofix:<id>             a done SEO fix never went live
 //   CLIENT_EMAIL_OFF    sender:<agencyId>       the client email gate would refuse
@@ -437,10 +437,11 @@ export async function collectAutomations(now: Date): Promise<IssueDraft[]> {
       ) latest
       WHERE latest.status IN ('FAILED', 'TIMEOUT')`,
     prisma.$queryRaw<(FailedRow & { title: string })[]>`
-      SELECT p.id, p."clientAccountId", c."agencyId", c."businessName", p.error, p.title
+      SELECT p.id, p."clientAccountId", c."agencyId", c."businessName", COALESCE(p.error, p."driveError") AS error, p.title
         FROM "BlogPost" p
         JOIN "ClientAccount" c ON c.id = p."clientAccountId"
-       WHERE p.status IN ('FAILED', 'PARTIAL') AND p.error IS NOT NULL AND p."wpUrl" IS NULL
+       WHERE p.status IN ('FAILED', 'PARTIAL')
+         AND ((p.error IS NOT NULL AND p."wpUrl" IS NULL) OR p."driveError" IS NOT NULL)
          AND c.status = 'ACTIVE'`,
     prisma.$queryRaw<(FailedRow & { channel: string; title: string })[]>`
       SELECT s.id, p."clientAccountId", c."agencyId", c."businessName", s.error, s.channel::text AS channel, p.title

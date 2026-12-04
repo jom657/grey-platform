@@ -55,8 +55,8 @@ export function ClientBillingDetailPanel({ view }: { view: ClientBillingView }) 
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[13px]"
             style={{
-              background: "color-mix(in oklab, var(--accent, #18cfe3) 14%, transparent)",
-              color: "var(--accent, #18cfe3)",
+              background: "color-mix(in oklab, var(--accent, #64748B) 14%, transparent)",
+              color: "var(--accent, #64748B)",
             }}
           >
             <Receipt className="h-5 w-5" />
@@ -95,7 +95,7 @@ export function ClientBillingDetailPanel({ view }: { view: ClientBillingView }) 
       {!account.stripeCustomerId ? (
         <EmptyStateCard
           icon={Receipt}
-          iconColor="var(--accent, #18cfe3)"
+          iconColor="var(--accent, #64748B)"
           title="Not on Stripe yet"
           description="This client is still billed the old way. Send their first invoice to create a Stripe customer and start tracking billing here automatically."
         />

@@ -12,11 +12,12 @@ import { fetchFullImage } from "@/lib/photos/drive";
 import { driveDirectUrl } from "@/lib/gbp/media";
 import { getConnector } from "@/lib/blog/channels";
 import { publicMediaUrl } from "@/lib/meta/public-media";
+import { deliverPostToDrive, driveDeliveryOn } from "@/lib/blog/drive-delivery";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Where to publish in one click. Channels without a connector are ignored (they are Copy-only). */
-export type PublishTargets = { wordpress: boolean; channels: SocialChannel[] };
+export type PublishTargets = { wordpress: boolean; channels: SocialChannel[]; drive?: boolean | "force" };
 export type PublishResult = { ok: true; status: BlogPostStatus } | { ok: false; error: string };
 
 /**
@@ -26,10 +27,11 @@ export type PublishResult = { ok: true; status: BlogPostStatus } | { ok: false; 
  */
 export function rollupStatus(
   wp: "published" | "failed" | "untried",
-  social: { status: SocialPostStatus }[]
+  social: { status: SocialPostStatus }[],
+  drive: "delivered" | "failed" | "untried" = "untried"
 ): BlogPostStatus {
-  const ok = (wp === "published" ? 1 : 0) + social.filter((s) => s.status === "PUBLISHED").length;
-  const bad = (wp === "failed" ? 1 : 0) + social.filter((s) => s.status === "FAILED").length;
+  const ok = (wp === "published" ? 1 : 0) + (drive === "delivered" ? 1 : 0) + social.filter((s) => s.status === "PUBLISHED").length;
+  const bad = (wp === "failed" ? 1 : 0) + (drive === "failed" ? 1 : 0) + social.filter((s) => s.status === "FAILED").length;
   if (ok === 0 && bad === 0) return "PENDING_APPROVAL";
   if (bad > 0) return ok > 0 ? "PARTIAL" : "FAILED";
   return "PUBLISHED";
@@ -223,6 +225,26 @@ export async function publishBlogTargets(
     }
   }
 
+  // Drive runs after WordPress (even when it failed) and before the socials. It never throws.
+  let driveState: "delivered" | "failed" | "untried" = post.driveDeliveredAt ? "delivered" : post.driveError ? "failed" : "untried";
+  if (targets.drive && (targets.drive === "force" || !post.driveDeliveredAt)) {
+    try {
+      const d = await deliverPostToDrive(id);
+      if (d.ok) {
+        driveState = "delivered";
+        warnings.push(...(d.warnings ?? []));
+      } else {
+        driveState = "failed";
+      }
+    } catch (e) {
+      driveState = "failed";
+      console.error("[blog-publish] drive delivery threw:", msg(e));
+      await prisma.blogPost
+        .update({ where: { id }, data: { driveError: "Drive delivery failed. Try again.", driveDeliveredAt: null } })
+        .catch(() => {});
+    }
+  }
+
   const wpBlocked = targets.wordpress && wpState === "failed";
   const imageUrl = featuredImageUrl(post);
   const finals: { status: SocialPostStatus }[] = [];
@@ -236,9 +258,9 @@ export async function publishBlogTargets(
   }
 
   // Nothing went out (e.g. no target chosen): keep the post where it was in review.
-  const rolled = rollupStatus(wpState, finals);
+  const rolled = rollupStatus(wpState, finals, driveState);
   const status = rolled === "PENDING_APPROVAL" ? post.status : rolled;
-  const anyLive = wpState === "published" || finals.some((f) => f.status === "PUBLISHED");
+  const anyLive = wpState === "published" || driveState === "delivered" || finals.some((f) => f.status === "PUBLISHED");
   await prisma.blogPost.update({
     where: { id },
     data: {
@@ -267,7 +289,8 @@ export async function publishBlogTargets(
 export async function publishBlogPostEverywhere(id: string, opts: { userId?: string; auto?: boolean } = {}): Promise<PublishResult> {
   const post = await prisma.blogPost.findUnique({ where: { id }, include: { socialPosts: { select: { channel: true } } } });
   if (!post) return { ok: false, error: "Post not found" };
-  const creds = getBlogWpCreds(await getOrCreateBlogConfig(post.clientAccountId));
+  const config = await getOrCreateBlogConfig(post.clientAccountId);
+  const creds = getBlogWpCreds(config);
   // Only channels actually connected for this client: an unconnected Facebook /
   // Instagram must not turn every auto-published post into PARTIAL.
   const channels: SocialChannel[] = [];
@@ -275,5 +298,5 @@ export async function publishBlogPostEverywhere(id: string, opts: { userId?: str
     const connector = getConnector(s.channel);
     if (connector && (await connector.isConnected(post.clientAccountId).catch(() => false))) channels.push(s.channel);
   }
-  return publishBlogTargets(id, { wordpress: !!creds, channels }, opts);
+  return publishBlogTargets(id, { wordpress: !!creds, channels, drive: driveDeliveryOn(config, !!creds) }, opts);
 }

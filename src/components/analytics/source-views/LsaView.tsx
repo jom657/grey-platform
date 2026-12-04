@@ -143,7 +143,7 @@ export function LsaView({
         <BreakdownCard
           title="By status"
           data={data.byStatus.map((r) => ({ label: r.lead_status, value: r.count }))}
-          color="var(--accent, #18cfe3)"
+          color="var(--accent, #64748B)"
         />
         {data.byCreditState && (
           <BreakdownCard

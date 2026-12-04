@@ -583,6 +583,7 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
   const [brandName, setBrandName] = useState(agency.brandName);
   const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
   const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
+  const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
   const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
@@ -592,12 +593,13 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
     name !== agency.name ||
     brandName !== agency.brandName ||
     reportEmail !== (agency.reportEmail ?? "") ||
-    replyToEmail !== (agency.replyToEmail ?? "");
+    replyToEmail !== (agency.replyToEmail ?? "") ||
+    accentColor !== (agency.accentColor ?? "");
 
   function save(e: React.FormEvent) {
     e.preventDefault();
     start(async () => {
-      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail });
+      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
       if (r.ok) {
         toast.success("Details saved");
         router.refresh();
@@ -773,6 +775,25 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
                   Where client replies go when email is sent in this agency&apos;s name from the platform account.
                   Without it, that email isn&apos;t sent.
                 </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-accent">Accent colour</Label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Pick accent colour"
+                    value={/^#[0-9a-f]{6}$/i.test(accentColor) ? accentColor : "#000000"}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="h-9 w-10 shrink-0 cursor-pointer rounded-md border border-border bg-card p-1"
+                  />
+                  <Input
+                    id="agency-accent"
+                    value={accentColor}
+                    placeholder="#0f6e6a"
+                    onChange={(e) => setAccentColor(e.target.value)}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">Used for this agency&apos;s reports. Leave empty for the default.</p>
               </div>
               <div className="flex justify-end pt-1">
                 <Button type="submit" size="sm" disabled={pending || !dirty}>

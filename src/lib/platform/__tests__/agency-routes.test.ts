@@ -5,6 +5,7 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     "/portal",
     "/portal/clients/1",
     "/start/abc",
+    "/r/sometoken",
     "/api/auth/session",
     "/api/auth/callback/client-code",
     "/login",
@@ -17,7 +18,7 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     expect(agencyRouteDecision(p)).toBe("allow");
   });
 
-  it.each(["/dashboard", "/projects/x", "/admin/agencies", "/", "/portalx", "/my-tasks"])("redirects page %s to the portal", (p) => {
+  it.each(["/r", "/rx/abc", "/dashboard", "/projects/x", "/admin/agencies", "/", "/portalx", "/my-tasks"])("redirects page %s to the portal", (p) => {
     expect(agencyRouteDecision(p)).toBe("redirect");
   });
 

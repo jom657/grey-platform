@@ -42,3 +42,26 @@ describe("proxy hides modules", () => {
     expect(run("/agents")?.status).toBe(404);
   });
 });
+
+describe("proxy on client report links", () => {
+  it.each(["ADMIN", "AGENCY", "MEMBER"])("sets no-store and noindex for %s and keeps the page reachable", (role) => {
+    const res = run("/r/sometoken", role) as Response;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(res.headers.get("location")).toBeNull();
+  });
+  it("marks the request as a client surface so the layout can go neutral", () => {
+    const res = run("/r/sometoken") as Response;
+    expect(res.headers.get("x-middleware-request-x-client-surface")).toBe("1");
+    expect(res.headers.get("x-middleware-override-headers")).toContain("x-client-surface");
+  });
+  it("does not mark other paths", () => {
+    const res = run("/admin/users") as Response | undefined;
+    expect(res?.headers?.get("x-middleware-request-x-client-surface") ?? null).toBeNull();
+  });
+  it("leaves other paths without those headers", () => {
+    const res = run("/admin/users") as Response | undefined;
+    expect(res?.headers?.get("Cache-Control") ?? null).toBeNull();
+  });
+});

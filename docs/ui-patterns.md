@@ -2,170 +2,38 @@
 
 This document captures the visual language of MagnetOS. **Apply these patterns when building any new feature** so the app stays cohesive. Read it whole before adding new UI surfaces.
 
-> Foundation: Tailwind CSS v4 with `oklch` theme tokens (see `src/app/globals.css`), Plus Jakarta Sans, Lucide icons, shadcn/ui primitives. Always design and verify in **both** light and dark modes.
+> Foundation: Tailwind CSS v4 with `oklch` theme tokens (see `src/app/globals.css`), Outfit, Lucide icons, shadcn/ui primitives. Always design and verify in **both** light and dark modes.
 
 ---
 
-## 0. App canvas theme — the official dark-mode standard
+## 0. The Agency SEO look (the standard for both modes)
 
-**This is the theme of the app.** Every page rendered inside `(dashboard)/layout.tsx` automatically gets it — the layout wraps `<main>` with the `app-canvas` class. No per-page setup required.
+Brand is agencyseo.ai. The tokens live in `src/app/globals.css` (`:root` and `.dark`, plus the hex `.dark` block further down); use the semantic Tailwind utilities, never raw hex.
 
-> Source: ported pixel-for-pixel from the SEO Command Dashboard reference (`D:/IDMAcommerce/Codex/seo-dashboard.html`). All hex values, gradients, and chrome recipes match the source.
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--background` | `#F2F2F4` | `#0F0F11` | page canvas |
+| `--card` | `#FFFFFF` | `#1A1A1E` | cards, tables, popovers |
+| `--border` | `#E3E3E8` | `#2C2C33` | lines |
+| `--sidebar` | `#141416` | `#141416` | ink rail, near-black in both modes |
+| `--primary` | `#F40300` | `#F40300` | primary action, active-nav marker |
+| `--primary-gradient` | `linear-gradient(90deg,#F40300,#A80000)` | same | buttons (`background: var(--primary-gradient)`) |
+| `--good` / `--warn` / `--bad` | `#2F8A3E` / `#B86E00` / `#F40300` | lighter variants | status pills, trend arrows |
+| `--good-soft` / `--warn-soft` / `--bad-soft` | pale fills | dark fills | pill backgrounds |
+| `--chart-rank-1..4` | `#3E6E12` `#6FA22C` `#B6D36B` `#E3EDC4` | same | ranking bars |
 
-### Canvas atmosphere
-Painted on `.dark .app-canvas`:
-- Three corner radial accents: **teal** at top-left (`rgba(24,207,227,0.13)`), **deep navy** at top-right (`rgba(23,61,115,0.32)`), **soft amber** at center (`rgba(209,180,111,0.07)`).
-- Base diagonal gradient: `linear-gradient(135deg, #05070b 0%, #0a1118 48%, #060708 100%)` (lifted middle stop so cards in the mid-band gain backdrop contrast).
-- Grid texture overlay: `48 × 48 px` hairlines at `rgba(220,226,222,0.05)`, masked-fade toward the bottom.
-- **`background-attachment: fixed`** on both the gradient stack and the grid pseudo-element — they stay anchored to the viewport as the user scrolls inside the dashboard `<main>`.
+Use `bg-[var(--good-soft)]` where no utility exists (`text-good`, `text-warn`, `text-bad` do exist).
 
-### Token overrides (dark mode only)
-Inside `.dark .app-canvas`, the shadcn tokens are pinned to the reference's exact hex values:
+- **Type:** Outfit (`--font-outfit`, also `--font-brand`), loaded locally from `src/app/fonts/`. Tabular numerals are on by default. Headings are 600-700 with slight negative tracking. No all-caps label style. Geist Mono only for code.
+- **Shape:** cards 16px (`--radius`), inputs 10px (`--radius-input`), buttons and status pills fully rounded. No card shadow; the only glow is on the red primary button.
+- **Sidebar:** ink in both modes, light text, red marker on the active item.
+- **Client report exception:** the report page uses the agency's accent colour, never the Agency SEO red.
 
-| Token | Value | Maps to reference |
-| --- | --- | --- |
-| `--background` | `#05070b` | `--bg` |
-| `--card` / `--popover` | `#0b1118` | `--panel-solid` |
-| `--foreground` | `#ffffff` | `--text` |
-| `--muted-foreground` | `#c7d1d3` | `--muted` |
-| `--primary` / `--accent` / `--ring` | `#18cfe3` | `--teal` |
-| `--secondary` | `#173d73` | `--blue` |
-| `--border` | `rgba(220,226,222,0.12)` | `--line` |
-| `--destructive` | `#cf7d7d` | `--red` |
+Pages restyle through tokens; do not hand-roll colours. Always check both modes.
 
-Every Tailwind utility (`bg-card`, `border-border/60`, `text-foreground/[0.08]`, `text-muted-foreground`, `bg-primary/12`, etc.) cascades to these values automatically. **You do not need to write `dark:bg-[#0b1118]`-style overrides.**
+### Legacy dark "app canvas" recipe (being phased out)
+The older cyan/glass recipe (`.analytics-card-elevated`, `.analytics-subcard`, atmosphere on `body::before/::after`) still exists in `globals.css` under `.dark .app-canvas`. Its cyan tokens now resolve to the red palette; treat the glass chrome as legacy and don't extend it. The sections below describe it and may mention old colours.
 
-### Card chrome — reference's `.panel` / `.metric-card`
-
-Use `AnalyticsCard` (in `src/components/analytics/AnalyticsCard.tsx`) for any premium lifted panel. Two variants:
-- `elevated` (default) — for standalone cards (KPI tiles, hero panels).
-- `container` — same chrome, used when the card wraps inner sub-cards (so the dev signals intent).
-
-Both apply the `analytics-card-elevated` / `analytics-card-container` class hook. Painted recipe (in `globals.css` under `.dark .app-canvas`):
-
-```css
-border: 1px solid rgba(220, 226, 222, 0.14);
-border-radius: 8px;
-background:
-  linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
-  rgba(22, 28, 34, 0.82);
-box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42);
-backdrop-filter: blur(22px);
-```
-
-Every shadcn `<Card>` (`data-slot="card"`) inside `.app-canvas` picks up the same recipe automatically — no need to wrap them in `AnalyticsCard`.
-
-### Sub-card chrome — reference's `.data-card`
-
-For inner sub-cards (metric tiles, chart wraps, breakdown lists), apply the `analytics-subcard` class. Recipe:
-
-```css
-border: 1px solid rgba(220, 226, 222, 0.16);
-border-radius: 8px;
-background:
-  linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
-  rgba(255, 255, 255, 0.07);
-```
-
-The shared primitives in `src/components/analytics/primitives.tsx` (`MetricTile`, `Tile`, `Subsection wrap`, `AnalyticsDataTable`) already attach this class. For ad-hoc inner cards, drop `analytics-subcard` onto the wrapper div alongside its content classes.
-
-### Tables
-
-Inside `.dark .app-canvas`, every `<table>` automatically picks up:
-- Header row: `rgba(255,255,255,0.045)` tint, uppercase `#c0ccdf` labels, `0.08em` letter-spacing.
-- Row divider: `1px solid rgba(220,226,222,0.12)` hairline.
-- Hover: `rgba(255,255,255,0.04)` row background.
-
-For tables where each row should read as a separate card (e.g., Client Health Score), use `<table class="border-separate border-spacing-y-2">` and apply card chrome to the row's `<td>`s — first cell gets `rounded-l-xl border-l`, last cell gets `rounded-r-xl border-r`, all cells share `border-y` + the analytics-subcard gradient.
-
-### Form fields
-
-`input`, `select`, `textarea` inside `.dark .app-canvas` get:
-```css
-background-color: rgba(16, 20, 22, 0.74);
-border-color: rgba(220, 226, 222, 0.12);
-color: #ffffff;
-box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-```
-
-### Charts
-
-`AreaSparkline` and `DualLineChart` (`src/components/analytics/charts.tsx`):
-- **Smooth Catmull-Rom → cubic-bezier curves** instead of straight `M L L L` segments.
-- **SVG Gaussian-blur glow filter** (`feGaussianBlur stdDeviation="3"` merged with source) on the line for the reference's luminous look.
-- Default `height = 380` on `AreaSparkline` so the 3:1 reference aspect ratio holds on wide containers.
-
-### Sidebar / left rail — ported from reference
-
-The sidebar is a **full-viewport-height left rail** (sibling of `Navbar + main`, not below the navbar). Its own header sits at `h-14` flush with the top of the screen, matching the navbar height to its right.
-
-**Layout structure** (`src/app/(dashboard)/layout.tsx`):
-```tsx
-<div className="dashboard-shell flex h-screen overflow-hidden">
-  <Sidebar />                                {/* full height left rail */}
-  <div className="flex flex-1 flex-col overflow-hidden">
-    <Navbar />                               {/* h-14, right of sidebar */}
-    <main className="app-canvas flex-1 overflow-auto">{children}</main>
-  </div>
-</div>
-```
-
-**Brand placement**: the brand lives inside the sidebar header — **not** in the navbar.
-- Expanded (`md:w-[210px]`): glowing 44px logo plate + "MagnetOS" wordmark on the left, collapse button on the right.
-- Collapsed (`md:w-[52px]`): 34px logo plate centered in the h-14 header (clickable → `/dashboard`); expand button on a short row beneath it.
-- Mobile drawer: brand row at top mirrors the expanded layout.
-
-Use `BrandLogo`'s new `markPx` prop to size the logo plate independently of the wordmark (`size` still controls the text).
-
-**Panel chrome** — `.dark .sidebar-panel`:
-```css
-background:
-  linear-gradient(180deg, rgba(5, 9, 14, 0.95), rgba(8, 13, 17, 0.92)),
-  #05070b;
-backdrop-filter: blur(20px);
-box-shadow: inset -1px 0 0 rgba(24, 207, 227, 0.08);  /* teal inner edge */
-border-right-color: rgba(220, 226, 222, 0.12);
-```
-
-**Active nav highlight** — `.dark .sidebar-panel .sidebar-active-highlight`:
-```css
-background:
-  linear-gradient(90deg, rgba(24, 207, 227, 0.14), rgba(23, 61, 115, 0.22));
-border-color: rgba(24, 207, 227, 0.28);
-box-shadow: inset 0 0 16px rgba(24, 207, 227, 0.10);
-color: #ffffff;
-```
-
-Every nav row in `sidebar.tsx` carries `border border-transparent` as a base so the highlight border paints in place without nudging layout. Apply the highlight by adding the `sidebar-active-highlight` class alongside `bg-sidebar-accent` on active rows; hover on non-active rows is handled by a softer global rule.
-
-**Brand mark glow** — `.dark .sidebar-panel .brand-mark`:
-```css
-border-radius: 8px;
-background: radial-gradient(circle at 50% 50%,
-  rgba(24, 207, 227, 0.22), rgba(5, 7, 11, 0.94) 70%);
-box-shadow:
-  0 0 20px rgba(24, 207, 227, 0.22),         /* outer halo */
-  inset 0 0 14px rgba(220, 226, 222, 0.08);  /* inner highlight */
-overflow: hidden;
-```
-
-Scoped to dark sidebar only — login/landing surfaces stay clean. The `BrandLogo` component now stamps `.brand-mark` on the logo wrapper unconditionally; the CSS gates the glow by ancestor.
-
-### Light mode
-
-Light mode is **untouched** by the app-canvas theme — the overrides only fire inside `.dark .app-canvas` and `.dark .sidebar-panel`. The original `:root` light tokens (deep blue brand, soft white card) and component patterns (PulseCard, SectionHeader, etc.) documented in sections 1+ below continue to apply in light mode.
-
-### Recipe — adding a new dashboard page
-
-1. Drop a new page under `src/app/(dashboard)/<route>/page.tsx`.
-2. The layout already wraps `<main>` with `app-canvas` — your page automatically gets the canvas atmosphere, the full-height sidebar, and the navbar.
-3. Inside, use `AnalyticsCard` for hero panels and shadcn `<Card>` for everything else. Both inherit the panel chrome.
-4. For inner sub-cards (metric tiles, chart wraps, breakdown boxes), use the helpers in `primitives.tsx` (`MetricTile`, `Tile`, `Subsection wrap`, `AnalyticsDataTable`) — they all carry `analytics-subcard` already.
-5. For inline custom sub-cards, add `className="analytics-subcard rounded-xl border border-border/60 ..."` to your wrapper div. The CSS rule provides dark-mode chrome; the Tailwind classes provide light-mode chrome.
-6. For form inputs, render plain `<input>` / `<select>` / `<textarea>` (or shadcn variants) — the `.dark .app-canvas input/select/textarea` rule paints the reference's translucent panel finish automatically.
-7. For tables, render a plain `<table>` (or `AnalyticsDataTable`) — the global rule applies the reference's uppercase headers + hairline row dividers + hover tint.
-8. For charts, prefer `AreaSparkline` / `DualLineChart` from `analytics/charts.tsx` — they ship the Catmull-Rom curve smoothing + SVG Gaussian-blur glow filter and the correct 3:1 default aspect ratio. Match the chart's accent to the section's identity color (FB → sky, Google Ads → amber, LSA → emerald, etc. — see CLAUDE.md "Analytics Module").
-9. **Don't add a per-page brand or sidebar** — both are owned by the layout. **Don't reintroduce `bg-background`-fill page wrappers** — they punch a hole through the canvas atmosphere.
 
 ---
 

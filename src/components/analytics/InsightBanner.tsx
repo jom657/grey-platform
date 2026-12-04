@@ -11,7 +11,7 @@ const TONE: Record<InsightTone, { color: string; mark: string }> = {
   good: { color: "var(--pos, #36d399)", mark: "✓" },
   warn: { color: "var(--warn, #fbbf24)", mark: "!" },
   bad: { color: "var(--neg, #f87171)", mark: "!" },
-  info: { color: "var(--accent, #18cfe3)", mark: "i" },
+  info: { color: "var(--accent, #64748B)", mark: "i" },
 };
 
 export function InsightBanner({
