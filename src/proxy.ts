@@ -36,10 +36,7 @@ export default ((...args: Parameters<typeof guard>) => {
   const req = args[0] as { nextUrl: { pathname: string }; headers: Headers };
   if (!isClientSurfacePath(req.nextUrl.pathname)) return res;
   const harden = (r: unknown) => {
-    // Mark the request so the root layout renders a neutral brand (src/lib/platform/client-surface.ts).
-    const forwarded = new Headers(req.headers);
-    forwarded.set(CLIENT_SURFACE_HEADER, "1");
-    const out = (r as Response | undefined | null) ?? NextResponse.next({ request: { headers: forwarded } });
+    const out = withClientSurfaceMark(req.headers, r as Response | undefined | null);
     out.headers.set("Cache-Control", "private, no-store");
     out.headers.set("X-Robots-Tag", "noindex, nofollow");
     return out;
@@ -47,6 +44,28 @@ export default ((...args: Parameters<typeof guard>) => {
   // baseAuth answers a promise at runtime; the handler is called directly in unit tests.
   return res instanceof Promise ? res.then(harden) : harden(res);
 }) as typeof guard;
+
+/**
+ * Mark the request as a client surface (src/lib/platform/client-surface.ts). next-auth hands back a
+ * plain pass-through response (`NextResponse.next()` copied into a Response, with its session
+ * cookies), never null, so the override is applied by rebuilding that pass-through and copying its
+ * headers over, set-cookie included. A redirect, rewrite or error answer is kept as it is.
+ */
+function withClientSurfaceMark(requestHeaders: Headers, r: Response | undefined | null): Response {
+  const forwarded = new Headers(requestHeaders);
+  forwarded.set(CLIENT_SURFACE_HEADER, "1");
+  const passThrough = !r || (r.status === 200 && !r.headers.get("location") && !r.headers.get("x-middleware-rewrite"));
+  if (!passThrough) return r;
+  const out = NextResponse.next({ request: { headers: forwarded } });
+  if (r) {
+    r.headers.forEach((value, key) => {
+      if (key === "set-cookie" || key.startsWith("x-middleware-")) return;
+      out.headers.set(key, value);
+    });
+    for (const cookie of r.headers.getSetCookie()) out.headers.append("set-cookie", cookie);
+  }
+  return out;
+}
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
