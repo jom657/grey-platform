@@ -72,8 +72,11 @@ export const FINALITY_LAG_DAYS: Record<FetcherName, number> = {
   ghl: 1,
 };
 
-/** History fetched on first connect (design §6). Sources not listed get none (the spec names no value). */
-export const BACKFILL_MONTHS: Partial<Record<FetcherName, number>> = { gsc: 16, ga4: 13, ads: 13, "fb-ads": 13 };
+/**
+ * Days of history fetched on first connect (design §6 said 13–16 months; Jom, 2026-12-05: only the
+ * last 30 days). Sources not listed get none beyond their nightly window.
+ */
+export const BACKFILL_DAYS: Partial<Record<FetcherName, number>> = { gsc: 30, ga4: 30, ads: 30, "fb-ads": 30 };
 
 /**
  * Days per backfill window. Ads and Facebook fetch a window in one request per
@@ -227,8 +230,8 @@ export function monthStart(day: string): string {
 
 /** The oldest day a backfill reaches for this source and fetcher, or null when it has none. */
 export function backfillTarget(now: Date, source: Pick<PlanSource, "kind" | "timeZone">, fetcher: FetcherName): string | null {
-  const months = BACKFILL_MONTHS[fetcher];
-  return months ? addMonths(sourceToday(now, source), -months) : null;
+  const days = BACKFILL_DAYS[fetcher];
+  return days ? addDays(sourceToday(now, source), -days) : null;
 }
 
 export interface HoursWindow {
