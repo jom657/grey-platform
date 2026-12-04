@@ -1,10 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import {
-  listClientAccounts,
-  listProjectsForClientPicker,
-} from "@/actions/clients";
+import { listClientAccounts } from "@/actions/clients";
 import { listAgencies } from "@/actions/agencies";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { ClientsAdminView } from "@/components/analytics/clients/ClientsAdminView";
@@ -23,19 +20,16 @@ export default async function AnalyticsClientsPage() {
     redirect("/dashboard");
   }
 
-  const [clients, projectOptions, agencies] = await Promise.all([
+  const [clients, agencies] = await Promise.all([
     listClientAccounts(),
-    listProjectsForClientPicker(),
     listAgencies(),
   ]);
 
   return (
     <ClientsAdminView
       clients={clients}
-      projectOptions={projectOptions}
       agencies={agencies}
       defaultAgencyId={await getAgencyScope()}
-      isAdmin={user?.role === "ADMIN"}
     />
   );
 }
