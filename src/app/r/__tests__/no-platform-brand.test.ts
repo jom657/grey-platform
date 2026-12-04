@@ -22,6 +22,9 @@ const real: ClientReport = {
     { key: "gbpActions", label: "Profile actions", value: 20, prev: 30 },
   ],
   topSearches: [{ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 }],
+  rankings: { weeks: [{ top3: 1, top10: 2, top20: 1, rest: 0 }], top3: 1, top10: 3, gained: 1 },
+  mapGrid: { links: [{ label: "Main street", url: null, keywordCount: 3, ranAt: "2026-11-20T00:00:00.000Z" }] },
+  aiVisibility: [{ engine: "Claude Haiku", mentioned: true }],
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
 };
@@ -30,6 +33,9 @@ const empty: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: real.kpis.map((k) => ({ ...k, value: null, prev: null, reason: "No data for this month yet" })),
   topSearches: [],
+  rankings: null,
+  mapGrid: null,
+  aiVisibility: null,
   notes: [],
   empty: true,
 };

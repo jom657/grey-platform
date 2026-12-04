@@ -76,8 +76,18 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
     gbp: { summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
+let weekly: { week: string; query: string; impressions: number; posx: number }[] = [];
+let weeklyThrows = false;
+const wrow = (week: string, query: string, pos: number) => ({ week, query, impressions: 10, posx: pos * 10 });
+let snapshot: { payload: unknown; fetchedAt: Date } | null = null;
+jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: jest.fn(async () => snapshot) }));
+jest.mock("@/lib/seo-utils/grid-summary", () => ({ mapLocationsForClient: jest.fn(async () => []) }));
 jest.mock("@/lib/analytics-store/read", () => ({
   ...jest.requireActual("@/lib/analytics-store/read"),
+  readWeeklyQueryPositions: jest.fn(async () => {
+    if (weeklyThrows) throw new Error("boom");
+    return weekly;
+  }),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
 }));
@@ -87,6 +97,9 @@ import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-rep
 beforeEach(() => {
   linked = { gsc: true, ga: true, gbp: true };
   storeOff = false;
+  weekly = [];
+  weeklyThrows = false;
+  snapshot = null;
   kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
   historyDaily = [day("2026-06-01", 100), day("2026-06-02", 100), day("2026-07-01", 150), day("2026-11-01", 300)];
 });
@@ -202,5 +215,44 @@ describe("getClientReport", () => {
   it("falls back to the latest month for an unlisted one", async () => {
     const r = await getClientReport("A", "c1", "1999-01", NOW);
     expect(r.month).toBe("2026-11");
+  });
+});
+
+describe("rankings, map grid and ai visibility", () => {
+  it("are null with no stored data", async () => {
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.rankings).toBeNull();
+    expect(r.mapGrid).toBeNull();
+    expect(r.aiVisibility).toBeNull();
+  });
+
+  it("buckets each week to the tracked queries", async () => {
+    weekly = [
+      wrow("2026-11-02", "a", 2), wrow("2026-11-02", "b", 8), wrow("2026-11-02", "c", 15), wrow("2026-11-02", "d", 40),
+      wrow("2026-11-09", "a", 2), wrow("2026-11-09", "b", 3), wrow("2026-11-09", "c", 9), wrow("2026-11-09", "d", 40),
+    ];
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.rankings!.weeks).toEqual([
+      { top3: 1, top10: 1, top20: 1, rest: 1 },
+      { top3: 2, top10: 1, top20: 0, rest: 1 },
+    ]);
+    for (const w of r.rankings!.weeks) expect(w.top3 + w.top10 + w.top20 + w.rest).toBe(4);
+    expect(r.rankings).toMatchObject({ top3: 2, top10: 3, gained: 1 });
+  });
+
+  it("keeps the rest of the report when the rankings read throws", async () => {
+    weeklyThrows = true;
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.rankings).toBeNull();
+    expect(r.kpis.find((k) => k.key === "gscClicks")!.value).toBe(300);
+  });
+
+  it("reads the cached llm visibility per engine", async () => {
+    snapshot = {
+      fetchedAt: NOW,
+      payload: { models: ["Claude Haiku", "GPT-4.1 mini"], prompts: [{ cells: [{ model: "Claude Haiku", mentioned: true }, { model: "GPT-4.1 mini", mentioned: false }] }] },
+    };
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.aiVisibility).toEqual([{ engine: "Claude Haiku", mentioned: true }, { engine: "GPT-4.1 mini", mentioned: false }]);
   });
 });

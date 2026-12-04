@@ -6,7 +6,8 @@ import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
 import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
-import { platformLinks, readKpis, readSearchAndProfile, storeAccessFor, withStore } from "@/lib/analytics-store/read";
+import { platformLinks, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore } from "@/lib/analytics-store/read";
+import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
 import type { WindowRange } from "@/lib/analytics/types";
 
 export const DEFAULT_ACCENT = "#334155";
@@ -24,6 +25,9 @@ export type ClientReport = {
   };
   kpis: { key: "gscClicks" | "sessions" | "gbpActions"; label: string; value: number | null; prev: number | null; reason?: string }[];
   topSearches: { query: string; clicks: number; position: number; positionChange: number | null }[];
+  rankings: Rankings | null;
+  mapGrid: MapGrid | null;
+  aiVisibility: AiVisibility | null;
   notes: { body: string; createdAt: string }[];
   empty: boolean;
 };
@@ -141,6 +145,22 @@ export async function getClientReport(
     positionChange: r.positionPrior === null ? null : Math.round((r.positionPrior - r.position) * 10) / 10,
   }));
 
+  const section = async <T,>(name: string, fn: () => Promise<T | null>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (err) {
+      console.error(`[client-report] ${name} failed:`, err instanceof Error ? err.message : "error");
+      return null;
+    }
+  };
+  const rankings = await section("rankings", async () => {
+    if (!store || !links.gsc) return null;
+    const win = monthWindow(selected);
+    return buildRankings(await withStore(storeAccessFor([store], { team: false }), (q) => readWeeklyQueryPositions(q, withoutHighLevel(store), win)));
+  });
+  const mapGrid = await section("map grid", () => readMapGrid(clientAccountId));
+  const aiVisibility = await section("ai visibility", () => (store ? readAiVisibility(store.clientKey) : Promise.resolve(null)));
+
   return {
     client: { name: client.businessName },
     agency: { brandName: agency.brandName, logoUrl: agency.logoUrl, accent },
@@ -156,6 +176,9 @@ export async function getClientReport(
     },
     kpis,
     topSearches,
+    rankings,
+    mapGrid,
+    aiVisibility,
     notes,
     empty: kpis.every((k) => k.value === null),
   };

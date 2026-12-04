@@ -1934,3 +1934,28 @@ export async function readTopQueries(q: Queryable, client: StoreClient, days = 3
   );
   return r.map((x) => String(x.query_text));
 }
+
+/** One query's impressions and impressions-weighted position sum in one week (weeks start on Monday). */
+export type WeeklyQueryRow = { week: string; query: string; impressions: number; posx: number };
+
+/** Per (week, query) Search Console totals in the window, for the client report's ranking bars. Stored data only. */
+export async function readWeeklyQueryPositions(q: Queryable, client: StoreClient, win: WindowRange): Promise<WeeklyQueryRow[]> {
+  const scope = scopeOf([client], ["GOOGLE_GSC"]);
+  if (empty(scope)) return [];
+  const r = await rows(
+    q,
+    `SELECT date_trunc('week', day)::date AS week, query_text, SUM(impressions)::float8 AS impressions, SUM(position_x_impr)::float8 AS posx
+       FROM analytics_api.gsc_query_page_day
+      WHERE ${SCOPE_WHERE} AND day >= $3::date AND day < $4::date AND query_text <> ''
+      GROUP BY 1, query_text
+     HAVING SUM(impressions) > 0
+      LIMIT 20000`,
+    [scope.clientKeys, scope.sourceIds, win.currentStart, win.currentEnd]
+  );
+  return r.map((x) => ({
+    week: x.week instanceof Date ? x.week.toISOString().slice(0, 10) : String(x.week).slice(0, 10),
+    query: String(x.query_text),
+    impressions: num(x.impressions),
+    posx: num(x.posx),
+  }));
+}

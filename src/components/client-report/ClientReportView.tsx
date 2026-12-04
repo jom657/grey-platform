@@ -1,6 +1,9 @@
 import type { CSSProperties } from "react";
+import { AiVisibilityCard } from "./AiVisibilityCard";
 import { HeroRow } from "./HeroRow";
 import { KpiTiles } from "./KpiTiles";
+import { MapGridCard } from "./MapGridCard";
+import { RankingsCard } from "./RankingsCard";
 import { ReportHeader } from "./ReportHeader";
 import { TopSearches } from "./TopSearches";
 import { UpdateNotes } from "./UpdateNotes";
@@ -20,6 +23,9 @@ export function ClientReportView({ report, monthHref }: { report: ClientReport; 
               <HeroRow report={report} />
               <KpiTiles report={report} />
               <TopSearches report={report} />
+              <RankingsCard report={report} />
+              <MapGridCard report={report} />
+              <AiVisibilityCard report={report} />
             </>
           )}
           <UpdateNotes report={report} />
