@@ -55,7 +55,7 @@ const paragraph = {
 };
 
 const button = {
-  backgroundColor: '#18cfe3',
+  backgroundColor: '#334155',
   borderRadius: '6px',
   color: '#ffffff',
   fontSize: '14px',

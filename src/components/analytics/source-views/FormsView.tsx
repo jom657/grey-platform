@@ -171,7 +171,7 @@ export function FormsView({
             label: r.source,
             value: r.count,
           }))}
-          color="var(--accent, #18cfe3)"
+          color="var(--accent, #F40300)"
         />
         {data.byMedium && (
           <BreakdownCard

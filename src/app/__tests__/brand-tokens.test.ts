@@ -14,3 +14,23 @@ it("loads Outfit locally", () => {
   expect(layout).toMatch(/outfit-latin-wght-normal\.woff2/);
   expect(layout).not.toMatch(/next\/font\/google/);
 });
+
+describe("no MagnetOS cyan left in src", () => {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === "__tests__" || e.name === "generated" || e.name === "node_modules") continue;
+        walk(full);
+      } else if (/\.(tsx?|css|mjs|js|json|md)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+        files.push(full);
+      }
+    }
+  };
+  walk(SRC);
+  it("has no 24,207,227 or 18cfe3", () => {
+    const hits = files.filter((f) => /24,\s*207,\s*227|18cfe3/i.test(fs.readFileSync(f, "utf8")));
+    expect(hits).toEqual([]);
+  });
+});

@@ -114,7 +114,7 @@ export function BillingClientsTable({ clients }: { clients: ClientAccountWithPro
               <tr
                 key={c.id}
                 onClick={() => go(c.id)}
-                className="cursor-pointer transition-colors hover:bg-[color-mix(in_oklab,var(--accent,#18cfe3)_5%,transparent)]"
+                className="cursor-pointer transition-colors hover:bg-[color-mix(in_oklab,var(--accent,#F40300)_5%,transparent)]"
               >
                 <Td>
                   <div className="flex flex-col">
@@ -158,7 +158,7 @@ export function BillingClientsTable({ clients }: { clients: ClientAccountWithPro
                 <Td>
                   <span
                     className="inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap"
-                    style={{ color: migrated ? "var(--text-3, hsl(220 10% 40%))" : "var(--accent, #18cfe3)" }}
+                    style={{ color: migrated ? "var(--text-3, hsl(220 10% 40%))" : "var(--accent, #F40300)" }}
                   >
                     {migrated ? "View" : "Send invoice"}
                     <ArrowRight className="h-3 w-3" />

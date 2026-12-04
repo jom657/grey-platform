@@ -56,8 +56,8 @@
   --radius: 1rem;
 
   /* Brand — refined for light: deep enough to read on white */
-  --brand-purple: oklch(0.52 0.18 252);
-  --brand-blue: oklch(0.58 0.15 220);
+  --brand-purple: #F40300;
+  --brand-blue: #A80000;
 
   /* Core (light) — pure neutral near-white, zero chroma so no perceptible
      blue/cool tint in bare-canvas areas like the navbar */
@@ -121,8 +121,8 @@
 
 .dark {
   /* Brand — luminous tech blue, the single accent that lights up dark UI */
-  --brand-purple: oklch(0.74 0.16 240);
-  --brand-blue: oklch(0.82 0.15 220);
+  --brand-purple: #FF4A47;
+  --brand-blue: #F40300;
 
   /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
   --background: #0F0F11;
@@ -219,7 +219,7 @@
      was breaking the floating AI button's right-side anchor.) */
   .dark body::before {
     background:
-      radial-gradient(circle at 15% 7%, rgba(24, 207, 227, 0.18), transparent 32rem),
+      radial-gradient(circle at 15% 7%, rgba(255, 255, 255, 0.06), transparent 32rem),
       radial-gradient(circle at 88% 0%, rgba(23, 61, 115, 0.38), transparent 36rem),
       radial-gradient(circle at 55% 48%, rgba(209, 180, 111, 0.09), transparent 38rem),
       linear-gradient(135deg, #06080d 0%, #0e1620 48%, #07090d 100%);
@@ -889,7 +889,7 @@
    wrapper recipe). */
 .dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.09]"] {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.06)),
     rgba(22, 28, 34, 0.82) !important;
   border-color: rgba(220, 226, 222, 0.14) !important;
   --tw-ring-color: rgba(220, 226, 222, 0.14) !important;
@@ -902,7 +902,7 @@
 /* Override the legacy "sub-card" gradient (0.07 alpha variant). */
 .dark [class*="dark:bg-gradient-to-b"][class*="dark:from-foreground/[0.07]"] {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.045)),
     rgba(255, 255, 255, 0.07) !important;
   border-color: rgba(220, 226, 222, 0.16) !important;
   box-shadow: none !important;
@@ -915,7 +915,7 @@
    selectors prevent double-painting where chrome is already applied. */
 .dark [class*="bg-card"][class*="border"]:not([data-slot="card"]):not(.analytics-card-elevated):not(.analytics-card-container):not(.analytics-subcard) {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.035)),
     rgba(22, 28, 34, 0.78) !important;
   border-color: rgba(220, 226, 222, 0.14) !important;
   box-shadow:
@@ -935,7 +935,7 @@
    recipes using the exact hex/rgba values from the source HTML. */
 
 /* "elevated" — reference's .panel / .metric-card. The reference's exact
-   recipe is `rgba(15,18,19,0.72)` with a `rgba(24,207,227,0.055) →
+   recipe is `rgba(15,18,19,0.72)` with a `rgba(255, 255, 255, 0.04) →
    rgba(255,255,255,0.035)` 150° overlay. We lift the white overlay and base
    slightly so the card visibly reads as a panel on the canvas (the
    reference benefits from environmental rendering — backdrop-filter
@@ -945,7 +945,7 @@
   border: 1px solid rgba(220, 226, 222, 0.14) !important;
   border-radius: 8px !important;
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.06)),
     rgba(22, 28, 34, 0.82) !important;
   box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
   backdrop-filter: blur(22px);
@@ -962,7 +962,7 @@
   border: 1px solid rgba(220, 226, 222, 0.14) !important;
   border-radius: 8px !important;
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.06)),
     rgba(22, 28, 34, 0.82) !important;
   box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
   backdrop-filter: blur(22px);
@@ -981,7 +981,7 @@
   border-bottom: 1px solid rgba(220, 226, 222, 0.14) !important;
   border-radius: 8px !important;
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.08), rgba(255, 255, 255, 0.06)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.06)),
     rgba(22, 28, 34, 0.82) !important;
   box-shadow: 0 24px 66px rgba(0, 0, 0, 0.42) !important;
   backdrop-filter: blur(22px);
@@ -996,7 +996,7 @@
   border: 1px solid rgba(220, 226, 222, 0.16) !important;
   border-radius: 8px !important;
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.045)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.045)),
     rgba(255, 255, 255, 0.07) !important;
   box-shadow: none !important;
 }
@@ -1016,7 +1016,7 @@
    + backdrop blur) but tuned to a softer shadow for a chat bubble feel. */
 .dark .ai-msg {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.085), rgba(255, 255, 255, 0.055)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.055)),
     rgba(22, 28, 34, 0.82) !important;
   border-color: rgba(220, 226, 222, 0.14) !important;
   box-shadow:
@@ -1143,13 +1143,13 @@
 .dark thead th.sticky,
 .dark tbody td.sticky {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.05), rgba(255, 255, 255, 0.035)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.035)),
     rgba(22, 28, 34, 0.92) !important;
   border-left: 1px solid rgba(220, 226, 222, 0.08) !important;
 }
 .dark tbody tr:hover td.sticky {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.07), rgba(255, 255, 255, 0.055)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.055)),
     rgba(22, 28, 34, 0.94) !important;
 }
 
@@ -1160,7 +1160,7 @@
 .dark [data-slot="sheet-content"],
 .dark [data-slot="dialog-content"] {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.04)),
     rgba(15, 18, 22, 0.94) !important;
   border-color: rgba(220, 226, 222, 0.12) !important;
   backdrop-filter: blur(20px);
@@ -1172,7 +1172,7 @@
 .dark [data-slot="select-content"],
 .dark [data-slot="command"] {
   background:
-    linear-gradient(150deg, rgba(24, 207, 227, 0.06), rgba(255, 255, 255, 0.04)),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.04)),
     rgba(15, 18, 22, 0.96) !important;
   border-color: rgba(220, 226, 222, 0.14) !important;
   backdrop-filter: blur(16px);
@@ -1234,7 +1234,7 @@
     #05070b;
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  box-shadow: inset -1px 0 0 rgba(24, 207, 227, 0.08);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08);
   border-right-color: rgba(220, 226, 222, 0.12);
 }
 
@@ -1245,11 +1245,11 @@
   border-radius: 8px;
   background: radial-gradient(
     circle at 50% 50%,
-    rgba(24, 207, 227, 0.22),
+    rgba(255, 255, 255, 0.08),
     rgba(5, 7, 11, 0.94) 70%
   );
   box-shadow:
-    0 0 20px rgba(24, 207, 227, 0.22),
+    0 0 20px rgba(255, 255, 255, 0.08),
     inset 0 0 14px rgba(220, 226, 222, 0.08);
   overflow: hidden;
 }
@@ -1261,14 +1261,14 @@
    treatment. */
 .dark .sidebar-panel .sidebar-active-highlight {
   background:
-    linear-gradient(90deg, rgba(24, 207, 227, 0.14), rgba(23, 61, 115, 0.22));
-  border-color: rgba(24, 207, 227, 0.28);
-  box-shadow: inset 0 0 16px rgba(24, 207, 227, 0.10);
+    linear-gradient(90deg, oklch(from var(--primary) l c h / 0.14), rgba(255, 255, 255, 0.04));
+  border-color: oklch(from var(--primary) l c h / 0.28);
+  box-shadow: inset 0 0 16px oklch(from var(--primary) l c h / 0.10);
   color: #ffffff;
 }
 .dark .sidebar-panel a:hover > span:not(.sidebar-active-highlight),
 .dark .sidebar-panel button:hover:not(.sidebar-active-highlight) {
-  background: linear-gradient(90deg, rgba(24, 207, 227, 0.07), rgba(23, 61, 115, 0.10));
+  background: linear-gradient(90deg, oklch(from var(--primary) l c h / 0.07), rgba(255, 255, 255, 0.02));
 }
 
 /* Premium scrollbar — dark UI */

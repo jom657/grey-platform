@@ -34,8 +34,8 @@ const TONE: Record<NarrativeTone | "warn", ToneSpec> = {
     Icon: ArrowDownRight,
   },
   neutral: {
-    bg: "var(--accent-soft, rgba(24,207,227,0.12))",
-    color: "var(--accent, #18cfe3)",
+    bg: "var(--accent-soft, rgba(244,3,0,0.12))",
+    color: "var(--accent, #F40300)",
     Icon: Sparkles,
   },
 };

@@ -37,7 +37,7 @@ const PILLAR_HINTS: Record<PillarKey, string> = {
 const PILLAR_COLORS: Record<PillarKey, string> = {
   seo: "var(--c-organic, #36d399)",
   paid: "var(--c-spend, #d1b46f)",
-  pipeline: "var(--accent, #18cfe3)",
+  pipeline: "var(--accent, #F40300)",
   brand: "var(--c-calls, #b794f6)",
 };
 

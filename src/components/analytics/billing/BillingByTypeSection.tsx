@@ -193,8 +193,8 @@ export function BillingByTypeSection({
                 <span
                   className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]"
                   style={{
-                    background: "color-mix(in oklab, var(--accent, #18cfe3) 14%, transparent)",
-                    color: "var(--accent, #18cfe3)",
+                    background: "color-mix(in oklab, var(--accent, #F40300) 14%, transparent)",
+                    color: "var(--accent, #F40300)",
                   }}
                 >
                   <Icon className="h-[15px] w-[15px]" />

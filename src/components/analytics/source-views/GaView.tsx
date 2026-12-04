@@ -156,7 +156,7 @@ export function GaView({
                         <ProgressBar
                           value={c.sessions}
                           max={data.sessionsByChannel[0]?.sessions ?? 1}
-                          color="var(--accent, #18cfe3)"
+                          color="var(--accent, #F40300)"
                         />
                         <span
                           className="text-[11px] tabular-nums shrink-0 w-9 text-right"
@@ -375,7 +375,7 @@ export function GaView({
                       <ProgressBar
                         value={e.count}
                         max={max}
-                        color="var(--accent, #18cfe3)"
+                        color="var(--accent, #F40300)"
                       />
                     </Td>
                     <Td align="right">

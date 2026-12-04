@@ -68,7 +68,7 @@ export function FacebookAdsView({
       type="button"
       className="inline-flex items-center gap-1.5 rounded-lg px-3 h-9 text-[13px] font-semibold transition-colors"
       style={{
-        background: "var(--accent, #18cfe3)",
+        background: "var(--accent, #F40300)",
         color: "#051018",
       }}
     >
