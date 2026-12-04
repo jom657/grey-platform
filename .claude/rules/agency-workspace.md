@@ -14,11 +14,20 @@ paths:
   - "src/lib/platform/client-routes.ts"
   - "src/lib/clients/post-create.ts"
   - "src/lib/clients/report-day.ts"
+  - "src/actions/portal-clients.ts"
+  - "src/components/portal/**"
+  - "src/components/analytics/clients/**"
 ---
 
 # Agency workspace and client reports
 
 Spec: `docs/superpowers/specs/2026-12-04-agency-workspace-and-brand-design.md`; plan: `docs/superpowers/plans/2026-12-04-agency-workspace-and-brand.md`. The look follows agencyseo.ai ("Agency SEO is us", Jom 2026-12-04). The agency and our team set everything up. End clients only view.
+
+## Portal Clients and Analytics (Jom, 2026-12-05)
+
+Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The portal has the same screens as the team's agency view: `PortalSidebar` (pure list `portalNav()` in `src/components/portal/portal-nav.ts`) with **Clients** (`/portal`, `/portal/clients/*` counts as active) and **Analytics** (`/portal/analytics`).
+- **Clients:** `ClientsAdminView` / `ClientsTable` / `ClientEditSheet` / `DataSourcesCard` take `host: "team" | "portal"` (default team). Portal mode calls `src/actions/portal-clients.ts` (`listPortalClientAccounts`, `createPortalClient`, `updatePortalClient`, `getPortalDataSources`, `listPortalVisibleProperties`, `setPortalDataSourceIds`): reads via `portalAuth()`, writes via `requirePortalWrite()` (preview read-only), ownership via `tenantDb(agencyId)` first (another agency's id = "Forbidden"), then the shared helpers (`createClientRecord` in `src/lib/clients/create.ts`, `syncClientDataSourceIds`). Editable: business name, website, contact, phone, address, service area, Active / Cancelled (ARCHIVED); schemas in `src/lib/clients/portal-schema.ts` strip everything else. Hidden in portal mode: agency picker, delete, brain, CallRail, Muse, login pin, grey Ads link request, sign-in link, release, Services / Platform IDs / Links / Reporting / Notes. On a shared (grey) login the Data sources card shows "Ask your account manager to connect this account." with no picker. **Add from Google** links to `/portal/add-clients`. OWNER and STAFF have the same rights. Billing and Project are gone from the Clients page for everyone.
+- **Analytics:** `AnalyticsAccess` has `{ kind: "agency", agencyId }` from `portalAuth()` (also for an ADMIN previewing, whose preview cookie only reaches `/portal`). Clients only from `loadPortalStoreClients`, tenant store login; a `clientId` outside the agency falls back to the overview. Refused for agencies: `getAgencySummary`, Bing, on-demand panels (Site Health, AI visibility, Rank tracker, Backlinks); `getOverallAnalysis` / `getClientHealth` return empty. `AnalyticsOverviewView viewer="agency"` hides those plus live LSA, HighLevel revenue / GHL, Local presence, "Open in" links and links into team pages. Feature off or store unset → `PortalAnalyticsUnavailable`.
 
 ## Client board (agency view)
 
