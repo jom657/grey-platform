@@ -230,6 +230,18 @@ describe("client-login look", () => {
     expect(html).not.toContain('href="/login"');
   });
 
+  it("uses plain sentence-case copy for clients and agency staff alike", async () => {
+    authFn.mockResolvedValue(null);
+    const { signBrandToken } = jest.requireActual("@/lib/platform/brand-link");
+    const variants: Record<string, string>[] = [{}, { email: "a@b.co", b: signBrandToken("agA", "a@b.co") }];
+    for (const sp of variants) {
+      const html = await renderLogin(sp);
+      expect(html).toMatch(/<h1[^>]*>Sign in<\/h1>/);
+      expect(html).toContain("Enter your email and we&#x27;ll send you a 6-digit sign-in code.");
+      for (const old of ["Client sign-in", "No passwords", "just easy access", "CLIENT PORTAL"]) expect(html).not.toContain(old);
+    }
+  });
+
   it("falls back to neutral when the agency accent is not a colour", async () => {
     authFn.mockResolvedValue(null);
     const prisma = jest.requireMock("@/lib/prisma").default;

@@ -36,7 +36,7 @@ export default async function ClientLoginPage({
     <div style={brand.accent ? accentStyle(brand.accent) : NEUTRAL_ACCENT}>
     <BrandProvider brand={{ name: brand.name, logoLightUrl: brand.logoUrl, logoDarkUrl: brand.logoUrl, houseName: brand.name }}>
       <div className="mb-8 flex flex-col items-start gap-2" data-testid="client-login-agency-brand">
-        <BrandLogo variant="full" size="md" tagline="CLIENT PORTAL" />
+        <BrandLogo variant="full" size="md" />
       </div>
       <ClientLoginForm initialEmail={email ?? ""} brandToken={b} />
     </BrandProvider>

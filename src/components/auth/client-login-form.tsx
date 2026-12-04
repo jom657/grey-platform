@@ -82,29 +82,10 @@ export function ClientLoginForm({ initialEmail = "", brandToken }: ClientLoginFo
 
   return (
     <div className="space-y-8">
-      {/* Header */}
+      {/* Header: shared by agency clients and agency staff, so plain copy and no labels. */}
       <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Client sign-in
-        </p>
         <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          {step === "email" ? (
-            <>
-              No passwords —{" "}
-              <span
-                style={{
-                  fontFamily: "var(--font-serif)",
-                  fontStyle: "italic",
-                  fontWeight: 400,
-                  letterSpacing: "-0.02em",
-                }}
-              >
-                just easy access.
-              </span>
-            </>
-          ) : (
-            "Enter your code"
-          )}
+          {step === "email" ? "Sign in" : "Enter your code"}
         </h1>
         <p className="text-sm text-muted-foreground">
           {step === "email"
