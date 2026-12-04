@@ -34,7 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const fix = await prisma.seoFix.findUnique({
     where: { id },
-    select: { type: true, pageUrlRaw: true, query: true, draft: true, clientAccount: { select: { businessName: true } } },
+    select: { type: true, pageUrlRaw: true, query: true, draft: true, clientAccount: { select: { businessName: true, agency: { select: { brandName: true } } } } },
   });
   if (!fix || fix.type !== "REFRESH") return NextResponse.json({ error: "Not found" }, { status: 404 });
   const d = fix.draft as unknown as RefreshDraft;
@@ -64,6 +64,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     html,
     reviewNotes: notes,
     clientName: fix.clientAccount.businessName,
+    authorName: fix.clientAccount.agency?.brandName ?? null,
   };
 
   const body =

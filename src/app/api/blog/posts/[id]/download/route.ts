@@ -38,7 +38,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       topicId: true,
       kind: true,
       localArea: true,
-      clientAccount: { select: { businessName: true } },
+      clientAccount: { select: { businessName: true, agency: { select: { brandName: true } } } },
     },
   });
   if (!post) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -60,6 +60,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     angle: topic?.angle ?? null,
     serpScore: topic?.serpScore ?? null,
     clientName: post.clientAccount.businessName,
+    authorName: post.clientAccount.agency?.brandName ?? null,
   };
 
   const body =
