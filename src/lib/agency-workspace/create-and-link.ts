@@ -6,6 +6,7 @@
 import prisma from "@/lib/prisma";
 import { DataSourceIdTakenError, addClientDataSourceId, normalizeExternalId } from "@/lib/platform/data-source-ids";
 import { afterClientCreated } from "@/lib/clients/post-create";
+import { parseReportDay } from "@/lib/clients/report-day";
 import type { LoginRef } from "./lister";
 import type { ServiceKey } from "./board";
 
@@ -24,6 +25,16 @@ export async function createAndLinkClients(agencyId: string, actorId: string, se
 
   for (const sel of selections) {
     let name = sel.newClient?.businessName?.trim() ?? "";
+    // An invalid reporting day is never silently dropped: skip the selection.
+    let reportDay: number | null = null;
+    if (!sel.clientAccountId) {
+      try {
+        reportDay = parseReportDay(sel.newClient?.reportDay ?? null);
+      } catch {
+        result.skipped.push({ businessName: name || "(unnamed)", reason: "Reporting day must be a day of the month (1-31)" });
+        continue;
+      }
+    }
     try {
       await prisma.$transaction(async (tx) => {
         let clientId: string;
@@ -48,13 +59,12 @@ export async function createAndLinkClients(agencyId: string, actorId: string, se
           });
           if (existing) clientId = existing.id;
           else {
-            const rd = sel.newClient?.reportDay;
             const row = await tx.clientAccount.create({
               data: {
                 agencyId,
                 businessName: name,
                 website: sel.newClient?.website?.trim() || null,
-                reportDay: Number.isInteger(rd) && rd! >= 1 && rd! <= 28 ? rd : null,
+                reportDay,
               },
               select: { id: true },
             });
