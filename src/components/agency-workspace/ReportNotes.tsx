@@ -27,7 +27,17 @@ function lastMonths(count: number, from = new Date()): { value: string; label: s
   return out;
 }
 
-export function ReportNotes({ clientAccountId, notes, readOnly }: { clientAccountId: string; notes: ReportNoteRow[]; readOnly: boolean }) {
+export function ReportNotes({
+  clientAccountId,
+  notes,
+  readOnly,
+  readOnlyNote = PREVIEW_NOTE,
+}: {
+  clientAccountId: string;
+  notes: ReportNoteRow[];
+  readOnly: boolean;
+  readOnlyNote?: string;
+}) {
   const router = useRouter();
   const months = useMemo(() => lastMonths(12), []);
   const [month, setMonth] = useState(months[0].value);
@@ -92,7 +102,7 @@ export function ReportNotes({ clientAccountId, notes, readOnly }: { clientAccoun
           <Button onClick={add} disabled={readOnly || pending || !body.trim()}>
             Add update
           </Button>
-          {readOnly && <span className="text-xs text-muted-foreground">{PREVIEW_NOTE}</span>}
+          {readOnly && <span className="text-xs text-muted-foreground">{readOnlyNote}</span>}
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
       </div>
@@ -102,7 +112,7 @@ export function ReportNotes({ clientAccountId, notes, readOnly }: { clientAccoun
         {shown.map((n) => (
           <li key={n.id} className="flex items-start justify-between gap-3 py-3">
             <p className="whitespace-pre-wrap text-sm text-foreground">{n.body}</p>
-            <Button variant="outline" size="sm" onClick={() => remove(n.id)} disabled={readOnly || pending} title={readOnly ? PREVIEW_NOTE : undefined}>
+            <Button variant="outline" size="sm" onClick={() => remove(n.id)} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
               Delete
             </Button>
           </li>

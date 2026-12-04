@@ -46,6 +46,12 @@ const render = (b: AgencyBoard, props: Record<string, unknown> = {}) =>
   renderToStaticMarkup(React.createElement(ClientBoard, { board: b, host: "portal", agencyId: "a1", today: TODAY, ...props } as never));
 
 describe("ClientBoard", () => {
+  it("hides Add clients when the viewer can't add (a team MEMBER)", () => {
+    expect(render(board([row("c1")]), { host: "team" })).toContain("/admin/agencies/a1/add-clients");
+    expect(render(board([row("c1")]), { host: "team", canAdd: false })).not.toContain("add-clients");
+    expect(render(board([]), { host: "team", canAdd: false })).not.toContain("add-clients");
+  });
+
   it("shows a pill for each cell state", () => {
     const html = render(
       board([

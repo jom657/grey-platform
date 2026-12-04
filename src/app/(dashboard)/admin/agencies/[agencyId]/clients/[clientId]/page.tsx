@@ -8,6 +8,9 @@ import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
+import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
+
+const TEAM_READ_ONLY = "Only admins and managers can change this";
 
 // A client's page for the team, inside its agency. The agency id in the URL
 // must own the client: another agency's client id is a 404.
@@ -16,7 +19,9 @@ export default async function AgencyClientPage({
 }: {
   params: Promise<{ agencyId: string; clientId: string }>;
 }) {
-  await requireAdminOrManager();
+  const { userId } = await requireAdminOrManager();
+  // The report link and note actions admit only an active ADMIN or MANAGER (not MEMBER): same check here.
+  const readOnly = !(await teamMayConnectReportingLogin(userId));
   const { agencyId, clientId } = await params;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
@@ -46,8 +51,8 @@ export default async function AgencyClientPage({
         <DataSourcesCard clientAccountId={client.id} />
       </section>
 
-      <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={false} />
-      <ReportNotes clientAccountId={client.id} notes={notes} readOnly={false} />
+      <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} />
+      <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} />
     </div>
   );
 }

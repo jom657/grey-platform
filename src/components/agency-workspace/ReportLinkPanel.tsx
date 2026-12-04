@@ -16,7 +16,17 @@ export type ReportLinkRow = { id: string; createdAt: string; expiresAt: string |
 const PREVIEW_NOTE = "Preview is read-only";
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 
-export function ReportLinkPanel({ clientAccountId, links, readOnly }: { clientAccountId: string; links: ReportLinkRow[]; readOnly: boolean }) {
+export function ReportLinkPanel({
+  clientAccountId,
+  links,
+  readOnly,
+  readOnlyNote = PREVIEW_NOTE,
+}: {
+  clientAccountId: string;
+  links: ReportLinkRow[];
+  readOnly: boolean;
+  readOnlyNote?: string;
+}) {
   const router = useRouter();
   const [days, setDays] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
@@ -82,7 +92,7 @@ export function ReportLinkPanel({ clientAccountId, links, readOnly }: { clientAc
         <Button onClick={create} disabled={readOnly || pending}>
           Create report link
         </Button>
-        {readOnly && <span className="text-xs text-muted-foreground">{PREVIEW_NOTE}</span>}
+        {readOnly && <span className="text-xs text-muted-foreground">{readOnlyNote}</span>}
       </div>
       {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
 
@@ -110,7 +120,7 @@ export function ReportLinkPanel({ clientAccountId, links, readOnly }: { clientAc
                 <p className="text-xs text-muted-foreground">{state}</p>
               </div>
               {!l.revokedAt && !expired && (
-                <Button variant="outline" size="sm" onClick={() => revoke(l.id)} disabled={readOnly || pending} title={readOnly ? PREVIEW_NOTE : undefined}>
+                <Button variant="outline" size="sm" onClick={() => revoke(l.id)} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
                   Revoke
                 </Button>
               )}

@@ -41,22 +41,25 @@ export function ClientBoard({
   agencyId,
   tab = "all",
   today = new Date(),
+  canAdd = true,
 }: {
   board: AgencyBoard;
   host: "portal" | "team";
   agencyId: string;
   tab?: BoardTab;
   today?: Date;
+  /** False for a team MEMBER: Add clients is ADMIN/MANAGER only (its page 404s for MEMBER). */
+  canAdd?: boolean;
 }) {
   const base = host === "portal" ? "/portal" : `/admin/agencies/${agencyId}`;
   const clientHref = (id: string) => (host === "portal" ? `/portal/clients/${id}` : `${base}/clients/${id}`);
   const addHref = `${base}/add-clients`;
 
-  const addButton = (
+  const addButton = canAdd ? (
     <Link href={addHref} className={cn(buttonVariants({ size: "sm" }), "rounded-full")}>
       Add clients
     </Link>
-  );
+  ) : null;
 
   if (board.rows.length === 0) {
     return (
