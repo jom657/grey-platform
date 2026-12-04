@@ -35,7 +35,7 @@ export type ExportPost = {
 };
 
 export type DocxOptions = {
-  /** Images for [media:N] markers (JPEG); embedded inline. */
+  /** Images for [media:N] markers; must be JPEG (size is read from the SOF marker, type is hard-coded jpg). */
   images?: Map<number, Buffer>;
   /** Featured image, shown under the title. */
   featured?: Buffer | null;

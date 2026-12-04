@@ -2755,6 +2755,8 @@ model BlogAutomationConfig {
   approveTopicsFirst Boolean         @default(false)
   // Neighborhoods / towns for LOCAL posts. Empty = the client's serviceArea.
   localAreas         String[]        @default([])
+  // Also deliver each approved post to the client's Drive Blogs folder (always on without WordPress).
+  deliverToDrive     Boolean         @default(false)
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 }
@@ -2896,6 +2898,11 @@ model BlogPost {
   manual             Boolean         @default(false) // created by "Create post" (always a draft)
   kind               BlogPostKind    @default(AUTHORITY)
   localArea          String? // LOCAL posts: the neighborhood / town it covers
+  // Drive delivery (src/lib/blog/drive-delivery.ts): the post's folder and Google Doc.
+  driveFolderId      String?
+  driveDocId         String?
+  driveDeliveredAt   DateTime?
+  driveError         String?
   publishedAt        DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt

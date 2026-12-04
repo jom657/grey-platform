@@ -10,6 +10,7 @@ import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
 
 const FOLDER = "application/vnd.google-apps.folder";
+export const GOOGLE_DOC = "application/vnd.google-apps.document";
 const COMMON = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
@@ -72,27 +73,66 @@ export async function editedVideosFolders(root: string, owner: DriveOwner): Prom
   return { videos, thumbnails: await ensureFolder(videos, "Thumbnails", owner) };
 }
 
-/** Upload, or replace the content of a same-named file (stable link). */
+/**
+ * Upload, or replace the content of a same-named file (stable link).
+ * `convertTo` (a Google type such as the Doc type) makes Drive import the upload as that
+ * type; `fileId` updates that file in place (content and name) instead of finding it by name.
+ */
 export async function uploadReplace(
   parentId: string,
   name: string,
   mimeType: string,
   buf: Buffer,
-  owner: DriveOwner
+  owner: DriveOwner,
+  opts: { convertTo?: string; fileId?: string } = {}
 ): Promise<{ id: string; url: string }> {
   assertOutboundAllowed("drive", parentId);
   const d = await drive(owner, parentId);
-  const existing = await d.files.list({
-    q: `'${parentId}' in parents and name = '${esc(name)}' and trashed = false`,
-    fields: "files(id)",
+  let prevId = opts.fileId;
+  if (!prevId) {
+    const existing = await d.files.list({
+      q: `'${parentId}' in parents and name = '${esc(name)}' and trashed = false`,
+      fields: "files(id)",
+      ...COMMON,
+    });
+    prevId = existing.data.files?.[0]?.id ?? undefined;
+  }
+  const media = { mimeType, body: Readable.from(buf) };
+  const id = prevId
+    ? (await plain(d.files.update({ fileId: prevId, requestBody: opts.fileId ? { name } : undefined, media, fields: "id", supportsAllDrives: true }))).data.id!
+    : (await plain(
+        d.files.create({
+          requestBody: { name, parents: [parentId], ...(opts.convertTo ? { mimeType: opts.convertTo } : {}) },
+          media,
+          fields: "id",
+          supportsAllDrives: true,
+        })
+      )).data.id!;
+  const url = opts.convertTo === GOOGLE_DOC ? `https://docs.google.com/document/d/${id}/edit` : `https://drive.google.com/file/d/${id}/view`;
+  return { id, url };
+}
+
+/** Rename a folder in place (same id, so links keep working). */
+export async function renameFolder(folderId: string, name: string, owner: DriveOwner): Promise<void> {
+  assertOutboundAllowed("drive", folderId);
+  await plain((await drive(owner, folderId)).files.update({ fileId: folderId, requestBody: { name }, fields: "id", supportsAllDrives: true }));
+}
+
+/** Files (not folders) directly inside a folder. */
+export async function listChildFiles(parentId: string, owner: DriveOwner): Promise<{ id: string; name: string }[]> {
+  const res = await (await drive(owner, parentId)).files.list({
+    q: `'${parentId}' in parents and mimeType != '${FOLDER}' and trashed = false`,
+    fields: "files(id, name)",
+    pageSize: 200,
     ...COMMON,
   });
-  const media = { mimeType, body: Readable.from(buf) };
-  const prevId = existing.data.files?.[0]?.id;
-  const id = prevId
-    ? (await plain(d.files.update({ fileId: prevId, media, fields: "id", supportsAllDrives: true }))).data.id!
-    : (await plain(d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true }))).data.id!;
-  return { id, url: `https://drive.google.com/file/d/${id}/view` };
+  return (res.data.files ?? []).filter((f): f is { id: string; name: string } => !!f.id && !!f.name);
+}
+
+/** Move a file to the Drive trash (recoverable). */
+export async function trashFile(fileId: string, owner: DriveOwner): Promise<void> {
+  assertOutboundAllowed("drive", fileId);
+  await plain((await drive(owner, fileId)).files.update({ fileId, requestBody: { trashed: true }, fields: "id", supportsAllDrives: true }));
 }
 
 export async function downloadFile(fileId: string, owner: DriveOwner): Promise<Buffer> {
