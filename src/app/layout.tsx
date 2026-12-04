@@ -7,7 +7,7 @@ import { getPlatformBrand } from "@/lib/platform/brand";
 import "./globals.css";
 
 // Bundled in the repo (src/app/fonts, see its README) so a build never needs Google
-// Fonts: next/font/google fails the whole build when a font download fails.
+// Fonts: remote font loading fails the whole build when a font download fails.
 const geistSans = localFont({
   src: "./fonts/geist-latin-wght-normal.woff2",
   variable: "--font-geist-sans",
@@ -20,10 +20,10 @@ const geistMono = localFont({
   weight: "100 900",
 });
 
-const plusJakartaSans = localFont({
-  src: "./fonts/plus-jakarta-sans-latin-wght-normal.woff2",
-  variable: "--font-brand",
-  weight: "400 800",
+const outfit = localFont({
+  src: "./fonts/outfit-latin-wght-normal.woff2",
+  variable: "--font-outfit",
+  weight: "100 900",
 });
 
 const instrumentSerif = localFont({
@@ -58,7 +58,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${plusJakartaSans.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${outfit.variable} antialiased`}
         suppressHydrationWarning
       >
         <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, houseName: "" }}>

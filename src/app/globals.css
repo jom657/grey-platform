@@ -6,10 +6,14 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-brand), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-outfit), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-brand), var(--font-geist-sans), sans-serif;
+  --font-display: var(--font-outfit), var(--font-geist-sans), sans-serif;
   --font-serif: var(--font-serif), ui-serif, serif;
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-ink: var(--sidebar);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,7 +53,7 @@
 }
 
 :root {
-  --radius: 0.875rem;
+  --radius: 1rem;
 
   /* Brand — refined for light: deep enough to read on white */
   --brand-purple: oklch(0.52 0.18 252);
@@ -57,48 +61,62 @@
 
   /* Core (light) — pure neutral near-white, zero chroma so no perceptible
      blue/cool tint in bare-canvas areas like the navbar */
-  --background: oklch(0.965 0.003 250);
-  --foreground: oklch(0.13 0.005 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.13 0.005 250);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.13 0.005 250);
-  --primary: oklch(0.50 0.17 248);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.94 0.008 248);
-  --secondary-foreground: oklch(0.20 0.025 250);
-  --muted: oklch(0.975 0.003 250);
-  --muted-foreground: oklch(0.430 0.028 252);
-  --accent: oklch(0.55 0.13 218);
-  --accent-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.58 0.22 25);
-  --border: oklch(0.852 0.016 252);
-  --input: oklch(0.812 0.018 252);
-  --ring: oklch(0.55 0.17 245);
+  --background: #F2F2F4;
+  --foreground: #141416;
+  --card: #FFFFFF;
+  --card-foreground: #141416;
+  --popover: #FFFFFF;
+  --popover-foreground: #141416;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EAEAEE;
+  --secondary-foreground: #141416;
+  --muted: #F7F7F9;
+  --muted-foreground: #5C5C66;
+  --accent: #F40300;
+  --accent-foreground: #FFFFFF;
+  --destructive: #F40300;
+  --border: #E3E3E8;
+  --input: #D5D5DC;
+  --ring: #F40300;
 
   /* Charts — toned for light, still vivid enough on white */
-  --chart-1: oklch(0.55 0.18 245);
-  --chart-2: oklch(0.62 0.16 200);
-  --chart-3: oklch(0.62 0.16 165);
-  --chart-4: oklch(0.70 0.16 75);
-  --chart-5: oklch(0.62 0.22 25);
+  --chart-1: #F40300;
+  --chart-2: #3E6E12;
+  --chart-3: #6FA22C;
+  --chart-4: #B86E00;
+  --chart-5: #5C5C66;
 
   /* Sidebar (light) — blends into canvas, distinguished only by border-r,
      hover states, and the active accent line. Linear/Notion idiom. */
-  --sidebar: oklch(0.965 0.003 250);
-  --sidebar-foreground: oklch(0.18 0.030 250);
-  --sidebar-primary: oklch(0.50 0.17 248);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.93 0.008 248);
-  --sidebar-accent-foreground: oklch(0.13 0.030 250);
-  --sidebar-border: oklch(0.88 0.006 250);
-  --sidebar-ring: oklch(0.50 0.17 248);
+  --sidebar: #141416;
+  --sidebar-foreground: #F2F2F4;
+  --sidebar-primary: #F40300;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #26262B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #2C2C33;
+  --sidebar-ring: #F40300;
 
   --shadow-xs: 0 1px 2px oklch(0.18 0.04 250 / 0.05);
   --shadow-sm: 0 1px 2px oklch(0.18 0.04 250 / 0.06), 0 1px 3px oklch(0.18 0.04 250 / 0.05);
   --shadow-md: 0 4px 12px -2px oklch(0.18 0.04 250 / 0.08), 0 2px 4px oklch(0.18 0.04 250 / 0.05);
   --shadow-lg: 0 12px 28px -8px oklch(0.18 0.04 250 / 0.12), 0 4px 10px -2px oklch(0.18 0.04 250 / 0.06);
   --shadow-xl: 0 24px 48px -12px oklch(0.18 0.04 250 / 0.18), 0 8px 16px -4px oklch(0.18 0.04 250 / 0.08);
+
+  --radius-input: 10px;
+  --font-brand: var(--font-outfit);
+  --primary-gradient: linear-gradient(90deg, #F40300, #A80000);
+  --good: #2F8A3E;
+  --good-soft: #E6F3E8;
+  --warn: #B86E00;
+  --warn-soft: #FBEFD9;
+  --bad: #F40300;
+  --bad-soft: #FDE4E3;
+  --chart-rank-1: #3E6E12;
+  --chart-rank-2: #6FA22C;
+  --chart-rank-3: #B6D36B;
+  --chart-rank-4: #E3EDC4;
 }
 
 .dark {
@@ -107,50 +125,57 @@
   --brand-blue: oklch(0.82 0.15 220);
 
   /* Core (dark) — neutral charcoal/cool-gray canvas, saturated brand pops */
-  --background: oklch(0.090 0.026 250);
-  --foreground: oklch(0.985 0.003 250);
-  --card: oklch(0.222 0.046 252);
-  --card-foreground: oklch(0.985 0.003 250);
-  --popover: oklch(0.242 0.048 252);
-  --popover-foreground: oklch(0.985 0.003 250);
-  --primary: oklch(0.795 0.135 200);
-  --primary-foreground: oklch(0.13 0.050 250);
-  --secondary: oklch(0.260 0.050 252);
-  --secondary-foreground: oklch(0.985 0.003 250);
-  --muted: oklch(0.175 0.038 250);
-  --muted-foreground: oklch(0.860 0.020 250);
-  --accent: oklch(0.74 0.16 240);
-  --accent-foreground: oklch(0.13 0.050 250);
-  --destructive: oklch(0.660 0.230 15);
-  --border: oklch(0.300 0.043 248);
-  --input: oklch(0.340 0.043 248);
-  --ring: oklch(0.795 0.135 200);
+  --background: #0F0F11;
+  --foreground: #F4F4F6;
+  --card: #1A1A1E;
+  --card-foreground: #F4F4F6;
+  --popover: #1A1A1E;
+  --popover-foreground: #F4F4F6;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --secondary: #26262B;
+  --secondary-foreground: #F4F4F6;
+  --muted: #17171A;
+  --muted-foreground: #A8A8B3;
+  --accent: #F40300;
+  --accent-foreground: #FFFFFF;
+  --destructive: #F40300;
+  --border: #2C2C33;
+  --input: #3A3A43;
+  --ring: #F40300;
 
   /* Charts — luminous tech palette */
-  --chart-1: oklch(0.78 0.16 230);
-  --chart-2: oklch(0.82 0.15 200);
-  --chart-3: oklch(0.78 0.18 165);
-  --chart-4: oklch(0.84 0.16 75);
-  --chart-5: oklch(0.74 0.22 25);
+  --chart-1: #FF4A47;
+  --chart-2: #6FA22C;
+  --chart-3: #B6D36B;
+  --chart-4: #E6A23A;
+  --chart-5: #A8A8B3;
 
   /* Sidebar — lifted clearly above the canvas so the chrome reads as an
      elevated frame. The navbar is updated below to share this same tone
      (instead of basing off --background) so the two surfaces stay unified
      while the canvas now sits visibly recessed below them. */
-  --sidebar: oklch(0.128 0.030 250);
-  --sidebar-foreground: oklch(0.965 0.005 250);
-  --sidebar-primary: oklch(0.795 0.135 200);
-  --sidebar-primary-foreground: oklch(0.10 0.050 250);
-  --sidebar-accent: oklch(0.215 0.055 245);
-  --sidebar-accent-foreground: oklch(0.985 0.005 250);
-  --sidebar-border: oklch(0.265 0.040 248);
-  --sidebar-ring: oklch(0.795 0.135 200);
+  --sidebar: #141416;
+  --sidebar-foreground: #F2F2F4;
+  --sidebar-primary: #F40300;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #26262B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #2C2C33;
+  --sidebar-ring: #F40300;
 
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.35);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.40), 0 1px 3px oklch(0 0 0 / 0.35);
   --shadow-md: 0 4px 14px -2px oklch(0 0 0 / 0.45), 0 2px 6px oklch(0 0 0 / 0.30);
   --shadow-lg: 0 16px 32px -10px oklch(0 0 0 / 0.55), 0 6px 12px -2px oklch(0 0 0 / 0.35);
   --shadow-xl: 0 28px 56px -14px oklch(0 0 0 / 0.65), 0 10px 20px -4px oklch(0 0 0 / 0.40);
+
+  --good: #4CB35C;
+  --good-soft: #17301C;
+  --warn: #E6A23A;
+  --warn-soft: #3A2A10;
+  --bad: #FF4A47;
+  --bad-soft: #3A1514;
 }
 
 @layer base {
@@ -160,8 +185,8 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: var(--font-brand), var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-    font-feature-settings: "ss01", "ss02", "cv11";
+    font-family: var(--font-outfit), var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-feature-settings: "tnum";
     letter-spacing: -0.005em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -755,7 +780,7 @@
      #0b1118 (--panel-solid)   → --card / --popover
      #ffffff (--text)          → --foreground
      #c7d1d3 (--muted)         → --muted-foreground
-     #18cfe3 (--teal)          → --primary / --accent / --ring
+     #F40300 (--teal)          → --primary / --accent / --ring
      #173d73 (--blue)          → --secondary
      rgba(220,226,222,0.12)    → --border (luminous hairline)
 
@@ -782,15 +807,15 @@
    render outside the dashboard layout's <main>. The atmosphere stays
    scoped to .app-canvas below so auth/landing pages don't get painted. */
 .dark {
-  --bg: #05070b;
-  --panel: rgba(14, 18, 21, 0.88);
-  --panel-solid: #0b1118;
-  --panel-soft: rgba(24, 207, 227, 0.07);
-  --line: rgba(220, 226, 222, 0.12);
-  --line-strong: rgba(220, 226, 222, 0.22);
+  --bg: #0F0F11;
+  --panel: #1A1A1E;
+  --panel-solid: #1A1A1E;
+  --panel-soft: rgba(244, 3, 0, 0.07);
+  --line: #2C2C33;
+  --line-strong: #3A3A43;
   --soft: #ecead8;
-  --teal: #18cfe3;
-  --blue: #173d73;
+  --teal: #F40300;
+  --blue: #26262B;
   --indigo: #6d83a5;
   --amber: #d1b46f;
   --green: #77c7a7;
@@ -798,24 +823,24 @@
   --analytics-shadow: 0 24px 66px rgba(0, 0, 0, 0.42);
 
   /* Shadcn token overrides — point every Tailwind utility at the reference */
-  --background: #05070b;
-  --card: #0b1118;
-  --card-foreground: #ffffff;
-  --popover: #0b1118;
-  --popover-foreground: #ffffff;
-  --foreground: #ffffff;
-  --muted: #11161b;
-  --muted-foreground: #c7d1d3;
-  --primary: #18cfe3;
-  --primary-foreground: #05070b;
-  --accent: #18cfe3;
-  --accent-foreground: #05070b;
-  --secondary: #173d73;
-  --secondary-foreground: #ecead8;
-  --border: rgba(220, 226, 222, 0.12);
-  --input: rgba(220, 226, 222, 0.22);
-  --ring: #18cfe3;
-  --destructive: #cf7d7d;
+  --background: #0F0F11;
+  --card: #1A1A1E;
+  --card-foreground: #F4F4F6;
+  --popover: #1A1A1E;
+  --popover-foreground: #F4F4F6;
+  --foreground: #F4F4F6;
+  --muted: #17171A;
+  --muted-foreground: #A8A8B3;
+  --primary: #F40300;
+  --primary-foreground: #FFFFFF;
+  --accent: #F40300;
+  --accent-foreground: #FFFFFF;
+  --secondary: #26262B;
+  --secondary-foreground: #F4F4F6;
+  --border: #2C2C33;
+  --input: #3A3A43;
+  --ring: #F40300;
+  --destructive: #F40300;
 
   /* ── Analytics redesign tokens (Dashboard-embed.html reference) ──────────
      Additive — not consumed by the rest of the dark theme. Used only by
@@ -827,7 +852,7 @@
   --text-3: #5b6577;
   --text-4: #3a4252;
   --c-spend: #d1b46f;
-  --c-leads: #18cfe3;
+  --c-leads: #FF4A47;
   --c-calls: #b794f6;
   --c-organic: #36d399;
   --c-llm: #f59e0b;
@@ -835,10 +860,8 @@
   --pos-soft: rgba(54, 211, 153, 0.12);
   --neg: #f87171;
   --neg-soft: rgba(248, 113, 113, 0.12);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
-  --accent-soft: rgba(24, 207, 227, 0.12);
-  --accent-line: rgba(24, 207, 227, 0.28);
+    --accent-soft: rgba(244, 3, 0, 0.12);
+  --accent-line: rgba(244, 3, 0, 0.28);
 }
 
 /* `.app-canvas` is now a marker class — the atmosphere (radial glows + grid)
@@ -1287,7 +1310,7 @@
    ──────────────────────────────────────────────────────────────────────── */
 .analytics-stage {
   /* Scope the reference's premium typography stack to the analytics surface.
-     The rest of the app keeps Plus Jakarta Sans (--font-brand). We override
+     The rest of the app keeps Outfit (--font-brand). We override
      `--font-sans` (the Tailwind `font-sans` utility's resolved variable) so
      EVERY child that uses `font-sans` — including utility classes baked
      into shadcn primitives, tile labels, table cells, etc. — picks up
@@ -1530,7 +1553,7 @@
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent, #18cfe3);
+  color: var(--accent, #F40300);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1611,16 +1634,16 @@
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: var(--tab-accent, var(--accent, #18cfe3));
+  background: var(--tab-accent, var(--accent, #F40300));
 }
 .dark .analytics-stage .src-tab.active::after {
   box-shadow:
-    0 0 10px color-mix(in oklab, var(--tab-accent, #18cfe3) 70%, transparent),
-    0 0 22px color-mix(in oklab, var(--tab-accent, #18cfe3) 35%, transparent);
+    0 0 10px color-mix(in oklab, var(--tab-accent, #F40300) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--tab-accent, #F40300) 35%, transparent);
 }
 :root:not(.dark) .analytics-stage .src-tab.active::after {
   box-shadow:
-    0 0 8px color-mix(in oklab, var(--tab-accent, #18cfe3) 45%, transparent);
+    0 0 8px color-mix(in oklab, var(--tab-accent, #F40300) 45%, transparent);
 }
 
 /* Subtle accent-tinted hover wash so the bar feels interactive. */
