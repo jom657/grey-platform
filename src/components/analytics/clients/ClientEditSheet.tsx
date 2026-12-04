@@ -20,6 +20,7 @@ import {
   Loader2,
   Plus,
   StickyNote,
+  CalendarDays,
   Trash2,
 } from "lucide-react";
 import {
@@ -183,6 +184,7 @@ export function ClientEditSheet({
           geogridLinks: c.geogridLinks,
           reviewLink: c.reviewLink,
           adviceLocalLink: c.adviceLocalLink,
+          reportDay: c.reportDay,
           notes: c.notes,
         }
       : { status: "ACTIVE" };
@@ -481,6 +483,23 @@ export function ClientEditSheet({
               </div>
               <TextField name="reviewLink" label="Review link" full register={register} errors={errors} />
               <TextField name="adviceLocalLink" label="AdviceLocal link" full register={register} errors={errors} />
+            </div>
+          </Section>
+
+          <Section icon={CalendarDays} title="Reporting">
+            <div className="space-y-1.5">
+              <Label htmlFor="reportDay">Reporting day</Label>
+              <Input
+                id="reportDay"
+                type="number"
+                min={1}
+                max={31}
+                step={1}
+                placeholder="18"
+                className="w-28"
+                {...register("reportDay", { setValueAs: (v) => (v === "" || v == null ? null : Number(v)) })}
+              />
+              <p className="text-xs text-muted-foreground">Day of the month this client&apos;s report goes out.</p>
             </div>
           </Section>
 

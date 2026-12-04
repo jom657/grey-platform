@@ -14,20 +14,23 @@
  * - Idempotent: an agency is matched by name, a client by agency + business
  *   name (case-insensitive); existing rows are skipped, never changed.
  * - Agencies are created like createAgency (WHITE_LABEL, default features).
- * - Clients get name, website and agency; reporting day, blog approval and
- *   the sheet's Google logins go in notes until those have real fields.
+ * - Clients get name, website, agency and reporting day (`reportDay`, or
+ *   `reportingDay`; a bad value fails the run); blog approval and the sheet's
+ *   Google logins go in notes until those have real fields.
  * - Sends nothing and connects nothing. Drive folders and Vault collections
  *   are not queued here.
  */
 import "dotenv/config";
 import fs from "node:fs";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
+import { parseReportDay } from "../src/lib/clients/report-day";
 
 type Row = {
   businessName: string;
   website: string | null;
   agency: string;
   reportingDay?: string;
+  reportDay?: string;
   gaLogin?: string;
   gbpLogin?: string;
   gbpLink?: string;
@@ -38,7 +41,6 @@ type Row = {
 function notesFor(r: Row): string {
   const lines = [
     "Imported from agency batch (Agency Designs sheet).",
-    r.reportingDay && `Reporting day: ${r.reportingDay}`,
     r.blogs && `Blogs: ${r.blogs}`,
     r.gaLogin && `GA/GSC Google login (sheet): ${r.gaLogin}`,
     r.gbpLogin && `GBP Google login (sheet): ${r.gbpLogin}`,
@@ -54,6 +56,7 @@ async function main(): Promise<void> {
   if (!file) throw new Error("Usage: import-client-batch.ts <batch.json> [--apply]");
   const apply = flags.includes("--apply");
   const rows = JSON.parse(fs.readFileSync(file, "utf8")) as Row[];
+  for (const r of rows) parseReportDay(r.reportDay ?? r.reportingDay); // fail before writing anything
 
   const { default: prisma } = await import("../src/lib/prisma");
   const { DEFAULT_AGENCY_FEATURES } = await import("../src/lib/agencies/constants");
@@ -100,7 +103,13 @@ async function main(): Promise<void> {
       }
       if (apply) {
         await prisma.clientAccount.create({
-          data: { businessName: r.businessName, website: r.website, agencyId: agencyId!, notes: notesFor(r) },
+          data: {
+            businessName: r.businessName,
+            website: r.website,
+            agencyId: agencyId!,
+            reportDay: parseReportDay(r.reportDay ?? r.reportingDay),
+            notes: notesFor(r),
+          },
         });
         console.log(`client  created  ${tag}`);
       } else {
