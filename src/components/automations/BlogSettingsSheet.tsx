@@ -27,6 +27,7 @@ import { BlogDesignSection } from './BlogDesignSection'
 import { YoutubeConnectRow } from './YoutubeConnectRow'
 import { MetaConnectRow } from './MetaConnectRow'
 import { SocialConnectRows } from './SocialConnectRows'
+import { BlogDriveSwitch } from './BlogDriveSwitch'
 
 type Settings = Awaited<ReturnType<typeof getBlogSettings>>
 
@@ -101,6 +102,7 @@ export function BlogSettingsSheet({
       const res = await updateBlogSettings(clientAccountId, {
         cadence: s.cadence,
         autoPublish: s.autoPublish,
+        deliverToDrive: s.deliverToDrive,
         approveTopicsFirst: s.approveTopicsFirst,
         channels: s.channels,
         wpSiteUrl: wp.url || null,
@@ -241,6 +243,11 @@ export function BlogSettingsSheet({
                 </div>
                 <Switch id="blog-auto" checked={s.autoPublish} onCheckedChange={(v) => setS({ ...s, autoPublish: v })} />
               </div>
+              <BlogDriveSwitch
+                checked={s.deliverToDrive}
+                hasWordPress={s.hasWordPress}
+                onChange={(v) => setS({ ...s, deliverToDrive: v })}
+              />
             </section>
 
             {SOCIAL_ENABLED && (

@@ -25,6 +25,7 @@ const row = (over: Partial<TrackerRow> = {}): TrackerRow => ({
   placements: [],
   postStatus: null,
   wpEditUrl: null,
+  driveDelivery: false,
   videoProjectId: null,
   video: null,
   manualTexts: {},

@@ -33,9 +33,10 @@ import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel 
 import { BlogVideoCard } from "./BlogVideoCard";
 import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { DesignedPreview } from "./DesignedPreview";
+import { BlogDriveRow } from "./BlogDriveRow";
 
 type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
-type Targets = { wordpress: boolean; channels: SocialChannel[] };
+type Targets = { wordpress: boolean; channels: SocialChannel[]; drive: boolean };
 type Tab = "blog" | "social";
 
 
@@ -76,10 +77,11 @@ function TabButton({
   );
 }
 
-/** What can still be published: WordPress (if set up and not live) + connected channels not yet posted. */
+/** What can still be published: WordPress (if set up and not live), Drive (when on and not saved yet) + connected channels not yet posted. */
 function openTargets(p: Post): Targets {
   return {
     wordpress: p.wordpressConfigured && !p.wpPostId,
+    drive: p.driveDelivery && !p.driveDeliveredAt,
     channels: p.socialPosts
       .filter((s) => CONNECTED_CHANNELS.includes(s.channel) && (s.status === "PENDING" || s.status === "FAILED"))
       .map((s) => s.channel),
@@ -107,7 +109,7 @@ export function BlogPostPanel({
     meta: "",
     social: {},
   });
-  const [chosen, setChosen] = useState<Targets>({ wordpress: false, channels: [] });
+  const [chosen, setChosen] = useState<Targets>({ wordpress: false, channels: [], drive: false });
   const [tab, setTab] = useState<Tab>(focus === "social" ? "social" : "blog");
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
@@ -160,13 +162,13 @@ export function BlogPostPanel({
   const metaEditable = !locked && !post.wpPostId;
   const socialEditable = (st: string) => !locked && st !== "PUBLISHED";
   const open = openTargets(post);
-  const anyOpen = open.wordpress || open.channels.length > 0;
-  const live = !!post.wpPostId || post.socialPosts.some((s) => s.status === "PUBLISHED");
+  const anyOpen = open.wordpress || open.drive || open.channels.length > 0;
+  const live = !!post.wpPostId || !!post.driveDeliveredAt || post.socialPosts.some((s) => s.status === "PUBLISHED");
   const dirty =
     draft.title !== post.title ||
     draft.meta !== post.metaDescription ||
     post.socialPosts.some((s) => draft.social[s.channel] !== s.text);
-  const chosenCount = (chosen.wordpress ? 1 : 0) + chosen.channels.length;
+  const chosenCount = (chosen.wordpress ? 1 : 0) + (chosen.drive ? 1 : 0) + chosen.channels.length;
   const socialWithoutLink = !post.wpUrl && !chosen.wordpress && chosen.channels.length > 0;
   const showFooter = !locked && (anyOpen || !live || dirty);
   const canShare = !live && (post.status === "PENDING_APPROVAL" || post.status === "CHANGES_REQUESTED");
@@ -333,12 +335,24 @@ export function BlogPostPanel({
                     variant="outline"
                     className="ml-auto h-7 gap-1"
                     disabled={busy}
-                    onClick={() => publish({ wordpress: true, channels: [] })}
+                    onClick={() => publish({ wordpress: true, channels: [], drive: false })}
                   >
                     <Send className="h-3.5 w-3.5" /> {post.error ? "Retry" : "Post now"}
                   </Button>
                 )}
               </div>
+
+              <BlogDriveRow
+                postId={post.id}
+                on={post.driveDelivery}
+                folderId={post.driveFolderId}
+                deliveredAt={post.driveDeliveredAt}
+                error={post.driveError}
+                onChanged={() => {
+                  void reload();
+                  onChanged();
+                }}
+              />
 
               {post.imageDriveFileId ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -474,7 +488,7 @@ export function BlogPostPanel({
                             variant="outline"
                             className="h-7 gap-1"
                             disabled={busy}
-                            onClick={() => publish({ wordpress: false, channels: [s.channel] })}
+                            onClick={() => publish({ wordpress: false, channels: [s.channel], drive: false })}
                           >
                             <Send className="h-3.5 w-3.5" /> {s.status === "FAILED" ? "Retry" : "Post now"}
                           </Button>
@@ -527,6 +541,12 @@ export function BlogPostPanel({
                       <label className="flex cursor-pointer items-center gap-1.5 text-[13px]">
                         <Checkbox checked={chosen.wordpress} onCheckedChange={(v) => setChosen((c) => ({ ...c, wordpress: v === true }))} />
                         Website
+                      </label>
+                    )}
+                    {open.drive && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[13px]">
+                        <Checkbox checked={chosen.drive} onCheckedChange={(v) => setChosen((c) => ({ ...c, drive: v === true }))} />
+                        Drive
                       </label>
                     )}
                     {open.channels.map((ch) => (

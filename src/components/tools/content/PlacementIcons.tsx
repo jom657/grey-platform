@@ -192,7 +192,7 @@ function TeamIcon({
     }
   };
 
-  const publish = async (targets: { wordpress: boolean; channels: SocialChannel[] }): Promise<Result> => {
+  const publish = async (targets: { wordpress: boolean; channels: SocialChannel[]; drive?: boolean }): Promise<Result> => {
     const r = await publishBlogPostTo(postId, targets);
     if (r.ok && r.status === "FAILED") return { ok: false, error: `${label} didn't go out. Open the icon to see why.` };
     return r.ok ? { ok: true } : r;
@@ -200,7 +200,8 @@ function TeamIcon({
 
   const send = (part: PlacementPart): Promise<Result> => {
     const ref = part.ref;
-    if (ref.type === "wordpress") return publish({ wordpress: true, channels: [] });
+    // A client whose posts also go to Drive gets the folder with the website post (skipped if already saved).
+    if (ref.type === "wordpress") return publish({ wordpress: true, channels: [], drive: row.driveDelivery });
     if (ref.type === "social") return publish({ wordpress: false, channels: [ref.channel] });
     if (ref.type === "youtube") return uploadPostToYoutube(postId);
     if (ref.type === "reel") return sharePostReel(postId, ref.channel);

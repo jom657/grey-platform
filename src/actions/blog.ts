@@ -16,6 +16,7 @@ import {
 } from "@/lib/blog/config";
 import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
+import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
 import { notifyClientOfShare } from "@/lib/blog/notify";
 import { defaultLocalAreas } from "@/lib/blog/local";
@@ -55,6 +56,9 @@ export async function getBlogSettings(clientAccountId: string) {
     cadence: c.cadence,
     autoPublish: c.autoPublish,
     approveTopicsFirst: c.approveTopicsFirst,
+    deliverToDrive: c.deliverToDrive,
+    // A boolean only: the login itself never leaves the server.
+    hasWordPress: !!(c.wpSiteUrl && c.wpUsername && c.wpAppPasswordEnc),
     channels: c.channels,
     wpSiteUrl: c.wpSiteUrl,
     wpUsername: c.wpUsername,
@@ -140,6 +144,7 @@ export async function updateBlogSettings(clientAccountId: string, input: BlogCon
   try {
     await getOrCreateBlogConfig(clientAccountId);
     await prisma.blogAutomationConfig.update({ where: { clientAccountId }, data: buildBlogConfigPatch(input) });
+    revalidatePath(CONTENT_PATH);
     return { ok: true };
   } catch (e) {
     if (e instanceof BlogConfigError) return { ok: false, error: e.message };
@@ -227,7 +232,7 @@ export async function getBlogPost(id: string) {
   if (!post) return null;
   const config = await prisma.blogAutomationConfig.findUnique({
     where: { clientAccountId: post.clientAccountId },
-    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
   });
   const designed = await renderDesignedPost(post, "preview").catch(() => null);
   return {
@@ -237,6 +242,7 @@ export async function getBlogPost(id: string) {
     designWarning: designed?.warning ?? null,
     mediaCount: parseMedia(post.media).length,
     wordpressConfigured: !!config && !!getBlogWpCreds(config),
+    driveDelivery: driveDeliveryOn({ deliverToDrive: config?.deliverToDrive ?? false }, !!config && !!getBlogWpCreds(config)),
   };
 }
 
