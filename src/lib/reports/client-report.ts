@@ -153,13 +153,16 @@ export async function getClientReport(
       return null;
     }
   };
-  const rankings = await section("rankings", async () => {
-    if (!store || !links.gsc) return null;
-    const win = monthWindow(selected);
-    return buildRankings(await withStore(storeAccessFor([store], { team: false }), (q) => readWeeklyQueryPositions(q, withoutHighLevel(store), win)));
-  });
-  const mapGrid = await section("map grid", () => readMapGrid(clientAccountId));
-  const aiVisibility = await section("ai visibility", () => (store ? readAiVisibility(store.clientKey) : Promise.resolve(null)));
+  const [rankings, mapGrid, aiVisibility] = await Promise.all([
+    section("rankings", async () => {
+      if (!store || !links.gsc) return null;
+      const win = monthWindow(selected);
+      const r = await withStore(storeAccessFor([store], { team: false }), (q) => readWeeklyQueryPositions(q, withoutHighLevel(store), win));
+      return buildRankings(r.tracked, r.rows, Math.floor(win.days / 7));
+    }),
+    section("map grid", () => (store ? readMapGrid(clientAccountId) : Promise.resolve(null))),
+    section("ai visibility", () => (store ? readAiVisibility(store.clientKey, now) : Promise.resolve(null))),
+  ]);
 
   return {
     client: { name: client.businessName },

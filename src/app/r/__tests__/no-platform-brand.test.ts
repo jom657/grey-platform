@@ -23,8 +23,8 @@ const real: ClientReport = {
   ],
   topSearches: [{ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 }],
   rankings: { weeks: [{ top3: 1, top10: 2, top20: 1, rest: 0 }], top3: 1, top10: 3, gained: 1 },
-  mapGrid: { links: [{ label: "Main street", url: null, keywordCount: 3, ranAt: "2026-11-20T00:00:00.000Z" }] },
-  aiVisibility: [{ engine: "Claude Haiku", mentioned: true }],
+  mapGrid: { links: [{ id: "l1", label: "Main street", url: null, keywordCount: 3, ranAt: "2026-11-20T00:00:00.000Z" }] },
+  aiVisibility: { fetchedAt: "2026-11-20T00:00:00.000Z", engines: [{ engine: "Claude Haiku", mentioned: true }] },
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
 };
@@ -50,6 +50,11 @@ describe("client report shows no platform brand", () => {
     expect(h).toContain("Prepared by Bright Agency");
     expect(h).toContain("--report-accent");
     expect(h).not.toMatch(/#F40300|#A80000/i);
+  });
+  it("a report with data but no rankings omits the rankings card", () => {
+    const h = html(createElement(ClientReportView, { report: { ...real, rankings: null } }));
+    expect(text(h)).not.toContain("Where you show up on Google");
+    expect(text(html(createElement(ClientReportView, { report: real })))).toContain("Where you show up on Google");
   });
   it("empty report: says so and shows no standalone 0", () => {
     const h = html(createElement(ClientReportView, { report: empty }));

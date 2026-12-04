@@ -26,3 +26,9 @@ export function fmtNumber(n: number): string {
 export function fmtPosition(n: number): string {
   return n.toFixed(1);
 }
+
+/** An ISO timestamp → "Nov 20, 2026" (UTC, so server and client agree). */
+export function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  return `${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}

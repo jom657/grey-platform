@@ -1,3 +1,4 @@
+import { fmtDate } from "./format";
 import type { ClientReport } from "@/lib/reports/client-report";
 
 export function MapGridCard({ report }: { report: ClientReport }) {
@@ -9,7 +10,7 @@ export function MapGridCard({ report }: { report: ClientReport }) {
       <p className="mb-3 text-sm text-muted-foreground">How you rank on Google Maps around each location</p>
       <ul className="divide-y divide-border/60 text-sm">
         {g.links.map((l) => (
-          <li key={l.label} className="flex items-center justify-between py-2">
+          <li key={l.id} className="flex items-center justify-between py-2">
             {l.url ? (
               <a href={l.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[color:var(--report-accent)] underline-offset-2 hover:underline">
                 {l.label}
@@ -18,7 +19,7 @@ export function MapGridCard({ report }: { report: ClientReport }) {
               <span className="font-medium text-foreground">{l.label}</span>
             )}
             <span className="text-muted-foreground">
-              {l.keywordCount} {l.keywordCount === 1 ? "keyword" : "keywords"} tracked
+              {l.keywordCount} {l.keywordCount === 1 ? "keyword" : "keywords"} tracked, checked {fmtDate(l.ranAt)}
             </span>
           </li>
         ))}

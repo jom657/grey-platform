@@ -11,51 +11,47 @@ export type Rankings = {
   top10: number;
   gained: number;
 };
-export type MapGrid = { links: { label: string; url: string | null; keywordCount: number; ranAt: string }[] };
-export type AiVisibility = { engine: string; mentioned: boolean }[];
+export type MapGrid = { links: { id: string; label: string; url: string | null; keywordCount: number; ranAt: string }[] };
+export type AiVisibility = { fetchedAt: string; engines: { engine: string; mentioned: boolean }[] };
 
-const MAX_TRACKED = 100;
+const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
-function bucketOf(pos: number): "top3" | "top10" | "top20" | "rest" {
+function bucketOf(pos: number | undefined): "top3" | "top10" | "top20" | "rest" {
+  if (pos === undefined) return "rest";
   return pos <= 3 ? "top3" : pos <= 10 ? "top10" : pos <= 20 ? "top20" : "rest";
 }
 
 /**
- * Weekly position buckets for the month's tracked queries (the top 100 by impressions). A week
- * counts only the queries that showed in it, so each week sums to the queries seen that week.
- * top3 / top10 are the latest week's counts (top10 includes top 3); gained is the queries in the
- * top 10 in the latest week that weren't in the first week.
+ * Weekly position buckets over full 7-day weeks of the month window (a trailing part-week is
+ * dropped). Every week sums to the tracked query count: a tracked query with no impressions in a
+ * week is "rest". top3 / top10 are the last full week's counts (top10 includes top 3); gained is
+ * the queries in the top 10 in the last full week that weren't in the top 10 in the first.
  */
-export function buildRankings(rows: WeeklyQueryRow[]): Rankings | null {
-  if (rows.length === 0) return null;
-  const totals = new Map<string, number>();
-  for (const r of rows) totals.set(r.query, (totals.get(r.query) ?? 0) + r.impressions);
-  const tracked = new Set([...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_TRACKED).map(([q]) => q));
-  const byWeek = new Map<string, Map<string, number>>();
+export function buildRankings(tracked: string[], rows: WeeklyQueryRow[], weekCount: number): Rankings | null {
+  if (tracked.length === 0 || weekCount < 1) return null;
+  const pos = Array.from({ length: weekCount }, () => new Map<string, number>());
   for (const r of rows) {
-    if (!tracked.has(r.query) || r.impressions <= 0) continue;
-    const m = byWeek.get(r.week) ?? new Map<string, number>();
-    m.set(r.query, r.posx / r.impressions);
-    byWeek.set(r.week, m);
+    if (r.week < 0 || r.week >= weekCount || r.impressions <= 0) continue;
+    pos[r.week].set(r.query, r.posx / r.impressions);
   }
-  const keys = [...byWeek.keys()].sort();
-  if (keys.length === 0) return null;
-  const weeks = keys.map((k) => {
+  if (pos.every((m) => m.size === 0)) return null;
+  const weeks = pos.map((m) => {
     const b = { top3: 0, top10: 0, top20: 0, rest: 0 };
-    for (const pos of byWeek.get(k)!.values()) b[bucketOf(pos)]++;
+    for (const q of tracked) b[bucketOf(m.get(q))]++;
     return b;
   });
-  const first = byWeek.get(keys[0])!;
-  const last = byWeek.get(keys[keys.length - 1])!;
+  const first = pos[0];
+  const last = pos[weekCount - 1];
   let top3 = 0;
   let top10 = 0;
   let gained = 0;
-  for (const [query, pos] of last) {
-    if (pos <= 3) top3++;
-    if (pos <= 10) {
+  for (const q of tracked) {
+    const now = bucketOf(last.get(q));
+    if (now === "top3") top3++;
+    if (now === "top3" || now === "top10") {
       top10++;
-      const before = first.get(query);
-      if (keys.length > 1 && (before === undefined || before > 10)) gained++;
+      const before = bucketOf(first.get(q));
+      if (before !== "top3" && before !== "top10") gained++;
     }
   }
   return { weeks, top3, top10, gained };
@@ -66,17 +62,18 @@ export async function readMapGrid(clientAccountId: string): Promise<MapGrid | nu
   const locations = await mapLocationsForClient(clientAccountId, { includeCompetitors: false });
   if (locations.length === 0) return null;
   // SEO Utils keeps no shareable report URL on the link, so none is shown yet.
-  return { links: locations.map((l) => ({ label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })) };
+  return { links: locations.map((l) => ({ id: l.linkId, label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })) };
 }
 
-/** The cached LLM visibility result, one row per engine (mentioned for any question). Null when nothing is cached. */
-export async function readAiVisibility(clientKey: number): Promise<AiVisibility | null> {
+/** The cached LLM visibility result, one row per engine (mentioned for any question). Null when nothing is cached or it is over 90 days old. */
+export async function readAiVisibility(clientKey: number, now: Date = new Date()): Promise<AiVisibility | null> {
   const snap = await readSnapshot<{ models?: string[]; prompts?: { cells?: { model: string; mentioned: boolean }[] }[] }>(clientKey, "llm-visibility");
   const data = snap?.payload;
-  if (!data || !Array.isArray(data.models) || data.models.length === 0) return null;
-  const result = data.models.map((engine) => ({
+  if (!snap || !data || !Array.isArray(data.models) || data.models.length === 0) return null;
+  if (now.getTime() - snap.fetchedAt.getTime() > MAX_AGE_MS) return null;
+  const engines = data.models.map((engine) => ({
     engine,
     mentioned: (data.prompts ?? []).some((p) => (p.cells ?? []).some((c) => c.model === engine && c.mentioned)),
   }));
-  return result;
+  return { fetchedAt: snap.fetchedAt.toISOString(), engines };
 }

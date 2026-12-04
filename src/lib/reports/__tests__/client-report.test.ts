@@ -76,18 +76,24 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
     gbp: { summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
-let weekly: { week: string; query: string; impressions: number; posx: number }[] = [];
+let weekly: { tracked: string[]; rows: { week: number; query: string; impressions: number; posx: number }[] } = { tracked: [], rows: [] };
+let gridLinks: { linkId: string; label: string; ranAt: string; keywords: unknown[] }[] = [];
 let weeklyThrows = false;
-const wrow = (week: string, query: string, pos: number) => ({ week, query, impressions: 10, posx: pos * 10 });
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const readWeekly = jest.fn(async (..._a: unknown[]) => {
+  if (weeklyThrows) throw new Error("boom");
+  return weekly;
+});
+const wrow = (week: number, query: string, pos: number) => ({ week, query, impressions: 10, posx: pos * 10 });
 let snapshot: { payload: unknown; fetchedAt: Date } | null = null;
-jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: jest.fn(async () => snapshot) }));
-jest.mock("@/lib/seo-utils/grid-summary", () => ({ mapLocationsForClient: jest.fn(async () => []) }));
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const readSnapshot = jest.fn(async (..._a: unknown[]) => snapshot);
+jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: (...a: unknown[]) => (readSnapshot as (...x: unknown[]) => unknown)(...a) }));
+const mapLocationsForClient = jest.fn(async () => gridLinks);
+jest.mock("@/lib/seo-utils/grid-summary", () => ({ mapLocationsForClient: (...a: unknown[]) => (mapLocationsForClient as (...x: unknown[]) => unknown)(...a) }));
 jest.mock("@/lib/analytics-store/read", () => ({
   ...jest.requireActual("@/lib/analytics-store/read"),
-  readWeeklyQueryPositions: jest.fn(async () => {
-    if (weeklyThrows) throw new Error("boom");
-    return weekly;
-  }),
+  readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
 }));
@@ -97,7 +103,8 @@ import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-rep
 beforeEach(() => {
   linked = { gsc: true, ga: true, gbp: true };
   storeOff = false;
-  weekly = [];
+  weekly = { tracked: [], rows: [] };
+  gridLinks = [];
   weeklyThrows = false;
   snapshot = null;
   kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
@@ -226,18 +233,43 @@ describe("rankings, map grid and ai visibility", () => {
     expect(r.aiVisibility).toBeNull();
   });
 
-  it("buckets each week to the tracked queries", async () => {
-    weekly = [
-      wrow("2026-11-02", "a", 2), wrow("2026-11-02", "b", 8), wrow("2026-11-02", "c", 15), wrow("2026-11-02", "d", 40),
-      wrow("2026-11-09", "a", 2), wrow("2026-11-09", "b", 3), wrow("2026-11-09", "c", 9), wrow("2026-11-09", "d", 40),
-    ];
-    const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.rankings!.weeks).toEqual([
-      { top3: 1, top10: 1, top20: 1, rest: 1 },
-      { top3: 2, top10: 1, top20: 0, rest: 1 },
-    ]);
+  it("buckets full weeks; a tracked query missing from a week is rest, and every week sums to the tracked count", async () => {
+    weekly = {
+      tracked: ["a", "b", "c", "d"],
+      rows: [
+        wrow(0, "a", 2), wrow(0, "b", 8), wrow(0, "c", 15), wrow(0, "d", 40),
+        wrow(1, "a", 2), wrow(1, "b", 3), wrow(1, "d", 40), // c missing
+        wrow(2, "a", 2), wrow(2, "b", 3), wrow(2, "c", 9), wrow(2, "d", 40),
+        wrow(3, "a", 2), wrow(3, "b", 3), wrow(3, "c", 9), wrow(3, "d", 40),
+        wrow(4, "a", 1), wrow(4, "b", 1), // trailing part-week, dropped
+      ],
+    };
+    const r = await getClientReport("A", "c1", "2026-11", NOW); // November: 30 days -> 4 full weeks
+    expect(r.rankings!.weeks).toHaveLength(4);
+    expect(r.rankings!.weeks[1]).toEqual({ top3: 2, top10: 0, top20: 0, rest: 2 });
     for (const w of r.rankings!.weeks) expect(w.top3 + w.top10 + w.top20 + w.rest).toBe(4);
-    expect(r.rankings).toMatchObject({ top3: 2, top10: 3, gained: 1 });
+    expect(readWeekly).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "c1", clientKey: 7 }), expect.objectContaining({ currentStart: "2026-11-01" }));
+  });
+
+  it("gained: top 10 in the last full week, not in the first; absence in the first week counts as gained", async () => {
+    weekly = {
+      tracked: ["a", "b", "c", "d"],
+      rows: [
+        wrow(0, "a", 2), wrow(0, "b", 30), wrow(0, "d", 50), // c absent
+        wrow(3, "a", 2), wrow(3, "b", 5), wrow(3, "c", 9), wrow(3, "d", 50),
+      ],
+    };
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.rankings).toMatchObject({ top3: 1, top10: 3, gained: 2 });
+  });
+
+  it("map grid is shown for the house client's confirmed locations and null otherwise", async () => {
+    gridLinks = [{ linkId: "l1", label: "Main street", ranAt: "2026-11-20T00:00:00.000Z", keywords: [{}, {}] }];
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.mapGrid).toEqual({ links: [{ id: "l1", label: "Main street", url: null, keywordCount: 2, ranAt: "2026-11-20T00:00:00.000Z" }] });
+    expect(mapLocationsForClient).toHaveBeenCalledWith("c1", expect.objectContaining({ includeCompetitors: false }));
+    gridLinks = []; // another agency's client: the reader returns nothing
+    expect((await getClientReport("A", "c1", "2026-11", NOW)).mapGrid).toBeNull();
   });
 
   it("keeps the rest of the report when the rankings read throws", async () => {
@@ -253,6 +285,12 @@ describe("rankings, map grid and ai visibility", () => {
       payload: { models: ["Claude Haiku", "GPT-4.1 mini"], prompts: [{ cells: [{ model: "Claude Haiku", mentioned: true }, { model: "GPT-4.1 mini", mentioned: false }] }] },
     };
     const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.aiVisibility).toEqual([{ engine: "Claude Haiku", mentioned: true }, { engine: "GPT-4.1 mini", mentioned: false }]);
+    expect(r.aiVisibility).toEqual({ fetchedAt: NOW.toISOString(), engines: [{ engine: "Claude Haiku", mentioned: true }, { engine: "GPT-4.1 mini", mentioned: false }] });
+    expect(readSnapshot).toHaveBeenCalledWith(7, "llm-visibility");
+  });
+
+  it("drops a cached llm visibility result older than 90 days", async () => {
+    snapshot = { fetchedAt: new Date("2026-08-01T00:00:00Z"), payload: { models: ["Claude Haiku"], prompts: [] } };
+    expect((await getClientReport("A", "c1", "2026-11", NOW)).aiVisibility).toBeNull();
   });
 });
