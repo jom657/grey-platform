@@ -2,18 +2,28 @@
 // behaviour of createAndLinkClients is in create-and-link.integration.test.ts).
 const users: Record<string, { role: string; isActive: boolean }> = {};
 const clients = [{ id: "c1", businessName: "Acme Plumbing", website: "https://acme.com", createdAt: new Date("2026-12-01") }];
-// Other agencies' ACTIVE clients (the foreign-claims query: agencyId { not }).
-const foreign: { website: string; createdAt: Date }[] = [];
+// Other agencies' clients in any status (the foreign-claims query: agencyId { not }).
+const foreign: { website: string; status: "ACTIVE" | "ARCHIVED"; createdAt: Date }[] = [];
 const owners: unknown[] = [];
+type ForeignWhere = { agencyId: { not: string }; status?: unknown; OR: { website: { contains: string; mode: string } }[] };
+const foreignWheres: ForeignWhere[] = [];
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null) },
     clientAccount: {
-      findMany: jest.fn(async ({ where }: { where: { agencyId: unknown } }) =>
-        typeof where.agencyId === "object" ? foreign : clients,
-      ),
+      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+        if (typeof where.agencyId !== "object") return clients;
+        // The foreign-claims query: record it, then answer as the database would (honouring a status filter if one is sent).
+        const w = where as unknown as ForeignWhere;
+        foreignWheres.push(w);
+        return foreign.filter(
+          (f) =>
+            (w.status === undefined || w.status === f.status) &&
+            w.OR.some((o) => f.website.toLowerCase().includes(o.website.contains.toLowerCase())),
+        );
+      }),
     },
     clientDataSourceId: { findMany: jest.fn(async () => owners) },
   },
@@ -35,6 +45,7 @@ jest.mock("../create-and-link", () => ({ createAndLinkClients }));
 import { revalidatePath } from "next/cache";
 import type { Selection } from "../create-and-link";
 import { createAndLink, loadAddClients } from "@/actions/agency-workspace";
+import type { AddClientsData } from "../load-add-clients";
 
 const staff = { userId: "s1", agencyId: "agA", agencyRole: "STAFF", preview: false };
 const acme = { service: "GOOGLE_GBP", externalId: "111", label: "Acme Plumbing", website: "https://acme.com", via: { kind: "reporting", loginId: "L1" }, viaLabel: "x@a.com" };
@@ -45,6 +56,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   for (const k of Object.keys(users)) delete users[k];
   foreign.length = 0;
+  foreignWheres.length = 0;
   listAgencyProperties.mockResolvedValue({
     properties: [acme, greyOther],
     errors: [
@@ -118,27 +130,78 @@ describe("createAndLink re-validation", () => {
     expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
     owners.length = 0;
   });
-  it("refuses a shared-account pick whose domain another agency's client had first; that agency can still link it", async () => {
+  describe("shared account across agencies (I1)", () => {
     const greyAcme = { service: "GOOGLE_GSC", externalId: "sc-domain:acme.com", label: "acme.com", website: null, via: { kind: "grey" }, viaLabel: "grey" };
-    listAgencyProperties.mockResolvedValue({ properties: [acme, greyAcme], errors: [] });
+    const greyAds = { service: "GOOGLE_ADS", externalId: "777", label: "Acme Plumbing", website: null, via: { kind: "grey" }, viaLabel: "grey" };
     const pick = { service: "GOOGLE_GSC", externalId: "sc-domain:acme.com", via: { kind: "grey" } };
+    const adsPick = { service: "GOOGLE_ADS", externalId: "777", via: { kind: "grey" } };
+    const seenIds = (view: AddClientsData) => view.rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
+    const expectForeignWhere = (agencyId: string) => {
+      expect(foreignWheres.length).toBeGreaterThan(0);
+      for (const w of foreignWheres) {
+        expect(w).toEqual({ agencyId: { not: agencyId }, OR: [{ website: { contains: "acme.com", mode: "insensitive" } }] });
+        expect("status" in w).toBe(false); // any status counts: archiving can't free a domain
+      }
+    };
 
-    // Agency B's client has had acme.com since November: agency A (client added in December) is refused.
-    foreign.push({ website: "www.acme.com", createdAt: new Date("2026-11-01") });
-    const a = await createAndLink("agA", sel([pick]));
-    expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
-    expect(a.skipped.map((s) => s.reason)).toContain("Not available to this agency");
-    const view = await loadAddClients("agA");
-    const seen = view.rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
-    expect(seen).not.toContain("sc-domain:acme.com");
-    expect(seen).toContain("111"); // its own reporting login is unaffected
+    beforeEach(() => {
+      listAgencyProperties.mockResolvedValue({ properties: [acme, greyAcme, greyAds], errors: [] });
+    });
 
-    // Seen from the agency that had the domain first, the same pick passes.
-    foreign.length = 0;
-    foreign.push({ website: "acme.com", createdAt: new Date("2026-12-15") });
-    createAndLinkClients.mockClear();
-    await createAndLink("agA", sel([pick]));
-    expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([pick]);
+    it("(a) another agency's client created later on the same domain: refused and hidden for this agency", async () => {
+      // agA's client (2026-12-01) came first; agB's client on acme.com was added afterwards.
+      foreign.push({ website: "www.acme.com", status: "ACTIVE", createdAt: new Date("2026-12-15") });
+      const r = await createAndLink("agA", sel([pick, adsPick]));
+      expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+      expect(r.skipped).toEqual([
+        { businessName: "(selected client)", reason: "Not available to this agency" },
+        { businessName: "(selected client)", reason: "Not available to this agency" },
+      ]);
+      const view = await loadAddClients("agA");
+      expect(seenIds(view)).toEqual(["111"]); // (d) its own reporting login is unaffected
+      expectForeignWhere("agA");
+    });
+
+    it("(a) the other agency is refused too, though its client is newer", async () => {
+      portalAuth.mockResolvedValue({ ...staff, agencyId: "agB" });
+      foreign.push({ website: "https://acme.com/", status: "ACTIVE", createdAt: new Date("2026-11-01") });
+      const r = await createAndLink("agB", sel([pick, adsPick]));
+      expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+      expect(r.skipped.map((s) => s.reason)).toEqual(["Not available to this agency", "Not available to this agency"]);
+      expect(seenIds(await loadAddClients("agB"))).toEqual(["111"]);
+      expectForeignWhere("agB");
+    });
+
+    it("(c) an archived client of another agency still blocks", async () => {
+      foreign.push({ website: "acme.com", status: "ARCHIVED", createdAt: new Date("2026-12-15") });
+      const r = await createAndLink("agA", sel([pick]));
+      expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+      expect(r.skipped).toEqual([{ businessName: "(selected client)", reason: "Not available to this agency" }]);
+      expect(seenIds(await loadAddClients("agA"))).toEqual(["111"]);
+      expectForeignWhere("agA");
+    });
+
+    it("(b) a grey no-domain Ads named like a reporting-login row is refused and not joined", async () => {
+      // Only the agency's own reporting GBP (no website) is named "B Client"; the client has no website.
+      const ownNoSite = { service: "GOOGLE_GBP", externalId: "222", label: "B Client", website: null, via: { kind: "reporting", loginId: "L1" }, viaLabel: "x@a.com" };
+      const greyB = { service: "GOOGLE_ADS", externalId: "888", label: "B Client", website: null, via: { kind: "grey" }, viaLabel: "grey" };
+      listAgencyProperties.mockResolvedValue({ properties: [ownNoSite, greyB], errors: [] });
+      const bPick = { service: "GOOGLE_ADS", externalId: "888", via: { kind: "grey" } };
+      const r = await createAndLink("agA", sel([bPick]));
+      expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+      expect(r.skipped).toEqual([{ businessName: "(selected client)", reason: "Not available to this agency" }]);
+      const view = await loadAddClients("agA");
+      expect(view.rows.map((row) => row.key)).toEqual(["name:bclient"]);
+      expect(seenIds(view)).toEqual(["222"]);
+    });
+
+    it("(e) a domain only this agency uses: the grey property and its no-domain Ads pass", async () => {
+      foreign.push({ website: "acme-roofing.org", status: "ACTIVE", createdAt: new Date("2026-11-01") }); // a different domain
+      await createAndLink("agA", sel([pick, adsPick]));
+      expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([pick, adsPick]);
+      expect(seenIds(await loadAddClients("agA")).sort()).toEqual(["111", "777", "sc-domain:acme.com"]);
+      expectForeignWhere("agA");
+    });
   });
   it("revalidates the four routes after a batch", async () => {
     await createAndLink("agA", sel([]));

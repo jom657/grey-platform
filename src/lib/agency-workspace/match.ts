@@ -74,41 +74,45 @@ export function propertyDomain(p: FoundProperty): string | null {
  * The one rule for what the shared (grey) account may show an agency viewer (spec §5.3). The grey
  * account sees every agency's shared properties, so an agency keeps a grey property only when:
  * - no other agency's client already owns it, and
- * - its domain is the website of one of the agency's own clients (domain-less rows are judged by
- *   name later), and
- * - no other agency had a client with that domain first. A client added later with someone
- *   else's website therefore can't pull that agency's unlinked shared properties across.
- * The agency's own reporting logins are never filtered by this.
+ * - its domain is the website of one of the agency's own clients, and
+ * - no other agency has a client (in any status) with that domain. No first-come: when two agencies
+ *   both have a client on a domain, neither sees the shared properties for it.
+ * A grey property with no domain (Ads, a GBP or GA without a website) is judged by the row it would
+ * join (`joinRow`): it passes only when that row has a domain, the row holds a grey property on that
+ * domain, and the domain passes this rule. Never by name alone, never onto a row made only of the
+ * agency's own reporting-login properties. The agency's own reporting logins are never filtered.
+ * matchBusinesses uses it, and createAndLink re-validates picks against the rows it builds.
  */
 export function greyVisibleToAgency(
   p: FoundProperty,
   ctx: {
     agencyId: string;
     owners: Map<string, Owner>;
-    /** Own clients' normalised domain → earliest createdAt (null when unknown). */
-    ownEarliest: Map<string, Date | null>;
-    foreignClaims: Map<string, Date>;
+    /** The agency's own (ACTIVE) clients' normalised domains. */
+    ownDomains: Set<string>;
+    /** Normalised domains any other agency's client uses, whatever its status. */
+    foreignClaims: Set<string>;
   },
+  joinRow?: { domain: string | null; props: FoundProperty[] },
 ): boolean {
   const owner = ctx.owners.get(`${p.service}:${p.externalId}`);
   if (owner && owner.agencyId !== ctx.agencyId) return false;
+  const domainOk = (d: string) => ctx.ownDomains.has(d) && !ctx.foreignClaims.has(d);
   const d = domainOf(p);
-  if (d === null) return true;
-  if (!ctx.ownEarliest.has(d)) return false;
-  const foreign = ctx.foreignClaims.get(d);
-  if (!foreign) return true;
-  const own = ctx.ownEarliest.get(d);
-  return own != null && own < foreign; // a tie or an unknown date fails closed
+  if (d !== null) return domainOk(d);
+  if (!joinRow?.domain) return false;
+  const rowDomain = joinRow.domain;
+  return joinRow.props.some((q) => q.via.kind === "grey" && domainOf(q) === rowDomain) && domainOk(rowDomain);
 }
 
 export function matchBusinesses(input: {
   properties: FoundProperty[];
-  clients: { id: string; businessName: string; website: string | null; createdAt?: Date }[];
+  clients: { id: string; businessName: string; website: string | null }[];
   owners: Map<string, Owner>;
   agencyId: string;
   viewer: "team" | "agency";
-  /** Normalised domain → earliest createdAt of another agency's ACTIVE client with that website. */
-  foreignClaims?: Map<string, Date>;
+  /** Normalised domains used by another agency's client in any status (agency viewer only). */
+  foreignClaims?: Set<string>;
 }): MatchRow[] {
   const { clients, owners, viewer } = input;
 
@@ -130,21 +134,16 @@ export function matchBusinesses(input: {
   });
 
   // Grey visibility (spec §5.3): one rule, greyVisibleToAgency. createAndLink re-validates picks
-  // against these rows, so the action enforces the same rule.
-  const ownEarliest = new Map<string, Date | null>();
-  for (const c of clients) {
-    const d = matchableDomain(c.website);
-    if (!d) continue;
-    const at = c.createdAt ?? null;
-    const prev = ownEarliest.get(d);
-    if (prev === undefined || (at && (!prev || at < prev))) ownEarliest.set(d, at);
-  }
-  const visible = unique.filter(
-    (p) =>
-      viewer !== "agency" ||
-      p.via.kind !== "grey" ||
-      greyVisibleToAgency(p, { agencyId: input.agencyId, owners, ownEarliest, foreignClaims: input.foreignClaims ?? new Map() }),
-  );
+  // against these rows, so the action enforces the same rule. Domain-less grey properties are
+  // judged when they try to join a row, below.
+  const greyCtx = {
+    agencyId: input.agencyId,
+    owners,
+    ownDomains: new Set([...clientsByDomain.keys()]),
+    foreignClaims: input.foreignClaims ?? new Set<string>(),
+  };
+  const judgeGrey = viewer === "agency";
+  const visible = unique.filter((p) => !judgeGrey || p.via.kind !== "grey" || !domainOf(p) || greyVisibleToAgency(p, greyCtx));
 
   const groups = new Map<string, Group>();
   const withDomain = visible.filter((p) => domainOf(p));
@@ -156,19 +155,20 @@ export function matchBusinesses(input: {
   }
 
   // No domain (Ads, and any GBP/GA without a website): join a group by name equality, else form a name: group.
-  // Non-grey first so a grey no-domain property can only join a group that already survives:
-  // for an agency viewer a grey Ads with no equal-name kept group is dropped.
+  // Non-grey first. For an agency viewer a grey no-domain property joins only a domain row that
+  // greyVisibleToAgency accepts; otherwise it is dropped (never its own name: row).
   const noDomain = visible.filter((p) => !domainOf(p)).sort((a, b) => Number(a.via.kind === "grey") - Number(b.via.kind === "grey"));
   const groupNames = (g: Group) => new Set(g.props.map((p) => normalizeName(p.label)).filter(Boolean));
   for (const p of noDomain) {
     const n = normalizeName(p.label);
     // Join only when exactly one group has that name; several means ambiguous, so never guess.
     const matches = n ? [...groups.values()].filter((g) => groupNames(g).has(n)) : [];
-    if (matches.length === 1) {
+    const grey = judgeGrey && p.via.kind === "grey";
+    if (matches.length === 1 && (!grey || greyVisibleToAgency(p, greyCtx, matches[0]))) {
       matches[0].props.push(p);
       continue;
     }
-    if (viewer === "agency" && p.via.kind === "grey") continue;
+    if (grey) continue;
     // A blank name must not collapse unrelated properties into one group: key it by its own id.
     const key = n ? `name:${n}` : `id:${p.service}:${p.externalId}`;
     const g = groups.get(key) ?? { key, domain: null, props: [] };

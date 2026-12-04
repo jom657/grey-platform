@@ -17,7 +17,7 @@ export async function computeRows(agencyId: string, viewer: "agency" | "team") {
     listAgencyProperties(agencyId),
     prisma.clientAccount.findMany({
       where: { agencyId, status: "ACTIVE" },
-      select: { id: true, businessName: true, website: true, createdAt: true },
+      select: { id: true, businessName: true, website: true },
       orderBy: { businessName: "asc" },
     }),
     listReportingLogins(agencyId),
@@ -34,34 +34,33 @@ export async function computeRows(agencyId: string, viewer: "agency" | "team") {
     const c = o.dataSource.clientAccount;
     owners.set(`${o.service}:${o.externalId}`, { clientAccountId: c.id, agencyId: c.agencyId, businessName: c.businessName });
   }
-  const foreignClaims = viewer === "agency" ? await loadForeignClaims(agencyId, properties, clients) : new Map<string, Date>();
+  const foreignClaims = viewer === "agency" ? await loadForeignClaims(agencyId, properties, clients) : new Set<string>();
   const rows = matchBusinesses({ properties, clients, owners, agencyId, viewer, foreignClaims });
   return { rows, logins, errors };
 }
 
-// Cross-agency by necessity (spec §5.3): for each shared-account property domain that is also one of
-// this agency's client websites, the earliest ACTIVE client of another agency with that website.
-// Only dates leave this function; no other agency's names or ids.
+// Cross-agency by necessity (spec §5.3): which shared-account property domains that are also this
+// agency's client websites some other agency's client uses too. Any status counts (archiving a
+// client doesn't free its domain; ClientAccount has no deleted state). Only the domains leave this
+// function; no other agency's names or ids.
 async function loadForeignClaims(
   agencyId: string,
   properties: Awaited<ReturnType<typeof listAgencyProperties>>["properties"],
   clients: { website: string | null }[],
-): Promise<Map<string, Date>> {
+): Promise<Set<string>> {
   const own = new Set(clients.map((c) => normalizeDomain(c.website)).filter((d): d is string => !!d));
   const domains = [...new Set(properties.filter((p) => p.via.kind === "grey").map(propertyDomain))].filter(
     (d): d is string => !!d && own.has(d),
   );
-  const claims = new Map<string, Date>();
+  const claims = new Set<string>();
   if (!domains.length) return claims;
   const others = await prisma.clientAccount.findMany({
-    where: { agencyId: { not: agencyId }, status: "ACTIVE", OR: domains.map((d) => ({ website: { contains: d, mode: "insensitive" as const } })) },
-    select: { website: true, createdAt: true },
+    where: { agencyId: { not: agencyId }, OR: domains.map((d) => ({ website: { contains: d, mode: "insensitive" as const } })) },
+    select: { website: true },
   });
   for (const o of others) {
     const d = normalizeDomain(o.website);
-    if (!d || !domains.includes(d)) continue;
-    const prev = claims.get(d);
-    if (!prev || o.createdAt < prev) claims.set(d, o.createdAt);
+    if (d && domains.includes(d)) claims.add(d);
   }
   return claims;
 }

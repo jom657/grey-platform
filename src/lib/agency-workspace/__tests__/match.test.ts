@@ -240,67 +240,69 @@ describe("matchBusinesses", () => {
   });
 
   describe("shared account across agencies (I1)", () => {
-    // Agency B onboarded bclient.com first and shared it with the grey account, unlinked so far.
-    // Agency A then adds a client with B's website.
+    // Agency B's client bclient.com is shared with the grey account, unlinked so far. Agency A also
+    // has a client on bclient.com (whichever was created first does not matter: no first-come).
     const bShared = [
       prop("GOOGLE_GBP", "locations/b1", "B Client", "bclient.com", GREY),
       prop("GOOGLE_GSC", "sc-domain:bclient.com", "bclient.com", null, GREY),
+      prop("GOOGLE_ADS", "ads-b", "B Client", null, GREY),
     ];
-    const bCreated = new Date("2026-11-01T00:00:00Z");
-    const aCreated = new Date("2026-12-01T00:00:00Z");
-    const aClients = [{ ...client("a1", "B Client", "https://bclient.com"), createdAt: aCreated }];
-    const bClients = [{ ...client("b1", "B Client", "bclient.com"), createdAt: bCreated }];
+    const aClients = [client("a1", "B Client", "https://bclient.com")];
+    const bClients = [client("b1", "B Client", "bclient.com")];
+    const claimed = new Set(["bclient.com"]);
+    const ids = (rows: ReturnType<typeof matchBusinesses>) => rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
 
-    it("agency A can't see B's shared property after adding a client with B's domain", () => {
-      const rows = matchBusinesses({
-        ...base,
-        agencyId: "A",
-        viewer: "agency",
-        clients: aClients,
-        properties: bShared,
-        foreignClaims: new Map([["bclient.com", bCreated]]),
-      });
+    it("(a) agency A, whose client was created first, can't see B's shared properties", () => {
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: aClients, properties: bShared, foreignClaims: claimed });
       expect(rows).toEqual([]);
     });
 
-    it("agency B, which had the domain first, still sees it", () => {
-      const rows = matchBusinesses({
-        ...base,
-        agencyId: "B",
-        viewer: "agency",
-        clients: bClients,
-        properties: bShared,
-        foreignClaims: new Map([["bclient.com", aCreated]]),
-      });
+    it("(a) agency B can't see them either while A has a client on the same domain", () => {
+      const rows = matchBusinesses({ ...base, agencyId: "B", viewer: "agency", clients: bClients, properties: bShared, foreignClaims: claimed });
+      expect(rows).toEqual([]);
+    });
+
+    it("(e) a shared property on a domain only this agency uses is still visible, and its no-domain Ads joins", () => {
+      const rows = matchBusinesses({ ...base, agencyId: "B", viewer: "agency", clients: bClients, properties: bShared, foreignClaims: new Set() });
       expect(rows).toHaveLength(1);
-      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_GBP", "GOOGLE_GSC"]);
+      expect(rows[0].key).toBe("bclient.com");
+      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GBP", "GOOGLE_GSC"]);
       expect(rows[0].ticked).toBe(true);
+    });
+
+    it("(b) a grey no-domain Ads never joins a row matched by name only", () => {
+      const aOwn = [prop("GOOGLE_GBP", "locations/a-own", "B Client", null, REPORTING)]; // A's own login, no website
+      const greyAds = prop("GOOGLE_ADS", "ads-b", "B Client", null, GREY);
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "B Client", null)], properties: [...aOwn, greyAds] });
+      expect(rows.map((r) => r.key)).toEqual(["name:bclient"]);
+      expect(ids(rows)).toEqual(["locations/a-own"]);
+    });
+
+    it("(b) a grey no-domain Ads never joins a row made only of the agency's own reporting-login properties", () => {
+      const aOwn = [prop("GOOGLE_GBP", "locations/a-own", "B Client", "aclient.com", REPORTING)];
+      const greyAds = prop("GOOGLE_ADS", "ads-b", "B Client", null, GREY);
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "B Client", "aclient.com")], properties: [...aOwn, greyAds] });
+      expect(rows.map((r) => r.key)).toEqual(["aclient.com"]);
+      expect(ids(rows)).toEqual(["locations/a-own"]);
     });
 
     it("a shared property another agency already owns is hidden, even with no foreign client domain", () => {
       const owners = new Map([["GOOGLE_GBP:locations/b1", { clientAccountId: "b1", agencyId: "B", businessName: "B Client" }]]);
       const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: aClients, properties: bShared, owners });
-      const all = rows.flatMap((r) => Object.values(r.properties).flat()).map((p) => p?.externalId);
-      expect(all).not.toContain("locations/b1");
+      expect(ids(rows)).not.toContain("locations/b1");
     });
 
-    it("the agency's own reporting login is unaffected", () => {
+    it("(d) the agency's own reporting login is unaffected by a foreign claim", () => {
       const own = bShared.map((p) => ({ ...p, via: REPORTING }));
-      const rows = matchBusinesses({
-        ...base,
-        agencyId: "A",
-        viewer: "agency",
-        clients: aClients,
-        properties: own,
-        foreignClaims: new Map([["bclient.com", bCreated]]),
-      });
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: aClients, properties: own, foreignClaims: claimed });
       expect(rows).toHaveLength(1);
-      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_GBP", "GOOGLE_GSC"]);
+      expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GBP", "GOOGLE_GSC"]);
     });
 
     it("the team still sees every shared property", () => {
-      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "team", clients: aClients, properties: bShared, foreignClaims: new Map([["bclient.com", bCreated]]) });
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "team", clients: aClients, properties: bShared, foreignClaims: claimed });
       expect(rows).toHaveLength(1);
+      expect(ids(rows).sort()).toEqual(["ads-b", "locations/b1", "sc-domain:bclient.com"]);
     });
   });
 
