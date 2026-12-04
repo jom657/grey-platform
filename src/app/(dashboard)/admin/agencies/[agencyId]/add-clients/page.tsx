@@ -29,7 +29,7 @@ export default async function AdminAddClients({
         </Link>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">Add clients</h1>
       </div>
-      <AddClients agencyId={agencyId} data={data} googleParam={sp?.google} />
+      <AddClients agencyId={agencyId} data={data} googleParam={sp?.google} scope="team" />
     </div>
   );
 }

@@ -32,11 +32,14 @@ export function ReportNotes({
   notes,
   readOnly,
   readOnlyNote = PREVIEW_NOTE,
+  scope = "portal",
 }: {
   clientAccountId: string;
   notes: ReportNoteRow[];
   readOnly: boolean;
   readOnlyNote?: string;
+  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  scope?: "portal" | "team";
 }) {
   const router = useRouter();
   const months = useMemo(() => lastMonths(12), []);
@@ -50,7 +53,7 @@ export function ReportNotes({
     setError(null);
     start(async () => {
       try {
-        await addReportNote(clientAccountId, month, body);
+        await addReportNote(clientAccountId, month, body, scope);
         setBody("");
         router.refresh();
       } catch (e) {
@@ -62,7 +65,7 @@ export function ReportNotes({
   function remove(id: string) {
     start(async () => {
       try {
-        await deleteReportNote(id);
+        await deleteReportNote(id, scope);
         router.refresh();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't delete the update.");

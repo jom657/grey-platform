@@ -13,7 +13,21 @@ import { createAndLink } from "@/actions/agency-workspace";
 import type { MatchRow } from "@/lib/agency-workspace/match";
 import { SERVICE_LABEL, SERVICE_ORDER, buildAddOneSelection, runCreate, type AddOneResult } from "@/lib/agency-workspace/add-clients-state";
 
-export function AddOneClient({ agencyId, rows, open, onOpenChange, onDone }: { agencyId: string; rows: MatchRow[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
+export function AddOneClient({
+  agencyId,
+  scope = "portal",
+  rows,
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  agencyId: string;
+  scope?: "portal" | "team";
+  rows: MatchRow[];
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onDone: () => void;
+}) {
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   const [reportDay, setReportDay] = useState("");
@@ -31,7 +45,7 @@ export function AddOneClient({ agencyId, rows, open, onOpenChange, onDone }: { a
 
   function send(r: Extract<AddOneResult, { ok: true }>) {
     start(async () => {
-      const out = await runCreate(agencyId, [r.selection], createAndLink);
+      const out = await runCreate(agencyId, [r.selection], (a, s) => createAndLink(a, s, scope));
       if (!out.ok) {
         setError(out.message);
         return;

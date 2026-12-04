@@ -21,11 +21,14 @@ export function ReportLinkPanel({
   links,
   readOnly,
   readOnlyNote = PREVIEW_NOTE,
+  scope = "portal",
 }: {
   clientAccountId: string;
   links: ReportLinkRow[];
   readOnly: boolean;
   readOnlyNote?: string;
+  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  scope?: "portal" | "team";
 }) {
   const router = useRouter();
   const [days, setDays] = useState("");
@@ -46,7 +49,7 @@ export function ReportLinkPanel({
     }
     start(async () => {
       try {
-        const out = await createReportLink(clientAccountId, expiresInDays);
+        const out = await createReportLink(clientAccountId, expiresInDays, scope);
         setFresh(out.url);
         router.refresh();
       } catch (e) {
@@ -58,7 +61,7 @@ export function ReportLinkPanel({
   function revoke(id: string) {
     start(async () => {
       try {
-        await revokeReportLink(id);
+        await revokeReportLink(id, scope);
         router.refresh();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't revoke the link.");

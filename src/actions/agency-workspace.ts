@@ -16,15 +16,22 @@ import prisma from "@/lib/prisma";
 import { getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
 
-export async function startReportingLogin(agencyId: string): Promise<{ url: string }> {
-  const portal = await requirePortalWrite();
+// Every action takes the host it is called from. "team" (the team console's agency pages) skips the
+// portal session entirely, so an admin's portal-preview cookie can't refuse team writes; it then
+// admits only an active team ADMIN or MANAGER. Anything else is "portal": requirePortalWrite, where a
+// preview stays read-only. An agency user calling with "team" is refused (auth() is null for them).
+type Scope = "portal" | "team";
+const isTeam = (scope: unknown) => scope === "team";
+
+export async function startReportingLogin(agencyId: string, scope: Scope = "portal"): Promise<{ url: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
   let userId: string;
   let host: "portal" | "admin";
-  if (portal.ok) {
+  if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
     userId = portal.me.userId;
     host = "portal";
-  } else if (portal.error === "Preview is read-only") {
+  } else if (portal && portal.error === "Preview is read-only") {
     throw new Error("Preview is read-only");
   } else {
     // No portal session: only an active team ADMIN or MANAGER (not MEMBER), by the database role.
@@ -42,27 +49,28 @@ export async function startReportingLogin(agencyId: string): Promise<{ url: stri
 // ADMIN or MANAGER. The viewer decides what the grey login may show.
 type Caller = { userId: string; viewer: "agency" | "team" };
 
-type PortalWrite = Awaited<ReturnType<typeof requirePortalWrite>>;
+// null: the team host (no portal session read at all).
+type PortalWrite = Awaited<ReturnType<typeof requirePortalWrite>> | null;
 
 async function authorizeAddClients(agencyId: string, portal: PortalWrite): Promise<Caller> {
-  if (portal.ok) {
+  if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
     return { userId: portal.me.userId, viewer: "agency" };
   }
-  if (portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
   const session = await auth();
   const id = session?.user?.id;
   if (!id || !(await teamMayConnectReportingLogin(id))) throw new Error("Forbidden");
   return { userId: id, viewer: "team" };
 }
 
-export async function loadAddClients(agencyId: string): Promise<AddClientsData> {
-  const caller = await authorizeAddClients(agencyId, await requirePortalWrite());
+export async function loadAddClients(agencyId: string, scope: Scope = "portal"): Promise<AddClientsData> {
+  const caller = await authorizeAddClients(agencyId, isTeam(scope) ? null : await requirePortalWrite());
   return loadAddClientsData(agencyId, caller.viewer);
 }
 
-export async function createAndLink(agencyId: string, selections: Selection[]): Promise<CreateAndLinkResult> {
-  const caller = await authorizeAddClients(agencyId, await requirePortalWrite());
+export async function createAndLink(agencyId: string, selections: Selection[], scope: Scope = "portal"): Promise<CreateAndLinkResult> {
+  const caller = await authorizeAddClients(agencyId, isTeam(scope) ? null : await requirePortalWrite());
   const { rows, logins } = await computeRows(agencyId, caller.viewer);
 
   // Re-validate every pick: visible to this viewer, not owned elsewhere, and (reporting) a CONNECTED login of this agency.
@@ -103,13 +111,17 @@ function revalidateClientPages(agencyId: string, clientId: string) {
 
 // A missing target looks like any other refusal; a preview still says it is read-only.
 function missingTarget(portal: PortalWrite): never {
-  if (!portal.ok && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && !portal.ok && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
   throw new Error("Forbidden");
 }
 
 // The plaintext link is returned here only; it is never stored, logged or revalidated into a page.
-export async function createReportLink(clientAccountId: string, expiresInDays?: number | null): Promise<{ id: string; url: string }> {
-  const portal = await requirePortalWrite();
+export async function createReportLink(
+  clientAccountId: string,
+  expiresInDays?: number | null,
+  scope: Scope = "portal",
+): Promise<{ id: string; url: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
   const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
   if (!client) {
     return missingTarget(portal);
@@ -125,8 +137,8 @@ export async function createReportLink(clientAccountId: string, expiresInDays?: 
   return link;
 }
 
-export async function revokeReportLink(linkId: string): Promise<void> {
-  const portal = await requirePortalWrite();
+export async function revokeReportLink(linkId: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
   const link = await getReportLinkOwner(String(linkId));
   if (!link) {
     return missingTarget(portal);
@@ -136,8 +148,8 @@ export async function revokeReportLink(linkId: string): Promise<void> {
   revalidateClientPages(link.agencyId, link.clientAccountId);
 }
 
-export async function addReportNote(clientAccountId: string, month: string, body: string): Promise<{ id: string }> {
-  const portal = await requirePortalWrite();
+export async function addReportNote(clientAccountId: string, month: string, body: string, scope: Scope = "portal"): Promise<{ id: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
   const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
   if (!client) {
     return missingTarget(portal);
@@ -148,8 +160,8 @@ export async function addReportNote(clientAccountId: string, month: string, body
   return note;
 }
 
-export async function deleteReportNote(noteId: string): Promise<void> {
-  const portal = await requirePortalWrite();
+export async function deleteReportNote(noteId: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
   // The note's agency comes from its client row; tenantDb then scopes the delete to that agency.
   const note = await prisma.clientReportNote.findUnique({ where: { id: String(noteId) }, select: { id: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } } });
   if (!note) {

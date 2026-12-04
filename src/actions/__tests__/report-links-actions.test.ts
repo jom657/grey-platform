@@ -76,6 +76,26 @@ describe("report link and note actions", () => {
     await expect(createReportLink("cA")).rejects.toThrow("Preview is read-only");
   });
 
+  it("team scope: an admin with a portal-preview cookie can still write on the team pages; the portal stays read-only", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "A", agencyRole: "OWNER", preview: true, actorUserId: "admin" });
+    authFn.mockResolvedValue({ user: { id: "admin" } });
+    await expect(createReportLink("cA", null)).rejects.toThrow("Preview is read-only");
+    await expect(createReportLink("cA", null, "team")).resolves.toBeDefined();
+    await expect(revokeReportLink("lA", "team")).resolves.toBeUndefined();
+    await expect(addReportNote("cA", "2026-11", "hi", "team")).resolves.toEqual({ id: "n1" });
+    await expect(deleteReportNote("nA", "team")).resolves.toBeUndefined();
+    expect(portalAuth).toHaveBeenCalledTimes(1); // team scope never reads the portal session
+  });
+
+  it("team scope refuses agency staff and a team MEMBER", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    await expect(createReportLink("cA", null, "team")).rejects.toThrow("Forbidden");
+    authFn.mockResolvedValue({ user: { id: "member" } });
+    await expect(deleteReportNote("nA", "team")).rejects.toThrow("Forbidden");
+    expect(issueReportLink).not.toHaveBeenCalled();
+    expect(deleteReportNoteFor).not.toHaveBeenCalled();
+  });
+
   it("a team MEMBER is refused, an active ADMIN is allowed", async () => {
     authFn.mockResolvedValue({ user: { id: "member" } });
     await expect(createReportLink("cA")).rejects.toThrow("Forbidden");

@@ -83,12 +83,15 @@ export function AddClients({
   readOnly = false,
   googleParam,
   initialTab = "matched",
+  scope = "portal",
 }: {
   agencyId: string;
   data: AddClientsData;
   readOnly?: boolean;
   googleParam?: string;
   initialTab?: Bucket;
+  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  scope?: "portal" | "team";
 }) {
   const router = useRouter();
   const { rows, logins, errors } = data;
@@ -113,7 +116,7 @@ export function AddClients({
   function connect() {
     start(async () => {
       try {
-        const { url } = await startReportingLogin(agencyId);
+        const { url } = await startReportingLogin(agencyId, scope);
         window.location.href = url;
       } catch (e) {
         setMessage({ ok: false, text: e instanceof Error && e.message === READ_ONLY ? READ_ONLY : "Couldn't start the Google sign-in. Try again." });
@@ -123,7 +126,7 @@ export function AddClients({
 
   function submit() {
     start(async () => {
-      const out = await submitSelections(agencyId, rows, state, createAndLink);
+      const out = await submitSelections(agencyId, rows, state, (a, s) => createAndLink(a, s, scope));
       if (!out.ok) {
         setMessage({ ok: false, text: out.message });
         return;
@@ -270,7 +273,7 @@ export function AddClients({
         </Button>
       </div>
 
-      <AddOneClient agencyId={agencyId} rows={rows} open={oneOpen} onOpenChange={setOneOpen} onDone={() => router.refresh()} />
+      <AddOneClient agencyId={agencyId} scope={scope} rows={rows} open={oneOpen} onOpenChange={setOneOpen} onDone={() => router.refresh()} />
     </div>
   );
 }
