@@ -66,6 +66,37 @@ export async function ensureFolder(parentId: string, name: string, owner: DriveO
   return res.data.id!;
 }
 
+/** A child folder by exact (case-insensitive) name, or null. Never creates. */
+export async function findFolder(parentId: string, name: string, owner: DriveOwner): Promise<string | null> {
+  const want = name.toLowerCase();
+  return (await childFolders(parentId, owner)).find((f) => f.name.trim().toLowerCase() === want)?.id ?? null;
+}
+
+/** Always makes a new child folder (never matches an existing one). */
+export async function createFolder(parentId: string, name: string, owner: DriveOwner): Promise<string> {
+  assertOutboundAllowed("drive", parentId);
+  const res = await plain(
+    (await drive(owner, parentId)).files.create({
+      requestBody: { name, mimeType: FOLDER, parents: [parentId] },
+      fields: "id",
+      supportsAllDrives: true,
+    }),
+  );
+  return res.data.id!;
+}
+
+/** A file's id, parents and trashed flag; null when it is gone (404). */
+export async function getFileMeta(fileId: string, owner: DriveOwner): Promise<{ id: string; parents: string[]; trashed: boolean } | null> {
+  try {
+    const res = await (await drive(owner, fileId)).files.get({ fileId, fields: "id,parents,trashed", supportsAllDrives: true });
+    return { id: res.data.id ?? fileId, parents: res.data.parents ?? [], trashed: !!res.data.trashed };
+  } catch (err) {
+    const e = err as { code?: number | string; status?: number; response?: { status?: number } };
+    if (e.code === 404 || e.status === 404 || e.response?.status === 404) return null;
+    throw err;
+  }
+}
+
 /** Media/Edited Videos and its Thumbnails folder under the client's root. */
 export async function editedVideosFolders(root: string, owner: DriveOwner): Promise<{ videos: string; thumbnails: string }> {
   const media = await ensureFolder(root, "Media", owner, true);

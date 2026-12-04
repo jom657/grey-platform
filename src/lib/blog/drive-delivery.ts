@@ -6,11 +6,16 @@ import sharp from "sharp";
 import prisma from "@/lib/prisma";
 import { parseMedia, type MediaItem } from "@/lib/blog/media";
 import { postToDocx, postToHtmlDocument, type ExportPost } from "@/lib/blog/export";
+import { DRIVE_NOT_VISIBLE_MESSAGE } from "@/lib/google-drive";
+import { OutboundBlockedError } from "@/lib/platform/outbound";
 import {
   GOOGLE_DOC,
   clientDriveRoot,
+  createFolder,
   downloadFile,
   ensureFolder,
+  findFolder,
+  getFileMeta,
   listChildFiles,
   renameFolder,
   trashFile,
@@ -21,9 +26,9 @@ export const NO_DRIVE_FOLDER_MESSAGE = "This client has no Drive folder yet. Cre
 
 export type DriveDeliveryResult = { ok: true; folderUrl: string; warnings?: string[] } | { ok: false; error: string };
 
-/** "<YYYY-MM> <title>", slashes replaced, at most 100 characters. */
+/** "<YYYY-MM> <title>" (UTC month), slashes replaced, at most 100 characters. */
 export function driveFolderName(title: string, when: Date): string {
-  const ym = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}`;
+  const ym = `${when.getUTCFullYear()}-${String(when.getUTCMonth() + 1).padStart(2, "0")}`;
   return `${ym} ${title}`.replace(/[\\/]/g, "-").trim().slice(0, 100).trim();
 }
 
@@ -60,11 +65,36 @@ async function toJpeg(fileId: string, clientAccountId: string): Promise<Buffer> 
     .toBuffer();
 }
 
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const rawMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Short plain sentence for the team; the raw text only goes to the console. */
+export function plainDriveError(e: unknown): string {
+  if (e instanceof OutboundBlockedError) return e.message;
+  const x = e as { code?: number | string; status?: number; response?: { status?: number; data?: { error?: { errors?: { reason?: string }[] } } }; errors?: { reason?: string }[] };
+  const status = Number(x?.status ?? x?.response?.status ?? x?.code);
+  const reasons = [...(x?.errors ?? []), ...(x?.response?.data?.error?.errors ?? [])].map((r) => String(r.reason ?? ""));
+  if (status === 429 || reasons.some((r) => /ratelimit|quota/i.test(r))) return "Google Drive is busy; try again in a few minutes.";
+  if (status === 404 || rawMsg(e) === DRIVE_NOT_VISIBLE_MESSAGE) return "The Drive file or folder is gone or not visible to this client's Drive login.";
+  if (status === 403) return "This client's Drive login can't write to that folder.";
+  return "Saving to Drive failed. Try again; if it keeps failing, reconnect the client's Drive.";
+}
+
+/** The post's own folder: adopt a name match only when no other post owns it, else suffix (2), (3)... */
+async function pickPostFolder(blogs: string, base: string, postId: string, owner: { clientAccountId: string }): Promise<string> {
+  for (let i = 1; i < 50; i++) {
+    const suffix = i === 1 ? "" : ` (${i})`;
+    const name = `${base.slice(0, 100 - suffix.length).trim()}${suffix}`;
+    const found = await findFolder(blogs, name, owner);
+    if (!found) return createFolder(blogs, name, owner);
+    const taken = await prisma.blogPost.findFirst({ where: { driveFolderId: found, id: { not: postId } }, select: { id: true } });
+    if (!taken) return found;
+  }
+  throw new Error("too many folders with this name");
+}
 
 export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryResult> {
   const fail = async (error: string): Promise<DriveDeliveryResult> => {
-    await prisma.blogPost.update({ where: { id: postId }, data: { driveError: error } }).catch(() => {});
+    await prisma.blogPost.update({ where: { id: postId }, data: { driveError: error, driveDeliveredAt: null } }).catch(() => {});
     return { ok: false, error };
   };
   try {
@@ -102,8 +132,8 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
       try {
         images.set(m.n, await toJpeg(m.driveFileId, post.clientAccountId));
       } catch (e) {
-        console.error("[blog-drive] image skipped:", errMsg(e));
-        warnings.push(`Image "${m.alt}" left out (${errMsg(e)})`);
+        console.error("[blog-drive] image skipped:", rawMsg(e));
+        warnings.push(`Image "${m.alt}" left out. ${plainDriveError(e)}`);
       }
     }
     let featured: Buffer | null = null;
@@ -111,31 +141,43 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
       try {
         featured = await toJpeg(post.imageDriveFileId, post.clientAccountId);
       } catch (e) {
-        console.error("[blog-drive] featured image skipped:", errMsg(e));
-        warnings.push(`Featured image left out (${errMsg(e)})`);
+        console.error("[blog-drive] featured image skipped:", rawMsg(e));
+        warnings.push(`Featured image left out. ${plainDriveError(e)}`);
       }
     }
 
     // Folders
     const blogs = await ensureFolder(root, "Blogs", owner);
     const folderName = driveFolderName(post.title, post.createdAt);
-    let folderId: string;
+    // A stored id is trusted only while it is live and inside THIS client's Blogs folder.
+    let folderId: string | null = null;
     if (post.driveFolderId) {
-      folderId = post.driveFolderId;
-      await renameFolder(folderId, folderName, owner);
-    } else {
-      folderId = await ensureFolder(blogs, folderName, owner);
+      const meta = await getFileMeta(post.driveFolderId, owner);
+      if (meta && !meta.trashed && meta.parents.includes(blogs)) {
+        folderId = post.driveFolderId;
+        await renameFolder(folderId, folderName, owner);
+      }
+    }
+    if (!folderId) {
+      folderId = await pickPostFolder(blogs, folderName, postId, owner);
+      await prisma.blogPost.update({ where: { id: postId }, data: { driveFolderId: folderId } });
     }
 
     // Images
     const fileFor = new Map<number, string>();
-    if (images.size || featured) {
-      const imagesFolder = await ensureFolder(folderId, "images", owner);
-      if (featured) await uploadReplace(imagesFolder, "featured.jpg", "image/jpeg", featured, owner);
+    const keepImages = new Set<string>();
+    const imagesFolder =
+      images.size || featured ? await ensureFolder(folderId, "images", owner) : await findFolder(folderId, "images", owner);
+    if (imagesFolder) {
+      if (featured) {
+        await uploadReplace(imagesFolder, "featured.jpg", "image/jpeg", featured, owner);
+        keepImages.add("featured.jpg");
+      }
       for (const [n, buf] of images) {
         const file = `image-${n}.jpg`;
         await uploadReplace(imagesFolder, file, "image/jpeg", buf, owner);
         fileFor.set(n, file);
+        keepImages.add(file);
       }
     }
 
@@ -163,6 +205,11 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
     }
 
     // Google Doc (imported from the Word file; updated in place by id when it exists)
+    let docId: string | null = null;
+    if (post.driveDocId) {
+      const meta = await getFileMeta(post.driveDocId, owner);
+      if (meta && !meta.trashed && meta.parents.includes(folderId)) docId = post.driveDocId;
+    }
     const docx = await postToDocx(
       { ...base, html: stripMarkers(post.html, new Set(images.keys())) },
       { images, featured }
@@ -173,8 +220,15 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       docx,
       owner,
-      { convertTo: GOOGLE_DOC, ...(post.driveDocId ? { fileId: post.driveDocId } : {}) }
+      { convertTo: GOOGLE_DOC, ...(docId ? { fileId: docId } : {}) }
     );
+
+    // Photos removed from the post since the last delivery leave the images folder.
+    if (imagesFolder) {
+      for (const f of await listChildFiles(imagesFolder, owner)) {
+        if (!keepImages.has(f.name)) await trashFile(f.id, owner);
+      }
+    }
 
     await prisma.blogPost.update({
       where: { id: postId },
@@ -182,6 +236,7 @@ export async function deliverPostToDrive(postId: string): Promise<DriveDeliveryR
     });
     return { ok: true, folderUrl: `https://drive.google.com/drive/folders/${folderId}`, ...(warnings.length ? { warnings } : {}) };
   } catch (e) {
-    return await fail(errMsg(e));
+    console.error("[blog-drive] delivery failed:", rawMsg(e));
+    return await fail(plainDriveError(e));
   }
 }
