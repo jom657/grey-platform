@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -10,11 +11,14 @@ import {
   Plug,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   CLIENTS_STATUS_OPTIONS,
   CLIENTS_STAT_TILES,
+  PORTAL_ADD_FROM_GOOGLE_HREF,
+  clientsFeatureVisible,
+  type ClientsHost,
 } from "./clients-page-config";
 import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
@@ -41,13 +45,17 @@ function hasIntegrations(c: ClientAccountWithProject): boolean {
 
 export function ClientsAdminView({
   clients: initialClients,
-  agencies,
-  defaultAgencyId,
+  agencies = [],
+  defaultAgencyId = null,
+  host = "team",
 }: {
   clients: ClientAccountWithProject[];
-  agencies: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
-  defaultAgencyId: string | null;
+  /** Team only: the portal's agency is the session's. */
+  agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
+  defaultAgencyId?: string | null;
+  host?: ClientsHost;
 }) {
+  const portal = host === "portal";
   const router = useRouter();
   const [, startTransition] = useTransition();
 
@@ -156,13 +164,22 @@ export function ClientsAdminView({
               Clients
             </h1>
             <p className="mt-1.5 text-[13px] text-muted-foreground">
-              The central record shared by Projects &amp; Analytics.
+              {portal
+                ? "Your clients and the accounts their reports come from."
+                : "The central record shared by Projects & Analytics."}
             </p>
           </div>
         </div>
-        <Button onClick={onCreate} className="gap-1.5 shadow-sm">
-          <Plus className="h-4 w-4" /> New client
-        </Button>
+        <div className="flex items-center gap-2">
+          {portal && (
+            <Link href={PORTAL_ADD_FROM_GOOGLE_HREF} className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}>
+              Add from Google
+            </Link>
+          )}
+          <Button onClick={onCreate} className="gap-1.5 shadow-sm">
+            <Plus className="h-4 w-4" /> New client
+          </Button>
+        </div>
       </div>
 
       {/* Stat tiles — click to filter */}
@@ -240,10 +257,12 @@ export function ClientsAdminView({
           clients={filtered}
           onEdit={onEdit}
           onEditAiContext={onEditAiContext}
+          host={host}
         />
       </div>
 
       <ClientEditSheet
+        host={host}
         agencies={agencies}
         defaultAgencyId={defaultAgencyId}
         open={sheetOpen}
@@ -258,13 +277,15 @@ export function ClientsAdminView({
         }}
       />
 
-      <ClientBrainSheet
-        open={aiCtxOpen}
-        clientId={aiCtxClient?.id ?? null}
-        businessName={aiCtxClient?.businessName ?? ""}
-        onOpenChange={setAiCtxOpen}
-        onSaved={refresh}
-      />
+      {clientsFeatureVisible(host, "brain") && (
+        <ClientBrainSheet
+          open={aiCtxOpen}
+          clientId={aiCtxClient?.id ?? null}
+          businessName={aiCtxClient?.businessName ?? ""}
+          onOpenChange={setAiCtxOpen}
+          onSaved={refresh}
+        />
+      )}
     </div>
   );
 }

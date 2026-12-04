@@ -25,7 +25,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
-import { CLIENTS_COLUMNS, CLIENTS_COL_SPAN } from "./clients-page-config";
+import Link from "next/link";
+import {
+  CLIENTS_COLUMNS,
+  CLIENTS_COL_SPAN,
+  clientRowHref,
+  clientsFeatureVisible,
+  type ClientsHost,
+} from "./clients-page-config";
 import { MuseConnectorDialog } from "@/components/project/muse-connector-card";
 import { BILLING_STYLE } from "@/components/analytics/billing/billing-ui";
 import type {
@@ -89,10 +96,12 @@ export function ClientsTable({
   clients,
   onEdit,
   onEditAiContext,
+  host = "team",
 }: {
   clients: ClientAccountWithProject[];
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
+  host?: ClientsHost;
 }) {
   if (clients.length === 0) {
     return (
@@ -124,6 +133,7 @@ export function ClientsTable({
                 client={c}
                 onEdit={onEdit}
                 onEditAiContext={onEditAiContext}
+                host={host}
               />
             ))}
           </tbody>
@@ -137,12 +147,17 @@ function ClientRow({
   client: c,
   onEdit,
   onEditAiContext,
+  host,
 }: {
   client: ClientAccountWithProject;
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
+  host: ClientsHost;
 }) {
   const router = useRouter();
+  const rowHref = clientRowHref(host, c.id);
+  const showBrain = clientsFeatureVisible(host, "brain");
+  const showMuse = clientsFeatureVisible(host, "muse");
   const [expanded, setExpanded] = useState(false);
   const [museOpen, setMuseOpen] = useState(false);
   const detailId = `client-detail-${c.id}`;
@@ -189,9 +204,19 @@ function ClientRow({
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-semibold text-[13.5px] truncate">
-                  {c.businessName || "Unnamed client"}
-                </span>
+                {rowHref ? (
+                  <Link
+                    href={rowHref}
+                    onClick={stop}
+                    className="font-semibold text-[13.5px] truncate hover:text-primary hover:underline"
+                  >
+                    {c.businessName || "Unnamed client"}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-[13.5px] truncate">
+                    {c.businessName || "Unnamed client"}
+                  </span>
+                )}
                 {c.status !== "ACTIVE" && (
                   <span className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 ring-1 ring-inset ring-rose-500/30">
                     Cancelled
@@ -253,7 +278,12 @@ function ClientRow({
         {/* Actions */}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center justify-end gap-0.5" onClick={stop}>
-            {c.status === "ACTIVE" && (
+            {rowHref && (
+              <IconBtn title="Open client report" onClick={() => router.push(rowHref)}>
+                <BarChart3 className="h-3.5 w-3.5" />
+              </IconBtn>
+            )}
+            {!rowHref && c.status === "ACTIVE" && (
               <IconBtn
                 title="View on dashboard"
                 onClick={() => router.push(`/analytics?clientId=${encodeURIComponent(c.id)}`)}
@@ -261,12 +291,12 @@ function ClientRow({
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            {c.linkedProject && (
+            {showMuse && c.linkedProject && (
               <IconBtn title="MagBot connector" onClick={() => setMuseOpen(true)}>
                 <Bot className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            {c.linkedProject && museOpen && (
+            {showMuse && c.linkedProject && museOpen && (
               <MuseConnectorDialog
                 projectId={c.linkedProject.id}
                 title={c.businessName}
@@ -274,9 +304,11 @@ function ClientRow({
                 onOpenChange={setMuseOpen}
               />
             )}
-            <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
-              <Sparkles className="h-3.5 w-3.5" />
-            </IconBtn>
+            {showBrain && (
+              <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
+                <Sparkles className="h-3.5 w-3.5" />
+              </IconBtn>
+            )}
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>
@@ -332,7 +364,7 @@ function ClientRow({
               {/* ── Commercial ─────────────────────────────── billing + plans */}
               <div className="flex flex-col gap-5">
                 {/* Services — full breakdown w/ per-plan billing state */}
-                {(c.servicePlans.length > 0 || (c.services && c.services.trim())) && (
+                {host === "team" && (c.servicePlans.length > 0 || (c.services && c.services.trim())) && (
                   <section>
                     <SectionLabel icon={Package}>Services</SectionLabel>
                     {c.servicePlans.length > 0 ? (
@@ -392,7 +424,7 @@ function ClientRow({
               </div>
 
               {/* Notes — spans the row; prose capped for readability */}
-              {c.notes && (
+              {host === "team" && c.notes && (
                 <section className="lg:col-span-3">
                   <SectionLabel icon={FileText}>Notes</SectionLabel>
                   <p className="max-w-[70ch] whitespace-pre-wrap text-[12px] leading-relaxed text-foreground/90">
