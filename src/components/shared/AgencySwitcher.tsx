@@ -30,8 +30,8 @@ export function AgencySwitcher({
   const router = useRouter();
   const [pending, start] = useTransition();
 
-  // One agency means there's nothing to switch between.
-  if (agencies.length < 2) return null;
+  // Shown from the first agency: the team still needs it to open the agency view.
+  if (agencies.length < 1) return null;
 
   const label = agencies.find((a) => a.id === current)?.name ?? "All agencies";
 
