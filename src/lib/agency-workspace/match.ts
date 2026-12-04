@@ -43,9 +43,24 @@ export type MatchRow = {
   alreadyLinked: Partial<Record<ServiceKey, string[]>>; // externalIds already owned by the matched client
 };
 
+// Hosts many unrelated businesses share (social pages, link pages, builder and listing sites).
+// A website on one of these says nothing about the business, so it never groups or matches by
+// domain; the property falls to name matching (name_only, unticked). Subdomains count too.
+const SHARED_HOSTS = [
+  "facebook.com", "instagram.com", "linktr.ee", "google.com", "g.page", "business.site",
+  "wixsite.com", "square.site", "yelp.com",
+];
+function isSharedHost(d: string): boolean {
+  return SHARED_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
+}
+function matchableDomain(raw: string | null | undefined): string | null {
+  const d = normalizeDomain(raw);
+  return d && !isSharedHost(d) ? d : null;
+}
+
 // GSC rows carry no website; their id is the site (sc-domain:x or a URL prefix), which names the domain.
 function domainOf(p: FoundProperty): string | null {
-  return normalizeDomain(p.website) ?? (p.service === "GOOGLE_GSC" ? normalizeDomain(p.externalId) : null);
+  return matchableDomain(p.website) ?? (p.service === "GOOGLE_GSC" ? matchableDomain(p.externalId) : null);
 }
 
 type Group = { key: string; domain: string | null; props: FoundProperty[] };
@@ -61,7 +76,7 @@ export function matchBusinesses(input: {
 
   const clientsByDomain = new Map<string, Ref[]>();
   for (const c of clients) {
-    const d = normalizeDomain(c.website); // no website: never matches by domain
+    const d = matchableDomain(c.website); // no website: never matches by domain
     if (!d) continue;
     clientsByDomain.set(d, [...(clientsByDomain.get(d) ?? []), { id: c.id, businessName: c.businessName }]);
   }
@@ -100,13 +115,15 @@ export function matchBusinesses(input: {
   const groupNames = (g: Group) => new Set(g.props.map((p) => normalizeName(p.label)).filter(Boolean));
   for (const p of noDomain) {
     const n = normalizeName(p.label);
-    const target = n ? [...groups.values()].find((g) => groupNames(g).has(n)) : undefined;
-    if (target) {
-      target.props.push(p);
+    // Join only when exactly one group has that name; several means ambiguous, so never guess.
+    const matches = n ? [...groups.values()].filter((g) => groupNames(g).has(n)) : [];
+    if (matches.length === 1) {
+      matches[0].props.push(p);
       continue;
     }
     if (viewer === "agency" && p.via.kind === "grey") continue;
-    const key = `name:${n}`;
+    // A blank name must not collapse unrelated properties into one group: key it by its own id.
+    const key = n ? `name:${n}` : `id:${p.service}:${p.externalId}`;
     const g = groups.get(key) ?? { key, domain: null, props: [] };
     g.props.push(p);
     groups.set(key, g);

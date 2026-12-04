@@ -142,6 +142,63 @@ describe("matchBusinesses", () => {
     expect(rows[0]).toMatchObject({ confidence: "name_only", ticked: false, client: { id: "c1" } });
   });
 
+  it.each(["https://facebook.com/acme", "linktr.ee/x", "https://sites.google.com/view/y", "acme.business.site", "acme.wixsite.com/site", "g.page/acme", "yelp.com/biz/acme"])(
+    "shared host %s never groups or matches by domain",
+    (site) => {
+      const rows = matchBusinesses({
+        ...base,
+        clients: [client("c1", "Other Co", site)],
+        properties: [prop("GOOGLE_GBP", "locations/1", "Acme", site), prop("GOOGLE_GBP", "locations/2", "Beta", site)],
+      });
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.confidence === "new" && !r.ticked && r.client === null)).toBe(true);
+    },
+  );
+
+  it("shared-host website falls to name_only, unticked", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "Acme", "facebook.com/acme")],
+      properties: [prop("GOOGLE_GBP", "locations/1", "Acme", "facebook.com/acme")],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "name_only", ticked: false, client: { id: "c1" } });
+  });
+
+  it("name_only with two equal-name clients: unticked, no client, two candidates", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [client("c1", "Acme LLC", null), client("c2", "Acme Inc", "acme2.com")],
+      properties: [prop("GOOGLE_ADS", "1", "Acme", null)],
+    });
+    expect(rows[0]).toMatchObject({ confidence: "name_only", ticked: false, client: null });
+    expect(rows[0].candidates).toHaveLength(2);
+  });
+
+  it("a no-domain property whose name matches two groups does not join either", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [
+        prop("GOOGLE_GBP", "locations/1", "Acme", "acme-a.com"),
+        prop("GOOGLE_GBP", "locations/2", "Acme", "acme-b.com"),
+        prop("GOOGLE_ADS", "1", "Acme", null),
+      ],
+    });
+    expect(rows).toHaveLength(3);
+    expect(rows.find((r) => r.key === "name:acme")?.properties.GOOGLE_ADS).toHaveLength(1);
+    expect(rows.find((r) => r.key === "acme-a.com")?.properties.GOOGLE_ADS).toBeUndefined();
+  });
+
+  it("blank-named properties each form their own id: group", () => {
+    const rows = matchBusinesses({
+      ...base,
+      clients: [],
+      properties: [prop("GOOGLE_ADS", "1", "", null), prop("GOOGLE_ADS", "2", "  ", null)],
+    });
+    expect(rows.map((r) => r.key)).toEqual(["id:GOOGLE_ADS:1", "id:GOOGLE_ADS:2"]);
+    expect(rows.every((r) => r.confidence === "new" && !r.ticked)).toBe(true);
+  });
+
   describe("grey properties", () => {
     const greyProps = [
       prop("GOOGLE_GBP", "locations/1", "Mine Dental", "minedental.com", GREY),
