@@ -40,9 +40,20 @@ export function platformGoogleClient(): { id: string; secret: string } | null {
   return id && secret ? { id, secret } : null;
 }
 
-function redirectUri(): string {
+/**
+ * The GBP OAuth client (PLATFORM_GBP_CLIENT_*): an OAuth client in the Cloud
+ * project that has Business Profile API access. Both values or nothing.
+ */
+export function platformGbpClient(): { id: string; secret: string } | null {
+  const id = process.env.PLATFORM_GBP_CLIENT_ID;
+  const secret = process.env.PLATFORM_GBP_CLIENT_SECRET;
+  return id && secret ? { id, secret } : null;
+}
+
+export function platformRedirectUri(): string {
   return `${(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "")}/api/integrations/platform-google/callback`;
 }
+const redirectUri = platformRedirectUri;
 
 export function buildPlatformGoogleAuthUrl(state: string): string {
   const client = platformGoogleClient();

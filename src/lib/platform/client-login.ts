@@ -19,9 +19,16 @@ import { notifyDiscord } from "@/lib/notifications/discord";
 import { AgencyConnectionError, getConnectionSecrets, markConnectionBroken } from "@/lib/agencies/connections";
 import type { AgencyService, ClientGoogleService } from "@/lib/agencies/constants";
 import { agencyHasFeature } from "@/lib/agencies/features";
-import { googleClientFor, googleReconnectNeeded, type AgencyGoogleService } from "@/lib/agencies/google-oauth";
+import {
+  googleClientFor,
+  googleReconnectNeeded,
+  isPlatformGrant,
+  oauthClientFor,
+  type AgencyGoogleService,
+} from "@/lib/agencies/google-oauth";
 import { PlatformConnectionError, platformConnectionState } from "./connections";
-import { dropPlatformGoogleToken, getPlatformGoogleToken, platformGoogleClient, type OAuth2Client } from "./google";
+import { dropPlatformGbpToken, getPlatformGbpToken } from "./gbp-account";
+import { dropPlatformGoogleToken, getPlatformGoogleToken, platformGbpClient, type OAuth2Client } from "./google";
 
 /** Per-client Google services (ClientConnection / ClientDataSource.service). */
 export { CLIENT_GOOGLE_SERVICES } from "@/lib/agencies/constants";
@@ -130,6 +137,8 @@ type Picked = {
   managerCustomerId?: string;
   /** CLIENT and AGENCY: the grant to refresh. GREY refreshes through getPlatformGoogleToken. */
   refreshToken?: string;
+  /** GREY on the platform GBP account (PlatformConnection GOOGLE_GBP): refreshes through getPlatformGbpToken. */
+  greyGbp?: boolean;
   /** Set for an agency reporting login: the id its token is fetched by. */
   agencyLoginId?: string;
   credentialKey?: string;
@@ -191,13 +200,23 @@ async function agencyLoginStep(t: LoginTarget): Promise<Picked | null> {
   });
   if (!row || row.agencyId !== t.agencyId) throw stop("not_connected", t, "AGENCY");
   if (row.status !== "CONNECTED") throw stop("broken", t, "AGENCY");
-  if (googleReconnectNeeded(t.service, row.oauthClientId)) throw stop("broken", t, "AGENCY");
+  // One grant for every service, always on the platform client (even for GBP when a GBP client is set).
+  if (!isPlatformGrant(row.oauthClientId)) throw stop("broken", t, "AGENCY");
   // The token (and its secrets) are read only when fetched: reportingLoginToken.
   return { kind: "AGENCY", rowId: row.id, accountEmail: row.accountEmail, agencyLoginId: row.id, credentialKey: `AGENCY_LOGIN:${row.id}` };
 }
 
 async function greyStep(t: LoginTarget): Promise<Picked | null> {
   if (!GREY_SERVICES.includes(t.service)) return null;
+  if (t.service === "GOOGLE_GBP" && platformGbpClient()) {
+    // The platform GBP account (approved Cloud project) goes first when connected
+    // (only with its OAuth client set: without it the grant can't refresh).
+    const gbp = await platformConnectionState("GOOGLE_GBP");
+    if (gbp) {
+      if (gbp.status !== "CONNECTED") throw stop("broken", t, "GREY");
+      return { kind: "GREY", rowId: gbp.id, accountEmail: gbp.accountEmail, greyGbp: true };
+    }
+  }
   const grant = await platformConnectionState("GOOGLE");
   if (!grant) return null;
   if (grant.status !== "CONNECTED") throw stop("broken", t, "GREY");
@@ -301,7 +320,7 @@ async function clientToken(t: LoginTarget, p: Picked): Promise<string> {
   const key = `client:${clientAccountId}:${t.service}`;
   const hit = cached(key);
   if (hit) return hit;
-  const client = platformGoogleClient();
+  const client = oauthClientFor(t.service);
   if (!client || !p.refreshToken) throw stop("not_connected", t, "CLIENT");
   const res = await refreshAccessToken(client, p.refreshToken);
   if (res === "revoked") {
@@ -341,8 +360,9 @@ export async function resolveLogin(t: LoginTarget): Promise<WalkedLogin> {
     const { reportingLoginToken } = await import("@/lib/agency-workspace/reporting-logins");
     accessToken = await reportingLoginToken(p.agencyLoginId, t.service);
   } else {
-    accessToken =
-      p.kind === "CLIENT" ? await clientToken(t, p) : p.kind === "AGENCY" ? await agencyToken(t, p) : await getPlatformGoogleToken();
+    if (p.kind === "CLIENT") accessToken = await clientToken(t, p);
+    else if (p.kind === "AGENCY") accessToken = await agencyToken(t, p);
+    else accessToken = p.greyGbp ? await getPlatformGbpToken() : await getPlatformGoogleToken();
   }
   return {
     kind: p.kind,
@@ -531,6 +551,7 @@ export async function forgetClientLogin(clientAccountId: string, service: Google
   const loginId = client?.dataSources?.[0]?.agencyLoginId;
   if (loginId) tokens.delete(`agencylogin:${loginId}`);
   if (GREY_SERVICES.includes(service)) dropPlatformGoogleToken();
+  if (service === "GOOGLE_GBP") dropPlatformGbpToken();
 }
 
 /**

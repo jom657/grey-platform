@@ -23,7 +23,7 @@
 // stops. Analytics state is read from analytics_meta on the reader login only.
 import prisma from "@/lib/prisma";
 import { googleReconnectNeeded } from "@/lib/agencies/google-oauth";
-import { platformGoogleClient } from "@/lib/platform/google";
+import { platformGbpClient, platformGoogleClient } from "@/lib/platform/google";
 import { analyticsFetchOnly, getOutboundMode } from "@/lib/platform/outbound";
 import { senderStatesForAgencies } from "@/lib/platform/sender";
 import { clientEmailStatus } from "@/lib/agencies/client-email-notice";
@@ -120,8 +120,21 @@ export type LoginCoverage = {
 
 export async function collectLogins(): Promise<{ drafts: IssueDraft[]; coverage: LoginCoverage }> {
   const pid = platformGoogleClient()?.id ?? null;
-  // Old OAuth client: a Google login not made on the platform client (unset platform client: every one).
-  const oldClient = { service: { startsWith: "GOOGLE_" }, ...(pid ? { OR: [{ oauthClientId: null }, { oauthClientId: { not: pid } }] } : {}) };
+  const gbpId = platformGbpClient()?.id ?? null;
+  // Old OAuth client: a Google login not made on its service's client (unset platform client: every one).
+  // With a GBP client set, a GBP grant on the platform client is old too; googleReconnectNeeded decides below.
+  const oldClient = {
+    service: { startsWith: "GOOGLE_" },
+    ...(pid
+      ? {
+          OR: [
+            { oauthClientId: null },
+            { oauthClientId: { notIn: [pid, ...(gbpId ? [gbpId] : [])] } },
+            ...(gbpId ? [{ service: "GOOGLE_GBP", oauthClientId: pid }, { service: { not: "GOOGLE_GBP" }, oauthClientId: gbpId }] : []),
+          ],
+        }
+      : {}),
+  };
   const [clientConns, agencyConns, platformConns] = await Promise.all([
     prisma.clientConnection.findMany({
       where: { OR: [{ status: "BROKEN" }, oldClient] },
