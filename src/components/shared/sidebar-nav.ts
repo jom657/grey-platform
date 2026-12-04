@@ -24,11 +24,14 @@ export function buildSidebarNav({
   hasClientProjects,
   enabledFeatures,
   isHidden,
+  agencyView = false,
 }: {
   userRole?: string;
   hasClientProjects: boolean;
   enabledFeatures: string[] | null;
   isHidden: (href: string) => boolean;
+  /** The team picked an agency in the switcher (Magnet included). */
+  agencyView?: boolean;
 }) {
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
@@ -120,16 +123,35 @@ export function buildSidebarNav({
     return { accountItems, analyticsItems, agentChildren, toolsItems, settingsItems, primary: [] as NavItemDef[], troubleshoot: [] as NavItemDef[], settings: [] as NavItemDef[] };
   }
 
-  const primary: NavItemDef[] = shown<NavItemDef>([
+  const companyItems: NavItemDef[] = [
     { title: "Health", href: "/health", icon: HeartPulse },
     { title: "Agencies", href: "/admin/agencies", icon: Building },
     { title: "Onboarding", href: "/health/onboarding", icon: ListChecks },
-    ...(isAdminOrManager
-      ? [
-          { title: "Clients", href: "/analytics/clients", icon: Building2 },
-          { title: "Analytics", href: "/analytics", icon: BarChart3 },
-        ]
-      : []),
+  ];
+
+  // Agency view (Jom, 2026-12-05): that agency's Clients and Analytics only.
+  // Tools, projects, automations and settings stay out while they're under
+  // construction (sidebar only; the pages still answer).
+  if (agencyView) {
+    const agencyPrimary: NavItemDef[] = shown<NavItemDef>(
+      isAdminOrManager
+        ? [
+            { title: "Clients", href: "/analytics/clients", icon: Building2 },
+            { title: "Analytics", href: "/analytics", icon: BarChart3 },
+          ]
+        : companyItems,
+    );
+    return {
+      accountItems, agentChildren: [] as NavItemDef[], primary: agencyPrimary, troubleshoot: [] as NavItemDef[], settings: [] as NavItemDef[],
+      analyticsItems: [] as NavItemDef[], toolsItems: [] as NavItemDef[], settingsItems: [] as NavItemDef[],
+    };
+  }
+
+  // All agencies: the company view. Analytics is the per-agency summary; each
+  // agency's clients live in its agency view.
+  const primary: NavItemDef[] = shown<NavItemDef>([
+    ...companyItems,
+    ...(isAdminOrManager ? [{ title: "Analytics", href: "/analytics", icon: BarChart3 }] : []),
   ]);
 
   // Tools in the planned order, then the other tools (hidden unless switched on),

@@ -26,6 +26,7 @@ import {
 import { resolveWindow } from "@/lib/analytics/window";
 import { buildClientHealth, emptyClientHealth } from "@/lib/analytics/health-score";
 import { buildOverallAnalysis, computeClientHeadline, emptyOverallAnalysis } from "@/lib/analytics/analysis";
+import { buildAgencySummary, type AgencySummaryRow } from "@/lib/analytics/agency-summary";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
 import type { PsiStrategy, SiteHealthResult, SiteHealthData } from "@/lib/pagespeed/types";
 import { buildVisibility, type LlmVisibilityResult, type LlmVisibilityData } from "@/lib/agents/llm-visibility";
@@ -340,6 +341,30 @@ export async function getClientHealth(
   const { clients, agencyEmpty, store } = await clientsInView(access, effectiveClientId(access, clientId));
   if (agencyEmpty || !store) return { configured, window, windowLabel, health: emptyClientHealth(windowLabel) };
   return { configured, window, windowLabel, health: await healthFor(store, clients, range, windowLabel) };
+}
+
+// ── All agencies: the per-agency summary ─────────────────────────────────────
+
+export type AgencySummaryResult = {
+  configured: boolean;
+  windowLabel: string;
+  rows: AgencySummaryRow[];
+};
+
+/**
+ * One row per agency (all agencies, on purpose: the switcher is display only),
+ * from every active analytics client's Health Score. ADMIN / MANAGER only.
+ */
+export async function getAgencySummary(windowKey: AnalyticsWindow = "30d"): Promise<AgencySummaryResult> {
+  const access = await requireAnalyticsAccess();
+  if (access.kind !== "admin") throw new Error("Forbidden");
+  const { range, windowLabel } = windowOf(windowKey);
+  const agencies = await prisma.agency.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  if (!isStoreConfigured()) return { configured: false, windowLabel, rows: buildAgencySummary(agencies, [], new Map()) };
+  const clients = await loadStoreClients({ status: "ACTIVE" });
+  const health = clients.length ? await healthFor({ kind: "team" }, clients, range, windowLabel) : null;
+  const owner = new Map(clients.map((c) => [c.id, c.agencyId]));
+  return { configured: true, windowLabel, rows: buildAgencySummary(agencies, health?.rows ?? [], owner) };
 }
 
 // ── Single client: connections and on-demand panels ─────────────────────────

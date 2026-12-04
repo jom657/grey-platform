@@ -2,9 +2,11 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
+  getAgencySummary,
   getAnalyticsOverview,
   listAnalyticsClientsForPicker,
 } from "@/actions/analytics";
+import { AgencySummaryView } from "@/components/analytics/AgencySummaryView";
 import { AnalyticsOverviewView } from "@/components/analytics/AnalyticsOverviewView";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import type { AnalyticsWindow } from "@/lib/analytics/types";
@@ -40,6 +42,12 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
   const sp = await searchParams;
   const requestedClientId = coerceClientId(sp.clientId);
   const agencyScope = await getAgencyScope();
+
+  // All agencies (no agency picked): the per-agency summary. An agency's own
+  // clients are in its agency view (Jom, 2026-12-05).
+  if (role !== "CLIENT" && agencyScope == null) {
+    return <AgencySummaryView summary={await getAgencySummary("30d")} />;
+  }
   // Only clients with analytics on (tool:analytics) and, for the team, in the
   // switcher's agency. The actions apply the same rules again.
   const clientOptions = await listAnalyticsClientsForPicker();

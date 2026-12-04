@@ -230,6 +230,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     hasClientProjects: clientProjects.length > 0,
     enabledFeatures,
     isHidden,
+    agencyView: !isClient && agencyScope != null,
   });
 
   // Team menus (agency-first): primary, Troubleshoot, Settings. Automations is
