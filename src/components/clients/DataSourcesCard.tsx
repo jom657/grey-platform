@@ -395,7 +395,7 @@ function ServiceRow({
                 <Search className="h-3.5 w-3.5" /> What this login can see
               </Button>
             )}
-            {!(portal && sharedLogin) && (
+            {!(portal && (sharedLogin || !view.login.ok)) && (
               <>
               <Input
                 value={manual}

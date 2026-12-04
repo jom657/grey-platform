@@ -162,8 +162,9 @@ export async function setPortalDataSourceIds(
   try {
     // On the shared grey login an agency may keep or remove ids, never add one: the grey account
     // reaches properties no client of this agency holds, so a typed id could be someone else's.
+    // Same with no working login: the id can't be checked, and the grey account may take over later.
     const check = await checkClientLogin(clientAccountId, service);
-    if (check.ok && check.kind === "GREY") {
+    if (!check.ok || check.kind === "GREY") {
       const current = new Set(
         (
           await prisma.clientDataSourceId.findMany({

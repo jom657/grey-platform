@@ -176,6 +176,14 @@ describe("data sources", () => {
     expect(syncClientDataSourceIds).toHaveBeenCalledWith(tx, "cb1", { GOOGLE_GA: "123" });
   });
 
+  it("no working login: refuses a new id and writes nothing", async () => {
+    checkClientLogin.mockResolvedValue({ ok: false, code: "not_connected", label: "Not connected" });
+    (prisma.clientDataSourceId.findMany as jest.Mock).mockResolvedValueOnce([]);
+    const r = await setPortalDataSourceIds("cb1", "GOOGLE_GA", ["999"]);
+    expect(r).toEqual({ ok: false, error: "Ask your account manager to add this account." });
+    expect(syncClientDataSourceIds).not.toHaveBeenCalled();
+  });
+
   it("the agency's own login may add a new id", async () => {
     await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["999"])).resolves.toEqual({ ok: true });
   });
