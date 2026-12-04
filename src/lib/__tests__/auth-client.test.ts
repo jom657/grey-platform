@@ -132,4 +132,12 @@ describe("clientAuth() stays on the client surface", () => {
       .map((f) => relative(SRC, f).replace(/\\/g, "/"));
     expect(users.filter((f) => !ALLOWED.has(f))).toEqual([]);
   });
+
+  it("baseAuth (which skips the CLIENT and AGENCY fence) is used only by lib/auth.ts and the proxy", () => {
+    const BASE_ALLOWED = new Set(["lib/auth.ts", "proxy.ts"]);
+    const users = walk(SRC)
+      .filter((f) => /\bbaseAuth\b/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f).replace(/\\/g, "/"));
+    expect(users.filter((f) => !BASE_ALLOWED.has(f))).toEqual([]);
+  });
 });

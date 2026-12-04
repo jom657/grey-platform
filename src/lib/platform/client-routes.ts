@@ -1,7 +1,7 @@
 // Where a signed-in CLIENT user may go. End clients are view-only (spec §5.5): their one page is
 // their report at /my-report. Every other PAGE (the old MagnetOS client area: dashboard, projects,
-// tasks, tickets, profile, ...) redirects there. API routes are not touched here (they check their
-// own auth), and sign-in, sign-out, public links and static assets stay reachable.
+// tasks, tickets, profile, ...) redirects there. API routes and server actions are not touched here:
+// `auth()` returns null for CLIENT (src/lib/auth.ts), so every one that checks it refuses a client. Sign-in, sign-out, public links and static assets stay reachable.
 
 const STATIC_FILE = /\.(?:png|jpe?g|gif|svg|ico|webp|avif|css|js|map|txt|woff2?|ttf)$/i;
 
