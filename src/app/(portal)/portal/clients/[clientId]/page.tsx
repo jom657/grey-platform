@@ -12,6 +12,10 @@ import { PortalReports } from "@/components/portal/PortalReports";
 import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analytics";
 import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
+import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { listReportLinks, toLinkRows } from "@/lib/reports/links";
+import { listAllReportNotes } from "@/lib/reports/notes";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
 
 export default async function PortalClientPage({
@@ -29,12 +33,17 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [forms, automations, report, analytics] = await Promise.all([
+  const [rawLinks, rawNotes, forms, automations, report, analytics] = await Promise.all([
+    listReportLinks(client.id),
+    listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window),
   ]);
+
+  const links = toLinkRows(rawLinks);
+  const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
@@ -95,6 +104,11 @@ export default async function PortalClientPage({
           <PortalReports report={report} />
         </section>
       )}
+
+      <div className="mt-10 space-y-6">
+        <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
+        <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
+      </div>
 
       <section className="mt-10">
         <div className="flex items-center gap-2.5">

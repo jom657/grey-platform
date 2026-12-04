@@ -3,6 +3,10 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
+import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { listReportLinks, toLinkRows } from "@/lib/reports/links";
+import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 
 // A client's page for the team, inside its agency. The agency id in the URL
@@ -19,6 +23,9 @@ export default async function AgencyClientPage({
     select: { id: true, businessName: true, website: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
+  const [rawLinks, rawNotes] = await Promise.all([listReportLinks(client.id), listAllReportNotes(agencyId, client.id)]);
+  const links = toLinkRows(rawLinks);
+  const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
   return (
     <div className="mx-auto max-w-[1100px] space-y-6 p-4 sm:p-6 lg:p-8">
@@ -39,7 +46,8 @@ export default async function AgencyClientPage({
         <DataSourcesCard clientAccountId={client.id} />
       </section>
 
-      {/* Task 11 adds its panels here (below Data sources). */}
+      <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={false} />
+      <ReportNotes clientAccountId={client.id} notes={notes} readOnly={false} />
     </div>
   );
 }

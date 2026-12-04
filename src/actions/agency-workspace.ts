@@ -12,6 +12,9 @@ import { normalizeExternalId } from "@/lib/platform/data-source-ids";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { buildReportingLoginAuthUrl, signReportingLoginState } from "@/lib/agencies/google-oauth";
 import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+import prisma from "@/lib/prisma";
+import { getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
+import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
 
 export async function startReportingLogin(agencyId: string): Promise<{ url: string }> {
   const portal = await requirePortalWrite();
@@ -90,4 +93,72 @@ export async function createAndLink(agencyId: string, selections: Selection[]): 
   result.skipped.push(...rejected);
   for (const path of ["/portal", "/portal/add-clients", `/admin/agencies/${agencyId}`, `/admin/agencies/${agencyId}/add-clients`]) revalidatePath(path);
   return result;
+}
+
+// ---- Report links and notes ---------------------------------------------------------------
+// Agency ids are never caller input: they come from the client (or link, or note) row, and the
+// caller must belong to that agency (or be an active team ADMIN/MANAGER).
+function revalidateClientPages(agencyId: string, clientId: string) {
+  revalidatePath(`/portal/clients/${clientId}`);
+  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientId}`);
+}
+
+// A missing target looks like any other refusal; a preview still says it is read-only.
+function missingTarget(portal: PortalWrite): never {
+  if (!portal.ok && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  throw new Error("Forbidden");
+}
+
+// The plaintext link is returned here only; it is never stored, logged or revalidated into a page.
+export async function createReportLink(clientAccountId: string, expiresInDays?: number | null): Promise<{ id: string; url: string }> {
+  const portal = await requirePortalWrite();
+  const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
+  if (!client) {
+    return missingTarget(portal);
+  }
+  const caller = await authorizeAddClients(client.agencyId, portal);
+  let expiresAt: Date | null = null;
+  if (expiresInDays !== undefined && expiresInDays !== null) {
+    if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 365) throw new Error("Expiry must be 1 to 365 days");
+    expiresAt = new Date(Date.now() + expiresInDays * 86_400_000);
+  }
+  const link = await issueReportLink(client.id, client.agencyId, caller.userId, expiresAt);
+  revalidateClientPages(client.agencyId, client.id);
+  return link;
+}
+
+export async function revokeReportLink(linkId: string): Promise<void> {
+  const portal = await requirePortalWrite();
+  const link = await getReportLinkOwner(String(linkId));
+  if (!link) {
+    return missingTarget(portal);
+  }
+  await authorizeAddClients(link.agencyId, portal);
+  await revokeReportLinkById(String(linkId));
+  revalidateClientPages(link.agencyId, link.clientAccountId);
+}
+
+export async function addReportNote(clientAccountId: string, month: string, body: string): Promise<{ id: string }> {
+  const portal = await requirePortalWrite();
+  const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
+  if (!client) {
+    return missingTarget(portal);
+  }
+  const caller = await authorizeAddClients(client.agencyId, portal);
+  const note = await addNote(client.agencyId, client.id, month, body, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+  return note;
+}
+
+export async function deleteReportNote(noteId: string): Promise<void> {
+  const portal = await requirePortalWrite();
+  // The note's agency comes from its client row; tenantDb then scopes the delete to that agency.
+  const note = await prisma.clientReportNote.findUnique({ where: { id: String(noteId) }, select: { id: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } } });
+  if (!note) {
+    return missingTarget(portal);
+  }
+  const agencyId = note.clientAccount.agencyId;
+  await authorizeAddClients(agencyId, portal);
+  if (!(await deleteReportNoteFor(agencyId, note.id))) throw new Error("Forbidden");
+  revalidateClientPages(agencyId, note.clientAccountId);
 }
