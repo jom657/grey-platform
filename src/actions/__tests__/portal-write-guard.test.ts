@@ -62,6 +62,14 @@ const PORTAL_READS = new Set([
   "listPortalVisibleProperties",
 ]);
 
+/**
+ * Read-only action files shared with the team that also serve the portal through requireAnalyticsAccess():
+ * they have no writes at all (checked below), so there is no write guard to call.
+ */
+const READ_ONLY_SHARED: Record<string, string> = {
+  "actions/analytics.ts": "analytics reads: portalAuth() gives an agency (or a previewing admin) read access only",
+};
+
 const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
 
 /** Exported functions and the text of each one's body (up to the next export). */
@@ -82,7 +90,13 @@ describe("every portal write calls the shared guard", () => {
     expect(src).not.toMatch(/\b(portalAuth|agencyAuth|tenantDb)\(/);
   });
 
-  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES)).map((f) => [rel(f), f]))(
+  it.each(Object.keys(READ_ONLY_SHARED))("%s (read-only, shared with the team) never writes", (file) => {
+    const src = fs.readFileSync(path.join(SRC, file), "utf8");
+    expect(src).not.toMatch(/\.(create|createMany|update|updateMany|delete|deleteMany|upsert)\(/);
+    expect(src).not.toMatch(/agencyAuth\(/);
+  });
+
+  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES) && !(rel(f) in READ_ONLY_SHARED)).map((f) => [rel(f), f]))(
     "%s: each exported action calls requirePortalWrite() and nothing reads agencyAuth() directly",
     (_rel, file) => {
       const src = fs.readFileSync(file as string, "utf8");

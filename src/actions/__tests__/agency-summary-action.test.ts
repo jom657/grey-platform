@@ -3,7 +3,7 @@
  */
 // getAgencySummary: ADMIN / MANAGER only; every agency listed, two of them here.
 let role = "ADMIN";
-jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })) }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })), portalAuth: jest.fn(async () => null) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

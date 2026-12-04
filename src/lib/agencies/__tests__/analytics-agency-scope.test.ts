@@ -6,7 +6,7 @@
 // own client on their agency's tenant login, and tool:analytics is enforced in
 // loadStoreClients (read.test.ts).
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })) }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "u1" } })), portalAuth: jest.fn(async () => null) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

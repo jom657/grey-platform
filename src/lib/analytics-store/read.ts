@@ -1618,8 +1618,11 @@ export async function readDetailed(
   q: Queryable,
   clients: StoreClient[],
   win: WindowRange,
-  scopeLabel: string
+  scopeLabel: string,
+  /** `live: false` (agency portal) never calls the live APIs: no Bing, no HighLevel revenue. */
+  opts: { live?: boolean } = {}
 ): Promise<DetailedAnalytics> {
+  const live = opts.live !== false;
   const single = clients.length === 1 ? clients[0] : null;
   const ads = scopeOf(clients, ["GOOGLE_ADS"]);
   const ga = scopeOf(clients, ["GOOGLE_GA"]);
@@ -1632,7 +1635,7 @@ export async function readDetailed(
     gscSection(q, scopeOf(clients, ["GOOGLE_GSC"]), win, single),
     gaSection(q, ga, win),
     llmSection(q, ga, win),
-    bingSection(clients, win),
+    live ? bingSection(clients, win) : Promise.resolve(emptyBing(false)),
     gbpSection(q, clients, win),
   ]);
   const { sessionsTotal, ...gaS } = gaFull;
@@ -1650,7 +1653,7 @@ export async function readDetailed(
   };
 
   // Revenue / ROI: single client with a HighLevel location (live CRM read).
-  const ghlLocation = single?.sources.find((s) => s.kind === "GHL")?.externalId ?? null;
+  const ghlLocation = live ? (single?.sources.find((s) => s.kind === "GHL")?.externalId ?? null) : null;
   let ghlOpportunities: DetailedAnalytics["ghlOpportunities"] = null;
   if (ghlLocation && !highLevelAvailable()) {
     ghlOpportunities = notAvailableOpportunities(totals.totalSpend);

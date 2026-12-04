@@ -212,8 +212,11 @@ export function BySourceGrid({
   detailed,
   links,
   loading = false,
+  hideSources,
   onJumpTo,
 }: {
+  /** Tiles whose tab is hidden for this viewer (the agency portal). */
+  hideSources?: ReadonlySet<SourceId>;
   detailed: DetailedAnalytics | null;
   /** Per-platform connection flags. Only set when filtering to a single
    *  client; null on the cross-client overview (where the question
@@ -224,7 +227,7 @@ export function BySourceGrid({
   loading?: boolean;
   onJumpTo: (id: SourceId) => void;
 }) {
-  const tiles = buildTiles();
+  const tiles = buildTiles().filter((t) => !hideSources?.has(t.jumpToId));
   return (
     <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
       {tiles.map((s) => {
