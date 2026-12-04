@@ -190,6 +190,11 @@ describe("markup", () => {
     expect(html).toContain("a@b.com");
     expect(html).toContain("permission denied");
   });
+  it("tells an agency that a shared-account property with no website is linked by the platform team; not on the team host", () => {
+    const hint = "A shared-account property with no website, such as a Google Ads account, shows here only next to a matching client website. Otherwise the platform team links it.";
+    expect(render()).toContain(hint);
+    expect(render({ scope: "team" })).not.toContain(hint);
+  });
   it("renders a blocked service as text with no picker", () => {
     const html = render({ initialTab: "matched" });
     expect(html).toContain("Linked to Other Co");

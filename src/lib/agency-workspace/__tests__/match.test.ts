@@ -1,4 +1,4 @@
-import { matchBusinesses, normalizeDomain, normalizeName } from "../match";
+import { domainsOverlap, matchBusinesses, normalizeDomain, normalizeName, overlapSearchTerms } from "../match";
 import type { FoundProperty, LoginRef } from "../lister";
 import type { ServiceKey } from "../board";
 
@@ -28,6 +28,21 @@ describe("normalizeDomain", () => {
 describe("normalizeName", () => {
   it("ignores punctuation and legal suffixes", () => {
     expect(normalizeName("J & J Locksmith Services, LLC")).toBe(normalizeName("J&J Locksmith Services"));
+  });
+});
+
+describe("domainsOverlap and overlapSearchTerms", () => {
+  it("overlaps on equality and subdomains in both directions, never on a shared tail", () => {
+    expect(domainsOverlap("acme.com", "acme.com")).toBe(true);
+    expect(domainsOverlap("order.acme.com", "acme.com")).toBe(true);
+    expect(domainsOverlap("acme.com", "shop.acme.com")).toBe(true);
+    expect(domainsOverlap("notacme.com", "acme.com")).toBe(false);
+    expect(domainsOverlap("order.acme.com", "shop.acme.com")).toBe(false);
+  });
+  it("searches the domain and its parents, never a bare public suffix", () => {
+    expect(overlapSearchTerms("order.acme.com")).toEqual(["order.acme.com", "acme.com"]);
+    expect(overlapSearchTerms("acme.com")).toEqual(["acme.com"]);
+    expect(overlapSearchTerms("shop.acme.co.uk")).toEqual(["shop.acme.co.uk", "acme.co.uk"]);
   });
 });
 
@@ -297,6 +312,30 @@ describe("matchBusinesses", () => {
       const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: aClients, properties: own, foreignClaims: claimed });
       expect(rows).toHaveLength(1);
       expect(Object.keys(rows[0].properties).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GBP", "GOOGLE_GSC"]);
+    });
+
+    it("A on order.acme.com is blocked by B's client on acme.com", () => {
+      const props = [prop("GOOGLE_GBP", "locations/o", "Acme Order", "https://order.acme.com/", GREY), prop("GOOGLE_ADS", "ads-o", "Acme Order", null, GREY)];
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "Acme Order", "order.acme.com")], properties: props, foreignClaims: new Set(["acme.com"]) });
+      expect(rows).toEqual([]);
+    });
+
+    it("A on acme.com is blocked by B's client on shop.acme.com", () => {
+      const props = [prop("GOOGLE_GSC", "sc-domain:acme.com", "acme.com", null, GREY)];
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "Acme", "acme.com")], properties: props, foreignClaims: new Set(["shop.acme.com"]) });
+      expect(rows).toEqual([]);
+    });
+
+    it("notacme.com is not blocked by another agency's acme.com", () => {
+      const props = [prop("GOOGLE_GBP", "locations/n", "Not Acme", "notacme.com", GREY)];
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "Not Acme", "notacme.com")], properties: props, foreignClaims: new Set(["acme.com", "shop.acme.com"]) });
+      expect(ids(rows)).toEqual(["locations/n"]);
+    });
+
+    it("the agency's own side stays exact: a grey property on a subdomain of its client's site is not shown", () => {
+      const props = [prop("GOOGLE_GBP", "locations/s", "Acme Shop", "shop.acme.com", GREY)];
+      const rows = matchBusinesses({ ...base, agencyId: "A", viewer: "agency", clients: [client("a1", "Acme", "acme.com")], properties: props, foreignClaims: new Set() });
+      expect(rows).toEqual([]);
     });
 
     it("the team still sees every shared property", () => {

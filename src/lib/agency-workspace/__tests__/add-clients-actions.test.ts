@@ -195,6 +195,55 @@ describe("createAndLink re-validation", () => {
       expect(seenIds(view)).toEqual(["222"]);
     });
 
+    describe("subdomain overlap", () => {
+      const ownSite = clients[0].website;
+      afterEach(() => {
+        clients[0].website = ownSite;
+      });
+      const setup = (site: string, greyDomain: string) => {
+        clients[0].website = site;
+        const g = { service: "GOOGLE_GSC", externalId: `sc-domain:${greyDomain}`, label: greyDomain, website: null, via: { kind: "grey" }, viaLabel: "grey" };
+        listAgencyProperties.mockResolvedValue({ properties: [acme, g], errors: [] });
+        return { service: "GOOGLE_GSC", externalId: `sc-domain:${greyDomain}`, via: { kind: "grey" } };
+      };
+
+      it("A on order.acme.com is blocked by B's client on acme.com (the query finds the apex)", async () => {
+        const p = setup("https://order.acme.com", "order.acme.com");
+        foreign.push({ website: "https://www.acme.com/", status: "ACTIVE", createdAt: new Date("2026-11-01") });
+        const r = await createAndLink("agA", sel([p]));
+        expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+        expect(r.skipped).toEqual([{ businessName: "(selected client)", reason: "Not available to this agency" }]);
+        expect(foreignWheres[0]).toEqual({
+          agencyId: { not: "agA" },
+          OR: [{ website: { contains: "order.acme.com", mode: "insensitive" } }, { website: { contains: "acme.com", mode: "insensitive" } }],
+        });
+        expect(seenIds(await loadAddClients("agA"))).toEqual(["111"]);
+      });
+
+      it("A on acme.com is blocked by B's client on shop.acme.com", async () => {
+        const p = setup("acme.com", "acme.com");
+        foreign.push({ website: "shop.acme.com", status: "ARCHIVED", createdAt: new Date("2026-12-15") });
+        const r = await createAndLink("agA", sel([p]));
+        expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([]);
+        expect(r.skipped).toEqual([{ businessName: "(selected client)", reason: "Not available to this agency" }]);
+        expect(seenIds(await loadAddClients("agA"))).toEqual(["111"]);
+      });
+
+      it("notacme.com is not blocked by B's client on acme.com", async () => {
+        const p = setup("notacme.com", "notacme.com");
+        foreign.push({ website: "acme.com", status: "ACTIVE", createdAt: new Date("2026-11-01") });
+        await createAndLink("agA", sel([p]));
+        expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([p]);
+      });
+
+      it("acme.com is not blocked by B's client on notacme.com, though the search returns it", async () => {
+        const p = setup("acme.com", "acme.com");
+        foreign.push({ website: "notacme.com", status: "ACTIVE", createdAt: new Date("2026-11-01") });
+        await createAndLink("agA", sel([p]));
+        expect(createAndLinkClients.mock.calls[0][2][0].picks).toEqual([p]);
+      });
+    });
+
     it("(e) a domain only this agency uses: the grey property and its no-domain Ads pass", async () => {
       foreign.push({ website: "acme-roofing.org", status: "ACTIVE", createdAt: new Date("2026-11-01") }); // a different domain
       await createAndLink("agA", sel([pick, adsPick]));

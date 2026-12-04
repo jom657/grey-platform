@@ -65,6 +65,37 @@ function domainOf(p: FoundProperty): string | null {
 
 type Group = { key: string; domain: string | null; props: FoundProperty[] };
 
+/**
+ * Two normalised domains overlap when they are equal or one is a subdomain of the other
+ * (acme.com ~ order.acme.com, never notacme.com). There is no public-suffix library in the repo,
+ * so this compares labels rather than registrable domains.
+ */
+export function domainsOverlap(a: string, b: string): boolean {
+  return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+}
+
+// Common multi-part public suffixes: never searched for on their own (they would match every site under them).
+const MULTI_PART_SUFFIXES = new Set([
+  "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "com.au", "net.au", "org.au", "co.nz", "org.nz",
+  "co.za", "com.br", "com.mx", "co.in", "co.jp", "com.sg", "com.hk",
+]);
+
+/**
+ * The search terms that find every website overlapping `domain`: the domain itself (catches its
+ * subdomains by substring) and each parent with at least two labels (catches an apex client),
+ * skipping bare public suffixes. Callers filter the hits with domainsOverlap.
+ */
+export function overlapSearchTerms(domain: string): string[] {
+  const labels = domain.split(".");
+  const terms: string[] = [];
+  for (let i = 0; i <= labels.length - 2; i++) {
+    const t = labels.slice(i).join(".");
+    if (i > 0 && MULTI_PART_SUFFIXES.has(t)) break;
+    terms.push(t);
+  }
+  return terms;
+}
+
 /** The domain a found property names, or null (shared hosts and domain-less rows). */
 export function propertyDomain(p: FoundProperty): string | null {
   return domainOf(p);
@@ -75,8 +106,9 @@ export function propertyDomain(p: FoundProperty): string | null {
  * account sees every agency's shared properties, so an agency keeps a grey property only when:
  * - no other agency's client already owns it, and
  * - its domain is the website of one of the agency's own clients, and
- * - no other agency has a client (in any status) with that domain. No first-come: when two agencies
- *   both have a client on a domain, neither sees the shared properties for it.
+ * - no other agency has a client (in any status) on an overlapping domain (`domainsOverlap`: equal,
+ *   or one a subdomain of the other). No first-come: when two agencies both have a client on
+ *   overlapping domains, neither sees the shared properties for them.
  * A grey property with no domain (Ads, a GBP or GA without a website) is judged by the row it would
  * join (`joinRow`): it passes only when that row has a domain, the row holds a grey property on that
  * domain, and the domain passes this rule. Never by name alone, never onto a row made only of the
@@ -90,14 +122,15 @@ export function greyVisibleToAgency(
     owners: Map<string, Owner>;
     /** The agency's own (ACTIVE) clients' normalised domains. */
     ownDomains: Set<string>;
-    /** Normalised domains any other agency's client uses, whatever its status. */
+    /** Normalised website domains of other agencies' clients (any status) that may overlap. */
     foreignClaims: Set<string>;
   },
   joinRow?: { domain: string | null; props: FoundProperty[] },
 ): boolean {
   const owner = ctx.owners.get(`${p.service}:${p.externalId}`);
   if (owner && owner.agencyId !== ctx.agencyId) return false;
-  const domainOk = (d: string) => ctx.ownDomains.has(d) && !ctx.foreignClaims.has(d);
+  // Own side stays an exact match (never widens what the agency sees); the foreign side overlaps.
+  const domainOk = (d: string) => ctx.ownDomains.has(d) && ![...ctx.foreignClaims].some((f) => domainsOverlap(f, d));
   const d = domainOf(p);
   if (d !== null) return domainOk(d);
   if (!joinRow?.domain) return false;
@@ -111,7 +144,7 @@ export function matchBusinesses(input: {
   owners: Map<string, Owner>;
   agencyId: string;
   viewer: "team" | "agency";
-  /** Normalised domains used by another agency's client in any status (agency viewer only). */
+  /** Normalised website domains of other agencies' clients in any status (agency viewer only); compared with domainsOverlap. */
   foreignClaims?: Set<string>;
 }): MatchRow[] {
   const { clients, owners, viewer } = input;

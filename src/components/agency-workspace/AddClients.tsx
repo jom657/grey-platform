@@ -172,6 +172,11 @@ export function AddClients({
             <Button variant="outline" size="sm" onClick={() => setOneOpen(true)} disabled={readOnly || pending} title={hint}>Add one client</Button>
           </div>
         </div>
+        {scope !== "team" && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            A shared-account property with no website, such as a Google Ads account, shows here only next to a matching client website. Otherwise the platform team links it.
+          </p>
+        )}
         {readOnly && <p className="mt-2 text-xs text-muted-foreground">{READ_ONLY}</p>}
         {note && <p role="status" className={cn("mt-3 text-sm", note.ok ? "text-good" : "text-bad")}>{note.text}</p>}
       </section>

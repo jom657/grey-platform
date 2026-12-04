@@ -3,7 +3,7 @@
 // in admin preview too). Reads only; the matcher enforces what each viewer may see.
 import prisma from "@/lib/prisma";
 import { listAgencyProperties } from "./lister";
-import { matchBusinesses, normalizeDomain, propertyDomain, type MatchRow } from "./match";
+import { domainsOverlap, matchBusinesses, normalizeDomain, overlapSearchTerms, propertyDomain, type MatchRow } from "./match";
 import { listReportingLogins, type ReportingLogin } from "./reporting-logins";
 
 export type AddClientsData = {
@@ -39,10 +39,15 @@ export async function computeRows(agencyId: string, viewer: "agency" | "team") {
   return { rows, logins, errors };
 }
 
-// Cross-agency by necessity (spec §5.3): which shared-account property domains that are also this
-// agency's client websites some other agency's client uses too. Any status counts (archiving a
-// client doesn't free its domain; ClientAccount has no deleted state). Only the domains leave this
-// function; no other agency's names or ids.
+// Most foreign websites one Add clients load reads. Past it the claims can't be complete, so every
+// queried domain is treated as claimed (fails closed).
+const FOREIGN_CLAIMS_CAP = 1000;
+
+// Cross-agency by necessity (spec §5.3): the websites of other agencies' clients that overlap a
+// shared-account property domain which is also this agency's client website (equal, or one a
+// subdomain of the other: domainsOverlap). Any status counts (archiving a client doesn't free its
+// domain; ClientAccount has no deleted state). Only domains leave this function; no other
+// agency's names or ids. The matcher applies domainsOverlap again (greyVisibleToAgency).
 async function loadForeignClaims(
   agencyId: string,
   properties: Awaited<ReturnType<typeof listAgencyProperties>>["properties"],
@@ -54,13 +59,19 @@ async function loadForeignClaims(
   );
   const claims = new Set<string>();
   if (!domains.length) return claims;
+  const terms = [...new Set(domains.flatMap(overlapSearchTerms))];
   const others = await prisma.clientAccount.findMany({
-    where: { agencyId: { not: agencyId }, OR: domains.map((d) => ({ website: { contains: d, mode: "insensitive" as const } })) },
+    where: { agencyId: { not: agencyId }, OR: terms.map((t) => ({ website: { contains: t, mode: "insensitive" as const } })) },
     select: { website: true },
+    take: FOREIGN_CLAIMS_CAP,
   });
+  if (others.length >= FOREIGN_CLAIMS_CAP) {
+    console.warn(`[add-clients] foreign claims hit the ${FOREIGN_CLAIMS_CAP} cap for agency ${agencyId}; hiding every shared-account domain`);
+    return new Set(domains);
+  }
   for (const o of others) {
     const d = normalizeDomain(o.website);
-    if (d && domains.includes(d)) claims.add(d);
+    if (d && domains.some((own) => domainsOverlap(d, own))) claims.add(d);
   }
   return claims;
 }
