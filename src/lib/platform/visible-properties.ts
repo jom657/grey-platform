@@ -60,7 +60,7 @@ export async function adsCustomers(login: ResolvedLogin): Promise<VisiblePropert
   });
 }
 
-export async function gaProperties(login: ResolvedLogin, withWebsites = false): Promise<(VisibleProperty & { website?: string | null })[]> {
+export async function gaProperties(login: ResolvedLogin, withWebsites = false, limit: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()): Promise<(VisibleProperty & { website?: string | null })[]> {
   type Page = {
     accountSummaries?: { displayName?: string; propertySummaries?: { property?: string; displayName?: string }[] }[];
     nextPageToken?: string;
@@ -69,7 +69,7 @@ export async function gaProperties(login: ResolvedLogin, withWebsites = false): 
   let pageToken: string | undefined;
   do {
     const pt = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
-    const page = await getJson<Page>(`${GA_ADMIN}?pageSize=200${pt}`, { headers: bearer(login) }, "Google Analytics properties");
+    const page = await limit(() => getJson<Page>(`${GA_ADMIN}?pageSize=200${pt}`, { headers: bearer(login) }, "Google Analytics properties"));
     for (const a of page.accountSummaries ?? []) {
       for (const p of a.propertySummaries ?? []) {
         if (!p.property) continue;
@@ -84,10 +84,12 @@ export async function gaProperties(login: ResolvedLogin, withWebsites = false): 
     await Promise.all(
       out.map(async (p) => {
         try {
-          const json = await getJson<{ dataStreams?: { type?: string; webStreamData?: { defaultUri?: string } }[] }>(
-            `https://analyticsadmin.googleapis.com/v1beta/properties/${p.id}/dataStreams`,
-            { headers: bearer(login) },
-            "Google Analytics streams",
+          const json = await limit(() =>
+            getJson<{ dataStreams?: { type?: string; webStreamData?: { defaultUri?: string } }[] }>(
+              `https://analyticsadmin.googleapis.com/v1beta/properties/${p.id}/dataStreams`,
+              { headers: bearer(login) },
+              "Google Analytics streams",
+            ),
           );
           p.website = json.dataStreams?.find((d) => d.webStreamData?.defaultUri)?.webStreamData?.defaultUri ?? null;
         } catch {

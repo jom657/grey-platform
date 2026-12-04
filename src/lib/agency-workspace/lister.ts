@@ -8,14 +8,15 @@ import {
   ClientLoginError,
   resolveLogin,
   resolvedLoginFrom,
-  type LoginService,
   type LoginTarget,
   type ResolvedLogin,
+  type WalkedLogin,
 } from "@/lib/platform/client-login";
 import { AgencyConnectionError } from "@/lib/agencies/connections";
 import { PlatformConnectionError } from "@/lib/platform/connections";
 import { normalizeExternalId } from "@/lib/platform/data-source-ids";
 import { adsCustomers, gaProperties, gbpLocations, gscSites } from "@/lib/platform/visible-properties";
+import { createLimiter } from "@/lib/platform/limit";
 import { listReportingLogins } from "./reporting-logins";
 import type { ServiceKey } from "./board";
 
@@ -44,42 +45,25 @@ const SERVICE_NOUN: Record<ServiceKey, string> = {
   GOOGLE_GSC: "Search Console",
 };
 
-/** Runs the tasks with at most `cap` in flight. */
-async function limited<T>(cap: number, tasks: (() => Promise<T>)[]): Promise<PromiseSettledResult<T>[]> {
-  const out: PromiseSettledResult<T>[] = new Array(tasks.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const i = next++;
-      try {
-        out[i] = { status: "fulfilled", value: await tasks[i]() };
-      } catch (reason) {
-        out[i] = { status: "rejected", reason };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(cap, tasks.length) }, worker));
-  return out;
+async function fetchService(login: ResolvedLogin, service: ServiceKey, limit: Limit) {
+  // Every HTTP call of one login goes through the same limiter, so the cap of 4 holds across services and GA streams.
+  if (service === "GOOGLE_GBP") return limit(() => gbpLocations(login));
+  if (service === "GOOGLE_ADS") return (await limit(() => adsCustomers(login))).map((p) => ({ ...p, website: null }));
+  if (service === "GOOGLE_GA") return (await gaProperties(login, true, limit)).map((p) => ({ ...p, website: p.website ?? null }));
+  return (await limit(() => gscSites(login))).map((p) => ({ ...p, website: null }));
 }
 
-async function fetchService(login: ResolvedLogin, service: ServiceKey) {
-  if (service === "GOOGLE_GBP") return gbpLocations(login);
-  if (service === "GOOGLE_ADS") return (await adsCustomers(login)).map((p) => ({ ...p, website: null }));
-  if (service === "GOOGLE_GA") return (await gaProperties(login, true)).map((p) => ({ ...p, website: p.website ?? null }));
-  return (await gscSites(login)).map((p) => ({ ...p, website: null }));
-}
+type Limit = ReturnType<typeof createLimiter>;
 
 /** One login's properties across its services: failures per service go to errors, nothing throws. */
 async function listForLogin(
-  login: ResolvedLogin,
+  loginFor: (service: ServiceKey) => ResolvedLogin,
   services: ServiceKey[],
   via: LoginRef,
   viaLabel: string,
 ): Promise<{ properties: FoundProperty[]; errors: ListError[] }> {
-  const results = await limited(
-    PER_LOGIN_CAP,
-    services.map((s) => () => fetchService(login, s)),
-  );
+  const limit = createLimiter(PER_LOGIN_CAP);
+  const results = await Promise.allSettled(services.map((s) => fetchService(loginFor(s), s, limit)));
   const properties: FoundProperty[] = [];
   const errors: ListError[] = [];
   results.forEach((r, i) => {
@@ -105,9 +89,9 @@ const notConnected = (err: unknown) =>
   (err instanceof PlatformConnectionError && err.reason === "not connected");
 
 /** Resolve a pinned step; null = not connected (skip silently), else throws to the caller's error handling. */
-async function resolveStep(target: LoginTarget, service: LoginService): Promise<ResolvedLogin | null> {
+async function resolveStep(target: LoginTarget): Promise<WalkedLogin | null> {
   try {
-    return resolvedLoginFrom(await resolveLogin(target), service);
+    return await resolveLogin(target);
   } catch (err) {
     if (notConnected(err)) return null;
     if (err instanceof AgencyConnectionError) throw new Error("This login needs to be reconnected");
@@ -121,13 +105,14 @@ export async function listAgencyProperties(agencyId: string): Promise<{ properti
   const errors: ListError[] = [];
   const jobs: Promise<void>[] = [];
 
-  const run = (via: LoginRef, viaLabel: string, services: ServiceKey[], resolve: () => Promise<ResolvedLogin | null>) =>
+  const run = (via: LoginRef, viaLabel: string, services: ServiceKey[], resolve: () => Promise<WalkedLogin | null>) =>
     jobs.push(
       (async () => {
         try {
-          const login = await resolve();
-          if (!login) return;
-          const r = await listForLogin(login, services, via, viaLabel);
+          const walked = await resolve();
+          if (!walked) return;
+          // Built per service: Ads carries the platform developer token, the others don't.
+          const r = await listForLogin((svc) => resolvedLoginFrom(walked, svc), services, via, viaLabel);
           properties.push(...r.properties);
           errors.push(...r.errors);
         } catch (err) {
@@ -143,12 +128,12 @@ export async function listAgencyProperties(agencyId: string): Promise<{ properti
       continue;
     }
     // Any service works for the walk: a reporting login is one grant for all four.
-    run(via, l.accountEmail, ALL_SERVICES, () => resolveStep({ service: "GOOGLE_GBP", agencyId, agencyLoginId: l.id }, "GOOGLE_GBP"));
+    run(via, l.accountEmail, ALL_SERVICES, () => resolveStep({ service: "GOOGLE_GBP", agencyId, agencyLoginId: l.id }));
   }
 
   for (const service of ["GOOGLE_GBP", "GOOGLE_ADS"] as const) {
     const label = service === "GOOGLE_GBP" ? "Agency Business Profile login" : "Agency Ads login";
-    run({ kind: "agency_service", service }, label, [service], () => resolveStep({ service, agencyId, pinned: "AGENCY" }, service));
+    run({ kind: "agency_service", service }, label, [service], () => resolveStep({ service, agencyId, pinned: "AGENCY" }));
   }
 
   // The grey account covers each service through its own row (Ads needs the grey manager), so resolve per service.
@@ -159,8 +144,8 @@ export async function listAgencyProperties(agencyId: string): Promise<{ properti
       const results = await Promise.all(
         ALL_SERVICES.map(async (service) => {
           try {
-            const login = await resolveStep({ service, agencyId, pinned: "GREY" }, service);
-            return login ? await listForLogin(login, [service], via, viaLabel) : null;
+            const walked = await resolveStep({ service, agencyId, pinned: "GREY" });
+            return walked ? await listForLogin((svc) => resolvedLoginFrom(walked, svc), [service], via, viaLabel) : null;
           } catch (err) {
             return { properties: [], errors: [{ via, viaLabel, message: err instanceof Error ? err.message : "Request failed" }] };
           }

@@ -98,4 +98,75 @@ describe("listAgencyProperties", () => {
     expect(properties).toHaveLength(1);
     expect(properties[0]).toMatchObject({ service: "GOOGLE_GBP", via: { kind: "agency_service", service: "GOOGLE_GBP" }, viaLabel: "Agency Business Profile login" });
   });
+
+  it("sends the developer token on a reporting login's Ads call and returns the customer", async () => {
+    process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "dev-tok";
+    try {
+      logins.push({ id: "l1", accountEmail: "seo@agency.com", status: "CONNECTED" });
+      route();
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes("listAccessibleCustomers")) {
+          expect((init?.headers as Record<string, string>)["developer-token"]).toBe("dev-tok");
+          return json({ resourceNames: ["customers/1234567890"] });
+        }
+        if (url.includes("mybusinessaccountmanagement")) return json({ accounts: [] });
+        if (url.includes("accountSummaries")) return json({});
+        if (url.includes("webmasters")) return json({});
+        throw new Error(`unexpected ${url}`);
+      });
+      const { properties, errors } = await listAgencyProperties("ag1");
+      expect(errors).toEqual([]);
+      expect(properties).toEqual([
+        expect.objectContaining({ service: "GOOGLE_ADS", externalId: "1234567890", via: { kind: "reporting", loginId: "l1" } }),
+      ]);
+    } finally {
+      delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
+    }
+  });
+
+  it("sends the developer token and manager id on the grey Ads call", async () => {
+    process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "dev-tok";
+    try {
+      resolveLogin.mockImplementation(async (t: { pinned?: string; service: string }) => {
+        if (t.pinned === "GREY" && t.service === "GOOGLE_ADS")
+          return { kind: "GREY", accessToken: "tok", accountEmail: null, managerCustomerId: "999", credentialKey: "GREY:g" };
+        throw new ClientLoginError("not_connected", t.service as "GOOGLE_GBP");
+      });
+      let headers: Record<string, string> = {};
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (!url.includes("googleAds:search")) throw new Error(`unexpected ${url}`);
+        headers = init?.headers as Record<string, string>;
+        return json({ results: [{ customerClient: { id: "555", descriptiveName: "Acme" } }] });
+      });
+      const { properties } = await listAgencyProperties("ag1");
+      expect(headers["developer-token"]).toBe("dev-tok");
+      expect(headers["login-customer-id"]).toBe("999");
+      expect(properties).toEqual([expect.objectContaining({ service: "GOOGLE_ADS", externalId: "555", via: { kind: "grey" } })]);
+    } finally {
+      delete process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN;
+    }
+  });
+
+  it("never has more than 4 calls in flight for one login, GA streams included", async () => {
+    logins.push({ id: "l1", accountEmail: "seo@agency.com", status: "CONNECTED" });
+    let active = 0;
+    let max = 0;
+    const props = Array.from({ length: 12 }, (_, i) => ({ property: `properties/${100 + i}`, displayName: `P${i}` }));
+    fetchMock.mockImplementation(async (url: string) => {
+      active++;
+      max = Math.max(max, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      if (url.includes("mybusinessaccountmanagement")) return json({ accounts: [] });
+      if (url.includes("accountSummaries")) return json({ accountSummaries: [{ propertySummaries: props }] });
+      if (url.includes("dataStreams")) return json({ dataStreams: [{ webStreamData: { defaultUri: "https://x.com" } }] });
+      if (url.includes("webmasters")) return json({ siteEntry: [] });
+      if (url.includes("listAccessibleCustomers")) return json({ resourceNames: [] });
+      throw new Error(`unexpected ${url}`);
+    });
+    const { properties } = await listAgencyProperties("ag1");
+    expect(properties.filter((p) => p.service === "GOOGLE_GA")).toHaveLength(12);
+    expect(max).toBeLessThanOrEqual(4);
+    expect(max).toBeGreaterThan(1);
+  });
 });
