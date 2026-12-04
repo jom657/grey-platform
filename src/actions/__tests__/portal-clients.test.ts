@@ -56,7 +56,10 @@ jest.mock("@/lib/platform-health/after-fix", () => ({ clientFixSelectors: jest.f
 
 import {
   createPortalClient,
+  getPortalDataSources,
   listPortalClientAccounts,
+  listPortalVisibleProperties,
+  setPortalDataSourceIds,
   updatePortalClient,
 } from "../portal-clients";
 import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
@@ -135,17 +138,52 @@ describe("updatePortalClient", () => {
   });
 });
 
+describe("data sources", () => {
+  it("B can't read, list or set A's client", async () => {
+    await expect(getPortalDataSources("ca1")).resolves.toEqual({ ok: false, error: "Forbidden" });
+    await expect(listPortalVisibleProperties("ca1", "GOOGLE_GBP")).resolves.toEqual({ ok: false, error: "Forbidden" });
+    await expect(setPortalDataSourceIds("ca1", "GOOGLE_GBP", ["locations/1"])).resolves.toEqual({ ok: false, error: "Forbidden" });
+    expect(syncClientDataSourceIds).not.toHaveBeenCalled();
+    expect(listVisibleFor).not.toHaveBeenCalled();
+  });
+
+  it("sets ids for B's own client", async () => {
+    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["123", { id: "456", label: "Site" }])).resolves.toEqual({ ok: true });
+    expect(syncClientDataSourceIds).toHaveBeenCalledWith(tx, "cb1", { GOOGLE_GA: "123,456" });
+  });
+
+  it("refuses an id another client already has", async () => {
+    syncClientDataSourceIds.mockRejectedValue(new DataSourceIdTakenError("GOOGLE_GA", "123"));
+    const r = await setPortalDataSourceIds("cb1", "GOOGLE_GA", ["123"]);
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("already belongs to another client") });
+  });
+
+  it("refuses an unknown service", async () => {
+    await expect(setPortalDataSourceIds("cb1", "NOPE" as never, ["1"])).resolves.toEqual({ ok: false, error: "Unknown service" });
+  });
+
+  it("never lists what the shared grey login can see", async () => {
+    listVisibleFor.mockResolvedValue({ kind: "GREY", items: [{ id: "x", label: "Other agency" }] });
+    await expect(listPortalVisibleProperties("cb1", "GOOGLE_GBP")).resolves.toEqual({ ok: true, kind: "GREY", items: [] });
+  });
+});
+
 describe("preview as agency", () => {
   beforeEach(() => portalAuth.mockResolvedValue(preview));
 
   it("refuses every write and writes nothing", async () => {
     await expect(createPortalClient({ businessName: "X" })).rejects.toThrow("Preview is read-only");
     await expect(updatePortalClient("cb1", { phone: "1" })).rejects.toThrow("Preview is read-only");
+    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["1"])).resolves.toEqual({ ok: false, error: "Preview is read-only" });
     expect(createClientRecord).not.toHaveBeenCalled();
     expect(applyClientAccountPatch).not.toHaveBeenCalled();
+    expect(syncClientDataSourceIds).not.toHaveBeenCalled();
   });
 
   it("still reads", async () => {
     expect((await listPortalClientAccounts()).map((r) => r.id)).toEqual(["cb1", "cb2"]);
+    listVisibleFor.mockResolvedValue({ kind: "AGENCY", items: [{ id: "1", label: "L" }] });
+    await expect(listPortalVisibleProperties("cb1", "GOOGLE_GA")).resolves.toMatchObject({ ok: true });
+    await expect(getPortalDataSources("cb1")).resolves.toMatchObject({ ok: true });
   });
 });

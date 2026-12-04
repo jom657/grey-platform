@@ -5,7 +5,8 @@
 // Reads use portalAuth() (a previewing admin may read); every write calls requirePortalWrite()
 // first (a preview is read-only). Ownership is checked through tenantDb(agencyId) before anything
 // else, so another agency's id and a missing one both give "Forbidden". After that the writes go
-// through the team's own helpers (createClientRecord, applyClientAccountPatch), so there is one write path.
+// through the team's own helpers (createClientRecord, applyClientAccountPatch, the data source
+// card lib), so there is one write path.
 import { revalidatePath } from "next/cache";
 import type { ClientAccountWithProject } from "@/actions/clients";
 import { portalAuth } from "@/lib/auth";
@@ -15,6 +16,18 @@ import { tenantDb } from "@/lib/tenant/db";
 import { createClientRecord } from "@/lib/clients/create";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { portalClientCreateSchema, portalClientPatchSchema } from "@/lib/clients/portal-schema";
+import { isClientGoogleService } from "@/lib/agencies/constants";
+import { ClientLoginError, type ClientLoginErrorCode, type GoogleService, type LoginKind } from "@/lib/platform/client-login";
+import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
+import {
+  loadDataSources,
+  loadVisibleProperties,
+  saveDataSourceIds,
+  type DataSourceView,
+  type PickerItem,
+  type Result,
+} from "@/lib/platform/data-source-card";
+import { OutboundBlockedError } from "@/lib/platform/outbound";
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -88,3 +101,68 @@ export async function updatePortalClient(id: string, patch: unknown): Promise<Cl
   return row;
 }
 
+// ---- Data sources -----------------------------------------------------------------------
+// Same shapes as the team's actions ({ ok: false, error } for refusals).
+
+function loginError(err: unknown): { ok: false; code?: ClientLoginErrorCode; error: string } {
+  if (err instanceof ClientLoginError) {
+    const text =
+      err.code === "broken"
+        ? "The login in use needs reconnecting"
+        : err.code === "feature_off"
+          ? "This feature is off for your agency"
+          : "No login is connected for this service";
+    return { ok: false, code: err.code, error: text };
+  }
+  if (err instanceof OutboundBlockedError) return { ok: false, error: "Sending is off in this environment (safe mode)" };
+  if (err instanceof DataSourceIdTakenError) return { ok: false, error: err.message };
+  console.error("[portal-data-sources]", err instanceof Error ? err.message : err);
+  return { ok: false, error: "Something went wrong" };
+}
+
+export async function getPortalDataSources(
+  clientAccountId: string,
+): Promise<{ ok: true; services: DataSourceView[]; accessEmail: string | null } | { ok: false; error: string }> {
+  const me = await portalAuth();
+  if (!me) return { ok: false, error: SIGN_IN };
+  if (!(await ownsClient(me.agencyId, clientAccountId))) return { ok: false, error: FORBIDDEN };
+  const r = await loadDataSources(clientAccountId);
+  // The grey address is the platform's, not the agency's: never shown here.
+  return r.ok ? { ...r, accessEmail: null } : r;
+}
+
+export async function listPortalVisibleProperties(
+  clientAccountId: string,
+  service: GoogleService,
+): Promise<{ ok: true; kind: LoginKind; items: PickerItem[] } | { ok: false; code?: ClientLoginErrorCode; error: string }> {
+  const me = await portalAuth();
+  if (!me) return { ok: false, error: SIGN_IN };
+  if (!(await ownsClient(me.agencyId, clientAccountId))) return { ok: false, error: FORBIDDEN };
+  if (!isClientGoogleService(service)) return { ok: false, error: "Unknown service" };
+  try {
+    const r = await loadVisibleProperties(clientAccountId, service);
+    // The grey login is shared by every agency: what it can see isn't this agency's to browse.
+    return { ok: true, kind: r.kind, items: r.kind === "GREY" ? [] : r.items };
+  } catch (err) {
+    return loginError(err);
+  }
+}
+
+export async function setPortalDataSourceIds(
+  clientAccountId: string,
+  service: GoogleService,
+  ids: (string | { id: string; label?: string | null })[],
+): Promise<Result> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { ok: false, error: gate.error };
+  if (!(await ownsClient(gate.me.agencyId, clientAccountId))) return { ok: false, error: FORBIDDEN };
+  if (!isClientGoogleService(service)) return { ok: false, error: "Unknown service" };
+  const items = (ids ?? []).map((i) => (typeof i === "string" ? { id: i } : i));
+  try {
+    const r = await saveDataSourceIds(clientAccountId, service, items);
+    if (r.ok) revalidate();
+    return r;
+  } catch (err) {
+    return loginError(err);
+  }
+}

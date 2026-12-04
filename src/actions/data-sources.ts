@@ -13,52 +13,30 @@ import { clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/aft
 import { isClientGoogleService } from "@/lib/agencies/constants";
 import { createClientSignInLink, signInLinkUrl } from "@/lib/agencies/sign-in-links";
 import {
-  CLIENT_GOOGLE_SERVICES,
   ClientLoginError,
   checkClientLogin,
   type ClientLoginErrorCode,
   type GoogleService,
   type LoginKind,
 } from "@/lib/platform/client-login";
+import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
 import {
-  DataSourceIdTakenError,
-  normalizeExternalId,
-  syncClientDataSourceIds,
-} from "@/lib/platform/data-source-ids";
+  ERROR_LABEL,
+  KINDS,
+  clientExists,
+  loadDataSources,
+  loadVisibleProperties,
+  mirrorLegacyColumn,
+  saveDataSourceIds,
+  type DataSourceView,
+  type PickerItem,
+  type Result,
+} from "@/lib/platform/data-source-card";
 import { AdsLinkError, getAdsLinkStatus, sendAdsLinkRequest, type AdsLinkStatus } from "@/lib/platform/ads-link";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
-import { platformAccessEmail } from "@/lib/platform/access-email";
-import { listVisibleProperties as listVisibleFor, type VisibleProperty } from "@/lib/platform/visible-properties";
 
 const PAGE = "/analytics/clients";
-const KINDS: readonly LoginKind[] = ["CLIENT", "AGENCY", "GREY"];
-
-type Result = { ok: true } | { ok: false; error: string };
-
-export type LoginState =
-  | { ok: true; kind: LoginKind }
-  | { ok: false; code: ClientLoginErrorCode; label: string };
-
-/** A picker entry; `takenByOtherClient` ids can't be chosen (the other client isn't named). */
-export type PickerItem = VisibleProperty & { takenByOtherClient: boolean };
-
-export type DataSourceView = {
-  service: GoogleService;
-  login: LoginState;
-  pinned: LoginKind | null;
-  /** The agency reporting login this service is tied to (it wins over any pin), by its Google address. */
-  reportingLogin: { email: string | null } | null;
-  ids: VisibleProperty[];
-  /** Removed (inactive) ids that weren't released: they still belong to this client. */
-  removed: VisibleProperty[];
-};
-
-const ERROR_LABEL: Record<ClientLoginErrorCode, string> = {
-  not_connected: "Not connected",
-  // BROKEN and old-OAuth-client logins both need signing in again.
-  broken: "Reconnect needed",
-  feature_off: "Feature off",
-};
+export type { DataSourceView, LoginState, PickerItem } from "@/lib/platform/data-source-card";
 
 function loginError(err: unknown): { ok: false; code?: ClientLoginErrorCode; error: string } {
   if (err instanceof ClientLoginError) {
@@ -82,39 +60,6 @@ function checkService(service: string): asserts service is GoogleService {
   if (!isClientGoogleService(service)) throw new Error("Unknown service");
 }
 
-async function clientExists(clientAccountId: string): Promise<boolean> {
-  const row = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { id: true } });
-  return !!row;
-}
-
-/**
- * The ClientAccount columns the client edit form still edits (gbpLocationIds,
- * lsaCustomerId) follow the client's active ids, so saving that form can't undo
- * a change made here.
- */
-async function mirrorLegacyColumn(
-  db: Pick<typeof prisma, "clientAccount" | "clientDataSourceId">,
-  clientAccountId: string,
-  service: GoogleService,
-  ids?: string[],
-): Promise<void> {
-  if (service !== "GOOGLE_GBP" && service !== "GOOGLE_ADS") return;
-  const active =
-    ids ??
-    (
-      await db.clientDataSourceId.findMany({
-        where: { service, active: true, dataSource: { clientAccountId } },
-        select: { externalId: true },
-        orderBy: { createdAt: "asc" },
-      })
-    ).map((r) => r.externalId);
-  const value = active.join(",") || null;
-  await db.clientAccount.update({
-    where: { id: clientAccountId },
-    data: service === "GOOGLE_GBP" ? { gbpLocationIds: value } : { lsaCustomerId: value },
-  });
-}
-
 function revalidate() {
   try {
     revalidatePath(PAGE);
@@ -128,39 +73,7 @@ export async function getDataSources(
   clientAccountId: string,
 ): Promise<{ ok: true; services: DataSourceView[]; accessEmail: string | null } | { ok: false; error: string }> {
   await requireAdminOrManager();
-  if (!(await clientExists(clientAccountId))) return { ok: false, error: "Client not found" };
-  const sources = await prisma.clientDataSource.findMany({
-    where: { clientAccountId },
-    select: {
-      service: true,
-      pinned: true,
-      agencyLoginId: true,
-      agencyLogin: { select: { accountEmail: true } },
-      // Active ids, plus removed ones not released yet (the card can release those).
-      ids: {
-        where: { OR: [{ active: true }, { releasedAt: null }] },
-        select: { externalId: true, label: true, active: true },
-        orderBy: { createdAt: "asc" },
-      },
-    },
-  });
-  const byService = new Map(sources.map((s) => [s.service, s]));
-  const services = await Promise.all(
-    CLIENT_GOOGLE_SERVICES.map(async (service): Promise<DataSourceView> => {
-      const check = await checkClientLogin(clientAccountId, service);
-      const src = byService.get(service);
-      const pinned = KINDS.includes(src?.pinned as LoginKind) ? (src!.pinned as LoginKind) : null;
-      return {
-        service,
-        login: check.ok ? { ok: true, kind: check.kind } : { ok: false, code: check.code, label: ERROR_LABEL[check.code] },
-        pinned,
-        reportingLogin: src?.agencyLoginId ? { email: src.agencyLogin?.accountEmail ?? null } : null,
-        ids: (src?.ids ?? []).filter((i) => i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
-        removed: (src?.ids ?? []).filter((i) => !i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
-      };
-    }),
-  );
-  return { ok: true, services, accessEmail: platformAccessEmail() };
+  return loadDataSources(clientAccountId);
 }
 
 /** The picker: what the client's resolved login can see for this service. */
@@ -170,22 +83,11 @@ export async function listVisibleProperties(
 ): Promise<{ ok: true; kind: LoginKind; items: PickerItem[] } | { ok: false; code?: ClientLoginErrorCode; error: string }> {
   await requireAdminOrManager();
   checkService(service);
-  let listed: Awaited<ReturnType<typeof listVisibleFor>>;
   try {
-    listed = await listVisibleFor(clientAccountId, service);
+    return { ok: true, ...(await loadVisibleProperties(clientAccountId, service)) };
   } catch (err) {
     return loginError(err);
   }
-  // Ids another client already has (active or not) can't be picked: an id belongs to one client.
-  const ids = listed.items.map((i) => i.id);
-  const taken = ids.length
-    ? await prisma.clientDataSourceId.findMany({
-        where: { service, externalId: { in: ids }, dataSource: { clientAccountId: { not: clientAccountId } } },
-        select: { externalId: true },
-      })
-    : [];
-  const takenIds = new Set(taken.map((t) => t.externalId));
-  return { ok: true, kind: listed.kind, items: listed.items.map((i) => ({ ...i, takenByOtherClient: takenIds.has(i.id) })) };
 }
 
 /** Make the client's ids for this service exactly these (others are deactivated, never deleted). */
@@ -196,37 +98,9 @@ export async function setDataSourceIds(
 ): Promise<Result> {
   await requireAdminOrManager();
   checkService(service);
-  if (!(await clientExists(clientAccountId))) return { ok: false, error: "Client not found" };
-  const labels = new Map<string, string | null>();
-  for (const item of items ?? []) {
-    const raw = String(item?.id ?? "").trim();
-    const id = normalizeExternalId(service, raw);
-    const label = item.label?.trim() || null;
-    // A label that only repeats the id isn't stored.
-    if (id && !labels.has(id)) labels.set(id, label && label !== raw && label !== id ? label : null);
-  }
-  const ids = [...labels.keys()];
-  try {
-    await prisma.$transaction(async (tx) => {
-      await syncClientDataSourceIds(tx, clientAccountId, { [service]: ids.join(",") });
-      for (const [externalId, label] of labels) {
-        if (!label) continue;
-        await tx.clientDataSourceId.updateMany({
-          where: { service, externalId, dataSource: { clientAccountId } },
-          data: { label },
-        });
-      }
-      await mirrorLegacyColumn(tx, clientAccountId, service, ids);
-    });
-  } catch (err) {
-    if (err instanceof DataSourceIdTakenError) return { ok: false, error: err.message };
-    throw err;
-  }
-  clearAgencyGoogleCache();
-  // Saving a client's ids is a Fix for its analytics problems: re-check them now.
-  await reconcileAfterFix(clientFixSelectors(clientAccountId));
-  revalidate();
-  return { ok: true };
+  const result = await saveDataSourceIds(clientAccountId, service, items);
+  if (result.ok) revalidate();
+  return result;
 }
 
 /**

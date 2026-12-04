@@ -58,6 +58,8 @@ const NOT_PORTAL_WRITES: Record<string, string> = {
  */
 const PORTAL_READS = new Set([
   "listPortalClientAccounts",
+  "getPortalDataSources",
+  "listPortalVisibleProperties",
 ]);
 
 const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
