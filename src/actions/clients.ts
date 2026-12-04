@@ -9,7 +9,6 @@ import type {
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
-import { enqueueVaultCollection } from "@/lib/vault/queue";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
@@ -17,6 +16,7 @@ import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
+import { afterClientCreated } from "@/lib/clients/post-create";
 import { setMagnetGbpLogin } from "@/lib/magnet/clients-admin";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { applyClientAccountPatch } from "@/lib/clients/update";
@@ -212,8 +212,7 @@ export async function createClientAccount(
       })
     : await prisma.clientAccount.create({ data: parsed });
   // New clients get their Vaultwarden collection right away (best-effort, async).
-  void enqueueVaultCollection(created.id);
-  queueClientDriveFolder(created.id);
+  afterClientCreated(created.id);
   // Push down to the magnet warehouse so analytics can resolve it.
   await syncClientAccountToMagnet(created);
   revalidatePath("/analytics/clients");
