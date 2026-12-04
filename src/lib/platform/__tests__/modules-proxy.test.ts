@@ -51,6 +51,15 @@ describe("proxy on client report links", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(res.headers.get("location")).toBeNull();
   });
+  it("marks the request as a client surface so the layout can go neutral", () => {
+    const res = run("/r/sometoken") as Response;
+    expect(res.headers.get("x-middleware-request-x-client-surface")).toBe("1");
+    expect(res.headers.get("x-middleware-override-headers")).toContain("x-client-surface");
+  });
+  it("does not mark other paths", () => {
+    const res = run("/admin/users") as Response | undefined;
+    expect(res?.headers?.get("x-middleware-request-x-client-surface") ?? null).toBeNull();
+  });
   it("leaves other paths without those headers", () => {
     const res = run("/admin/users") as Response | undefined;
     expect(res?.headers?.get("Cache-Control") ?? null).toBeNull();

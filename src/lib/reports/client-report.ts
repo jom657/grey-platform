@@ -48,10 +48,20 @@ export function pickMonth(param: unknown, months: string[]): string {
   return typeof param === "string" && months.includes(param) ? param : months[0];
 }
 
-function monthWindow(start: string, endMonth: string): WindowRange {
-  const currentStart = monthStart(start);
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/** One calendar month, compared with the previous calendar month (not "the same number of days before"). */
+function monthWindow(month: string): WindowRange {
+  const currentStart = monthStart(month);
+  const currentEnd = monthStart(shiftMonth(month, 1));
+  return { currentStart, currentEnd, priorStart: monthStart(shiftMonth(month, -1)), priorEnd: currentStart, days: dayDiff(currentStart, currentEnd) };
+}
+
+/** From the first day of `startMonth` to the end of `endMonth` (the prior window is unused here). */
+function historyWindow(startMonth: string, endMonth: string): WindowRange {
+  const currentStart = monthStart(startMonth);
   const currentEnd = monthStart(shiftMonth(endMonth, 1));
-  const days = Math.round((Date.parse(currentEnd) - Date.parse(currentStart)) / 86_400_000);
+  const days = dayDiff(currentStart, currentEnd);
   const priorStart = new Date(Date.parse(currentStart) - days * 86_400_000).toISOString().slice(0, 10);
   return { currentStart, currentEnd, priorStart, priorEnd: currentStart, days };
 }
@@ -60,7 +70,10 @@ function monthWindow(start: string, endMonth: string): WindowRange {
 
 const NO_DATA = "No data for this month yet";
 
-function cell(connected: boolean, notConnected: string, cur: number, prior: number, hasData = true) {
+const LOAD_FAILED = "Couldn't load this month";
+
+function cell(connected: boolean, notConnected: string, cur: number, prior: number, hasData = true, failed = false) {
+  if (connected && failed) return { value: null, prev: null, reason: LOAD_FAILED };
   if (!connected) return { value: null, prev: null, reason: notConnected };
   if (!hasData) return { value: null, prev: null, reason: "No recent data yet" };
   if (cur === 0 && prior === 0) return { value: null, prev: null, reason: NO_DATA };
@@ -102,14 +115,16 @@ export async function getClientReport(
     }
   }
 
-  const gscCell = cell(links.gsc && !!read, "Search Console isn't connected", read?.kpis.gscClicks.current ?? 0, read?.kpis.gscClicks.prior ?? 0);
-  const gaCell = cell(links.ga && !!read, "Google Analytics isn't connected", read?.kpis.sessions.current ?? 0, read?.kpis.sessions.prior ?? 0);
+  const failed = !!store && !read;
+  const gscCell = cell(links.gsc, "Search Console isn't connected", read?.kpis.gscClicks.current ?? 0, read?.kpis.gscClicks.prior ?? 0, true, failed);
+  const gaCell = cell(links.ga, "Google Analytics isn't connected", read?.kpis.sessions.current ?? 0, read?.kpis.sessions.prior ?? 0, true, failed);
   const gbpCell = cell(
-    links.gbp && !!read,
+    links.gbp,
     "Business Profile isn't connected",
     read?.kpis.gbpActions.current ?? 0,
     read?.kpis.gbpActions.prior ?? 0,
     read?.kpis.gbpActions.hasData ?? false,
+    failed,
   );
   const kpis: ClientReport["kpis"] = [
     { key: "gscClicks", label: "Search clicks", ...gscCell },
@@ -149,8 +164,8 @@ export async function getClientReport(
 async function readMonth(store: Parameters<typeof withoutHighLevel>[0], month: string) {
   const readable = withoutHighLevel(store);
   const links = platformLinks(store);
-  const win = monthWindow(month, month);
-  const history = monthWindow(shiftMonth(month, -MAX_LOOKBACK_MONTHS), month);
+  const win = monthWindow(month);
+  const history = historyWindow(shiftMonth(month, -MAX_LOOKBACK_MONTHS), month);
   return withStore(storeAccessFor([store], { team: false }), async (q) => {
     const [kpis, search, hist] = await Promise.all([
       readKpis(q, [readable], win),

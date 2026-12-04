@@ -1583,3 +1583,13 @@
 .dark .text-primary {
   color: #FF4A47;
 }
+
+/* Client report pages never show the brand red: a ▼ uses a different, accessible red (spec §5.4). */
+.client-report {
+  --bad: #B42318;
+  --bad-soft: #FEE4E2;
+}
+.dark .client-report {
+  --bad: #F97066;
+  --bad-soft: #3A1B19;
+}

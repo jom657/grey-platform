@@ -23,8 +23,9 @@ const loadReport = cache(async (token: string, month: string | undefined): Promi
     const link = await resolveReportLink(token);
     if (!link) return null;
     return await getClientReport(link.agencyId, link.clientAccountId, pickMonth(month, lastMonths()));
-  } catch {
-    // Never put the token (or its error text) anywhere; a failed read looks like an inactive link.
+  } catch (err) {
+    // Never log the token; a failed read looks like an inactive link.
+    console.error("[client-report] load failed", err instanceof Error ? err.message : "error");
     return null;
   }
 });

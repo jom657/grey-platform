@@ -3,6 +3,7 @@ import { baseAuth } from "@/lib/auth";
 import { agencyRouteDecision, portalPreviewDecision } from "@/lib/platform/agency-routes";
 import { PREVIEW_COOKIE } from "@/lib/agencies/preview-token";
 import { hiddenModuleDecision } from "@/lib/platform/modules";
+import { CLIENT_SURFACE_HEADER, isClientSurfacePath } from "@/lib/platform/client-surface";
 
 // Hard fence for agency staff (spec §6.4): an AGENCY session reaches only the
 // portal, the intake form, sign-in and static assets. Other pages redirect to
@@ -32,10 +33,13 @@ const guard = baseAuth((req) => {
 // browser, never indexed. Applied on every response for the path, whoever is signed in.
 export default ((...args: Parameters<typeof guard>) => {
   const res = (guard as (...a: unknown[]) => unknown)(...args);
-  const req = args[0] as { nextUrl: { pathname: string } };
-  if (!req.nextUrl.pathname.startsWith("/r/")) return res;
+  const req = args[0] as { nextUrl: { pathname: string }; headers: Headers };
+  if (!isClientSurfacePath(req.nextUrl.pathname)) return res;
   const harden = (r: unknown) => {
-    const out = (r as Response | undefined | null) ?? NextResponse.next();
+    // Mark the request so the root layout renders a neutral brand (src/lib/platform/client-surface.ts).
+    const forwarded = new Headers(req.headers);
+    forwarded.set(CLIENT_SURFACE_HEADER, "1");
+    const out = (r as Response | undefined | null) ?? NextResponse.next({ request: { headers: forwarded } });
     out.headers.set("Cache-Control", "private, no-store");
     out.headers.set("X-Robots-Tag", "noindex, nofollow");
     return out;

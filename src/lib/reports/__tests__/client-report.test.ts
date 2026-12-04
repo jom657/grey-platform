@@ -48,7 +48,8 @@ jest.mock("@/lib/reports/notes", () => ({ listReportNotes: (...a: unknown[]) => 
 
 const kpi = (current: number, prior: number) => ({ current, prior, deltaPct: null });
 let kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
-const readKpis = jest.fn(async () => ({
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const readKpis = jest.fn(async (..._a: unknown[]) => ({
   spend: { ...kpi(0, 0), fb: 0, google: 0 },
   leads: { ...kpi(0, 0), ghlForms: 0, lsa: 0 },
   calls: { ...kpi(0, 0), available: false },
@@ -153,6 +154,30 @@ describe("getClientReport", () => {
     }
     expect(r.hero).toEqual({ beforeAfter: null, calls: null, third: null });
     expect(r.topSearches).toEqual([]);
+  });
+
+  it("compares with the previous calendar month, not the previous N days", async () => {
+    readKpis.mockClear();
+    await getClientReport("A", "c1", "2026-03", NOW);
+    expect(readKpis.mock.calls[0][2]).toEqual({
+      currentStart: "2026-03-01",
+      currentEnd: "2026-04-01",
+      priorStart: "2026-02-01",
+      priorEnd: "2026-03-01",
+      days: 31,
+    });
+    readKpis.mockClear();
+    await getClientReport("A", "c1", "2026-11", NOW);
+    expect(readKpis.mock.calls[0][2]).toMatchObject({ priorStart: "2026-10-01", priorEnd: "2026-11-01", days: 30 });
+  });
+
+  it("a failed store read says so instead of 'not connected'", async () => {
+    readKpis.mockRejectedValueOnce(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    spy.mockRestore();
+    expect(r.empty).toBe(true);
+    expect(r.kpis.map((k) => k.reason)).toEqual(["Couldn't load this month", "Couldn't load this month", "Couldn't load this month"]);
   });
 
   it("an unconnected source says so", async () => {
