@@ -145,6 +145,26 @@ describe("/my-report", () => {
     expect(mockGetClientReport).toHaveBeenCalledWith("agA", "c1", expect.any(String));
   });
 
+  it("a rendered report offers sign-out; one client gets no picker link and no brand", async () => {
+    const html = renderToStaticMarkup((await page({})) as React.ReactElement);
+    expect(html).toContain("Sign out");
+    expect(html).not.toContain("Choose another report");
+    expect(html).not.toContain(getPlatformBrand().name);
+    expect(html).not.toMatch(/#F40300|#A80000/i);
+  });
+
+  it("with several clients, a rendered report links back to the picker", async () => {
+    mockClients.push({ id: "c2", agencyId: "agA", businessName: "Beta" });
+    try {
+      const html = renderToStaticMarkup((await page({ client: "c2" })) as React.ReactElement);
+      expect(html).toContain("Sign out");
+      expect(html).toContain('href="/my-report"');
+      expect(html).toContain("Choose another report");
+    } finally {
+      mockClients.pop();
+    }
+  });
+
   it("sends a non-CLIENT user home", async () => {
     authMock.mockResolvedValue({ user: { id: "u2", role: "MEMBER" } });
     await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/dashboard");

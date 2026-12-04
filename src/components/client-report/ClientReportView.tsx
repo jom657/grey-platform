@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { AiVisibilityCard } from "./AiVisibilityCard";
 import { HeroRow } from "./HeroRow";
 import { KpiTiles } from "./KpiTiles";
@@ -10,7 +10,16 @@ import { UpdateNotes } from "./UpdateNotes";
 import type { ClientReport } from "@/lib/reports/client-report";
 
 /** The whole report. The agency accent is the only colour set here (as --report-accent); the rest are tokens. */
-export function ClientReportView({ report, monthHref }: { report: ClientReport; monthHref?: (month: string) => string }) {
+export function ClientReportView({
+  report,
+  monthHref,
+  footer,
+}: {
+  report: ClientReport;
+  monthHref?: (month: string) => string;
+  /** Extra controls under the report (signed-in clients only: sign out, other reports). Never on /r/. */
+  footer?: ReactNode;
+}) {
   return (
     <main className="client-report h-screen overflow-auto bg-background text-foreground" style={{ "--report-accent": report.agency.accent } as CSSProperties}>
       <div className="mx-auto max-w-[1180px]">
@@ -29,7 +38,8 @@ export function ClientReportView({ report, monthHref }: { report: ClientReport; 
             </>
           )}
           <UpdateNotes report={report} />
-          <p className="pb-4 text-center text-sm text-muted-foreground">Prepared by {report.agency.brandName}</p>
+          <p className={footer ? "text-center text-sm text-muted-foreground" : "pb-4 text-center text-sm text-muted-foreground"}>Prepared by {report.agency.brandName}</p>
+          {footer && <div className="flex flex-wrap items-center justify-center gap-4 pb-4">{footer}</div>}
         </div>
       </div>
     </main>

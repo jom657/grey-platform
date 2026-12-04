@@ -84,13 +84,30 @@ export default async function MyReportPage({ searchParams }: Props) {
   }
 
   const clientId = chosen.id;
+  // Load inside the try, render outside it (react-hooks/error-boundaries).
+  let report: Awaited<ReturnType<typeof getClientReport>>;
   try {
     // agencyId comes from the client row above, never from the request.
-    const report = await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
-    const multi = clients.length > 1;
-    return <ClientReportView report={report} monthHref={multi ? (m) => `?client=${encodeURIComponent(clientId)}&month=${m}` : undefined} />;
+    report = await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
   } catch (err) {
     console.error("[my-report] load failed", err instanceof Error ? err.message : "error");
     return <NotActive />;
   }
+  const multi = clients.length > 1;
+  return (
+    <ClientReportView
+      report={report}
+      monthHref={multi ? (m) => `?client=${encodeURIComponent(clientId)}&month=${m}` : undefined}
+      footer={
+        <>
+          {multi && (
+            <a href="/my-report" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
+              Choose another report
+            </a>
+          )}
+          <SignOutButton />
+        </>
+      }
+    />
+  );
 }
