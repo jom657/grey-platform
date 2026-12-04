@@ -34,11 +34,13 @@ export async function resolveReportLink(token: string, now: Date = new Date()): 
   return { clientAccountId: link.clientAccountId, agencyId: link.agencyId };
 }
 
+/** The client's links within one agency (defence in depth: callers check ownership first). */
 export async function listReportLinks(
+  agencyId: string,
   clientAccountId: string,
 ): Promise<{ id: string; createdAt: Date; expiresAt: Date | null; revokedAt: Date | null }[]> {
   return prisma.clientReportLink.findMany({
-    where: { clientAccountId },
+    where: { agencyId, clientAccountId },
     orderBy: { createdAt: "desc" },
     select: { id: true, createdAt: true, expiresAt: true, revokedAt: true },
   });

@@ -34,7 +34,7 @@ export default async function PortalClientPage({
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
   const [rawLinks, rawNotes, forms, automations, report, analytics] = await Promise.all([
-    listReportLinks(client.id),
+    listReportLinks(me.agencyId, client.id),
     listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),

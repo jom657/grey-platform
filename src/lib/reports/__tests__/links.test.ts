@@ -13,7 +13,8 @@ jest.mock("@/lib/prisma", () => ({
       }),
       findUnique: jest.fn(async ({ where }: { where: { tokenHash?: string; id?: string } }) =>
         rows.find((r) => (where.tokenHash ? r.tokenHash === where.tokenHash : r.id === where.id)) ?? null),
-      findMany: jest.fn(async ({ where }: { where: { clientAccountId: string } }) => rows.filter((r) => r.clientAccountId === where.clientAccountId)),
+      findMany: jest.fn(async ({ where }: { where: { agencyId: string; clientAccountId: string } }) =>
+        rows.filter((r) => r.agencyId === where.agencyId && r.clientAccountId === where.clientAccountId)),
       updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
         for (const r of rows) if (r.id === where.id && !r.revokedAt) r.revokedAt = data.revokedAt;
         return { count: 1 };
@@ -69,7 +70,15 @@ describe("report links", () => {
 
   it("lists links without any token or hash", async () => {
     await issueReportLink("c1", "a1", "u1", null);
-    const [first] = await listReportLinks("c1");
+    const [first] = await listReportLinks("a1", "c1");
     expect(first).toBeDefined();
+  });
+
+  it("lists only the given agency's links for the client", async () => {
+    await issueReportLink("c1", "a1", "u1", null);
+    // A stale row from before the client moved agency.
+    await issueReportLink("c1", "a2", "u2", null);
+    expect(await listReportLinks("a1", "c1")).toHaveLength(1);
+    expect(await listReportLinks("a3", "c1")).toEqual([]);
   });
 });

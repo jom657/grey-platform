@@ -7,7 +7,11 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null) },
     clientAccount: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => clients[where.id] ?? null) },
-    clientReportNote: { findUnique: jest.fn(async () => null) },
+    clientReportNote: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "nA" ? { id: "nA", clientAccountId: "cA", clientAccount: { agencyId: "A" } } : null,
+      ),
+    },
   },
 }));
 const portalAuth = jest.fn();
@@ -18,11 +22,15 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/agency-workspace/load-add-clients", () => ({ computeRows: jest.fn(), loadAddClientsData: jest.fn() }));
 jest.mock("@/lib/agency-workspace/create-and-link", () => ({ createAndLinkClients: jest.fn() }));
 const issueReportLink = jest.fn(async () => ({ id: "l1", url: "https://x/r/tok" }));
-jest.mock("@/lib/reports/links", () => ({ issueReportLink, getReportLinkOwner: jest.fn(async () => null), revokeReportLinkById: jest.fn() }));
+// Link "lA" belongs to agency A's client cA.
+const getReportLinkOwner = jest.fn(async (id: string) => (id === "lA" ? { agencyId: "A", clientAccountId: "cA" } : null));
+const revokeReportLinkById = jest.fn();
+jest.mock("@/lib/reports/links", () => ({ issueReportLink, getReportLinkOwner, revokeReportLinkById }));
 const addNote = jest.fn(async () => ({ id: "n1" }));
-jest.mock("@/lib/reports/notes", () => ({ addReportNote: addNote, deleteReportNoteFor: jest.fn() }));
+const deleteReportNoteFor = jest.fn(async () => true);
+jest.mock("@/lib/reports/notes", () => ({ addReportNote: addNote, deleteReportNoteFor }));
 
-import { createReportLink, addReportNote, revokeReportLink } from "../agency-workspace";
+import { createReportLink, addReportNote, deleteReportNote, revokeReportLink } from "../agency-workspace";
 
 const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
 
@@ -45,6 +53,22 @@ describe("report link and note actions", () => {
     await expect(addReportNote("cA", "2026-11", "hi")).rejects.toThrow("Forbidden");
     expect(issueReportLink).not.toHaveBeenCalled();
     expect(addNote).not.toHaveBeenCalled();
+  });
+
+  it("agency B can't revoke agency A's link or delete A's note by id", async () => {
+    portalAuth.mockResolvedValue(staff("B"));
+    await expect(revokeReportLink("lA")).rejects.toThrow("Forbidden");
+    await expect(deleteReportNote("nA")).rejects.toThrow("Forbidden");
+    expect(revokeReportLinkById).not.toHaveBeenCalled();
+    expect(deleteReportNoteFor).not.toHaveBeenCalled();
+  });
+
+  it("agency A revokes its own link and deletes its own note, scoped to A", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    await revokeReportLink("lA");
+    await deleteReportNote("nA");
+    expect(revokeReportLinkById).toHaveBeenCalledWith("lA");
+    expect(deleteReportNoteFor).toHaveBeenCalledWith("A", "nA");
   });
 
   it("a preview is read-only", async () => {

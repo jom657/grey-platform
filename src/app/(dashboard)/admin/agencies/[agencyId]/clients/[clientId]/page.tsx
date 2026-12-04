@@ -23,7 +23,7 @@ export default async function AgencyClientPage({
     select: { id: true, businessName: true, website: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
-  const [rawLinks, rawNotes] = await Promise.all([listReportLinks(client.id), listAllReportNotes(agencyId, client.id)]);
+  const [rawLinks, rawNotes] = await Promise.all([listReportLinks(agencyId, client.id), listAllReportNotes(agencyId, client.id)]);
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
