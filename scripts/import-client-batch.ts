@@ -38,9 +38,10 @@ type Row = {
   backendUrl?: string;
 };
 
-function notesFor(r: Row): string {
+function notesFor(r: Row, dayInNotes: number | null): string {
   const lines = [
     "Imported from agency batch (Agency Designs sheet).",
+    dayInNotes !== null && `Reporting day: ${dayInNotes}`,
     r.blogs && `Blogs: ${r.blogs}`,
     r.gaLogin && `GA/GSC Google login (sheet): ${r.gaLogin}`,
     r.gbpLogin && `GBP Google login (sheet): ${r.gbpLogin}`,
@@ -56,12 +57,30 @@ async function main(): Promise<void> {
   if (!file) throw new Error("Usage: import-client-batch.ts <batch.json> [--apply]");
   const apply = flags.includes("--apply");
   const rows = JSON.parse(fs.readFileSync(file, "utf8")) as Row[];
-  for (const r of rows) parseReportDay(r.reportDay ?? r.reportingDay); // fail before writing anything
+  const days = rows.map((r) => {
+    try {
+      return parseReportDay(r.reportDay ?? r.reportingDay);
+    } catch {
+      return undefined;
+    }
+  });
+  const bad = rows.flatMap((r, i) =>
+    days[i] === undefined
+      ? [`Row ${i + 1} (${r.businessName}): reporting day "${r.reportDay ?? r.reportingDay}" isn't a day of the month (1-31)`]
+      : [],
+  );
+  if (bad.length) throw new Error(bad.join("\n"));
 
   const { default: prisma } = await import("../src/lib/prisma");
   const { DEFAULT_AGENCY_FEATURES } = await import("../src/lib/agencies/constants");
   const db = new URL(process.env.DATABASE_URL!).pathname.slice(1);
-  console.log(`${apply ? "APPLY" : "PREVIEW"} against ${db}: ${rows.length} rows\n`);
+  console.log(`${apply ? "APPLY" : "PREVIEW"} against ${db}: ${rows.length} rows`);
+  // platform_prod may not have the reportDay column yet (Task 2 migration): then the day goes in notes.
+  const cols = await prisma.$queryRaw<{ n: number }[]>`
+    SELECT 1 AS n FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'ClientAccount' AND column_name = 'reportDay'`;
+  const hasReportDay = cols.length > 0;
+  console.log(`reportDay column: ${hasReportDay ? "present" : "missing → stored in notes"}\n`);
 
   try {
     const agencyNames = [...new Set(rows.map((r) => r.agency))];
@@ -87,7 +106,8 @@ async function main(): Promise<void> {
 
     let created = 0;
     let skipped = 0;
-    for (const r of rows) {
+    for (const [i, r] of rows.entries()) {
+      const day = days[i] ?? null;
       const agencyId = agencyIds.get(r.agency) ?? null;
       const existing = agencyId
         ? await prisma.clientAccount.findFirst({
@@ -107,9 +127,10 @@ async function main(): Promise<void> {
             businessName: r.businessName,
             website: r.website,
             agencyId: agencyId!,
-            reportDay: parseReportDay(r.reportDay ?? r.reportingDay),
-            notes: notesFor(r),
+            ...(hasReportDay ? { reportDay: day } : {}),
+            notes: notesFor(r, hasReportDay ? null : day),
           },
+          select: { id: true },
         });
         console.log(`client  created  ${tag}`);
       } else {
