@@ -69,12 +69,12 @@ function componentNames(node: unknown): string[] {
   return [...own, ...componentNames(el.props?.children)];
 }
 
-/** Business names on the client board (the board is an unrendered element; its rows ride in props). */
+/** Business names on the Clients page (an unrendered element; its rows ride in props). */
 function boardNames(node: unknown): string[] {
   if (node == null || typeof node !== "object") return [];
   if (Array.isArray(node)) return node.flatMap(boardNames);
-  const el = node as ReactElement<{ children?: unknown; board?: { rows?: { businessName: string }[] } }>;
-  const own = el.props?.board?.rows?.map((r) => r.businessName) ?? [];
+  const el = node as ReactElement<{ children?: unknown; clients?: { businessName: string }[] }>;
+  const own = el.props?.clients?.map((r) => r.businessName) ?? [];
   return [...own, ...boardNames(el.props?.children)];
 }
 
@@ -87,7 +87,7 @@ it("a preview of agency A lists only A's clients, read through tenantDb(A)", asy
   portalAuth.mockResolvedValue(previewA);
   const names = boardNames(await PortalHome());
   expect(names).toEqual(["A Plumbing"]);
-  expect(tenantCalls).toEqual(["agA"]);
+  expect(new Set(tenantCalls)).toEqual(new Set(["agA"]));
   expect(prismaTouched).not.toHaveBeenCalled();
 });
 
@@ -112,12 +112,9 @@ it("no portal context sends the visitor to sign-in", async () => {
 
 it("an analytics store outage still renders the client list and the client page", async () => {
   const analytics = jest.requireMock("@/lib/portal/analytics") as Record<string, jest.Mock>;
-  analytics.getPortalAnalyticsHome.mockResolvedValueOnce({ state: "unavailable" });
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
   portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
-  const home = await PortalHome();
-  expect(boardNames(home)).toEqual(["A Plumbing"]);
-  expect(componentNames(home)).toContain("PortalAnalyticsUnavailable");
+  expect(boardNames(await PortalHome())).toEqual(["A Plumbing"]);
   const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({}) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");
 });

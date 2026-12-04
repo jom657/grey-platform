@@ -54,10 +54,10 @@ async function ownsClient(agencyId: string, clientAccountId: string): Promise<bo
 async function shapeOf(agencyId: string, ids: string[] | { id: string }): Promise<ClientAccountWithProject[]> {
   const where = Array.isArray(ids) ? { id: { in: ids } } : { id: ids.id };
   const rows = await tenantDb(agencyId).clientAccount.findMany({ where, orderBy: { businessName: "asc" } });
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true, name: true, kind: true } });
+  // The agency is only read by team-only parts (CallRail), hidden in the portal, so no platform read.
   return rows.map((row) => ({
     ...row,
-    agency: agency ?? { id: agencyId, name: "", kind: "WHITE_LABEL" as const },
+    agency: { id: agencyId, name: "", kind: "WHITE_LABEL" as const },
     linkedProject: null,
     servicePlans: [],
     billing: null,
