@@ -324,7 +324,16 @@ describe("rankings, map grid and ai visibility", () => {
   });
 });
 
-describe("getClientReport: work done", () => {
+describe("getClientReport: work done and notes", () => {
+  it("a failed notes read leaves notes empty", async () => {
+    notes.mockRejectedValueOnce(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    spy.mockRestore();
+    expect(r.notes).toEqual([]);
+    expect(r.kpis.find((k) => k.key === "gscClicks")!.value).toBe(300);
+  });
+
   it("includes the month's work done, with no live parts", async () => {
     readWorkDone.mockClear();
     const r = await getClientReport("A", "c1", "2026-11", NOW);
@@ -352,7 +361,8 @@ describe("getLiveClientReport", () => {
     expect(r.live!.tiles.map((t) => t.label)).toEqual(["Calls", "Search clicks", "Website visits", "Profile actions"]);
     expect(r.live!.tiles[0]).toMatchObject({ value: 22, prev: 18 });
     expect(r.live!.tiles[2]).toMatchObject({ value: 900, prev: 800 });
-    expect(r.live).toMatchObject({ through: "2026-12-08", currentLabel: "Dec 1–8", priorLabel: "Nov 1–8" });
+    expect(r.live).toMatchObject({ through: "2026-12-08", currentLabel: "Dec 1–8", priorLabel: "Nov 1–8", failed: false });
+    expect(r.empty).toBe(false);
     expect(readKpis.mock.calls.at(-1)![2]).toMatchObject({ currentStart: "2026-12-01", currentEnd: "2026-12-09", priorStart: "2026-11-01", priorEnd: "2026-11-09" });
     expect(r.plan).toEqual({ body: "Two more blog posts.", updatedAt: "2026-12-01T00:00:00.000Z" });
     expect(r.workDone.items).toHaveLength(1);
@@ -446,6 +456,64 @@ describe("getLiveClientReport", () => {
     expect(r.workDone).toEqual({ items: [], more: 0 });
     expect(r.live!.tiles).toHaveLength(4);
     expect(r.plan).not.toBeNull();
+  });
+
+  it("promises no date when the client has no store", async () => {
+    storeOff = true;
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.month).toBe("2026-11");
+    expect(r.liveFallback).toEqual({ startsOn: null });
+  });
+
+  it("promises no date when the loaded-through read fails", async () => {
+    readLoadedThrough.mockRejectedValueOnce(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    spy.mockRestore();
+    expect(r.month).toBe("2026-11");
+    expect(r.liveFallback).toEqual({ startsOn: null });
+  });
+
+  it("a failed tiles read is marked failed, not empty", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    readKpis.mockRejectedValueOnce(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    spy.mockRestore();
+    expect(r.live).toMatchObject({ tiles: [], failed: true });
+    expect(r.empty).toBe(false);
+    expect(r.workDone.items).toHaveLength(1);
+  });
+
+  it("a failed notes read leaves notes empty and the rest intact", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    notes.mockRejectedValueOnce(new Error("boom"));
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    spy.mockRestore();
+    expect(r.notes).toEqual([]);
+    expect(r.live!.tiles).toHaveLength(4);
+  });
+
+  it("shows Ad spend for an LSA-only client, stale when the LSA account is", async () => {
+    linked = { gsc: true, ga: true, gbp: true, lsa: true };
+    loaded = [...loadAll("2026-12-09", ["gsc", "ga", "gbp"]), { kind: "lsa", through: "2026-12-02" }];
+    coverage = coverAll(["gsc", "ga", "lsa", "gbp"]);
+    kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(4, 3) };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    const byKey = Object.fromEntries(r.live!.tiles.map((t) => [t.key, t]));
+    expect(byKey.spend).toMatchObject({ value: 400, prev: null, reason: "Not updated since Dec 2" });
+    expect(byKey.cpl).toMatchObject({ value: 100, reason: "Not updated since Dec 2" });
+  });
+
+  it("a search averaging 3.4 is not called a top-3 entry", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    weekly = { tracked: ["emergency plumber"], rows: [wrow(0, "emergency plumber", 8), wrow(4, "emergency plumber", 3.4)] };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.improved.some((t) => t.includes("emergency plumber"))).toBe(false);
   });
 
   it("another agency's client is not found", async () => {

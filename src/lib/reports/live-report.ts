@@ -23,7 +23,6 @@ import type { WindowRange } from "@/lib/analytics/types";
 import { shiftDay } from "@/lib/analytics/window";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, liveWindow, shiftMonth, type LoadedThrough } from "@/lib/reports/months";
 import { buildImprovements, type ImprovementInput } from "@/lib/reports/improvements";
-import { listReportNotes } from "@/lib/reports/notes";
 import { buildRankings, readAiVisibility, readMapGrid } from "@/lib/reports/sections";
 import { readWorkDone } from "@/lib/reports/work-done";
 import { getPlan } from "@/lib/reports/work-items";
@@ -31,11 +30,12 @@ import {
   EMPTY_WORK_DONE,
   loadReportContext,
   monthlyReport,
+  readNotes,
   section,
   type ClientReport,
   type LiveSection,
   type LiveTile,
-} from "@/lib/reports/client-report";
+} from "@/lib/reports/report-core";
 
 /** Leads before Cost per lead is shown. */
 const CPL_MIN_LEADS = 3;
@@ -74,7 +74,9 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
 
   const lw = liveWindow(now, loaded ?? []);
   if ("fallback" in lw || !store || !readable || !access) {
-    const startsOn = "fallback" in lw ? lw.startsOn : shiftDay(now.toISOString().slice(0, 10), 1);
+    // A date only for a real "too early this month"; with nothing loaded (no store, a failed read,
+    // no source with a stored day) there is no date to promise.
+    const startsOn = "fallback" in lw && loaded?.length ? lw.startsOn : null;
     const report = await monthlyReport(ctx, shiftMonth(month, -1), now);
     return { ...report, ...extras, liveFallback: { startsOn } };
   }
@@ -82,8 +84,8 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const links = platformLinks(store);
   const lastFull = shiftMonth(month, -1);
 
-  const [noteRows, read, weekly, history, mapGrid, aiVisibility] = await Promise.all([
-    listReportNotes(agencyId, clientAccountId, month),
+  const [notes, read, weekly, history, mapGrid, aiVisibility] = await Promise.all([
+    readNotes(agencyId, clientAccountId, month),
     section("live tiles", () =>
       withStore(access, async (q) => {
         const [kpis, search, coverage] = await Promise.all([
@@ -122,6 +124,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     priorLabel: dayRangeLabel(win.priorStart, shiftDay(win.priorEnd, -1)),
     tiles,
     improved,
+    failed: !read,
   };
 
   return {
@@ -140,8 +143,8 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     rankings: weekly ? buildRankings(weekly.tracked, weekly.rows, MOVER_WEEKS) : null,
     mapGrid,
     aiVisibility,
-    notes: noteRows.map((n) => ({ body: n.body, createdAt: n.createdAt.toISOString() })),
-    empty: tiles.every((t) => t.value === null),
+    notes,
+    empty: !!read && tiles.every((t) => t.value === null),
     ...extras,
     live,
     liveFallback: null,
@@ -155,18 +158,25 @@ function moverWindow(through: string): WindowRange {
   return { currentStart, currentEnd, priorStart: shiftDay(currentStart, -7 * MOVER_WEEKS), priorEnd: currentStart, days: 7 * MOVER_WEEKS };
 }
 
-/** Each tracked search's position in the last week against the first (null when it had no impressions then). */
+/**
+ * Each tracked search's position in the last week against the first (null when it had no impressions
+ * then), rounded for the sentence. buildImprovements prints the number it gets and buckets on it, so a
+ * search whose rounding alone puts it in the top 3 or top 10 (3.4 → 3, 10.4 → 10) is left out.
+ */
 function movers(tracked: string[], rows: WeeklyQueryRow[]): ImprovementInput["movers"] {
   const at = (week: number) => {
     const m = new Map<string, number>();
-    for (const r of rows) if (r.week === week && r.impressions > 0) m.set(r.query, Math.round(r.posx / r.impressions));
+    for (const r of rows) if (r.week === week && r.impressions > 0) m.set(r.query, r.posx / r.impressions);
     return m;
   };
   const first = at(0);
   const last = at(MOVER_WEEKS - 1);
+  const roundedInto = (raw: number, top: number) => Math.round(raw) <= top && raw > top;
   return tracked.flatMap((query) => {
-    const to = last.get(query);
-    return to === undefined ? [] : [{ query, from: first.get(query) ?? null, to }];
+    const raw = last.get(query);
+    if (raw === undefined || roundedInto(raw, 3) || roundedInto(raw, 10)) return [];
+    const from = first.get(query);
+    return [{ query, from: from === undefined ? null : Math.round(from), to: Math.round(raw) }];
   });
 }
 
@@ -189,7 +199,8 @@ function liveTiles(store: StoreClient, read: LiveRead, stale: LoadedThrough[]): 
   const forms = highLevelAvailable() && store.sources.some((s) => s.kind === "GHL");
   const regularAds = store.sources.some((s) => s.kind === "GOOGLE_ADS" && !isLsaSource(store, s));
   const leadKinds: CoverageKind[] = [...(links.lsa ? ["lsa" as const] : []), ...(forms ? ["forms" as const] : [])];
-  const spendKinds: CoverageKind[] = [...(regularAds ? ["ads" as const] : []), ...(links.fb ? ["fb" as const] : [])];
+  // Ad spend includes the LSA account's spend, so LSA counts for its staleness and coverage too.
+  const spendKinds: CoverageKind[] = [...(regularAds ? ["ads" as const] : []), ...(links.fb ? ["fb" as const] : []), ...(links.lsa ? ["lsa" as const] : [])];
   const { kpis } = read;
 
   const tile = (key: LiveTile["key"], label: string, kinds: CoverageKind[], current: number, prior: number, lowerIsBetter?: boolean): LiveTile => {
