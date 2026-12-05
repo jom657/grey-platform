@@ -273,7 +273,7 @@ export async function saveDataSourceIds(
   clearAgencyGoogleCache();
   // Saving a client's ids is a Fix for its analytics problems: re-check them now.
   await reconcileAfterFix(clientFixSelectors(clientAccountId));
-  // A newly added id gets its 30 days of history now (when backfills run here).
+  // A newly added id gets its 90 days of history now (when backfills run here).
   backfillNewSources();
   return { ok: true };
 }

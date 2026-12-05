@@ -207,7 +207,7 @@ describe("backfill (design §6)", () => {
   });
 
   it("the hours window is all day by default, env-overridable and may wrap midnight", () => {
-    // 30 days of history is a handful of requests: a newly linked source fills in right away.
+    // 90 days of history is a handful of requests: a newly linked source fills in right away.
     const def = parseHoursWindow(undefined);
     expect(def).toEqual({ startMin: 0, endMin: 1440 });
     for (const t of ["00:00", "05:59", "12:00", "23:59"]) expect(inHoursWindow(new Date(`2026-12-03T${t}:00Z`), def)).toBe(true);

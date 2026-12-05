@@ -121,7 +121,7 @@ export async function createAndLinkClients(agencyId: string, actorId: string, se
 
   // After commit: Vault collection and Drive folder (both obey OUTBOUND_MODE).
   for (const id of newlyCreated) afterClientCreated(id);
-  // The linked properties' 30 days of history, now (when backfills run here).
+  // The linked properties' 90 days of history, now (when backfills run here).
   backfillNewSources();
   console.info(`[add-clients] agency=${agencyId} actor=${actorId} created=${result.created} linked=${result.linked} skipped=${result.skipped.length}`);
   return result;
