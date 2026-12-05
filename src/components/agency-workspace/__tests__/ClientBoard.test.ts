@@ -10,6 +10,9 @@ jest.mock("next/link", () => ({
     React.createElement("a", { href: p.href, className: p.className }, p.children),
 }));
 
+// The copy button imports a server action; the board test only renders markup.
+jest.mock("@/actions/agency-workspace", () => ({ getReportLinkUrl: jest.fn() }));
+
 import { ClientBoard } from "../ClientBoard";
 import type { AgencyBoard, BoardRow, CellState } from "@/lib/agency-workspace/board";
 

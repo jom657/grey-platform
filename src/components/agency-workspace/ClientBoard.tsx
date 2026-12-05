@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./StatusPill";
+import { CopyReportLinkButton } from "./CopyReportLinkButton";
 import { SERVICE_LABEL, type AgencyBoard, type BoardRow, type NeedsYou, type ServiceKey } from "@/lib/agency-workspace/board";
 
 export type BoardTab = "all" | "setup" | "due";
@@ -207,7 +208,8 @@ export function ClientBoard({
                       <span className="text-muted-foreground">No report day set</span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-right">
+                  <td className="px-3 py-1 text-right whitespace-nowrap">
+                    <CopyReportLinkButton clientAccountId={r.clientAccountId} scope={host === "team" ? "team" : "portal"} businessName={r.businessName} />
                     <Link
                       href={clientHref(r.clientAccountId)}
                       aria-label={`Open ${r.businessName}`}

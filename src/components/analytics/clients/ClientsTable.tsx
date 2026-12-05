@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
+import { CopyReportLinkButton } from "@/components/agency-workspace/CopyReportLinkButton";
 import Link from "next/link";
 import {
   CLIENTS_COLUMNS,
@@ -290,6 +291,9 @@ function ClientRow({
               >
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
+            )}
+            {host === "portal" && (
+              <CopyReportLinkButton clientAccountId={c.id} scope="portal" businessName={c.businessName} />
             )}
             {showMuse && c.linkedProject && (
               <IconBtn title="MagBot connector" onClick={() => setMuseOpen(true)}>
