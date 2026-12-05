@@ -11,10 +11,14 @@ const ORDER: { key: HeadlineKey; label: string }[] = [
 ];
 const MAX_HEADLINE = 4;
 
-/** Up to four headline numbers: live tiles, or hero calls plus the monthly KPIs. Never a null value. */
+/** Up to four headline numbers: live tiles (not stale or without data), or hero calls plus the monthly KPIs. Never a null value. */
 export function buildHeadline(report: Pick<ClientReport, "live" | "kpis" | "hero">): Headline[] {
   const source = (key: HeadlineKey): { value: number | null; prev: number | null } | null => {
-    if (report.live) return report.live.tiles.find((t) => t.key === key) ?? null;
+    if (report.live) {
+      const t = report.live.tiles.find((x) => x.key === key);
+      // A tile with nothing loaded, or a source that is behind, is not a headline number.
+      return !t || t.noData || t.stale ? null : t;
+    }
     if (key === "calls") return report.hero.calls;
     return report.kpis.find((k) => k.key === key) ?? null;
   };

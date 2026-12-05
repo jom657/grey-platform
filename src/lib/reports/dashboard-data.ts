@@ -55,7 +55,7 @@ export function toProfile(gbp: GbpSection | null): ReportAnalytics["profile"] {
   };
 }
 
-/** The last 6 calendar months ending `lastMonth`; months before the first stored day are dropped, null under 2 months. */
+/** The last 6 calendar months ending `lastMonth`; months before the first stored day are dropped, a month with no rows is n: null (never 0), null under 2 months. */
 export function toHistory(
   gscDaily: { date: string; clicks: number }[],
   gbpDaily: { date: string; actions: number }[],
@@ -67,10 +67,10 @@ export function toHistory(
   const first = rows.reduce((m, d) => (d.date < m ? d.date : m), rows[0].date).slice(0, 7);
   const totals = new Map<string, number>();
   for (const r of rows) totals.set(r.date.slice(0, 7), (totals.get(r.date.slice(0, 7)) ?? 0) + r.n);
-  const months: { month: string; n: number }[] = [];
+  const months: { month: string; n: number | null }[] = [];
   for (let i = HISTORY_MONTHS - 1; i >= 0; i--) {
     const month = shiftMonth(lastMonth, -i);
-    if (month >= first) months.push({ month, n: totals.get(month) ?? 0 });
+    if (month >= first) months.push({ month, n: totals.get(month) ?? null });
   }
   return months.length >= 2 ? { metric: useGsc ? "clicks" : "actions", months } : null;
 }

@@ -39,6 +39,11 @@ describe("buildHeadline", () => {
     expect(out.map((x) => x.key)).toEqual(["calls", "gscClicks", "sessions", "gbpActions"]);
     expect(out.map((x) => x.label)).toEqual(["Calls", "Clicks from Google", "Website visits", "Profile actions"]);
   });
+  it("live: skips stale tiles and tiles with no data", () => {
+    const live = { tiles: [{ ...tile("calls", 0, null), noData: true }, { ...tile("gscClicks", 90, null), stale: true }, tile("sessions", 610, 640)] };
+    const out = buildHeadline({ live: live as never, kpis: [], hero: {} as never });
+    expect(out.map((x) => x.key)).toEqual(["sessions"]);
+  });
   it("monthly: calls from hero, rest from kpis", () => {
     const out = buildHeadline({
       live: null,

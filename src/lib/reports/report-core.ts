@@ -25,7 +25,7 @@ export type ReportAnalytics = {
   search: { clicks: Fig; impressions: Fig; position: Fig; daily: { day: string; n: number; prev: number | null }[] } | null;
   channels: { name: ChannelName; sessions: number; share: number }[] | null;
   profile: { directions: number; calls: number; website: number; views: { search: number; maps: number; phone: number; computer: number } } | null;
-  history: { metric: "clicks" | "actions"; months: { month: string; n: number }[] } | null;
+  history: { metric: "clicks" | "actions"; months: { month: string; n: number | null }[] } | null;
 };
 
 export type HeadlineKey = "calls" | "leads" | "gscClicks" | "sessions" | "gbpActions";
@@ -79,12 +79,16 @@ export type ClientReport = {
 };
 
 export type LiveTile = {
-  key: "calls" | "leads" | "gscClicks" | "sessions" | "gbpActions" | "spend" | "cpl";
+  key: "calls" | "leads" | "gscClicks" | "sessions" | "gbpActions" | "cpl";
   label: string;
   value: number | null;
   prev: number | null;
   lowerIsBetter?: boolean;
   reason?: string;
+  /** The source isn't updated through the window: the number is partial, so it is not a headline. */
+  stale?: boolean;
+  /** Nothing is loaded for this tile yet: the 0 is "no data", not a real zero. */
+  noData?: boolean;
 };
 /** `failed`: the tiles read threw (tiles is then []), which is not the same as nothing connected. */
 export type LiveSection = { through: string; currentLabel: string; priorLabel: string; tiles: LiveTile[]; improved: string[]; failed: boolean };

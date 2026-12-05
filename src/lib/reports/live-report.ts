@@ -113,7 +113,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     }),
     section("before and after", async () => {
       if (!links.gsc && !links.gbp) return null;
-      const hist = await withStore(access, (q) => readSearchAndProfile(q, readable, historyWindow(shiftMonth(month, -MAX_LOOKBACK_MONTHS), month)));
+      const hist = await withStore(access, (q) => readSearchAndProfile(q, readable, historyWindow(shiftMonth(lastFull, -MAX_LOOKBACK_MONTHS), month)));
       return {
         before: links.gsc ? beforeAfter(hist.gsc?.daily ?? [], lastFull) : null,
         gscDaily: links.gsc ? hist.gsc?.daily ?? [] : [],
@@ -124,7 +124,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     section("ai visibility", () => readAiVisibility(store.clientKey, now)),
   ]);
 
-  const tiles = read ? liveTiles(store, read, stale) : [];
+  const tiles = read ? liveTiles(store, read, stale, loaded ?? []) : [];
   const improved = buildImprovements({
     movers: weekly ? movers(weekly.tracked, weekly.rows) : [],
     tiles: tiles.flatMap((t) => {
@@ -233,11 +233,11 @@ function beforeAfter(daily: { date: string; clicks: number; impressions: number 
 
 type LiveRead = {
   kpis: Awaited<ReturnType<typeof readKpis>>;
-  gbp: { summary: { current: { calls: number }; prior: { calls: number } } } | null;
+  gbp: { hasData: boolean; summary: { current: { calls: number }; prior: { calls: number } } } | null;
   coverage: ClientCoverage;
 };
 
-function liveTiles(store: StoreClient, read: LiveRead, stale: LoadedThrough[]): LiveTile[] {
+function liveTiles(store: StoreClient, read: LiveRead, stale: LoadedThrough[], loaded: LoadedThrough[]): LiveTile[] {
   const links = platformLinks(store);
   const forms = highLevelAvailable() && store.sources.some((s) => s.kind === "GHL");
   const regularAds = store.sources.some((s) => s.kind === "GOOGLE_ADS" && !isLsaSource(store, s));
@@ -248,8 +248,10 @@ function liveTiles(store: StoreClient, read: LiveRead, stale: LoadedThrough[]): 
 
   const tile = (key: LiveTile["key"], label: string, kinds: CoverageKind[], current: number, prior: number, lowerIsBetter?: boolean): LiveTile => {
     const base: LiveTile = { key, label, value: current, prev: null, ...(lowerIsBetter ? { lowerIsBetter } : {}) };
+    const nothingLoaded = !loaded.some((l) => kinds.includes(l.kind)) || (kinds.includes("gbp") && !read.gbp?.hasData);
+    if (nothingLoaded) return { ...base, noData: true, reason: "No data yet" };
     const behind = stale.filter((s) => kinds.includes(s.kind)).map((s) => s.through).sort()[0];
-    if (behind) return { ...base, reason: `Not updated since ${shortDay(behind)}` };
+    if (behind) return { ...base, stale: true, reason: `Not updated since ${shortDay(behind)}` };
     if (!kinds.every((k) => read.coverage[k] === true)) return { ...base, reason: "No earlier data yet" };
     return { ...base, prev: prior > 0 ? prior : null };
   };
@@ -261,7 +263,7 @@ function liveTiles(store: StoreClient, read: LiveRead, stale: LoadedThrough[]): 
   if (links.ga) tiles.push(tile("sessions", "Website visits", ["ga"], kpis.sessions.current, kpis.sessions.prior));
   if (links.gbp) tiles.push(tile("gbpActions", "Profile actions", ["gbp"], kpis.gbpActions.current, kpis.gbpActions.prior));
   if (spendKinds.length) {
-    tiles.push(tile("spend", "Ad spend", spendKinds, kpis.spend.current, kpis.spend.prior));
+    // Spend itself isn't shown to the client; it only feeds Cost per lead.
     if (leadKinds.length && kpis.leads.current >= CPL_MIN_LEADS) {
       const cpl = (spend: number, leads: number) => (leads > 0 ? Math.round((spend / leads) * 100) / 100 : 0);
       tiles.push(tile("cpl", "Cost per lead", [...spendKinds, ...leadKinds], cpl(kpis.spend.current, kpis.leads.current), cpl(kpis.spend.prior, kpis.leads.prior), true));

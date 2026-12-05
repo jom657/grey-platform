@@ -106,6 +106,12 @@ describe("toHistory", () => {
   it("falls back to profile actions", () => {
     expect(toHistory([], gbpDays("2026-09-01", "2026-11-30", 2), "2026-11")!.metric).toBe("actions");
   });
+  it("a month with no stored rows is null, never 0", () => {
+    const rows = [...days("2026-07-01", "2026-07-31", 3), ...days("2026-09-01", "2026-11-30", 3)];
+    const h = toHistory(rows, [], "2026-11")!;
+    expect(h.months.find((m) => m.month === "2026-08")).toEqual({ month: "2026-08", n: null });
+    expect(h.months.find((m) => m.month === "2026-07")!.n).toBe(93);
+  });
   it("is null with fewer than 2 months", () => {
     expect(toHistory(days("2026-11-01", "2026-11-30", 3), [], "2026-11")).toBeNull();
     expect(toHistory([], [], "2026-11")).toBeNull();

@@ -90,6 +90,7 @@ const readKpis = jest.fn(async (..._a: unknown[]) => ({
   leadsByDay: [],
 }));
 const day = (date: string, clicks: number) => ({ date, clicks, impressions: clicks * 10, ctr: 0.1, position: 5 });
+let gbpHasData = true;
 let historyDaily = [day("2026-06-01", 100), day("2026-06-02", 100), day("2026-07-01", 150), day("2026-11-01", 300)];
 const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { currentStart: string }) => {
   const isHistory = win.currentStart < "2026-10-01";
@@ -103,7 +104,7 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
             { query: "water heater repair", clicks: 12, impressions: 200, ctr: 0.06, position: 8.4, clicksPrior: null, impressionsPrior: null, ctrPrior: null, positionPrior: null },
           ],
     },
-    gbp: { summary: { current: { calls: 22 }, prior: { calls: 18 } } },
+    gbp: { hasData: gbpHasData, summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
 // The month / live window read: same shape as readSearchAndProfile's non-history branch, plus GA.
@@ -152,6 +153,7 @@ beforeEach(() => {
   snapshot = null;
   kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
   historyDaily = [day("2026-06-01", 100), day("2026-06-02", 100), day("2026-07-01", 150), day("2026-11-01", 300)];
+  gbpHasData = true;
   workFails = false;
   loaded = [];
   coverage = {};
@@ -305,6 +307,7 @@ describe("getClientReport", () => {
 
 describe("dashboard analytics", () => {
   it("builds a history ending on the month and leaves unfed parts null", async () => {
+    gbpHasData = false;
     const r = await getClientReport("A", "c1", "2026-11", NOW);
     expect(r.analytics.history?.metric).toBe("clicks");
     expect(r.analytics.history?.months.at(-1)).toEqual({ month: "2026-11", n: 300 });
@@ -432,15 +435,14 @@ describe("getLiveClientReport", () => {
     expect(r.workDone.items).toHaveLength(1);
   });
 
-  it("adds Leads, Ad spend and Cost per lead with ads and 4 leads", async () => {
+  it("adds Leads and Cost per lead (no Ad spend tile) with ads and 4 leads", async () => {
     linked = { gsc: true, ga: true, gbp: true, ads: true, lsa: true };
     loaded = loadAll("2026-12-08", ["gsc", "ga", "ads", "lsa", "gbp"]);
     coverage = coverAll(["gsc", "ga", "ads", "lsa", "gbp"]);
     kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(4, 3) };
     const r = await getLiveClientReport("A", "c1", DEC10);
     const tiles = r.live!.tiles;
-    expect(tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions", "spend", "cpl"]);
-    expect(tiles.find((t) => t.key === "spend")).toMatchObject({ label: "Ad spend", value: 400, prev: 300 });
+    expect(tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions", "cpl"]);
     expect(tiles.find((t) => t.key === "cpl")).toMatchObject({ label: "Cost per lead", value: 100, prev: 100, lowerIsBetter: true });
   });
 
@@ -450,7 +452,7 @@ describe("getLiveClientReport", () => {
     coverage = coverAll(["gsc", "ga", "fb", "lsa", "gbp"]);
     kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(2, 3) };
     const r = await getLiveClientReport("A", "c1", DEC10);
-    expect(r.live!.tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions", "spend"]);
+    expect(r.live!.tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions"]);
   });
 
   it("a stale source's tiles say when it last updated, with no change", async () => {
@@ -463,6 +465,62 @@ describe("getLiveClientReport", () => {
     expect(byKey.gscClicks).toMatchObject({ prev: 200 });
     expect(byKey.gscClicks.reason).toBeUndefined();
     expect(r.live!.through).toBe("2026-12-09");
+  });
+
+  it("marks stale tiles and drops them from the headline", async () => {
+    loaded = [...loadAll("2026-12-09", ["gsc", "ga"]), { kind: "gbp", through: "2026-12-03" }];
+    coverage = coverAll();
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.tiles.find((t) => t.key === "calls")).toMatchObject({ stale: true });
+    expect(r.live!.tiles.find((t) => t.key === "gscClicks")!.stale).toBeUndefined();
+    expect(r.headline.map((h) => h.key)).toEqual(["gscClicks", "sessions"]);
+  });
+
+  it("a newly linked profile with nothing loaded has no Calls headline, never 0", async () => {
+    loaded = loadAll("2026-12-08", ["gsc", "ga"]);
+    coverage = coverAll(["gsc", "ga"]);
+    gbpHasData = false;
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.tiles.find((t) => t.key === "calls")).toMatchObject({ noData: true });
+    expect(r.live!.tiles.find((t) => t.key === "gbpActions")).toMatchObject({ noData: true });
+    expect(r.headline.map((h) => h.key)).toEqual(["gscClicks", "sessions"]);
+    expect(r.headline.some((h) => h.value === 0)).toBe(false);
+  });
+
+  it("a tile whose source kind isn't loaded at all is noData", async () => {
+    loaded = loadAll("2026-12-08", ["gsc", "gbp"]);
+    coverage = coverAll();
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.tiles.find((t) => t.key === "sessions")).toMatchObject({ noData: true });
+  });
+
+  it("builds the live headline, analytics (GA, coverage-gated prev) and a history ending this month", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = { gsc: true, ga: false, gbp: true };
+    readDashboardSources.mockImplementationOnce(async (q: unknown, c: unknown, win: { currentStart: string }) => {
+      const base = await readSearchAndProfile(q, c, win);
+      return {
+        ...base,
+        gsc: { ...base.gsc, summary: { clicks: 300, impressions: 3000, avgPosition: 5 }, priorSummary: { clicks: 200, impressions: 2000, avgPosition: 6 } },
+        ga: { sessionsByChannel: [{ channel: "Organic Search", sessions: 700 }, { channel: "Direct", sessions: 200 }] } as never,
+      } as never;
+    });
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.headline.find((h) => h.key === "gscClicks")).toMatchObject({ value: 300, prev: 200 });
+    expect(r.headline.find((h) => h.key === "sessions")).toMatchObject({ value: 900, prev: null }); // ga uncovered: no change shown
+    expect(readDashboardSources).toHaveBeenCalled();
+    expect(r.analytics.search).toMatchObject({ clicks: { value: 300, prev: 200 } }); // gsc covered: change shown
+    expect(r.analytics.channels?.map((c) => c.name)).toEqual(["Google search", "Typed it in"]);
+    expect(r.analytics.history?.months.at(-1)?.month).toBe("2026-12");
+  });
+
+  it("the before and after history starts 18 months before last month, as before", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    readSearchAndProfile.mockClear();
+    await getLiveClientReport("A", "c1", DEC10);
+    const starts = readSearchAndProfile.mock.calls.map((c) => c[2].currentStart);
+    expect(starts).toContain("2025-05-01"); // Nov 2026 minus 18 months
   });
 
   it("an uncovered source keeps its number without a change", async () => {
@@ -561,14 +619,14 @@ describe("getLiveClientReport", () => {
     expect(r.live!.tiles).toHaveLength(4);
   });
 
-  it("shows Ad spend for an LSA-only client, stale when the LSA account is", async () => {
+  it("Cost per lead for an LSA-only client is stale when the LSA account is", async () => {
     linked = { gsc: true, ga: true, gbp: true, lsa: true };
     loaded = [...loadAll("2026-12-09", ["gsc", "ga", "gbp"]), { kind: "lsa", through: "2026-12-02" }];
     coverage = coverAll(["gsc", "ga", "lsa", "gbp"]);
     kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(4, 3) };
     const r = await getLiveClientReport("A", "c1", DEC10);
     const byKey = Object.fromEntries(r.live!.tiles.map((t) => [t.key, t]));
-    expect(byKey.spend).toMatchObject({ value: 400, prev: null, reason: "Not updated since Dec 2" });
+    expect(byKey.spend).toBeUndefined();
     expect(byKey.cpl).toMatchObject({ value: 100, reason: "Not updated since Dec 2" });
   });
 
