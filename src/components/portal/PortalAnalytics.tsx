@@ -77,8 +77,8 @@ function Overview({ data }: { data: PortalClientAnalytics }) {
   return (
     <div className="space-y-6">
       <PortalKpiStrip kpis={data.kpis} />
-      <div className="overflow-hidden rounded-2xl border border-border/60 bg-card">
-        <p className="border-b border-border/60 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="an-card overflow-hidden !p-0">
+        <p className="border-b border-border/60 px-5 py-3 text-[14px] font-semibold text-foreground">
           Data sources
         </p>
         <ul className="divide-y divide-border/60">

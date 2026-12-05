@@ -1319,6 +1319,18 @@
 .analytics-stage .pill-warn { background: color-mix(in oklab, #f59e0b 14%, transparent); color: #b86e00; }
 .analytics-stage .pill-neutral { background: var(--an-sunk); color: var(--muted-foreground); }
 
+/* Tables inside analytics: sentence-case muted headers and plain hairlines in both modes
+   (overrides the global dark table chrome). */
+.analytics-stage thead tr { background: transparent !important; border-bottom: 0 !important; }
+.analytics-stage thead th {
+  color: var(--muted-foreground) !important;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+.analytics-stage tbody tr { border-bottom: 0 !important; }
+.analytics-stage tbody tr:hover { background: var(--an-sunk) !important; }
+
 /* Scrollable TableCard body: sticky header on the card colour. */
 .analytics-stage .analytics-table-scroll {
   overflow: auto;

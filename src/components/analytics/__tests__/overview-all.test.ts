@@ -6,7 +6,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { kpiCards } from "@/components/analytics/overview/kpi-cards";
 import { OverviewAllClients } from "@/components/analytics/overview/OverviewAllClients";
-import type { ClientRow, OverviewKpis } from "@/lib/analytics/types";
+import { NO_LINKS, type ClientRow, type OverviewKpis } from "@/lib/analytics/types";
 
 const n = (current: number, prior = 0) => ({ current, prior, deltaPct: null });
 const KPIS: OverviewKpis = {
@@ -45,6 +45,17 @@ it("profile actions without data show a dash", () => {
   const card = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "all")[2];
   expect(card.value).toBe("—");
   expect(card.current).toBeNull();
+});
+
+it("one client: unconnected sources show a dash, not 0", () => {
+  const cards = kpiCards(KPIS, SPARKS, "one", { ...NO_LINKS, gsc: true });
+  const byKey = Object.fromEntries(cards.map((c) => [c.key, c]));
+  expect(byKey.gscClicks.value).toBe("1.28k");
+  expect(byKey.sessions.value).toBe("—");
+  expect(byKey.sessions.current).toBeNull();
+  expect(byKey.leads.value).toBe("—");
+  expect(cards.at(-1)!.label).toBe("Ad spend");
+  expect(cards.at(-1)!.value).toBe("—");
 });
 
 const row = (clientId: string, businessName: string, gscClicks: number, leads: number): ClientRow => ({

@@ -140,7 +140,7 @@ export function TopMoversTable({
     <AnalyticsCard variant="container" className="!p-0">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border/40">
         <h3
-          className="text-[13px] font-semibold uppercase tracking-[0.06em]"
+          className="text-[13px] font-semibold"
           style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
         >
           Top movers
@@ -211,7 +211,7 @@ export function TopMoversTable({
                 </Td>
                 <Td>
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2 h-[22px] text-[10.5px] font-semibold uppercase tracking-[0.06em]"
+                    className="inline-flex items-center gap-1.5 rounded-full px-2 h-[22px] text-[10.5px] font-semibold"
                     style={{
                       background: tier.bg,
                       color: tier.color,
@@ -306,10 +306,9 @@ function Th({
         textAlign: align,
         padding: "12px 16px",
         borderBottom: "1px solid var(--line, rgba(220, 226, 222, 0.08))",
-        fontSize: 10.5,
+        fontSize: 13,
         fontWeight: 500,
-        letterSpacing: "0.12em",
-        textTransform: "uppercase",
+        letterSpacing: "normal",
         color: "var(--text-3, hsl(220 10% 40%))",
       }}
     >

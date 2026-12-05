@@ -40,6 +40,16 @@ function Stacked({ value, current, prior }: { value: string; current: number; pr
   );
 }
 
+function EmptyRow() {
+  return (
+    <tr>
+      <td colSpan={3} className="px-2.5 py-6 text-center text-[13px] text-muted-foreground">
+        No data in this period.
+      </td>
+    </tr>
+  );
+}
+
 /** "https://site.com/roof-repair/" → "/roof-repair/". */
 function pathOf(url: string): string {
   try {
@@ -88,7 +98,13 @@ export function GscView({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SourceKpiCard label="Impressions" value={fmtNum(s.impressions)} current={s.impressions} prior={p?.impressions} spark={impressions.map((d) => d.value)} />
         <SourceKpiCard label="Clicks" value={fmtNum(s.clicks)} current={s.clicks} prior={p?.clicks} spark={clicks.map((d) => d.value)} />
-        <SourceKpiCard label="Click rate" value={fmtPct(s.ctr, 2)} current={s.ctr} prior={p?.ctr} spark={data.daily.map((d) => d.ctr)} />
+        <SourceKpiCard
+          label="Click rate"
+          value={s.impressions > 0 ? fmtPct(s.ctr, 2) : "—"}
+          current={s.impressions > 0 ? s.ctr : null}
+          prior={p && p.impressions > 0 ? p.ctr : null}
+          spark={data.daily.map((d) => d.ctr)}
+        />
         <SourceKpiCard
           label="Average position"
           value={s.avgPosition > 0 ? s.avgPosition.toFixed(1) : "—"}
@@ -110,6 +126,7 @@ export function GscView({
               </tr>
             </thead>
             <tbody>
+              {data.topPages.length === 0 && <EmptyRow />}
               {data.topPages.slice(0, 10).map((pg, i) => (
                 <tr key={i}>
                   <Td>
@@ -138,6 +155,7 @@ export function GscView({
               </tr>
             </thead>
             <tbody>
+              {data.topQueries.length === 0 && <EmptyRow />}
               {data.topQueries.slice(0, 10).map((q, i) => (
                 <tr key={i}>
                   <Td>

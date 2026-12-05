@@ -19,7 +19,7 @@ export function AiInsightBanner({
   const summary = lead
     ? lead.text
     : `Evaluated ${analysis.clientsEvaluated} active client${analysis.clientsEvaluated === 1 ? "" : "s"} this period.`;
-  const eyebrow = `SEO-weighted period-over-period · ${analysis.clientsEvaluated} active client${analysis.clientsEvaluated === 1 ? "" : "s"}`;
+  const eyebrow = `Compared with the previous period, ${analysis.clientsEvaluated} active client${analysis.clientsEvaluated === 1 ? "" : "s"}`;
 
   return (
     <div

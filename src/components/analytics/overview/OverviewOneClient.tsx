@@ -4,7 +4,7 @@
 // leads against the previous period, Keyword rankings, Business Profile actions and ad spend.
 import type { ClientHighlights } from "@/actions/analytics";
 import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
-import type { OverviewKpis } from "@/lib/analytics/types";
+import type { OverviewKpis, PlatformLinks } from "@/lib/analytics/types";
 import { AreaSparkline } from "../charts";
 import { deriveKpiSparklines } from "../kpi-sparklines";
 import { fmtNum } from "../number-format";
@@ -88,13 +88,16 @@ export function OneClientBody({
   detailed,
   windowLabel,
   highlights,
+  links = null,
 }: {
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
   windowLabel: string;
   highlights: ClientHighlights | null;
+  /** The client's connected sources; unconnected cards read "—". Null while loading. */
+  links?: PlatformLinks | null;
 }) {
-  const cards = kpiCards(kpis, deriveKpiSparklines(kpis, detailed), "one");
+  const cards = kpiCards(kpis, deriveKpiSparklines(kpis, detailed), "one", links);
   const daily = detailed?.gsc.daily ?? [];
   const topSearches = [...(detailed?.gsc.topQueries ?? [])]
     .sort((a, b) => b.clicks - a.clicks)
@@ -137,12 +140,14 @@ export function OverviewOneClient({
   kpis,
   detailed,
   windowLabel,
+  links = null,
 }: {
   clientId: string;
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
   windowLabel: string;
+  links?: PlatformLinks | null;
 }) {
   const highlights = useHighlights(clientId);
-  return <OneClientBody kpis={kpis} detailed={detailed} windowLabel={windowLabel} highlights={highlights} />;
+  return <OneClientBody kpis={kpis} detailed={detailed} windowLabel={windowLabel} highlights={highlights} links={links} />;
 }

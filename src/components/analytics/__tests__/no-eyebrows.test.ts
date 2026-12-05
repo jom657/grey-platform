@@ -10,7 +10,18 @@ const ROOT = path.join(process.cwd(), "src/components/analytics");
 const FILES = [
   ...fs.readdirSync(path.join(ROOT, "source-views")).map((f) => path.join(ROOT, "source-views", f)),
   ...fs.readdirSync(path.join(ROOT, "overview")).map((f) => path.join(ROOT, "overview", f)),
-  ...["source-primitives.tsx", "SourceHeader.tsx", "SourceTabsBar.tsx", "AnalyticsOverviewView.tsx"].map((f) => path.join(ROOT, f)),
+  ...[
+    "source-primitives.tsx",
+    "SourceHeader.tsx",
+    "SourceTabsBar.tsx",
+    "AnalyticsOverviewView.tsx",
+    "AiInsightBanner.tsx",
+    "HeadlineReadCard.tsx",
+    "PerformanceScoresCard.tsx",
+    "KeyFindingsCard.tsx",
+    "HealthCountTrio.tsx",
+    "TopMoversTable.tsx",
+  ].map((f) => path.join(ROOT, f)),
 ].filter((f) => /\.tsx?$/.test(f));
 
 const RULES: [string, RegExp][] = [

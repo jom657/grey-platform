@@ -31,7 +31,7 @@ export function AnalyticsBand({
       ) : (
         <span className="an-band-tile initials" aria-hidden="true">{tile.text}</span>
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[200px] flex-1">
         <h1 className="truncate text-[22px] font-semibold leading-tight tracking-tight" title={title}>
           {title}
         </h1>

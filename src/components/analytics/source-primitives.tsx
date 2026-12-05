@@ -98,7 +98,7 @@ export function SourceKpiCard({
         >
           {value}
         </span>
-        <DeltaPill current={current} prior={prior} invertDelta={invertDelta} />
+        {current != null && <DeltaPill current={current} prior={prior} invertDelta={invertDelta} />}
       </div>
       {context && <p className="mt-1 text-[12.5px] text-muted-foreground truncate">{context}</p>}
       {spark && spark.length > 1 && (

@@ -271,7 +271,9 @@ export function AnalyticsOverviewView({
   const bandTitle = currentClient ? currentClient.businessName : "All clients";
   const bandSubtitle = currentClient
     ? hostOf(currentClient.website)
-    : `All ${clientOptions.length} client${clientOptions.length === 1 ? "" : "s"}, compared with the previous period`;
+    : clientOptions.length === 0
+      ? "Compared with the previous period"
+      : `All ${clientOptions.length} client${clientOptions.length === 1 ? "" : "s"}, compared with the previous period`;
 
   return (
     <div className="analytics-stage">
@@ -338,7 +340,13 @@ export function AnalyticsOverviewView({
         {ready && activeSource === "overview" && (
           <div className="space-y-6">
             {clientId != null ? (
-              <OverviewOneClient clientId={clientId} kpis={data.kpis} detailed={detailedPayload} windowLabel={data.windowLabel} />
+              <OverviewOneClient
+                clientId={clientId}
+                kpis={data.kpis}
+                detailed={detailedPayload}
+                windowLabel={data.windowLabel}
+                links={localPresenceForView?.links ?? null}
+              />
             ) : (
               <OverviewAllClients
                 kpis={data.kpis}
