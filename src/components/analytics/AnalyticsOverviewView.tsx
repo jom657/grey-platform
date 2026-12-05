@@ -49,17 +49,7 @@ import {
   type OverallAnalysisResult,
 } from "@/actions/analytics";
 import type { AnalyticsWindow, CustomRange } from "@/lib/analytics/types";
-
-/** Sources the agency portal never shows: live or paid-on-demand panels, HighLevel, team-only presence. */
-const AGENCY_HIDDEN_SOURCES: ReadonlySet<SourceId> = new Set<SourceId>([
-  "bing",
-  "ghl",
-  "local",
-  "siteHealth",
-  "llmVisibility",
-  "rankTracker",
-  "backlinks",
-]);
+import { AGENCY_HIDDEN_SOURCES } from "./agency-sources";
 
 /** Stable cache key combining window + custom range + clientId so the effect re-runs when any change. */
 function cacheKey(
