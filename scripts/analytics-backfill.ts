@@ -1,12 +1,12 @@
 /**
- * Analytics backfill, now: loads the last 30 days for every linked source that
+ * Analytics backfill, now: loads the last 90 days for every linked source that
  * doesn't have them yet (Search Console, GA4, Google Ads, LSA, Business
  * Profile), then exits. No nightly fetch, no background worker: run it when you
  * want the history in (Jom, 2026-12-05).
  *
  * Same sources the background backfill would take: active ids of ACTIVE
  * clients whose agency has tool:analytics. Re-runnable: a source whose history
- * already reaches 30 days back is skipped, and a run that stops part-way
+ * already reaches 90 days back is skipped, and a run that stops part-way
  * resumes where it left off. Reads only from the source APIs (nothing is sent),
  * so OUTBOUND_MODE doesn't matter. The hours window doesn't apply; the database
  * disk check does.

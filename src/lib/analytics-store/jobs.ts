@@ -75,10 +75,10 @@ export const FINALITY_LAG_DAYS: Record<FetcherName, number> = {
 };
 
 /**
- * Days of history fetched on first connect (design §6 said 13–16 months; Jom, 2026-12-05: only the
- * last 30 days, LSA and Business Profile included). Sources not listed get none beyond their nightly window.
+ * Days of history fetched on first connect (design §6 said 13–16 months). Jom, 2026-12-05: 90 days, so 30-day
+ * windows have a previous period (All clients Overview spec), LSA and Business Profile included. Sources not listed get none beyond their nightly window.
  */
-export const BACKFILL_DAYS: Partial<Record<FetcherName, number>> = { gsc: 30, ga4: 30, ads: 30, "fb-ads": 30, lsa: 30, gbp: 30 };
+export const BACKFILL_DAYS: Partial<Record<FetcherName, number>> = { gsc: 90, ga4: 90, ads: 90, "fb-ads": 90, lsa: 90, gbp: 90 };
 
 /**
  * Days per backfill window. Ads and Facebook fetch a window in one request per
@@ -93,7 +93,7 @@ export const GSC_TIME_ZONE = "America/Los_Angeles";
 export const BACKFILL_MAX_CONCURRENT = 2;
 /**
  * Hours backfills may run, server UTC, "HH:MM-HH:MM" (may wrap midnight). Override: ANALYTICS_BACKFILL_HOURS.
- * Default all day: with 30 days of history a backfill is a handful of requests, so a newly
+ * Default all day: with 90 days of history a backfill is a handful of requests, so a newly
  * linked source fills in right away (Jom, 2026-12-05; it was 01:00-06:00 for 16 months of history).
  */
 export const DEFAULT_BACKFILL_HOURS = "00:00-24:00";
