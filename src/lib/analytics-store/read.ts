@@ -1521,9 +1521,51 @@ function emptyLlm(): LlmTrafficSection {
   return { summary: { sessions: 0, totalUsers: 0, engagementRate: 0, eventCount: 0 }, daily: [], byPage: [], bySource: [] };
 }
 
+/** The one filter for AI-assistant traffic in ga_source_medium_day (llmSection and readAiTraffic). */
+const LLM_WHERE = { where: "source_medium ILIKE ANY ($E1::text[])", params: [LLM_SOURCE_PATTERNS] };
+
+export type AiTraffic = {
+  current: number;
+  prior: number;
+  bySource: { source: string; sessions: number }[];
+  byClient: { clientId: string; businessName: string; sessions: number }[];
+  clientsWithoutGa: number;
+};
+
+/** GA4 visits from AI assistants across the clients in view. */
+export async function readAiTraffic(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<AiTraffic> {
+  const scope = scopeOf(clients, ["GOOGLE_GA"]);
+  const clientsWithoutGa = clients.filter((c) => !c.sources.some((s) => s.kind === "GOOGLE_GA")).length;
+  if (empty(scope)) return { current: 0, prior: 0, bySource: [], byClient: [], clientsWithoutGa };
+  const cols = { sessions: "sessions" };
+  const [per, sources] = await Promise.all([
+    windowTotals(q, "ga_source_medium_day", cols, scope, win, LLM_WHERE),
+    dimTotals(q, "ga_source_medium_day", "trim(split_part(source_medium, '/', 1))", cols, scope, win, {
+      order: "sessions",
+      limit: 5,
+      where: LLM_WHERE.where,
+      params: LLM_WHERE.params,
+    }),
+  ]);
+  const total = sumOf(per, ["sessions"]);
+  const names = new Map(clients.map((c) => [c.id, c.businessName]));
+  const perClient = [...byClient(per, scope, ["sessions"])]
+    .map(([clientId, v]) => ({ clientId, businessName: names.get(clientId) ?? "", sessions: v.cur.sessions }))
+    .filter((c) => c.sessions > 0)
+    .sort((a, b) => b.sessions - a.sessions || a.businessName.localeCompare(b.businessName))
+    .slice(0, 5);
+  return {
+    current: total.cur.sessions,
+    prior: total.pri.sessions,
+    bySource: sources.map((r) => ({ source: r.key, sessions: r.cur.sessions })),
+    byClient: perClient,
+    clientsWithoutGa,
+  };
+}
+
 async function llmSection(q: Queryable, scope: Scope, win: WindowRange): Promise<LlmTrafficSection> {
   if (empty(scope)) return emptyLlm();
-  const where = { where: "source_medium ILIKE ANY ($E1::text[])", params: [LLM_SOURCE_PATTERNS] };
+  const where = LLM_WHERE;
   const cols = { sessions: "sessions", users: "total_users_distinct", events: "key_events", engaged: "engaged_sessions" };
   const [per, daily, dailyPrior, bySource] = await Promise.all([
     windowTotals(q, "ga_source_medium_day", cols, scope, win, where),

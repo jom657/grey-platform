@@ -23,6 +23,7 @@ import { withReader, withTenantRead } from "@/lib/analytics-store/db";
 import {
   loadStoreClients,
   platformLinks,
+  readAiTraffic,
   readClientRows,
   readCoverage,
   readDetailed,
@@ -316,6 +317,39 @@ describe("readChannelTotals", () => {
   it("only channels with a source in view appear", async () => {
     const { q } = fakeQ();
     expect(await readChannelTotals(q, [bareClient], WIN)).toEqual([]);
+  });
+});
+
+describe("readAiTraffic", () => {
+  const gaClient: StoreClient = {
+    ...greyClient,
+    sources: [...greyClient.sources, { sourceId: 204, kind: "GOOGLE_GA", externalId: "properties/1", label: null }],
+  };
+
+  it("AI traffic totals, top sources and top clients", async () => {
+    const { q, calls } = fakeQ((sql) => {
+      if (isTotals(sql, "ga_source_medium_day")) return [totalsRow(204, { sessions: 40 }, { sessions: 10 })];
+      if (sql.includes("split_part"))
+        return [
+          { k: "chatgpt.com", c_sessions: 30, p_sessions: 6, p__n: 3 },
+          { k: "perplexity", c_sessions: 10, p_sessions: 4, p__n: 3 },
+        ];
+      return [];
+    });
+    const r = await readAiTraffic(q, [gaClient, magnetClient], WIN);
+    expect(r.current).toBe(40);
+    expect(r.prior).toBe(10);
+    expect(r.bySource[0]).toEqual({ source: "chatgpt.com", sessions: 30 });
+    expect(r.byClient).toEqual([{ clientId: "ca_grey_1", businessName: "Bright Dental", sessions: 40 }]);
+    expect(r.clientsWithoutGa).toBe(1);
+    expectOnlyApiViews(calls);
+  });
+
+  it("no GA anywhere: nothing queried, every client counted as without GA", async () => {
+    const { q, calls } = fakeQ();
+    const r = await readAiTraffic(q, [magnetClient, greyClient], WIN);
+    expect(r).toEqual({ current: 0, prior: 0, bySource: [], byClient: [], clientsWithoutGa: 2 });
+    expect(calls).toHaveLength(0);
   });
 });
 
