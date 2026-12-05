@@ -16,6 +16,7 @@ import prisma from "@/lib/prisma";
 import { getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
+import { normalizeGoalFields, setGoals } from "@/lib/reports/goals";
 import { tenantDb } from "@/lib/tenant/db";
 import type { WorkKind } from "@prisma/client";
 
@@ -211,6 +212,22 @@ export async function saveClientPlan(clientAccountId: string, body: string, scop
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   await setPlan(client.agencyId, client.id, body, caller.userId);
   revalidateClientPages(client.agencyId, client.id);
+}
+
+export async function saveClientGoals(
+  clientAccountId: string,
+  fields: unknown,
+  scope: Scope = "portal",
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const portal = isTeam(scope) ? null : await requirePortalWrite();
+    const { client, caller } = await authorizeForClient(clientAccountId, portal);
+    await setGoals(client.agencyId, client.id, normalizeGoalFields(fields), caller.userId);
+    revalidateClientPages(client.agencyId, client.id);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not save" };
+  }
 }
 
 // The ref must be a row of that kind belonging to this client (read through tenantDb).

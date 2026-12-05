@@ -309,6 +309,7 @@ model ClientAccount {
   reportNotes       ClientReportNote[]
   workItems         ClientWorkItem[]
   plan              ClientPlan?
+  goals             ClientGoals?
   workHidden        ClientWorkHidden[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
@@ -3803,6 +3804,23 @@ model ClientPlan {
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   body            String        @db.Text
   updatedById     String
+  updatedAt       DateTime      @updatedAt
+}
+
+// A client's goal, strategy and 4-step roadmap (one row per client).
+model ClientGoals {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  goal            String?       @db.Text
+  strategy        String?       @db.Text
+  roadmap90       String?       @db.Text
+  roadmap3to6     String?       @db.Text
+  roadmap7to9     String?       @db.Text
+  roadmap12       String?       @db.Text
+  startedOn       DateTime?     @db.Date
+  updatedById     String?
+  createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 }
 

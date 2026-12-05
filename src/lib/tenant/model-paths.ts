@@ -68,6 +68,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientReportNote: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientWorkItem: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientPlan: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientGoals: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientWorkHidden: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
