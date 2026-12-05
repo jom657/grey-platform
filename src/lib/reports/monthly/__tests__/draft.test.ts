@@ -17,8 +17,8 @@ const snap = {
   clientName: "Smith Plumbing",
   brandName: "Acme Agency",
 };
-const mockSnapshot = jest.fn(async () => snap);
-jest.mock("../snapshot", () => ({ buildSnapshot: (...a: unknown[]) => (mockSnapshot as (...x: unknown[]) => unknown)(...a) }));
+const mockSnapshot = jest.fn(async (...a: unknown[]) => { void a; return snap; });
+jest.mock("../snapshot", () => ({ validPeriod: jest.requireActual("../snapshot").validPeriod, buildSnapshot: (...a: unknown[]) => (mockSnapshot as (...x: unknown[]) => unknown)(...a) }));
 
 let stored: { id: string; status: "DRAFT" | "PUBLISHED"; periodStart: string; periodEnd: string; content: ReportContentV1 } | null = null;
 const mockCreate = jest.fn();
@@ -52,11 +52,24 @@ describe("parseAiText", () => {
   });
 });
 
+describe("parseAiText blocked words", () => {
+  it("is whole-word: magnetic passes, Magnet fails", () => {
+    expect("error" in parseAiText(JSON.stringify({ ...good, summary: "A magnetic personality." }))).toBe(false);
+    expect("error" in parseAiText(JSON.stringify({ ...good, summary: "MAGNET did it." }))).toBe(true);
+  });
+  it("allows a blocked word that is in the client's own business name", () => {
+    const t = JSON.stringify({ ...good, verdict: "Magnet Plumbing got more calls." });
+    expect("error" in parseAiText(t, "Magnet Plumbing")).toBe(false);
+    expect("error" in parseAiText(t, "Smith Plumbing")).toBe(true);
+    expect("error" in parseAiText(JSON.stringify({ ...good, summary: "Semrush" }), "Magnet Plumbing")).toBe(true);
+  });
+});
+
 describe("draftMonthlyReport", () => {
   it("uses template text and sets aiError when the sidecar throws", async () => {
     mockSidecar.mockRejectedValue(new Error("Claude Code sidecar not configured"));
     const r = await draftMonthlyReport("A", "c1", "2026-11");
-    expect(r.aiError).toContain("sidecar");
+    expect(r.aiError).toBe("The AI draft wasn't available");
     const [, , , period, content, meta] = mockCreate.mock.calls[0];
     expect(period).toEqual({ start: "2026-11-01", end: "2026-11-30" });
     expect(content.verdict).toBe("4 more people called you in November.");
@@ -82,7 +95,7 @@ describe("draftMonthlyReport", () => {
   it("falls back to the template when the answer names a vendor", async () => {
     mockSidecar.mockResolvedValue(JSON.stringify({ ...good, summary: "SEMrush says so" }));
     const r = await draftMonthlyReport("A", "c1", "2026-11");
-    expect(r.aiError).toBeTruthy();
+    expect(r.aiError).toBe("The AI draft used words we can't send");
     expect(mockCreate.mock.calls[0][4].summary).toBe("");
   });
 
@@ -120,6 +133,39 @@ describe("draftMonthlyReport", () => {
     expect(content.note).toBe("edited note");
   });
 
+  const draftRow = (): NonNullable<typeof stored> => ({
+    id: "r9",
+    status: "DRAFT",
+    periodStart: "2026-11-01",
+    periodEnd: "2026-11-30",
+    content: { v: 1, headline: [], verdict: "old verdict", summary: "old summary", improved: ["old line"], work: [], comingUp: "old plan", note: "n", goals: null },
+  });
+
+  it("redraft with a failing AI keeps the existing text and sets only aiError", async () => {
+    mockSidecar.mockRejectedValue(new Error("secret-token down"));
+    stored = draftRow();
+    const r = await draftMonthlyReport("A", "c1", "2026-11");
+    expect(r.aiError).toBe("The AI draft wasn't available");
+    const content = mockSet.mock.calls[0][2] as ReportContentV1;
+    expect(content.verdict).toBe("old verdict");
+    expect(content.summary).toBe("old summary");
+    expect(content.improved).toEqual(["old line"]);
+    expect(content.comingUp).toBe("old plan");
+    expect(content.work).toHaveLength(2);
+    expect(mockSet.mock.calls[0][3].aiError).toBe("The AI draft wasn't available");
+  });
+
+  it("redraft with a new period persists it and validates it", async () => {
+    mockSidecar.mockResolvedValue(JSON.stringify(good));
+    stored = draftRow();
+    const now = new Date("2026-12-06T10:00:00Z");
+    const period = { start: "2026-11-10", end: "2026-12-05" };
+    await draftMonthlyReport("A", "c1", "2026-12", { period, now });
+    expect(mockSnapshot.mock.calls.at(-1)?.[2]).toEqual(period);
+    expect(mockSet.mock.calls[0][4]).toEqual(period);
+    await expect(draftMonthlyReport("A", "c1", "2026-12", { period: { start: "2026-09-01", end: "2026-12-05" }, now })).rejects.toThrow();
+  });
+
   it("redraft of a published report throws Unpublish first", async () => {
     stored = { id: "r9", status: "PUBLISHED", periodStart: "2026-11-01", periodEnd: "2026-11-30", content: {} as ReportContentV1 };
     await expect(draftMonthlyReport("A", "c1", "2026-11")).rejects.toThrow("Unpublish first");
@@ -131,6 +177,7 @@ describe("buildPrompt", () => {
   it("contains no agency-internal ids and names the business", () => {
     const p = buildPrompt(snap as never, { start: "2026-11-01", end: "2026-11-30" });
     expect(p).toContain("Smith Plumbing");
+    expect(p).not.toContain("Acme Agency");
     expect(p).not.toMatch(/\bc1\b|agencyId|clientAccountId|cmk/i);
     expect(p).toContain("Post A");
     expect(p).toContain('"verdict"');

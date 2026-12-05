@@ -143,11 +143,12 @@ export async function setDraftAi(
   id: string,
   content: ReportContentV1,
   meta: { aiDraftedAt: Date | null; aiError: string | null; userId: string | null },
+  period?: { start: string; end: string },
 ): Promise<MonthlyReportRow> {
   await ownReport(agencyId, id);
   const res = await tenantDb(agencyId).clientMonthlyReport.updateMany({
     where: { id, status: "DRAFT" },
-    data: { content: parseContent(content) as object, aiDraftedAt: meta.aiDraftedAt, aiError: meta.aiError, updatedById: meta.userId },
+    data: { content: parseContent(content) as object, aiDraftedAt: meta.aiDraftedAt, aiError: meta.aiError, updatedById: meta.userId, ...(period ? { periodStart: toDate(period.start), periodEnd: toDate(period.end) } : {}) },
   });
   if (res.count !== 1) throw new Error("Unpublish first");
   return toRow(await ownReport(agencyId, id));

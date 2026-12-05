@@ -5,7 +5,7 @@ import { z } from "zod";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildVerdict } from "@/lib/reports/verdict";
 import { validateMonth } from "@/lib/reports/notes";
-import { buildSnapshot } from "./snapshot";
+import { buildSnapshot, validPeriod } from "./snapshot";
 import { createDraft, getMonthlyReport, setDraftAi } from "./store";
 import { COMING_UP_MAX, IMPROVED_LINES, IMPROVED_MAX, SUMMARY_MAX, VERDICT_MAX, type ReportContentV1 } from "./content";
 
@@ -15,12 +15,23 @@ export type AiText = { verdict: string; summary: string; improved: string[]; com
 
 const MAX_WORK_TITLES = 30;
 const URL_RE = /https?:\/\//i;
-const BLOCKED_RE = /magnetos|magnet|reporting ceo|agency seo|team\.marketing|claude|anthropic|openai|chatgpt|semrush|dataforseo/i;
+const BLOCKED = ["magnet", "magnetos", "reporting ceo", "agency seo", "team.marketing", "claude", "anthropic", "openai", "chatgpt", "semrush", "dataforseo"];
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const wordRe = (t: string) => new RegExp(`\\b${escapeRe(t)}\\b`, "i");
+/** Whole-word blocked terms, minus any that are part of the client's own business name. */
+function blockedRe(clientName: string): RegExp | null {
+  const terms = BLOCKED.filter((t) => !wordRe(t).test(clientName));
+  return terms.length ? new RegExp(`\\b(?:${terms.map(escapeRe).join("|")})\\b`, "i") : null;
+}
+
+export const AI_UNAVAILABLE = "The AI draft wasn't available";
+export const AI_UNREADABLE = "The AI draft couldn't be read";
+export const AI_BAD_WORDS = "The AI draft used words we can't send";
 
 export function buildPrompt(s: Snapshot, period: Period): string {
   const lines: string[] = [];
   lines.push(
-    `You write the short written summary at the top of a monthly marketing report that ${s.brandName} sends to its client, the owner of ${s.clientName}.`,
+    `You write the short written summary at the top of a monthly marketing report that we, the agency, send to our client, the owner of ${s.clientName}.`,
     "",
     "Rules:",
     "- Plain words to the business owner. Speak to them as \"you\"; speak for the agency as \"we\".",
@@ -57,24 +68,24 @@ const aiSchema = z.object({
   comingUp: z.string(),
 });
 
-export function parseAiText(raw: string): AiText | { error: string } {
+export function parseAiText(raw: string, clientName = ""): AiText | { error: string } {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start) return { error: "The AI answer had no JSON in it" };
+  if (start < 0 || end <= start) return { error: AI_UNREADABLE };
   const block = raw.slice(start, end + 1);
   let json: unknown;
   try {
     json = JSON.parse(block);
   } catch {
-    return { error: "The AI answer wasn't valid JSON" };
+    return { error: AI_UNREADABLE };
   }
   const p = aiSchema.safeParse(json);
-  if (!p.success) return { error: "The AI answer was missing fields" };
+  if (!p.success) return { error: AI_UNREADABLE };
   const all = [p.data.verdict, p.data.summary, p.data.comingUp, ...p.data.improved].join("\n");
-  if (URL_RE.test(all)) return { error: "The AI answer contained a link" };
-  if (BLOCKED_RE.test(all)) return { error: "The AI answer named a platform or vendor" };
+  if (URL_RE.test(all)) return { error: AI_BAD_WORDS };
+  if (blockedRe(clientName)?.test(all)) return { error: AI_BAD_WORDS };
   const verdict = p.data.verdict.trim().slice(0, VERDICT_MAX);
-  if (!verdict) return { error: "The AI answer had no verdict" };
+  if (!verdict) return { error: AI_UNREADABLE };
   return {
     verdict,
     summary: p.data.summary.trim().slice(0, SUMMARY_MAX),
@@ -111,6 +122,7 @@ export async function draftMonthlyReport(
   const existing = await getMonthlyReport(agencyId, clientAccountId, month);
   if (existing?.status === "PUBLISHED") throw new Error("Unpublish first");
   const period = opts.period ?? (existing ? { start: existing.periodStart, end: existing.periodEnd } : wholeMonth(month));
+  if (opts.period) validPeriod(opts.period.start, opts.period.end, month, opts.now ?? new Date());
   const userId = opts.userId ?? null;
   const snap = await buildSnapshot(agencyId, clientAccountId, period, opts.now);
 
@@ -122,15 +134,17 @@ export async function draftMonthlyReport(
       skillName: "monthly-report",
       prompt: buildPrompt(snap, period),
     });
-    const parsed = parseAiText(out);
+    const parsed = parseAiText(out, snap.clientName);
     if ("error" in parsed) {
+      console.error("[monthly-report] AI draft rejected:", parsed.error);
       aiError = parsed.error;
       text = templateText(snap, month);
     } else {
       text = parsed;
     }
   } catch (e) {
-    aiError = (e instanceof Error ? e.message : "The AI draft failed").slice(0, 500);
+    console.error("[monthly-report] AI draft failed:", e instanceof Error ? e.message : "unknown error");
+    aiError = AI_UNAVAILABLE;
     text = templateText(snap, month);
   }
 
@@ -155,18 +169,20 @@ export async function draftMonthlyReport(
   const old = existing.content;
   const hidden = new Map(old.work.filter((w) => w.kind !== "MANUAL").map((w) => [workKey(w), w.hidden]));
   const shown = new Map(old.headline.map((h) => [h.key, h.shown]));
+  // A failed AI on a redraft keeps the text already there; only the numbers, work and goals refresh.
+  const keep = aiError !== null;
   const content: ReportContentV1 = {
     v: 1,
     headline: snap.headline.map((h) => ({ ...h, shown: shown.get(h.key) ?? true })),
-    verdict: text.verdict,
-    summary: text.summary,
-    improved: text.improved,
+    verdict: keep ? old.verdict : text.verdict,
+    summary: keep ? old.summary : text.summary,
+    improved: keep ? old.improved : text.improved,
     work: [...snap.work.map((w) => ({ ...w, hidden: hidden.get(workKey(w)) ?? w.hidden })), ...old.work.filter((w) => w.kind === "MANUAL")],
-    comingUp: text.comingUp,
+    comingUp: keep ? old.comingUp : text.comingUp,
     note: old.note,
     goals: snap.goals,
   };
-  await setDraftAi(agencyId, existing.id, content, meta);
+  await setDraftAi(agencyId, existing.id, content, meta, period);
   return { id: existing.id, aiError };
 }
 
