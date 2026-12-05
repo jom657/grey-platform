@@ -34,7 +34,7 @@ const clientRow = () => ({
 jest.mock("@/lib/tenant/db", () => ({
   tenantDb: (agencyId: string) => ({
     clientAccount: {
-      findFirst: jest.fn(async ({ where }: { where: { id: string } }) => (agencyId === "A" && where.id === "c1" ? { businessName: "Smith Plumbing" } : null)),
+      findFirst: jest.fn(async ({ where }: { where: { id: string } }) => (agencyId === "A" && where.id === "c1" ? { businessName: "Smith Plumbing", createdAt: new Date("2026-09-15T10:00:00Z") } : null)),
       findMany: jest.fn(async () => (agencyId === "A" ? [clientRow()] : [])),
     },
   }),
@@ -61,6 +61,17 @@ const readWorkDone = jest.fn(async (..._a: unknown[]) => {
 jest.mock("@/lib/reports/work-done", () => ({ readWorkDone: (...a: unknown[]) => (readWorkDone as (...x: unknown[]) => unknown)(...a) }));
 const getPlan = jest.fn(async () => ({ body: "Two more blog posts.", updatedAt: "2026-12-01T00:00:00.000Z" }));
 jest.mock("@/lib/reports/work-items", () => ({ getPlan: (...a: unknown[]) => (getPlan as (...x: unknown[]) => unknown)(...a) }));
+type GoalRow = { goal: string | null; strategy: string | null; roadmap90: string | null; roadmap3to6: string | null; roadmap7to9: string | null; roadmap12: string | null; startedOn: string | null; updatedAt: string } | null;
+let goalsRow: GoalRow = null;
+let goalsThrow = false;
+const getGoals = jest.fn(async () => {
+  if (goalsThrow) throw new Error("boom");
+  return goalsRow;
+});
+jest.mock("@/lib/reports/goals", () => ({
+  ...jest.requireActual("@/lib/reports/goals"),
+  getGoals: (...a: unknown[]) => (getGoals as (...x: unknown[]) => unknown)(...a),
+}));
 const notes = jest.fn(async () => [{ id: "n1", body: "Rankings improved.", createdAt: new Date("2026-12-02T00:00:00Z") }]);
 jest.mock("@/lib/reports/notes", () => ({ listReportNotes: (...a: unknown[]) => (notes as (...x: unknown[]) => unknown)(...a) }));
 
@@ -179,6 +190,38 @@ describe("getClientReport", () => {
     expect(r.topSearches[0]).toEqual({ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 });
     expect(r.topSearches[1].positionChange).toBeNull();
     expect(r.notes).toEqual([{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }]);
+  });
+
+  it("sets headline, verdict and no goals by default", async () => {
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.headline.map((x) => x.key)).toEqual(["calls", "gscClicks", "sessions", "gbpActions"]);
+    expect(r.verdict).toBe("More people found you on Google in November, and 4 more of them called.");
+    expect(r.analyticsVerdict).toBe("Google is sending you more customers.");
+    expect(r.goals).toBeNull();
+  });
+
+  it("returns goals with progress from the client's created day, or startedOn when set", async () => {
+    const base = { goal: "Rank first for plumber", strategy: null, roadmap90: "Fix the site", roadmap3to6: null, roadmap7to9: null, roadmap12: null, updatedAt: "x" };
+    goalsRow = { ...base, startedOn: null };
+    let r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.goals).toMatchObject({ goal: "Rank first for plumber", roadmap: { d90: "Fix the site", m3to6: null, m7to9: null, m12: null } });
+    const fromCreated = r.goals?.progress;
+    goalsRow = { ...base, startedOn: "2025-01-01" };
+    r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.goals?.progress.phase).toBe(3);
+    expect(fromCreated).toMatchObject({ phase: 0, month: 3 });
+    goalsRow = { ...base, goal: null, roadmap90: null, startedOn: "2025-01-01" };
+    r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.goals).toBeNull();
+    goalsRow = null;
+  });
+
+  it("a failing goals read leaves goals null", async () => {
+    goalsThrow = true;
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    goalsThrow = false;
+    expect(r.goals).toBeNull();
+    expect(r.client.name).toBe("Smith Plumbing");
   });
 
   it("before/after starts at the first full month with data", async () => {

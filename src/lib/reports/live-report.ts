@@ -26,12 +26,14 @@ import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, liveWin
 import { buildImprovements, type ImprovementInput } from "@/lib/reports/improvements";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import { buildRankings, readAiVisibility, readMapGrid } from "@/lib/reports/sections";
+import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 import { readWorkDone } from "@/lib/reports/work-done";
 import { getPlan } from "@/lib/reports/work-items";
 import {
   EMPTY_WORK_DONE,
   loadReportContext,
   monthlyReport,
+  readGoals,
   readNotes,
   section,
   type ClientReport,
@@ -67,12 +69,13 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const readable = store ? liveReadable(store) : null;
   const access = store ? storeAccessFor([store], { team: false }) : null;
 
-  const [loaded, workDone, plan] = await Promise.all([
+  const [loaded, workDone, plan, goals] = await Promise.all([
     store && readable && access ? section("loaded through", () => withStore(access, (q) => readLoadedThrough(q, readable))) : Promise.resolve(null),
     section("work done", () => readWorkDone(agencyId, clientAccountId, month, { now })),
     section("plan", () => getPlan(agencyId, clientAccountId)),
+    readGoals(ctx, now),
   ]);
-  const extras = { workDone: workDone ?? EMPTY_WORK_DONE, plan };
+  const extras = { workDone: workDone ?? EMPTY_WORK_DONE, plan, goals };
 
   const lw = liveWindow(now, loaded ?? []);
   if ("fallback" in lw || !store || !readable || !access) {
@@ -139,12 +142,19 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     failed: !read,
   };
 
+  const hero: ClientReport["hero"] = {
+    beforeAfter: history?.before ? { from: history.before.from, to: history.before.to, fromMonth: history.before.fromMonth } : null,
+    calls: null,
+    third: null,
+  };
+  const headline = buildHeadline({ live, kpis: [], hero });
+
   return {
     client: ctx.client,
     agency: ctx.agency,
     month,
     months: lastMonths(now),
-    hero: { beforeAfter: history?.before ? { from: history.before.from, to: history.before.to, fromMonth: history.before.fromMonth } : null, calls: null, third: null },
+    hero,
     kpis: [],
     topSearches: (read?.gsc?.topQueries ?? []).slice(0, 10).map((r) => ({
       query: r.query,
@@ -164,6 +174,9 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       history: history ? toHistory(history.gscDaily, history.gbpDaily, month) : null,
     },
     ...extras,
+    headline,
+    verdict: buildVerdict({ live: true, month, headline }),
+    analyticsVerdict: buildAnalyticsVerdict({ headline }),
     live,
     liveFallback: null,
   };

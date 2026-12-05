@@ -28,6 +28,10 @@ const real: ClientReport = {
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
+  headline: [],
+  verdict: "",
+  analyticsVerdict: "",
+  goals: null,
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,
@@ -44,6 +48,10 @@ const empty: ClientReport = {
   notes: [],
   empty: true,
   analytics: { search: null, channels: null, profile: null, history: null },
+  headline: [],
+  verdict: "",
+  analyticsVerdict: "",
+  goals: null,
 };
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);

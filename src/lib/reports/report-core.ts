@@ -13,6 +13,8 @@ import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type M
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
+import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
+import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
 export const DEFAULT_ACCENT = "#334155";
 
@@ -24,6 +26,15 @@ export type ReportAnalytics = {
   channels: { name: ChannelName; sessions: number; share: number }[] | null;
   profile: { directions: number; calls: number; website: number; views: { search: number; maps: number; phone: number; computer: number } } | null;
   history: { metric: "clicks" | "actions"; months: { month: string; n: number }[] } | null;
+};
+
+export type HeadlineKey = "calls" | "leads" | "gscClicks" | "sessions" | "gbpActions";
+export type Headline = { key: HeadlineKey; label: string; value: number; prev: number | null };
+export type ReportGoals = {
+  goal: string | null;
+  strategy: string | null;
+  roadmap: { d90: string | null; m3to6: string | null; m7to9: string | null; m12: string | null };
+  progress: RoadmapProgress;
 };
 
 export const EMPTY_ANALYTICS: ReportAnalytics = { search: null, channels: null, profile: null, history: null };
@@ -46,6 +57,14 @@ export type ClientReport = {
   notes: { body: string; createdAt: string }[];
   empty: boolean;
   analytics: ReportAnalytics;
+  /** At most 4 headline numbers, never a null value. */
+  headline: Headline[];
+  /** One plain-English sentence for the top of the Overview. */
+  verdict: string;
+  /** One plain-English sentence for the top of the Analytics view. */
+  analyticsVerdict: string;
+  /** The agency's goal, strategy and roadmap; null when all of it is empty. */
+  goals: ReportGoals | null;
   /** What we did in `month` (on a live fallback: this month). Empty when the feed fails. */
   workDone: { items: WorkDoneItem[]; more: number };
   /** This month so far; set only by getLiveClientReport. */
@@ -104,6 +123,8 @@ export type ReportContext = {
   agencyId: string;
   clientAccountId: string;
   client: ClientReport["client"];
+  /** The day the client was created (YYYY-MM-DD, UTC); the roadmap starts here unless the agency set a day. */
+  createdOn: string;
   agency: ClientReport["agency"];
   /** Null when analytics is off for the agency or the store isn't configured. */
   store: StoreClient | null;
@@ -111,7 +132,7 @@ export type ReportContext = {
 
 /** The client (through tenantDb, so another agency's client is "not found"), its agency's brand and its store row. */
 export async function loadReportContext(agencyId: string, clientAccountId: string): Promise<ReportContext> {
-  const client = await tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientAccountId }, select: { businessName: true } });
+  const client = await tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientAccountId }, select: { businessName: true, createdAt: true } });
   if (!client) throw new Error("Report not found");
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true, logoUrl: true, accentColor: true } });
   if (!agency) throw new Error("Report not found");
@@ -126,15 +147,28 @@ export async function loadReportContext(agencyId: string, clientAccountId: strin
     agencyId,
     clientAccountId,
     client: { name: client.businessName },
+    createdOn: client.createdAt.toISOString().slice(0, 10),
     agency: { brandName: agency.brandName, logoUrl: agency.logoUrl, accent },
     store,
+  };
+}
+
+/** The goals card: null when the row is missing or every text field is empty. */
+export async function readGoals(ctx: ReportContext, now: Date): Promise<ReportGoals | null> {
+  const g = await section("goals", () => getGoals(ctx.agencyId, ctx.clientAccountId));
+  if (!g || !(g.goal || g.strategy || g.roadmap90 || g.roadmap3to6 || g.roadmap7to9 || g.roadmap12)) return null;
+  return {
+    goal: g.goal,
+    strategy: g.strategy,
+    roadmap: { d90: g.roadmap90, m3to6: g.roadmap3to6, m7to9: g.roadmap7to9, m12: g.roadmap12 },
+    progress: roadmapProgress(g.startedOn ?? ctx.createdOn, now.toISOString().slice(0, 10)),
   };
 }
 
 /** The finished-month report (every part but What we did). */
 export async function monthlyReport(ctx: ReportContext, selected: string, now: Date): Promise<ClientReport> {
   const { agencyId, clientAccountId, store } = ctx;
-  const notes = await readNotes(agencyId, clientAccountId, selected);
+  const [notes, goals] = await Promise.all([readNotes(agencyId, clientAccountId, selected), readGoals(ctx, now)]);
   const links = store ? platformLinks(store) : { gsc: false, ga: false, gbp: false };
   let read: Awaited<ReturnType<typeof readMonth>> | null = null;
   if (store) {
@@ -182,19 +216,22 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     section("ai visibility", () => (store ? readAiVisibility(store.clientKey, now) : Promise.resolve(null))),
   ]);
 
+  const hero: ClientReport["hero"] = {
+    beforeAfter:
+      read?.firstFull && gscCell.value !== null && read.firstFull.month !== selected
+        ? { from: read.firstFull.clicks, to: gscCell.value, fromMonth: read.firstFull.month }
+        : null,
+    calls: gbpCell.value !== null && (calls > 0 || callsPrev > 0) ? { value: calls, prev: callsPrev > 0 ? callsPrev : null } : null,
+    third: gaCell.value !== null ? { label: "Website sessions", value: gaCell.value, prev: gaCell.prev } : null,
+  };
+  const headline = buildHeadline({ live: null, kpis, hero });
+
   return {
     client: ctx.client,
     agency: ctx.agency,
     month: selected,
     months: lastMonths(now),
-    hero: {
-      beforeAfter:
-        read?.firstFull && gscCell.value !== null && read.firstFull.month !== selected
-          ? { from: read.firstFull.clicks, to: gscCell.value, fromMonth: read.firstFull.month }
-          : null,
-      calls: gbpCell.value !== null && (calls > 0 || callsPrev > 0) ? { value: calls, prev: callsPrev > 0 ? callsPrev : null } : null,
-      third: gaCell.value !== null ? { label: "Website sessions", value: gaCell.value, prev: gaCell.prev } : null,
-    },
+    hero,
     kpis,
     topSearches,
     rankings,
@@ -208,6 +245,10 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
       profile: toProfile(read?.gbp ?? null),
       history: read ? toHistory(read.gscDaily, read.gbpDaily, selected) : null,
     },
+    headline,
+    verdict: buildVerdict({ live: false, month: selected, headline }),
+    analyticsVerdict: buildAnalyticsVerdict({ headline }),
+    goals,
     workDone: EMPTY_WORK_DONE,
     live: null,
     plan: null,

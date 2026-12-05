@@ -6,7 +6,19 @@ import { readWorkDone } from "@/lib/reports/work-done";
 import { EMPTY_WORK_DONE, loadReportContext, monthlyReport, section, type ClientReport } from "@/lib/reports/report-core";
 
 export { lastMonths, pickMonth };
-export { DEFAULT_ACCENT, type ClientReport, type LiveSection, type LiveTile } from "@/lib/reports/report-core";
+export {
+  DEFAULT_ACCENT,
+  type ChannelName,
+  type ClientReport,
+  type Fig,
+  type Headline,
+  type HeadlineKey,
+  type LiveSection,
+  type LiveTile,
+  type ReportAnalytics,
+  type ReportGoals,
+} from "@/lib/reports/report-core";
+export type { RoadmapProgress } from "@/lib/reports/goals";
 export { getLiveClientReport } from "@/lib/reports/live-report";
 
 export async function getClientReport(
