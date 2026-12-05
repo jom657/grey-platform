@@ -131,12 +131,10 @@ export async function createReportLink(
     return missingTarget(portal);
   }
   const caller = await authorizeAddClients(client.agencyId, portal);
-  let expiresAt: Date | null = null;
   if (expiresInDays !== undefined && expiresInDays !== null) {
     if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 365) throw new Error("Expiry must be 1 to 365 days");
-    expiresAt = new Date(Date.now() + expiresInDays * 86_400_000);
   }
-  const link = await issueReportLink(client.id, client.agencyId, caller.userId, expiresAt);
+  const link = await issueReportLink(client.id, client.agencyId, caller.userId);
   revalidateClientPages(client.agencyId, client.id);
   return link;
 }

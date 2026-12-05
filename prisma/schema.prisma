@@ -3753,6 +3753,7 @@ model ClientReportLink {
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   agencyId        String
   tokenHash       String        @unique
+  tokenEnc        String?
   createdById     String
   createdAt       DateTime      @default(now())
   expiresAt       DateTime?

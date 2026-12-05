@@ -44,7 +44,7 @@ describe("report link and note actions", () => {
   it("agency staff create a link for their own client, with the client's agency", async () => {
     portalAuth.mockResolvedValue(staff("A"));
     await expect(createReportLink("cA", 30)).resolves.toEqual({ id: "l1", url: "https://x/r/tok" });
-    expect(issueReportLink).toHaveBeenCalledWith("cA", "A", "u-A", expect.any(Date));
+    expect(issueReportLink).toHaveBeenCalledWith("cA", "A", "u-A");
   });
 
   it("another agency's staff are refused for link and note", async () => {
@@ -107,7 +107,7 @@ describe("report link and note actions", () => {
     portalAuth.mockResolvedValue(staff("A"));
     for (const bad of [0, -1, 1.5, 366]) await expect(createReportLink("cA", bad)).rejects.toThrow("Expiry");
     await expect(createReportLink("cA", null)).resolves.toBeDefined();
-    expect(issueReportLink).toHaveBeenLastCalledWith("cA", "A", "u-A", null);
+    expect(issueReportLink).toHaveBeenLastCalledWith("cA", "A", "u-A");
   });
 
   it("unknown client or link is Forbidden", async () => {

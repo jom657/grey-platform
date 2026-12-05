@@ -1,26 +1,76 @@
-// Secret client report links. The token is 32 random bytes (base64url) shown once when the link
-// is made; only its sha256 hex is stored, so a database read can't recover a working link.
+// Secret client report links. The token is 32 random bytes (base64url) hashed (sha256 hex) for lookup
+// and kept AES-GCM encrypted (tokenEnc) so the agency can copy its standing link again.
 // ClientReportLink is a platform-only model (no tenantDb); callers authorize the agency first.
 import { createHash, randomBytes } from "node:crypto";
 import prisma from "@/lib/prisma";
+import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
 
 export function hashReportToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+export const ROTATION_GRACE_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+export function reportUrl(token: string): string {
+  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  return `${base}/r/${token}`;
+}
+
+// The standing link: no expiry, token kept encrypted (tokenEnc) so the agency can copy it again.
 export async function issueReportLink(
   clientAccountId: string,
   agencyId: string,
   createdById: string,
-  expiresAt: Date | null,
 ): Promise<{ id: string; url: string }> {
   const token = randomBytes(32).toString("base64url");
   const link = await prisma.clientReportLink.create({
-    data: { clientAccountId, agencyId, createdById, expiresAt, tokenHash: hashReportToken(token) },
+    data: { clientAccountId, agencyId, createdById, expiresAt: null, tokenHash: hashReportToken(token), tokenEnc: encryptKey(token) },
     select: { id: true },
   });
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-  return { id: link.id, url: `${base}/r/${token}` };
+  return { id: link.id, url: reportUrl(token) };
+}
+
+/** The client's current standing link: newest active row that still has its encrypted token. */
+export async function currentReportLink(
+  agencyId: string,
+  clientAccountId: string,
+  now: Date = new Date(),
+): Promise<{ id: string; url: string; createdAt: Date } | null> {
+  void now;
+  const row = await prisma.clientReportLink.findFirst({
+    where: { agencyId, clientAccountId, tokenEnc: { not: null }, revokedAt: null, expiresAt: null },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, tokenEnc: true, createdAt: true },
+  });
+  if (!row?.tokenEnc) return null;
+  try {
+    return { id: row.id, url: reportUrl(decryptKey(row.tokenEnc)), createdAt: row.createdAt };
+  } catch {
+    console.error(`[report-links] could not decrypt the token of link ${row.id}`);
+    return null;
+  }
+}
+
+/** After a new link: every other live link of the client stops working in 30 days (never extended). */
+export async function expireOtherLinks(
+  agencyId: string,
+  clientAccountId: string,
+  keepId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const until = new Date(now.getTime() + ROTATION_GRACE_DAYS * DAY_MS);
+  const res = await prisma.clientReportLink.updateMany({
+    where: {
+      agencyId,
+      clientAccountId,
+      id: { not: keepId },
+      revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: until } }],
+    },
+    data: { expiresAt: until },
+  });
+  return res.count;
 }
 
 export async function resolveReportLink(token: string, now: Date = new Date()): Promise<{ clientAccountId: string; agencyId: string } | null> {

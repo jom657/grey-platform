@@ -58,7 +58,7 @@ run("report notes and links against canary data", () => {
   });
 
   it("issues, resolves and revokes a link in the real database", async () => {
-    const { id, url } = await links.issueReportLink(bClient, B, PREFIX, null);
+    const { id, url } = await links.issueReportLink(bClient, B, PREFIX);
     const token = url.split("/r/")[1];
     expect(await links.resolveReportLink(token)).toEqual({ clientAccountId: bClient, agencyId: B });
     const stored = await prisma.clientReportLink.findUniqueOrThrow({ where: { id } });
