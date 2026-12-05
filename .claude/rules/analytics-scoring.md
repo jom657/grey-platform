@@ -32,6 +32,10 @@ A **0–100 SEO-weighted composite score** per client, where **50 = no change** 
 
 **Uncovered sources** (`healthFor`, so Overall analysis and `getClientHealth`, and the all-clients board `getOverviewBoard`): a source whose earliest stored day is after the prior window's start (`readCoverage`, `min(day)` from the `analytics_api.*_day` views) is masked the same way before scoring (`coveredPresence`), so a newly linked source can't score as huge growth. A client with no covered source is `no-data` and shows as "New". The maths is unchanged. Coverage also decides every "change vs previous period" on the board: shown only when every contributing source is covered, else "—" ("No earlier data yet").
 
+HighLevel forms count for coverage only once HighLevel is fetched (`OUTBOUND_MODE=live`); before that forms are 0 in both windows. `ghl` isn't in `BACKFILL_DAYS`, so after switch-over Leads changes read "—" until 60 days of HighLevel history exist.
+
+The Overall analysis narrative (Key findings) uses masked totals, so it can describe a change while the KPI row shows "—" when any client's prior period isn't covered.
+
 **Who sees it**: the team everywhere; agencies see their own clients' Health Score and tier on the all-clients board (Trend column, Improving / Needs attention), with no project ids or names in the payload. CLIENT users never get the board.
 
 **Math**: each sub-metric becomes a `deltaPctOrNew(current, prior, smoothing)` (capped ±100), grouped into a `-100..+100` per-group score via weighted average, then composited and mapped to `0..100` via `50 + raw / 2`. Missing groups are excluded and remaining weights renormalized — so a client without Google Ads isn't penalized.

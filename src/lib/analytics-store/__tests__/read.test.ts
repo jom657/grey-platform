@@ -687,4 +687,32 @@ describe("readCoverage", () => {
     const cov = await readCoverage(q, [gscOnly("a", 1, 1)], { ...WIN, priorStart: "2026-06-01" });
     expect(cov.get("a")).toEqual({ gsc: false });
   });
+
+  describe("HighLevel forms coverage", () => {
+    const prev = process.env.OUTBOUND_MODE;
+    afterEach(() => {
+      process.env.OUTBOUND_MODE = prev;
+    });
+    const ghl: StoreClient = {
+      ...bareClient,
+      id: "g",
+      clientKey: 9,
+      sources: [{ sourceId: 7, kind: "GHL" as const, externalId: "loc", label: null }],
+    };
+
+    it("ignores GHL sources before HighLevel is fetched", async () => {
+      process.env.OUTBOUND_MODE = "off";
+      const { q, calls } = fakeQ(() => [{ source_id: 7, first: "2026-10-01" }]);
+      const cov = await readCoverage(q, [ghl], WIN);
+      expect(cov.get("g")).toEqual({});
+      expect(calls.length).toBe(0);
+    });
+
+    it("counts GHL forms once live", async () => {
+      process.env.OUTBOUND_MODE = "live";
+      const { q } = fakeQ(() => [{ source_id: 7, first: "2026-10-01" }]);
+      const cov = await readCoverage(q, [ghl], WIN);
+      expect(cov.get("g")).toEqual({ forms: true });
+    });
+  });
 });

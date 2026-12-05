@@ -641,7 +641,8 @@ const COVERAGE_VIEWS: { kind: CoverageKind; view: string; pick: (c: StoreClient,
   { kind: "fb", view: "fb_day", pick: (_c, s) => s.kind === "FACEBOOK_ADS" },
   { kind: "lsa", view: "lsa_day", pick: isLsaSource },
   { kind: "gbp", view: "gbp_day", pick: (_c, s) => s.kind === "GOOGLE_GBP" },
-  { kind: "forms", view: "forms_day", pick: (_c, s) => s.kind === "GHL" },
+  // HighLevel is fetched only once live; before that forms are 0 in both windows, so ignoring them is exact.
+  { kind: "forms", view: "forms_day", pick: (_c, s) => s.kind === "GHL" && highLevelAvailable() },
 ];
 
 /**
