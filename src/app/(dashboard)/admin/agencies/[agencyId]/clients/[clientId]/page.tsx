@@ -66,7 +66,7 @@ export default async function AgencyClientPage({
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
   const base = `/admin/agencies/${agencyId}/clients/${client.id}`;
-  const keep = { workMonth: sp?.workMonth, focus: sp?.focus };
+  const keep = { workMonth: sp?.workMonth };
   const doneCount = badgeWork.items.filter((i) => !i.hidden).length + badgeWork.manual.length;
   const todo = steps.filter((s) => !s.done).length;
   const tabRows: { key: ClientTab; label: string; badge?: string }[] = [
