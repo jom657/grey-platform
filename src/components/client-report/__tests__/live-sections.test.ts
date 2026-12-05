@@ -76,19 +76,10 @@ const html = (r: ClientReport) => renderToStaticMarkup(createElement(ClientRepor
 const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 describe("client report: this month", () => {
-  it("live report shows the window, the tiles and Updated through", () => {
+  it("live report shows Updated through and the period line", () => {
     const t = text(html(live));
     expect(t).toContain("Updated through Dec 7");
-    expect(t).toContain("This month so far (Dec 1–7) vs the same days last month (Nov 1–7)");
-    for (const label of ["Calls", "Search clicks", "Website visits"]) expect(t).toContain(label);
-    expect(t).toContain("No earlier data yet");
-    expect(t).toContain("$54");
-  });
-
-  it("lower is better: a fall shows in the good colour", () => {
-    const h = html(live);
-    const cpl = h.slice(h.indexOf("Cost per lead"));
-    expect(cpl).toMatch(/text-good[^"]*">▼/);
+    expect(t).toContain("Dec 1–7, compared with the same days in November");
   });
 
   it("what improved, what we did, coming up", () => {

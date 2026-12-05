@@ -35,7 +35,7 @@ export function ClientReportView({
         <div className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
           {(all || view === "overview") && (
             <section className="report-view grid gap-4">
-              <OverviewView report={report} />
+              <OverviewView report={report} linkFor={linkFor} />
             </section>
           )}
           {(all || view === "analytics") && (
