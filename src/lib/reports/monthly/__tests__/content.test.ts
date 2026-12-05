@@ -12,7 +12,7 @@ const current: ReportContentV1 = {
   work: [{ kind: "BLOG_POST", title: "A post", url: "https://x.test/p", doneOn: "2026-11-03", hidden: false }],
   comingUp: "",
   note: "",
-  goals: { goal: "More calls", strategy: null, roadmap: { d90: null, m3to6: null, m7to9: null, m12: null }, progress: {} as never, startedOn: "2026-01-01" },
+  goals: { goal: "More calls", strategy: null, roadmap: { d90: null, m3to6: null, m7to9: null, m12: null }, progress: { phase: 1, month: 4, monthOfPhase: 1, fill: 0.1 }, startedOn: "2026-01-01" },
 };
 
 describe("monthly report content", () => {
@@ -21,14 +21,14 @@ describe("monthly report content", () => {
       {
         headline: [{ key: "calls", value: 999, prev: 1, label: "Hacked", shown: false }],
         goals: { goal: "x" },
-        work: [{ kind: "BLOG_POST", title: "Changed", url: "https://evil.test", doneOn: "2020-01-01", hidden: true }],
+        work: [{ kind: "BLOG_POST", title: "A post", url: "https://x.test/p", doneOn: "2026-11-03", hidden: true }, { kind: "BLOG_POST", title: "Changed", url: "https://evil.test", doneOn: "2020-01-01", hidden: true }],
       },
       current,
     );
     expect(out.headline[0]).toEqual({ key: "calls", label: "Calls", value: 12, prev: 8, shown: false });
     expect(out.headline[1].shown).toBe(true);
     expect(out.goals).toEqual(current.goals);
-    expect(out.work[0]).toEqual({ ...current.work[0], hidden: true });
+    expect(out.work).toEqual([{ ...current.work[0], hidden: true }]);
   });
 
   it("cleanEdits clips verdict to 140 and drops a 6th improved line", () => {
@@ -47,6 +47,36 @@ describe("monthly report content", () => {
     const out = cleanEdits({ work: [...current.work, { kind: "MANUAL", title: "  Called client ", url: " https://x.test ", doneOn: "2026-11-05", hidden: false }] }, current);
     expect(out.work).toHaveLength(2);
     expect(out.work[1]).toEqual({ kind: "MANUAL", title: "Called client", url: "https://x.test", doneOn: "2026-11-05", hidden: false });
+  });
+
+  describe("automatic work matching", () => {
+    const two: ReportContentV1 = {
+      ...current,
+      work: [
+        { kind: "BLOG_POST", title: "A", url: null, doneOn: "2026-11-03", hidden: false },
+        { kind: "MANUAL", title: "M", url: null, doneOn: "2026-11-04", hidden: false },
+        { kind: "SEO_FIX", title: "B", url: null, doneOn: "2026-11-05", hidden: true },
+      ],
+    };
+    it("hides one line while MANUAL lines are interleaved", () => {
+      const out = cleanEdits({ work: [two.work[1], { ...two.work[2] }, { ...two.work[0], hidden: true }] }, two);
+      expect(out.work.filter((w) => w.kind !== "MANUAL").map((w) => [w.title, w.hidden])).toEqual([["A", true], ["B", true]]);
+      expect(out.work.filter((w) => w.kind === "MANUAL")).toHaveLength(1);
+    });
+    it("keeps the stored flag when an automatic line is missing from the input", () => {
+      const out = cleanEdits({ work: [{ ...two.work[0], hidden: true }] }, two);
+      expect(out.work.find((w) => w.title === "B")?.hidden).toBe(true);
+      expect(out.work.find((w) => w.title === "A")?.hidden).toBe(true);
+      expect(out.work.some((w) => w.kind === "MANUAL")).toBe(false);
+    });
+    it("handles reordered input and ignores invented automatic lines", () => {
+      const out = cleanEdits(
+        { work: [{ ...two.work[2], hidden: false }, { ...two.work[0], hidden: true }, { kind: "BLOG_POST", title: "Fake", url: null, doneOn: "2026-11-09", hidden: false }] },
+        two,
+      );
+      expect(out.work.map((w) => [w.title, w.hidden])).toEqual([["A", true], ["B", false], ["M", false]].filter((x) => x[0] !== "M"));
+      expect(out.work.some((w) => w.title === "Fake")).toBe(false);
+    });
   });
 
   it("parseContent rejects v:2", () => {

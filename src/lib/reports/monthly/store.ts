@@ -135,32 +135,44 @@ export async function saveDraftContent(
 export const saveContent = saveDraftContent;
 
 export async function publish(agencyId: string, id: string, userId: string | null): Promise<MonthlyReportRow> {
-  await ownReport(agencyId, id);
-  const r = await tenantDb(agencyId).clientMonthlyReport.update({
-    where: { id },
-    data: { status: "PUBLISHED", publishedAt: new Date(), publishedById: userId, updatedById: userId },
-  });
-  return toRow(r);
+  const row = await ownReport(agencyId, id);
+  // Only DRAFT -> PUBLISHED; publishing a published report is a no-op that keeps publishedAt.
+  if (row.status === "DRAFT") {
+    await tenantDb(agencyId).clientMonthlyReport.updateMany({
+      where: { id, status: "DRAFT" },
+      data: { status: "PUBLISHED", publishedAt: new Date(), publishedById: userId, updatedById: userId },
+    });
+  }
+  return toRow(await ownReport(agencyId, id));
 }
 
 export async function unpublish(agencyId: string, id: string): Promise<MonthlyReportRow> {
-  const row = await ownReport(agencyId, id);
-  if (row.sentAt) throw new Error("This report was already emailed to the client and can't be unpublished");
-  const r = await tenantDb(agencyId).clientMonthlyReport.update({
-    where: { id },
+  await ownReport(agencyId, id);
+  // Atomic: a concurrent markSent can't slip in between a check and the update.
+  const res = await tenantDb(agencyId).clientMonthlyReport.updateMany({
+    where: { id, sentAt: null, status: "PUBLISHED" },
     data: { status: "DRAFT", publishedAt: null, publishedById: null },
   });
-  return toRow(r);
+  if (res.count === 0) throw new Error("This report can't be unpublished: it is not published or was already emailed to the client");
+  return toRow(await ownReport(agencyId, id));
+}
+
+async function ownPublished(agencyId: string, id: string) {
+  const r = await ownReport(agencyId, id);
+  if (r.status !== "PUBLISHED") throw new Error("Publish the report first");
 }
 
 export async function markSent(agencyId: string, id: string, to: string[]): Promise<void> {
-  await ownReport(agencyId, id);
-  await tenantDb(agencyId).clientMonthlyReport.update({ where: { id }, data: { sentAt: new Date(), sentTo: to, sendError: null } });
+  await ownPublished(agencyId, id);
+  await tenantDb(agencyId).clientMonthlyReport.updateMany({
+    where: { id, status: "PUBLISHED" },
+    data: { sentAt: new Date(), sentTo: to, sendError: null },
+  });
 }
 
 export async function markSendError(agencyId: string, id: string, reason: string): Promise<void> {
-  await ownReport(agencyId, id);
-  await tenantDb(agencyId).clientMonthlyReport.update({ where: { id }, data: { sendError: reason.slice(0, 500) } });
+  await ownPublished(agencyId, id);
+  await tenantDb(agencyId).clientMonthlyReport.updateMany({ where: { id, status: "PUBLISHED" }, data: { sendError: reason.slice(0, 500) } });
 }
 
 export async function latestPublished(agencyId: string, clientAccountId: string): Promise<{ month: string } | null> {

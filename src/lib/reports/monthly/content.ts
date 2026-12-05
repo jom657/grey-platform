@@ -13,6 +13,10 @@ export const COMING_UP_MAX = 2000;
 export const NOTE_MAX = 2000;
 export const URL_MAX = 2000;
 const WORK_MAX = 500;
+const MANUAL_MAX = 100;
+const HEADLINE_MAX = 4;
+const HEADLINE_KEYS = ["calls", "leads", "gscClicks", "sessions", "gbpActions"] as const;
+const WORK_KINDS = ["BLOG_POST", "SOCIAL_POST", "GBP_POST", "REVIEW_REPLY", "SEO_FIX", "PHOTO", "MANUAL"] as const;
 
 export type ReportContentV1 = {
   v: 1;
@@ -39,11 +43,20 @@ const httpUrl = z
   }, "Links must start with http:// or https://");
 
 const workSchema = z.object({
-  kind: z.string().min(1).max(40),
+  kind: z.enum(WORK_KINDS),
   title: z.string().max(WORK_TITLE_MAX),
   url: httpUrl.nullable(),
   doneOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   hidden: z.boolean(),
+});
+
+const text = z.string().max(4000).nullable();
+const goalsSchema = z.object({
+  goal: text,
+  strategy: text,
+  roadmap: z.object({ d90: text, m3to6: text, m7to9: text, m12: text }),
+  progress: z.object({ phase: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]), month: z.number(), monthOfPhase: z.number(), fill: z.number() }),
+  startedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 const contentSchema = z.object({
@@ -51,26 +64,28 @@ const contentSchema = z.object({
   headline: z
     .array(
       z.object({
-        key: z.string(),
+        key: z.enum(HEADLINE_KEYS),
         label: z.string().max(80),
         value: z.number(),
         prev: z.number().nullable(),
         shown: z.boolean(),
       }),
     )
-    .max(5),
+    .max(HEADLINE_MAX),
   verdict: z.string().max(VERDICT_MAX),
   summary: z.string().max(SUMMARY_MAX),
   improved: z.array(z.string().max(IMPROVED_MAX)).max(IMPROVED_LINES),
   work: z.array(workSchema).max(WORK_MAX),
   comingUp: z.string().max(COMING_UP_MAX),
   note: z.string().max(NOTE_MAX),
-  goals: z.custom<ReportGoals>((g) => g === null || (typeof g === "object" && g !== undefined)).nullable(),
+  goals: goalsSchema.nullable(),
 });
 
 export function parseContent(json: unknown): ReportContentV1 {
   return contentSchema.parse(json) as unknown as ReportContentV1;
 }
+
+const workKey = (w: { kind: string; doneOn: string; title: string; url: string | null }) => `${w.kind}|${w.doneOn}|${w.title}|${w.url ?? ""}`;
 
 const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -100,18 +115,20 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
     }
   }
   if (Array.isArray(e.work)) {
-    const incoming = e.work as Record<string, unknown>[];
-    // Automatic lines keep their text and date; only `hidden` is editable, matched by position among automatic lines.
-    const incomingAuto = incoming.filter((w) => w?.kind !== "MANUAL");
-    const hiddenByIndex = incomingAuto.map((w) => (typeof w?.hidden === "boolean" ? w.hidden : null));
-    let i = 0;
-    const autoOut = current.work.map((w) => {
-      if (w.kind === "MANUAL") return null;
-      const h = hiddenByIndex[i++];
-      return { ...w, hidden: h === null || h === undefined ? w.hidden : h };
-    });
+    // Each incoming automatic line is matched to a stored one by kind|doneOn|title|url; only `hidden` can change.
+    // Stored lines with no incoming match keep their flag; incoming automatic lines with no stored match are ignored.
+    const incoming = (e.work as Record<string, unknown>[]).filter((w) => w && typeof w === "object");
+    const hiddenByKey = new Map<string, boolean>();
+    for (const w of incoming) {
+      if (w.kind === "MANUAL" || typeof w.hidden !== "boolean") continue;
+      hiddenByKey.set(workKey({ kind: String(w.kind), doneOn: String(w.doneOn), title: String(w.title), url: typeof w.url === "string" ? w.url : null }), w.hidden);
+    }
+    const autoOut = current.work
+      .filter((w) => w.kind !== "MANUAL")
+      .map((w) => ({ ...w, hidden: hiddenByKey.get(workKey(w)) ?? w.hidden }));
     const manual = incoming
-      .filter((w) => w?.kind === "MANUAL")
+      .filter((w) => w.kind === "MANUAL")
+      .slice(0, MANUAL_MAX)
       .map((w) => {
         const title = clip(w.title, WORK_TITLE_MAX);
         if (!title) throw new Error("A work line needs a title");
@@ -123,8 +140,7 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
         }
         return { kind: "MANUAL" as const, title, url, doneOn, hidden: w.hidden === true };
       });
-    // Keep the original order of automatic lines, then the manual lines.
-    out.work = [...(autoOut.filter(Boolean) as ReportContentV1["work"]), ...manual].slice(0, WORK_MAX);
+    out.work = [...autoOut, ...manual].slice(0, WORK_MAX);
   }
   return out;
 }

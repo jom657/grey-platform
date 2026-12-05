@@ -19,6 +19,7 @@ const content: ReportContentV1 = {
 };
 
 run("monthly report store against canary data", () => {
+  jest.setTimeout(30000);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
   let prisma: any, s: typeof import("../store");
   let A: string, B: string, aClient: string;
@@ -52,6 +53,9 @@ run("monthly report store against canary data", () => {
     expect(await s.getMonthlyReport(B, aClient, "2026-11")).toBeNull();
     expect(await s.listMonthlyReports(B, aClient, ["2026-11"])).toEqual([]);
     await expect(s.publish(B, r.id, null)).rejects.toThrow("Forbidden");
+    await expect(s.saveDraftContent(B, r.id, content, null, r.updatedAt)).rejects.toThrow("Forbidden");
+    await expect(s.unpublish(B, r.id)).rejects.toThrow("Forbidden");
+    await expect(s.markSent(B, r.id, ["a@x.test"])).rejects.toThrow("Forbidden");
     await expect(s.createDraft(B, aClient, "2026-10", period, content, { aiDraftedAt: null, aiError: null, userId: null })).rejects.toThrow("Forbidden");
     expect((await s.getMonthlyReport(A, aClient, "2026-11"))?.status).toBe("DRAFT");
   });
@@ -82,6 +86,14 @@ run("monthly report store against canary data", () => {
     const r2 = await draft("2026-10");
     await s.publish(A, r2.id, null);
     expect((await s.unpublish(A, r2.id)).status).toBe("DRAFT");
+  });
+
+  it("publish is a no-op when published; markSent needs PUBLISHED", async () => {
+    const r = await draft();
+    await expect(s.markSent(A, r.id, ["a@x.test"])).rejects.toThrow();
+    const p1 = await s.publish(A, r.id, null);
+    const p2 = await s.publish(A, r.id, null);
+    expect(p2.publishedAt).toBe(p1.publishedAt);
   });
 
   it("latestPublished ignores drafts", async () => {
