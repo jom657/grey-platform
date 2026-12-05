@@ -85,6 +85,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   GbpAutomationConfig: CONFIG,
   PhotoAutomationConfig: CONFIG, VaultCollection: CONFIG, BlogAutomationConfig: CONFIG, YoutubeConnection: CONFIG, Agency: CONFIG,
   AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyConnection: CONFIG, AgencyGoogleLogin: CONFIG, ClientReportLink: CONFIG, ClientReportNote: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
+  ClientPlan: CONFIG, ClientGoals: CONFIG, ClientWorkHidden: CONFIG,
   SocialConnection: CONFIG, MuseKey: CONFIG, VideoPreset: CONFIG, SeoFixConfig: CONFIG, SeoUtilsLink: CONFIG,
   ProjectOnboarding: CONFIG, OnboardingStepState: CONFIG,
   // Client and project records
@@ -96,6 +97,6 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
   BlogTopic: OWNED, BlogKeywordResearch: OWNED, BlogPost: OWNED, BlogVideo: OWNED, BlogVideoShare: OWNED, SocialPost: OWNED,
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
-  SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED,
+  SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED,
   AutomationRuleVersion: VERSIONED,
 };
