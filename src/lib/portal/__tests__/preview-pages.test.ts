@@ -29,6 +29,7 @@ jest.mock("@/lib/tenant/db", () => ({
     tenantCalls.push(agencyId);
     const mine = ROWS.filter((r) => r.agencyId === agencyId);
     return {
+      clientDataSourceId: { count: async () => 0 },
       clientAccount: {
         findMany: async () => mine,
         findFirst: async ({ where }: { where: { id: string } }) => mine.find((r) => r.id === where.id) ?? null,
@@ -116,6 +117,6 @@ it("an analytics store outage still renders the client list and the client page"
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
   portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
   expect(boardNames(await PortalHome())).toEqual(["A Plumbing"]);
-  const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({}) });
+  const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({ tab: "results" }) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");
 });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, BarChart3, ClipboardList, ExternalLink, FolderOpen, LineChart, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, ClipboardList, ExternalLink, Eye, FolderOpen, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
@@ -21,13 +21,20 @@ import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
+import { PortalAccountsCard } from "@/components/portal/PortalAccountsCard";
+import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
+import { SetupChecklist } from "@/components/agency-workspace/SetupChecklist";
+import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/ClientPageTabs";
+import { clientSetupSteps, countLinkedIds, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
+
+const TABS: ClientTab[] = ["this-month", "results", "setup"];
 
 export default async function PortalClientPage({
   params,
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ period?: string; window?: string; workMonth?: string }>;
+  searchParams: Promise<{ period?: string; window?: string; workMonth?: string; tab?: string }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -37,19 +44,51 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [rawLinks, rawNotes, forms, automations, report, analytics, work, goals] = await Promise.all([
-    listReportLinks(me.agencyId, client.id),
-    listAllReportNotes(me.agencyId, client.id),
-    getPortalOnboarding(me.agencyId, clientId),
-    getPortalAutomations(me.agencyId, clientId),
-    getPortalReport(me.agencyId, clientId, period),
-    getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }),
-    loadWorkPanelData(me.agencyId, client.id, sp.workMonth),
-    getGoals(me.agencyId, client.id),
-  ]);
 
+  // The checklist needs the links, goal, report day, linked ids and onboarding on every tab.
+  const [rawLinks, forms, goals, linkedIds] = await Promise.all([
+    listReportLinks(me.agencyId, client.id),
+    getPortalOnboarding(me.agencyId, clientId),
+    getGoals(me.agencyId, client.id),
+    countLinkedIds(me.agencyId, client.id),
+  ]);
   const links = toLinkRows(rawLinks);
+  const steps = clientSetupSteps({
+    linkedIds,
+    reportDay: client.reportDay,
+    links,
+    goal: goals?.goal ?? null,
+    onboardingPct: forms?.completion.pct ?? null,
+  });
+  const tab = pickClientTab(sp.tab, steps, TABS);
+
+  // Only what the open tab shows (the work list also feeds the This month badge).
+  const needsAnalytics = tab === "results" || tab === "setup";
+  const [analytics, report, automations, work, rawNotes] = await Promise.all([
+    needsAnalytics ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
+    tab === "results" ? getPortalReport(me.agencyId, clientId, period) : null,
+    tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
+    loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
+    tab === "this-month" ? listAllReportNotes(me.agencyId, client.id) : [],
+  ]);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
+
+  const base = `/portal/clients/${client.id}`;
+  const keep = { window: sp.window, period: sp.period, workMonth: sp.workMonth };
+  const doneCount = work.items.filter((i) => !i.hidden).length + work.manual.length;
+  const todo = steps.filter((s) => !s.done).length;
+  const tabRows: { key: ClientTab; label: string; badge?: string }[] = [
+    { key: "this-month", label: "This month", badge: doneCount > 0 ? `${doneCount} done` : undefined },
+    { key: "results", label: "Results" },
+    { key: "setup", label: "Setup", badge: todo > 0 ? `${todo} to do` : undefined },
+  ];
+
+  const sectionHead = (icon: React.ReactNode, title: string) => (
+    <div className="flex items-center gap-2.5">
+      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">{icon}</div>
+      <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
+    </div>
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
@@ -59,102 +98,120 @@ export default async function PortalClientPage({
       </Link>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">{client.businessName}</h1>
-        {client.driveUrl && (
-          <a
-            href={client.driveUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl border border-border/60 bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+        <div className="flex flex-wrap items-center gap-2">
+          {client.driveUrl && (
+            <a
+              href={client.driveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border/60 bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <FolderOpen className="h-4 w-4 text-primary" />
+              Drive folder
+              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+            </a>
+          )}
+          <Link
+            href={`${base}/report`}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >
-            <FolderOpen className="h-4 w-4 text-primary" />
-            Drive folder
-            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-          </a>
-        )}
+            <Eye className="h-4 w-4" />
+            See what the client sees
+          </Link>
+        </div>
       </div>
 
-      {analytics?.state === "unavailable" && (
-        <section className="mt-8">
-          <PortalAnalyticsUnavailable />
-        </section>
-      )}
+      <SetupChecklist steps={steps} setupHref={clientTabHref(base, "setup", {})} />
+      <ClientPageTabs tabs={tabRows} active={tab} hrefFor={(t) => clientTabHref(base, t, keep)} />
 
-      {analytics?.state === "ready" && (
-        <section className="mt-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-                <LineChart className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-base font-semibold tracking-tight text-foreground">Analytics</h2>
-                <p className="text-xs text-muted-foreground">{analytics.windowLabel}</p>
-              </div>
-            </div>
-            <PortalWindowToggle window={window} />
-          </div>
-          <div className="mt-4">
-            <PortalClientSummary clientId={client.id} data={analytics} />
-          </div>
-        </section>
-      )}
-
-      {report && (
-        <section className="mt-8">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-              <BarChart3 className="h-4 w-4" />
-            </div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">Reports</h2>
-          </div>
-          <PortalReports report={report} />
-        </section>
-      )}
-
-      <div className="mt-10 space-y-6">
-        <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
-        <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
-        <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
-        <ClientWorkPanel
-          key={work.month}
-          clientAccountId={client.id}
-          month={work.month}
-          current={work.current}
-          previous={work.previous}
-          dateRange={work.dateRange}
-          items={work.items}
-          more={work.more}
-          manual={work.manual}
-          plan={work.plan}
-          readOnly={me.preview}
-        />
-      </div>
-
-      <section className="mt-10">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-            <Zap className="h-4 w-4" />
-          </div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Automations</h2>
+      {tab === "this-month" && (
+        <div className="mt-8 space-y-6">
+          <ClientWorkPanel
+            key={work.month}
+            clientAccountId={client.id}
+            month={work.month}
+            current={work.current}
+            previous={work.previous}
+            dateRange={work.dateRange}
+            items={work.items}
+            more={work.more}
+            manual={work.manual}
+            plan={work.plan}
+            readOnly={me.preview}
+          />
+          <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
         </div>
-        <PortalAutomations rows={automations ?? []} />
-      </section>
+      )}
 
-      <section className="mt-10">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
-            <ClipboardList className="h-4 w-4" />
+      {tab === "results" && (
+        <>
+          {!analytics && !report && (
+            <p className="mt-8 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
+              Results show here once this client&apos;s accounts are linked.{" "}
+              <Link href={clientTabHref(base, "setup", {})} className="font-medium text-primary hover:underline">
+                Go to Setup
+              </Link>
+            </p>
+          )}
+          {analytics?.state === "unavailable" && (
+            <section className="mt-8">
+              <PortalAnalyticsUnavailable />
+            </section>
+          )}
+          {analytics?.state === "ready" && (
+            <section className="mt-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+                    <LineChart className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold tracking-tight text-foreground">Analytics</h2>
+                    <p className="text-xs text-muted-foreground">{analytics.windowLabel}</p>
+                  </div>
+                </div>
+                <PortalWindowToggle window={window} />
+              </div>
+              <div className="mt-4">
+                <PortalClientSummary clientId={client.id} data={analytics} />
+              </div>
+            </section>
+          )}
+          {report && (
+            <section className="mt-8">
+              {sectionHead(<BarChart3 className="h-4 w-4" />, "Reports")}
+              <PortalReports report={report} />
+            </section>
+          )}
+        </>
+      )}
+
+      {tab === "setup" && (
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          <div className="space-y-6">
+            <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
+            <section>
+              {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
+              {forms ? (
+                <PortalOnboardingForm clientId={client.id} forms={forms} />
+              ) : (
+                <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
+                  The onboarding form will appear here once this client is set up.
+                </p>
+              )}
+            </section>
           </div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Onboarding</h2>
+          <div className="space-y-6">
+            <PortalAccountsCard links={analytics?.state === "ready" ? analytics.links : null} />
+            <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
+            <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
+            <section>
+              {sectionHead(<Zap className="h-4 w-4" />, "Automations")}
+              <PortalAutomations rows={automations ?? []} />
+            </section>
+          </div>
         </div>
-        {forms ? (
-          <PortalOnboardingForm clientId={client.id} forms={forms} />
-        ) : (
-          <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
-            The onboarding form will appear here once this client is set up.
-          </p>
-        )}
-      </section>
+      )}
     </div>
   );
 }

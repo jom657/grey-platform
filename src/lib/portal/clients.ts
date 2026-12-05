@@ -46,12 +46,13 @@ function isDriveLink(v: string | null | undefined): boolean {
 export async function getPortalClient(
   agencyId: string,
   clientId: string
-): Promise<{ id: string; businessName: string; status: string; projectId: string | null; driveUrl: string | null; createdAt: Date } | null> {
+): Promise<{ id: string; businessName: string; status: string; projectId: string | null; driveUrl: string | null; createdAt: Date; reportDay: number | null } | null> {
   const r = await tenantDb(agencyId).clientAccount.findFirst({
     where: { id: clientId },
     select: {
       id: true,
       createdAt: true,
+      reportDay: true,
       businessName: true,
       status: true,
       clientDrive: true,
@@ -66,5 +67,6 @@ export async function getPortalClient(
     projectId: r.project?.id ?? null,
     driveUrl: portalDriveUrl(r.project?.googleDriveFolderId, r.clientDrive),
     createdAt: r.createdAt,
+    reportDay: r.reportDay ?? null,
   };
 }
