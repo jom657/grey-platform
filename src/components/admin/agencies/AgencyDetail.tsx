@@ -144,6 +144,7 @@ const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: "Google login connected." },
   error: { ok: false, text: "Google sign-in didn't finish, so nothing was saved. Try again." },
   not_configured: { ok: false, text: "Google sign-in isn't set up in this environment (platform Google client)." },
+  missing_scope: { ok: false, text: "A box was unticked on Google's screen, so nothing was saved. Connect again and tick every box." },
 };
 
 const META_RESULT: Record<string, { ok: boolean; text: string }> = {

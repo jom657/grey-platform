@@ -53,6 +53,9 @@ export function loginErrorText(e: { viaLabel: string; message: string }): string
 function googleNote(g: string | undefined): { ok: boolean; text: string } | null {
   if (g === "ok") return { ok: true, text: "Google login connected." };
   if (g === "error") return { ok: false, text: "Couldn't connect that Google login. Try again." };
+  if (g === "missing_scope") {
+    return { ok: false, text: "A box was unticked on Google's screen, so nothing was saved. Connect again and tick every box." };
+  }
   return null;
 }
 

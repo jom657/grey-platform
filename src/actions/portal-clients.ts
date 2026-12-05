@@ -129,7 +129,8 @@ export async function getPortalDataSources(
   if (!(await ownsClient(me.agencyId, clientAccountId))) return { ok: false, error: FORBIDDEN };
   const r = await loadDataSources(clientAccountId);
   // The grey address is the platform's, not the agency's: never shown here.
-  return r.ok ? { ...r, accessEmail: null } : r;
+  // Nor the client's own login address (team detail).
+  return r.ok ? { ...r, accessEmail: null, services: r.services.map((v) => ({ ...v, clientLogin: null })) } : r;
 }
 
 export async function listPortalVisibleProperties(

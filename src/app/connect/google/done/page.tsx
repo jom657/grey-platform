@@ -20,6 +20,11 @@ const RESULT: Record<string, { tone: ConnectTone; title: string; body: string }>
     title: "This link no longer works",
     body: "It has expired, been used already, or been replaced by a newer one. Ask your contact for a new link.",
   },
+  missing_scope: {
+    tone: "problem",
+    title: "Some access wasn't allowed",
+    body: "Nothing was saved. Open the link again and, on Google's screen, tick every box before you continue.",
+  },
   error: {
     tone: "problem",
     title: "Sign-in didn't finish",

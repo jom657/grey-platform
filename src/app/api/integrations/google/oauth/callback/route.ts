@@ -10,10 +10,14 @@ import { saveConnection } from "@/lib/agencies/connections";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { saveAgencyMailbox } from "@/lib/agencies/mailbox";
 import {
+  REPORTING_SCOPES,
   agencyMayConnect,
+  agencyScopesFor,
+  clientScopesFor,
   exchangeAgencyGoogleCode,
   exchangeClientGoogleCode,
   exchangeGoogleCode,
+  missingScopes,
   verifyAgencyGoogleState,
   verifyClientGoogleState,
   verifyReportingLoginState,
@@ -109,7 +113,10 @@ async function fromLink(
   if (await hasWorkingConnection(link.agencyId, link.service)) return done("already");
   if (!code) return done("error");
   try {
-    const { refreshToken, accessToken, email, oauthClientId } = await exchangeAgencyGoogleCode(state.service, code);
+    const grant = await exchangeAgencyGoogleCode(state.service, code);
+    const { refreshToken, accessToken, email, oauthClientId } = grant;
+    // A box unticked on Google's screen: nothing saved, the link stays open for another try.
+    if (missingScopes(grant, agencyScopesFor(state.service)).length) return done("missing_scope");
     // Claimed before saving, so two tabs racing on one link save at most once.
     if (!(await claimSignInLink(link.id))) return done("expired");
     const mcid = link.managerCustomerId ?? undefined;
@@ -143,6 +150,9 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
   if (!code) return done("error");
   try {
     const grant = await exchangeClientGoogleCode(state.service, code);
+    // A box unticked on Google's screen (say Analytics): the login would answer 403
+    // on every call, so nothing is saved and the link stays open for another try.
+    if (missingScopes(grant, clientScopesFor(state.service)).length) return done("missing_scope");
     // Claimed before saving, so two tabs racing on one link save at most once.
     if (!(await claimSignInLink(link.id))) return done("expired");
     if (!(await saveClientGrant(link.clientAccountId, link.service, grant))) return done("already");
@@ -161,7 +171,7 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
  * saves nothing and the code is never exchanged.
  */
 async function fromReportingLogin(state: ReportingLoginState, code: string | null) {
-  const back = (result: "ok" | "error") =>
+  const back = (result: "ok" | "error" | "missing_scope") =>
     NextResponse.redirect(
       appUrl(
         `${state.host === "portal" ? "/portal/add-clients" : `/admin/agencies/${state.agencyId}/add-clients`}?google=${result}`,
@@ -180,7 +190,9 @@ async function fromReportingLogin(state: ReportingLoginState, code: string | nul
   }
   if (!allowed || !code) return back("error");
   try {
-    await saveReportingLogin(state.agencyId, await exchangeGoogleCode(code));
+    const grant = await exchangeGoogleCode(code);
+    if (missingScopes(grant, REPORTING_SCOPES).length) return back("missing_scope");
+    await saveReportingLogin(state.agencyId, grant);
   } catch (err) {
     console.error("[reporting-login] connect failed:", err instanceof Error ? err.message : "error");
     return back("error");
@@ -226,7 +238,9 @@ export async function GET(req: NextRequest) {
   if (!code) return back("error");
 
   try {
-    const { refreshToken, accessToken, email, oauthClientId } = await exchangeAgencyGoogleCode(state.service, code);
+    const grant = await exchangeAgencyGoogleCode(state.service, code);
+    if (missingScopes(grant, agencyScopesFor(state.service)).length) return back("missing_scope");
+    const { refreshToken, accessToken, email, oauthClientId } = grant;
     if (!(await store(state, refreshToken, accessToken, email, oauthClientId))) return back("error");
   } catch (err) {
     console.error("[agency-google] connect failed:", err instanceof Error ? err.message : "error");

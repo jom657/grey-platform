@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
+  disconnectClientLogin,
   getAdsLinkStatusAction,
   getDataSources,
   listVisibleProperties,
@@ -42,6 +43,12 @@ const ID_HINT: Record<GoogleService, string> = {
   GOOGLE_ADS: "Customer id (10 digits)",
   GOOGLE_GA: "Property id",
   GOOGLE_GSC: "https://example.com/ or sc-domain:example.com",
+};
+const SEARCH_HINT: Record<GoogleService, string> = {
+  GOOGLE_GBP: "Search by business name, address or location id",
+  GOOGLE_ADS: "Search by account name or customer id",
+  GOOGLE_GA: "Search by account, property name or id",
+  GOOGLE_GSC: "Search by website",
 };
 const LINK_STATUS: Record<string, string> = {
   PENDING: "Pending: waiting for the client to accept",
@@ -127,6 +134,134 @@ export function DataSourcesCard({
           connectLoginHref={connectLoginHref}
         />
       ))}
+    </div>
+  );
+}
+
+/**
+ * What the login can see: a note that only added entries are read, a search box
+ * (name, website or id), and the list with this client's likely matches first.
+ */
+function VisibleList({
+  service,
+  all,
+  unchosen,
+  pending,
+  onAdd,
+}: {
+  service: GoogleService;
+  all: PickerItem[];
+  unchosen: PickerItem[];
+  pending: boolean;
+  onAdd: (item: VisibleProperty) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? unchosen.filter((v) => v.label.toLowerCase().includes(q) || v.id.toLowerCase().includes(q)) : unchosen;
+  const matches = unchosen.filter((v) => v.match).length;
+
+  return (
+    <div className="mt-2 overflow-hidden rounded-lg border border-border/60">
+      <div className="space-y-2 border-b border-border/60 bg-muted/30 px-3 py-2">
+        <p className="text-[11px] text-muted-foreground">
+          Only what you add here is read for this client. Everything else this login can see is ignored.
+          {matches > 0 && ` ${matches === 1 ? "1 entry looks" : `${matches} entries look`} like this client's and ${matches === 1 ? "is" : "are"} listed first.`}
+        </p>
+        {unchosen.length > 0 && (
+          <div className="relative">
+            <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={SEARCH_HINT[service]}
+              aria-label={`Search what this ${SERVICE_LABEL[service]} login can see`}
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+        )}
+      </div>
+      <div className="max-h-56 overflow-y-auto overscroll-contain">
+        {unchosen.length === 0 ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            {all.length ? "Everything this login can see is already chosen." : "This login can't see anything yet."}
+          </p>
+        ) : shown.length === 0 ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">Nothing matches &ldquo;{query.trim()}&rdquo;.</p>
+        ) : (
+          shown.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => onAdd(v)}
+              disabled={pending || v.takenByOtherClient}
+              title={v.takenByOtherClient ? "Another client already has this id" : undefined}
+              className={cn(
+                "flex w-full items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5 text-left text-xs last:border-b-0 hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
+                v.match && "bg-primary/5",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                {v.match && (
+                  <span className="shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[10.5px] font-medium text-primary ring-1 ring-inset ring-primary/25">
+                    {v.match === "website" ? "Matches website" : "Matches name"}
+                  </span>
+                )}
+                <span className="truncate text-foreground">{v.label}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 font-mono text-muted-foreground">
+                {v.label !== v.id && v.id}
+                {v.takenByOtherClient ? (
+                  <span className="font-sans text-[10.5px]">· another client</span>
+                ) : (
+                  <Plus className="h-3 w-3" />
+                )}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The client's own login for this service (team only): whether it's the one in
+ * use, a way to use it when a pin points elsewhere, and Disconnect, so a wrong
+ * account or one missing a permission can be replaced by a new sign-in link.
+ */
+function ClientLoginLine({
+  login,
+  inUse,
+  pending,
+  onUse,
+  onDisconnect,
+}: {
+  login: { email: string | null; working: boolean };
+  inUse: boolean;
+  pending: boolean;
+  onUse: () => void;
+  onDisconnect: () => void;
+}) {
+  const who = <span className="font-medium text-foreground">{login.email ?? "address unknown"}</span>;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
+      <span className="min-w-0 flex-1 text-muted-foreground">
+        {!login.working ? (
+          <>The client&apos;s own login ({who}) needs reconnecting. Disconnect it, then send a new sign-in link.</>
+        ) : inUse ? (
+          <>Using the client&apos;s own login: {who}.</>
+        ) : (
+          <>The client&apos;s own login ({who}) is connected but not in use, because Login is set to another option.</>
+        )}
+      </span>
+      {login.working && !inUse && (
+        <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={onUse} disabled={pending}>
+          Use it
+        </Button>
+      )}
+      <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-bad hover:text-bad" onClick={onDisconnect} disabled={pending}>
+        <Unlink className="h-3 w-3" /> Disconnect
+      </Button>
     </div>
   );
 }
@@ -252,6 +387,20 @@ function ServiceRow({
     });
   }
 
+  function disconnectOwn() {
+    if (!window.confirm(`Disconnect the client's own ${SERVICE_LABEL[service]} login? You can send a new sign-in link afterwards.`)) return;
+    start(async () => {
+      const r = await disconnectClientLogin(clientAccountId, service);
+      if (!r.ok) toast.error(r.error);
+      else {
+        toast.success("Client's login disconnected");
+        setVisible(null);
+        setVisibleError(null);
+      }
+      await onChanged();
+    });
+  }
+
   function signInLink() {
     start(async () => {
       const r = await sendClientSignInLink(clientAccountId, service);
@@ -355,6 +504,16 @@ function ServiceRow({
         </div>
       )}
 
+      {showPin && view.clientLogin && !featureOff && (
+        <ClientLoginLine
+          login={view.clientLogin}
+          inUse={view.login.ok && view.login.kind === "CLIENT"}
+          pending={pending}
+          onUse={() => pin("CLIENT")}
+          onDisconnect={disconnectOwn}
+        />
+      )}
+
       {featureOff ? (
         <p className="mt-2 text-xs text-muted-foreground">This feature is off for the client&apos;s agency.</p>
       ) : (
@@ -451,34 +610,13 @@ function ServiceRow({
           )}
           {visibleError && <p className="mt-2 text-xs text-destructive">{visibleError}</p>}
           {visible && (
-            <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border/60">
-              {unchosen.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-muted-foreground">
-                  {visible.length ? "Everything this login can see is already chosen." : "This login can't see anything yet."}
-                </p>
-              ) : (
-                unchosen.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => add(v)}
-                    disabled={pending || v.takenByOtherClient}
-                    title={v.takenByOtherClient ? "Another client already has this id" : undefined}
-                    className="flex w-full items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5 text-left text-xs last:border-b-0 hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
-                  >
-                    <span className="truncate text-foreground">{v.label}</span>
-                    <span className="flex items-center gap-1 font-mono text-muted-foreground">
-                      {v.id}
-                      {v.takenByOtherClient ? (
-                        <span className="font-sans text-[10.5px]">· another client</span>
-                      ) : (
-                        <Plus className="h-3 w-3" />
-                      )}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
+            <VisibleList
+              service={service}
+              all={visible}
+              unchosen={unchosen}
+              pending={pending}
+              onAdd={add}
+            />
           )}
 
           {/* Setup steps when nothing is connected */}
@@ -531,7 +669,7 @@ function ServiceRow({
           )}
 
           {/* Per-client sign-in link (copied by the team, never emailed) */}
-          {showSignIn && !(view.login.ok && view.login.kind === "CLIENT") && (
+          {showSignIn && !(view.login.ok && view.login.kind === "CLIENT") && !view.clientLogin?.working && (
             <div className="mt-3 flex flex-col gap-1.5">
               <div>
                 <Button type="button" size="sm" variant="outline" className="h-8" onClick={signInLink} disabled={pending}>

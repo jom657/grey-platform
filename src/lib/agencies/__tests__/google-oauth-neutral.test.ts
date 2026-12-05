@@ -224,6 +224,26 @@ describe("per-client sign-in link", () => {
     expect(db.agencySignInLink.create).not.toHaveBeenCalled();
   });
 
+  it("an unticked Analytics box saves nothing and leaves the link open", async () => {
+    google({ refresh_token: "client-rt", access_token: "at", id_token: idToken("owner@client.test"), scope: "openid https://www.googleapis.com/auth/userinfo.email" });
+    const res = await cb(signClientGoogleState({ clientAccountId: "c_b", service: "GOOGLE_GA", linkId: "cl1" }));
+    expect(location(res)).toContain("/connect/google/done?r=missing_scope");
+    expect(db.clientConnection.create).not.toHaveBeenCalled();
+    expect(db.agencySignInLink.updateMany).not.toHaveBeenCalled(); // not claimed
+  });
+
+  it("every box ticked is saved", async () => {
+    google({
+      refresh_token: "client-rt",
+      access_token: "at",
+      id_token: idToken("owner@client.test"),
+      scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/analytics.readonly",
+    });
+    const res = await cb(signClientGoogleState({ clientAccountId: "c_b", service: "GOOGLE_GA", linkId: "cl1" }));
+    expect(location(res)).toContain("r=connected");
+    expect(db.clientConnection.create).toHaveBeenCalled();
+  });
+
   it("stores the grant in ClientConnection in B2's shape", async () => {
     google({ refresh_token: "client-rt", access_token: "at", id_token: idToken("owner@client.test") });
     const res = await cb(signClientGoogleState({ clientAccountId: "c_b", service: "GOOGLE_GA", linkId: "cl1" }));
