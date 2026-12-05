@@ -79,6 +79,28 @@ export function ReportLinkPanel({
     }
   }
 
+  const isOld = (l: ReportLinkRow) => !!l.revokedAt || l.expired;
+  const active = links.filter((l) => !isOld(l));
+  const old = links.filter(isOld);
+
+  function row(l: ReportLinkRow) {
+    const expired = l.expired;
+    const state = l.revokedAt ? `Revoked ${fmt(l.revokedAt)}` : expired ? `Expired ${fmt(l.expiresAt!)}` : l.expiresAt ? `Active until ${fmt(l.expiresAt)}` : "Active, no expiry";
+    return (
+      <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+        <div>
+          <p className="text-foreground">Created {fmt(l.createdAt)}</p>
+          <p className="text-xs text-muted-foreground">{state}</p>
+        </div>
+        {!l.revokedAt && !expired && (
+          <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => revoke(l.id)} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
+            Revoke
+          </Button>
+        )}
+      </li>
+    );
+  }
+
   return (
     <section className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-center gap-2.5">
@@ -112,25 +134,17 @@ export function ReportLinkPanel({
       )}
 
       <ul className="mt-5 divide-y divide-border">
-        {links.length === 0 && <li className="py-3 text-sm text-muted-foreground">No report links yet.</li>}
-        {links.map((l) => {
-          const expired = l.expired;
-          const state = l.revokedAt ? `Revoked ${fmt(l.revokedAt)}` : expired ? `Expired ${fmt(l.expiresAt!)}` : l.expiresAt ? `Active until ${fmt(l.expiresAt)}` : "Active, no expiry";
-          return (
-            <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-              <div>
-                <p className="text-foreground">Created {fmt(l.createdAt)}</p>
-                <p className="text-xs text-muted-foreground">{state}</p>
-              </div>
-              {!l.revokedAt && !expired && (
-                <Button variant="outline" size="sm" onClick={() => revoke(l.id)} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
-                  Revoke
-                </Button>
-              )}
-            </li>
-          );
-        })}
+        {active.length === 0 && <li className="py-3 text-sm text-muted-foreground">{links.length === 0 ? "No report links yet." : "No active report links."}</li>}
+        {active.map((l) => row(l))}
       </ul>
+      {old.length > 0 && (
+        <details className="mt-3">
+          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm text-muted-foreground hover:text-foreground">
+            Show {old.length} old {old.length === 1 ? "link" : "links"}
+          </summary>
+          <ul className="divide-y divide-border">{old.map((l) => row(l))}</ul>
+        </details>
+      )}
     </section>
   );
 }

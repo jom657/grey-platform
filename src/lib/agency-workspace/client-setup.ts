@@ -1,13 +1,9 @@
 import { tenantDb } from "@/lib/tenant/db";
+import { ordinal } from "@/lib/clients/report-day";
 
 export type SetupStepKey = "accounts" | "report-day" | "report-link" | "goal" | "onboarding";
 export type SetupStep = { key: SetupStepKey; label: string; done: boolean };
 export type ClientTab = "this-month" | "results" | "setup";
-
-function ordinal(n: number): string {
-  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
-  return `${n}${s}`;
-}
 
 /** The client's setup checklist. `onboardingPct: null` means there is no form, so that step is left out. */
 export function clientSetupSteps(input: {
