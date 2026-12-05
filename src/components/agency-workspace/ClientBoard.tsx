@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { StatusPill } from "./StatusPill";
+import { ReportReadyPill, StatusPill } from "./StatusPill";
 import { CopyReportLinkButton } from "./CopyReportLinkButton";
 import { SERVICE_LABEL, type AgencyBoard, type BoardRow, type NeedsYou, type ServiceKey } from "@/lib/agency-workspace/board";
 
@@ -182,7 +182,10 @@ export function ClientBoard({
               {visible.map((r) => (
                 <tr key={r.clientAccountId} className="border-b border-border last:border-0 hover:bg-muted/40">
                   <td className="px-4 py-3">
-                    <Link href={clientHref(r.clientAccountId)} className="font-medium text-foreground hover:underline">{r.businessName}</Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={clientHref(r.clientAccountId)} className="font-medium text-foreground hover:underline">{r.businessName}</Link>
+                      {r.reportReady && <ReportReadyPill />}
+                    </div>
                     {r.website && <p className="text-xs text-muted-foreground">{r.website}</p>}
                   </td>
                   {COLUMNS.map((c) => (

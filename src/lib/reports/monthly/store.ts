@@ -214,3 +214,14 @@ export async function getPublishedContent(
   if (!r || !r.publishedAt) return null;
   return { content: parseContent(r.content), publishedAt: r.publishedAt, periodStart: day(r.periodStart), periodEnd: day(r.periodEnd) };
 }
+
+/** Which of `clientAccountIds` have a DRAFT (not yet published) report for `month`: the "Report ready" pill. */
+export async function readyDraftClientIds(agencyId: string, clientAccountIds: string[], month: string): Promise<Set<string>> {
+  validateMonth(month);
+  if (clientAccountIds.length === 0) return new Set();
+  const rows = await tenantDb(agencyId).clientMonthlyReport.findMany({
+    where: { clientAccountId: { in: clientAccountIds }, month, status: "DRAFT" },
+    select: { clientAccountId: true },
+  });
+  return new Set(rows.map((r: { clientAccountId: string }) => r.clientAccountId));
+}

@@ -42,7 +42,7 @@ jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => prismaTouched }));
 
 jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: jest.fn(async () => null) }));
 jest.mock("@/lib/portal/automations", () => ({ getPortalAutomations: jest.fn(async () => []) }));
-jest.mock("@/lib/portal/reports", () => ({ getPortalReport: jest.fn(async () => null) }));
+jest.mock("@/lib/reports/monthly/tab-data", () => ({ loadReportTab: jest.fn(async () => null), reportReadyFor: jest.fn(async () => false) }));
 jest.mock("@/lib/portal/analytics", () => ({
   ...jest.requireActual("@/lib/portal/analytics"),
   getPortalAnalyticsHome: jest.fn(async () => null),
@@ -50,12 +50,10 @@ jest.mock("@/lib/portal/analytics", () => ({
 }));
 // Report links and notes are platform-only models read with the agency id (not tenantDb); stubbed so
 // the client page renders without a database.
-jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: jest.fn(() => []) }));
-jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
+jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), currentReportLink: jest.fn(async () => null), toLinkRows: jest.fn(() => []) }));
 jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
-jest.mock("@/components/portal/PortalReports", () => ({ PortalReports: () => null }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";

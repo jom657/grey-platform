@@ -4,13 +4,13 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
-import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
-import { listAllReportNotes } from "@/lib/reports/notes";
+import { loadReportTab, reportReadyFor } from "@/lib/reports/monthly/tab-data";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
@@ -21,19 +21,19 @@ import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/Cli
 import { clientSetupSteps, countLinkedIds, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
 
 const TEAM_READ_ONLY = "Only admins and managers can change this";
-const TABS: ClientTab[] = ["this-month", "setup"];
+const TABS: ClientTab[] = ["this-month", "report", "setup"];
 
 // A client's page for the team, inside its agency. The agency id in the URL
 // must own the client: another agency's client id is a 404.
 // ?focus=<GOOGLE_*> opens that account's picker; ?focus=report-day the report day field
 // (links from the agency page's setup checklist and client table); a focus opens the Setup tab. ?workMonth=YYYY-MM shows last
-// month in the work panel.
+// month in the work panel; ?tab=report&reportMonth=YYYY-MM opens that month's report.
 export default async function AgencyClientPage({
   params,
   searchParams,
 }: {
   params: Promise<{ agencyId: string; clientId: string }>;
-  searchParams?: Promise<{ focus?: string; workMonth?: string; tab?: string }>;
+  searchParams?: Promise<{ focus?: string; workMonth?: string; reportMonth?: string; tab?: string }>;
 }) {
   const { userId } = await requireAdminOrManager();
   // The report link and note actions admit only an active ADMIN or MANAGER (not MEMBER): same check here.
@@ -44,7 +44,7 @@ export default async function AgencyClientPage({
   const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
-    select: { id: true, businessName: true, website: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
+    select: { id: true, businessName: true, website: true, contactEmail: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
   const [rawLinks, currentLink, goals, linkedIds] = await Promise.all([
@@ -58,20 +58,21 @@ export default async function AgencyClientPage({
   const steps = clientSetupSteps({ linkedIds, reportDay: client.reportDay, links, goal: goals?.goal ?? null, onboardingPct: null });
   const tab = pickClientTab(sp?.tab ?? (focus ? "setup" : undefined), steps, TABS);
 
-  const [work, rawNotes] = await Promise.all([
+  const [work, reportTab, reportReady] = await Promise.all([
     loadWorkPanelData(agencyId, client.id, tab === "this-month" ? sp?.workMonth : undefined),
-    tab === "this-month" ? listAllReportNotes(agencyId, client.id) : [],
+    tab === "report" ? loadReportTab(agencyId, client.id, sp?.reportMonth) : null,
+    reportReadyFor(agencyId, client.id),
   ]);
   // The badge always counts the current month, whatever workMonth the panel shows.
   const badgeWork = work.month === work.current ? work : await loadWorkPanelData(agencyId, client.id, undefined);
-  const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
   const base = `/admin/agencies/${agencyId}/clients/${client.id}`;
-  const keep = { workMonth: sp?.workMonth };
+  const keep = { workMonth: sp?.workMonth, reportMonth: sp?.reportMonth };
   const doneCount = badgeWork.items.filter((i) => !i.hidden).length + badgeWork.manual.length;
   const todo = steps.filter((s) => !s.done).length;
   const tabRows: { key: ClientTab; label: string; badge?: string }[] = [
     { key: "this-month", label: "This month", badge: doneCount > 0 ? `${doneCount} done` : undefined },
+    { key: "report", label: "Report", badge: reportReady ? "Draft ready" : undefined },
     { key: "setup", label: "Setup", badge: todo > 0 ? `${todo} to do` : undefined },
   ];
 
@@ -119,8 +120,18 @@ export default async function AgencyClientPage({
             readOnlyNote={TEAM_READ_ONLY}
             scope="team"
           />
-          <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
         </div>
+      )}
+
+      {tab === "report" && reportTab && (
+        <MonthlyReportEditor
+          scope="team"
+          clientAccountId={client.id}
+          data={reportTab}
+          readOnly={readOnly}
+          readOnlyNote={TEAM_READ_ONLY}
+          hasContactEmail={!!client.contactEmail}
+        />
       )}
 
       {tab === "setup" && (

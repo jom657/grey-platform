@@ -42,6 +42,10 @@ describe("pickClientTab", () => {
   it("junk with open steps goes to setup", () => expect(pickClientTab("<script>", open, all3)).toBe("setup"));
   it("non-string with done steps goes to this month", () => expect(pickClientTab(["work"], done, all3)).toBe("this-month"));
   it("tab not offered falls back", () => expect(pickClientTab("results", done, ["this-month", "setup"])).toBe("this-month"));
+  it("accepts report", () => {
+    expect(pickClientTab("report", open, ["this-month", "report", "results", "setup"])).toBe("report");
+    expect(pickClientTab("report", done, ["this-month", "report", "setup"])).toBe("report");
+  });
 });
 
 describe("linked ids", () => {

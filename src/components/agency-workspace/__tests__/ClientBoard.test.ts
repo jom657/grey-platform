@@ -25,6 +25,7 @@ const cells = (o: Partial<Record<keyof BoardRow["cells"], CellState>> = {}): Boa
   ...o,
 });
 const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
+  reportReady: false,
   clientAccountId: id,
   businessName: `Client ${id}`,
   website: `${id}.com`,
@@ -49,6 +50,12 @@ const render = (b: AgencyBoard, props: Record<string, unknown> = {}) =>
   renderToStaticMarkup(React.createElement(ClientBoard, { board: b, host: "portal", agencyId: "a1", today: TODAY, ...props } as never));
 
 describe("ClientBoard", () => {
+  it("shows Report ready next to a client whose draft waits", () => {
+    const html = render(board([row("c1", { reportReady: true }), row("c2")]));
+    expect(html.match(/Report ready/g)).toHaveLength(1);
+    expect(html.indexOf("Report ready")).toBeLessThan(html.indexOf("Client c2"));
+  });
+
   it("hides Add clients when the viewer can't add (a team MEMBER)", () => {
     expect(render(board([row("c1")]), { host: "team" })).toContain("/admin/agencies/a1/add-clients");
     expect(render(board([row("c1")]), { host: "team", canAdd: false })).not.toContain("add-clients");
