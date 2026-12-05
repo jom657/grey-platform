@@ -1,15 +1,24 @@
 "use client";
 
-// Secret report links for a client. The URL is shown once, right after it is made (the server
-// keeps only a hash), so the panel holds it in state and never reloads it. Preview is read-only.
+// The client's standing report link. The server keeps it encrypted, so it is shown and can be copied
+// any time. A new link keeps the old ones working for 30 days. A preview can copy and open, nothing else.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { createReportLink, revokeReportLink } from "@/actions/agency-workspace";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { getReportLinkUrl, revokeReportLink, rotateReportLink } from "@/actions/agency-workspace";
 
 export type ReportLinkRow = { id: string; createdAt: string; expiresAt: string | null; revokedAt: string | null; expired: boolean };
 
@@ -18,12 +27,14 @@ const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "
 
 export function ReportLinkPanel({
   clientAccountId,
+  current,
   links,
   readOnly,
   readOnlyNote = PREVIEW_NOTE,
   scope = "portal",
 }: {
   clientAccountId: string;
+  current: { url: string; createdAt: string } | null;
   links: ReportLinkRow[];
   readOnly: boolean;
   readOnlyNote?: string;
@@ -31,74 +42,40 @@ export function ReportLinkPanel({
   scope?: "portal" | "team";
 }) {
   const router = useRouter();
-  const [days, setDays] = useState("");
-  const [fresh, setFresh] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, start] = useTransition();
 
-  function create() {
-    setError(null);
-    const trimmed = days.trim();
-    let expiresInDays: number | undefined;
-    if (trimmed) {
-      expiresInDays = Number(trimmed);
-      if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 365) {
-        setError("Expiry must be a whole number of days from 1 to 365.");
-        return;
-      }
-    }
-    start(async () => {
-      try {
-        const out = await createReportLink(clientAccountId, expiresInDays, scope);
-        setFresh(out.url);
-        router.refresh();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Couldn't create the link.");
-      }
-    });
-  }
+  // The current link's row: the live one with no end date made at the same moment.
+  const currentRow = current ? links.find((l) => !l.revokedAt && !l.expired && !l.expiresAt && l.createdAt === current.createdAt) : undefined;
+  const others = links.filter((l) => l.id !== currentRow?.id);
 
-  function revoke(id: string) {
+  function run(fn: () => Promise<unknown>, failure: string, success?: string) {
     start(async () => {
       try {
-        await revokeReportLink(id, scope);
+        await fn();
+        if (success) toast.success(success);
         router.refresh();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "Couldn't revoke the link.");
+        toast.error(e instanceof Error ? e.message : failure);
       }
     });
   }
 
   async function copy() {
-    if (!fresh) return;
+    if (!current) return;
     try {
-      await navigator.clipboard.writeText(fresh);
-      toast.success("Link copied");
+      await navigator.clipboard.writeText(current.url);
+      toast.success("Report link copied");
     } catch {
       toast.error("Couldn't copy. Select the link and copy it by hand.");
     }
   }
 
-  const isOld = (l: ReportLinkRow) => !!l.revokedAt || l.expired;
-  const active = links.filter((l) => !isOld(l));
-  const old = links.filter(isOld);
-
-  function row(l: ReportLinkRow) {
-    const expired = l.expired;
-    const state = l.revokedAt ? `Revoked ${fmt(l.revokedAt)}` : expired ? `Expired ${fmt(l.expiresAt!)}` : l.expiresAt ? `Active until ${fmt(l.expiresAt)}` : "Active, no expiry";
-    return (
-      <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-        <div>
-          <p className="text-foreground">Created {fmt(l.createdAt)}</p>
-          <p className="text-xs text-muted-foreground">{state}</p>
-        </div>
-        {!l.revokedAt && !expired && (
-          <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => revoke(l.id)} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
-            Revoke
-          </Button>
-        )}
-      </li>
-    );
+  function state(l: ReportLinkRow): string {
+    if (l.revokedAt) return `Turned off ${fmt(l.revokedAt)}`;
+    if (l.expired && l.expiresAt) return `Expired ${fmt(l.expiresAt)}`;
+    if (l.expiresAt) return `Works until ${fmt(l.expiresAt)}`;
+    return "Still works";
   }
 
   return (
@@ -107,42 +84,84 @@ export function ReportLinkPanel({
         <Link2 className="h-4 w-4 text-muted-foreground" />
         <h2 className="text-lg font-semibold text-foreground">Report link</h2>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">Anyone with the link can view this client&apos;s report. The link is shown once, so copy it now.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Anyone with the link can view this client&apos;s report.</p>
 
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor={`expiry-${clientAccountId}`}>Expires after (days, optional)</Label>
-          <Input id={`expiry-${clientAccountId}`} inputMode="numeric" className="w-48" placeholder="Never" value={days} onChange={(e) => setDays(e.target.value)} disabled={readOnly || pending} />
+      {current ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Input readOnly value={current.url} onFocus={(e) => e.currentTarget.select()} aria-label="Report link" className="min-h-[44px] min-w-0 flex-1" />
+          <Button variant="outline" className="min-h-[44px]" onClick={copy}>
+            Copy
+          </Button>
+          <Button asChild variant="outline" className="min-h-[44px]">
+            <a href={current.url} target="_blank" rel="noopener noreferrer">
+              Open
+            </a>
+          </Button>
         </div>
-        <Button onClick={create} disabled={readOnly || pending}>
-          Create report link
-        </Button>
-        {readOnly && <span className="text-xs text-muted-foreground">{readOnlyNote}</span>}
-      </div>
-      {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
-
-      {fresh && (
-        <div className="mt-4 rounded-xl border border-border bg-muted/40 p-3">
-          <p className="text-xs text-muted-foreground">Copy this link now. It won&apos;t be shown again.</p>
-          <div className="mt-2 flex gap-2">
-            <Input readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} aria-label="New report link" />
-            <Button variant="outline" onClick={copy}>
-              Copy
-            </Button>
-          </div>
+      ) : (
+        <div className="mt-4">
+          <Button
+            className="min-h-[44px]"
+            disabled={readOnly || pending}
+            title={readOnly ? readOnlyNote : undefined}
+            onClick={() => run(() => getReportLinkUrl(clientAccountId, scope), "Couldn't make the link.")}
+          >
+            Make report link
+          </Button>
         </div>
       )}
 
-      <ul className="mt-5 divide-y divide-border">
-        {active.length === 0 && <li className="py-3 text-sm text-muted-foreground">{links.length === 0 ? "No report links yet." : "No active report links."}</li>}
-        {active.map((l) => row(l))}
-      </ul>
-      {old.length > 0 && (
-        <details className="mt-3">
-          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm text-muted-foreground hover:text-foreground">
-            Show {old.length} old {old.length === 1 ? "link" : "links"}
-          </summary>
-          <ul className="divide-y divide-border">{old.map((l) => row(l))}</ul>
+      {current && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="min-h-[44px]" disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined} onClick={() => setConfirmOpen(true)}>
+            New link
+          </Button>
+          <Button
+            variant="outline"
+            className="min-h-[44px]"
+            disabled={readOnly || pending || !currentRow}
+            title={readOnly ? readOnlyNote : undefined}
+            onClick={() => currentRow && run(() => revokeReportLink(currentRow.id, scope), "Couldn't turn off the link.")}
+          >
+            Turn off
+          </Button>
+        </div>
+      )}
+      {readOnly && <p className="mt-2 text-xs text-muted-foreground">{readOnlyNote}</p>}
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Make a new report link?</AlertDialogTitle>
+            <AlertDialogDescription>The old link keeps working for 30 days.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px]">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="min-h-[44px]" onClick={() => run(() => rotateReportLink(clientAccountId, scope), "Couldn't make the link.")}>
+              New link
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {others.length > 0 && (
+        <details className="mt-4">
+          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm text-muted-foreground hover:text-foreground">Old links</summary>
+          <ul className="divide-y divide-border">
+            {others.map((l) => (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <div>
+                  <p className="text-foreground">Created {fmt(l.createdAt)}</p>
+                  <p className="text-xs text-muted-foreground">{state(l)}</p>
+                </div>
+                {!l.revokedAt && !l.expired && (
+                  <Button variant="outline" size="sm" className="min-h-[44px]" onClick={() => run(() => revokeReportLink(l.id, scope), "Couldn't turn off the link.")} disabled={readOnly || pending} title={readOnly ? readOnlyNote : undefined}>
+                    Turn off
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </details>
       )}
     </section>

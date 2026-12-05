@@ -4,7 +4,7 @@
 // Google reporting login: the agency's own staff (portal, never a preview) or
 // the team's admins and managers. The callback re-checks who is signed in.
 import { revalidatePath } from "next/cache";
-import { auth } from "@/lib/auth";
+import { auth, portalAuth } from "@/lib/auth";
 import { computeRows, loadAddClientsData, type AddClientsData } from "@/lib/agency-workspace/load-add-clients";
 import { createAndLinkClients, type CreateAndLinkResult, type Selection } from "@/lib/agency-workspace/create-and-link";
 import type { ServiceKey } from "@/lib/agency-workspace/board";
@@ -13,7 +13,7 @@ import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access
 import { buildReportingLoginAuthUrl, signReportingLoginState } from "@/lib/agencies/google-oauth";
 import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 import prisma from "@/lib/prisma";
-import { getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
+import { currentReportLink, expireOtherLinks, getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
 import { normalizeGoalFields, setGoals } from "@/lib/reports/goals";
@@ -119,24 +119,42 @@ function missingTarget(portal: PortalWrite): never {
   throw new Error("Forbidden");
 }
 
-// The plaintext link is returned here only; it is never stored, logged or revalidated into a page.
-export async function createReportLink(
+// The standing link is kept encrypted, so the panel can show and copy it again. Reading it is allowed in a
+// portal preview (copying only); making one needs write access.
+export async function getReportLinkUrl(
   clientAccountId: string,
-  expiresInDays?: number | null,
   scope: Scope = "portal",
-): Promise<{ id: string; url: string }> {
-  const portal = isTeam(scope) ? null : await requirePortalWrite();
-  const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
-  if (!client) {
-    return missingTarget(portal);
+): Promise<{ url: string; created: boolean } | { url: null; reason: "preview" }> {
+  const id = String(clientAccountId);
+  let portal: PortalWrite = null;
+  if (!isTeam(scope)) {
+    const me = await portalAuth();
+    if (!me) throw new Error("Forbidden");
+    const client = await prisma.clientAccount.findUnique({ where: { id }, select: { id: true, agencyId: true } });
+    if (!client || client.agencyId !== me.agencyId) throw new Error("Forbidden");
+    if (me.preview) {
+      const current = await currentReportLink(client.agencyId, client.id);
+      return current ? { url: current.url, created: false } : { url: null, reason: "preview" };
+    }
+    portal = await requirePortalWrite(); // the write gate, for a link that has to be made
   }
-  const caller = await authorizeAddClients(client.agencyId, portal);
-  if (expiresInDays !== undefined && expiresInDays !== null) {
-    if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 365) throw new Error("Expiry must be 1 to 365 days");
-  }
+  const { client, caller } = await authorizeForClient(id, portal);
+  const current = await currentReportLink(client.agencyId, client.id);
+  if (current) return { url: current.url, created: false };
   const link = await issueReportLink(client.id, client.agencyId, caller.userId);
+  await expireOtherLinks(client.agencyId, client.id, link.id);
   revalidateClientPages(client.agencyId, client.id);
-  return link;
+  return { url: link.url, created: true };
+}
+
+// A new link: the old ones keep working for ROTATION_GRACE_DAYS, then stop.
+export async function rotateReportLink(clientAccountId: string, scope: Scope = "portal"): Promise<{ url: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const link = await issueReportLink(client.id, client.agencyId, caller.userId);
+  await expireOtherLinks(client.agencyId, client.id, link.id);
+  revalidateClientPages(client.agencyId, client.id);
+  return { url: link.url };
 }
 
 export async function revokeReportLink(linkId: string, scope: Scope = "portal"): Promise<void> {

@@ -9,7 +9,7 @@ import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
-import { listReportLinks, toLinkRows } from "@/lib/reports/links";
+import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
@@ -47,8 +47,9 @@ export default async function AgencyClientPage({
     select: { id: true, businessName: true, website: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
-  const [rawLinks, goals, linkedIds] = await Promise.all([
+  const [rawLinks, currentLink, goals, linkedIds] = await Promise.all([
     listReportLinks(agencyId, client.id),
+    currentReportLink(agencyId, client.id),
     getGoals(agencyId, client.id),
     countLinkedIds(agencyId, client.id),
   ]);
@@ -150,7 +151,7 @@ export default async function AgencyClientPage({
                 connectLoginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
               />
             </section>
-            <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
+            <ReportLinkPanel clientAccountId={client.id} current={currentLink ? { url: currentLink.url, createdAt: currentLink.createdAt.toISOString() } : null} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
           </div>
         </div>
       )}

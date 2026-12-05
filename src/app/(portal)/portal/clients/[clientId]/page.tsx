@@ -18,7 +18,7 @@ import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
-import { listReportLinks, toLinkRows } from "@/lib/reports/links";
+import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
 import { PortalAccountsCard } from "@/components/portal/PortalAccountsCard";
@@ -62,8 +62,9 @@ export default async function PortalClientPage({
   const window = parsePortalWindow(sp.window);
 
   // The checklist needs the links, goal, report day, linked ids and onboarding on every tab.
-  const [rawLinks, forms, goals, accounts] = await Promise.all([
+  const [rawLinks, currentLink, forms, goals, accounts] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
+    currentReportLink(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getGoals(me.agencyId, client.id),
     loadClientLinkedAccounts(me.agencyId, client.id),
@@ -227,7 +228,12 @@ export default async function PortalClientPage({
           <div className="space-y-6">
             <PortalAccountsCard links={accounts.links} />
             <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
-            <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
+            <ReportLinkPanel
+              clientAccountId={client.id}
+              current={currentLink ? { url: currentLink.url, createdAt: currentLink.createdAt.toISOString() } : null}
+              links={links}
+              readOnly={me.preview}
+            />
             <section>
               {sectionHead(<Zap className="h-4 w-4" />, "Automations")}
               <PortalAutomations rows={automations ?? []} />
