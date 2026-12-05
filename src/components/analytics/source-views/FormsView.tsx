@@ -91,7 +91,7 @@ export function FormsView({
       {data.daily.length > 0 && (
         <ChartCard
           title="Daily submissions"
-          subtitle="GHL form submissions across all sites"
+          subtitle={sub("GHL form submissions across all sites")}
           right={
             <span
               className="text-[13px] font-semibold tabular-nums"

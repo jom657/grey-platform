@@ -88,22 +88,25 @@ export default async function MyReportPage({ searchParams }: Props) {
   }
 
   const clientId = chosen.id;
+  const view = pickView(sp.view);
   // Load inside the try, render outside it (react-hooks/error-boundaries).
   let report: Awaited<ReturnType<typeof getClientReport>>;
+  let analytics: Awaited<ReturnType<typeof loadReportAnalytics>>;
   try {
     // agencyId comes from the client row above, never from the request.
     // No month, or month=now: this month so far; a past month: that month's report.
-    report =
+    // The live analytics (Analytics view and PDF only) load alongside; they never throw.
+    [report, analytics] = await Promise.all([
       month === undefined || month === "now"
-        ? await getLiveClientReport(chosen.agencyId, clientId)
-        : await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
+        ? getLiveClientReport(chosen.agencyId, clientId)
+        : getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths())),
+      loadReportAnalytics(chosen.agencyId, clientId, view, sp),
+    ]);
   } catch (err) {
     console.error("[my-report] load failed", err instanceof Error ? err.message : "error");
     return <NotActive />;
   }
   const multi = clients.length > 1;
-  const view = pickView(sp.view);
-  const analytics = await loadReportAnalytics(chosen.agencyId, clientId, view, sp);
   const linkFor: LinkFor = (p) => reportLink(p, multi ? { client: clientId } : {});
   return (
     <ClientReportView
