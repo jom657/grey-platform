@@ -142,7 +142,8 @@ describe("buildOverviewBoard", () => {
   });
 
   it("flagged campaigns first", () => {
-    const b = build([], {
+    const b = build([healthRow("a", 50, "stable")], {
+      coverage: { a: { ads: true } },
       campaigns: [
         camp({ name: "plain-big", spend: 900, results: 9 }),
         camp({ name: "cpr", spend: 300, results: 3, spendPrior: 200, resultsPrior: 4 }),
@@ -150,7 +151,6 @@ describe("buildOverviewBoard", () => {
         camp({ name: "none-big", spend: 500, results: 0 }),
       ],
     });
-    // coverage empty => prior counts (nothing says uncovered), so cpr-up applies
     expect(b.campaigns.map((c) => c.name)).toEqual(["none-big", "none-small", "cpr", "plain-big"]);
   });
 
@@ -158,5 +158,15 @@ describe("buildOverviewBoard", () => {
     const b = build([], { campaigns: [camp({ channel: "facebook-ads", name: null, spend: 150, results: 0 })] });
     expect(b.campaigns[0].flag).toBe("no-results");
     expect(b.campaigns[0].name).toBeNull();
+  });
+
+  it("campaign prior needs positive coverage: client absent from the map or kind missing", () => {
+    const c = camp({ spend: 300, results: 3, spendPrior: 200, resultsPrior: 4 });
+    const absent = build([], { campaigns: [c] });
+    expect(absent.campaigns[0].cprPrior).toBeNull();
+    expect(absent.campaigns[0].flag).toBeNull();
+    const missingKind = build([healthRow("a", 50, "stable")], { coverage: { a: { fb: true } }, campaigns: [c] });
+    expect(missingKind.campaigns[0].cprPrior).toBeNull();
+    expect(missingKind.campaigns[0].flag).toBeNull();
   });
 });

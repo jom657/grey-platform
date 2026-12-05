@@ -59,6 +59,8 @@ const FEEDS: Record<keyof KpiCoverage, CoverageKind[]> = {
   aiVisits: ["ga"],
 };
 
+// For client figures, a kind absent from coverage means the client has no such source,
+// so there is no prior data to show; only an explicit false marks a gap.
 /** Covered when every feeding kind the client has is true (no kinds present: nothing to be uncovered). */
 function coveredFor(cov: ClientCoverage | undefined, kinds: CoverageKind[]): boolean {
   return kinds.every((k) => cov?.[k] !== false);
@@ -82,7 +84,7 @@ const CHANNEL_KIND: Record<AdChannel, CoverageKind> = { "google-ads": "ads", "fa
 function buildCampaigns(campaigns: CampaignRow[], coverage: Map<string, ClientCoverage>): BoardCampaign[] {
   const out = campaigns.map((c): BoardCampaign => {
     const kind = CHANNEL_KIND[c.channel];
-    const priorCounts = coverage.get(c.clientId)?.[kind] !== false;
+    const priorCounts = coverage.get(c.clientId)?.[kind] === true;
     const spendPrior = priorCounts ? c.spendPrior : null;
     const resultsPrior = priorCounts ? c.resultsPrior : null;
     const cpr = cprOf(c.spend, c.results);
