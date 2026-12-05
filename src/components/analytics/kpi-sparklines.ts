@@ -1,5 +1,5 @@
-// Derive per-KPI daily series for the mini sparklines on each FeatureKpi
-// tile. All series are pulled from the `detailed` payload that's already
+// Derive per-KPI daily series for the sparklines on the Overview KPI cards.
+// All series are pulled from the `detailed` payload that's already
 // loaded for the Overview body, so no new server round-trip is needed.
 //
 // The series shapes intentionally match what `<Sparkline />` expects:

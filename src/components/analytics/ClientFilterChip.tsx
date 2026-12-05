@@ -14,6 +14,8 @@ export type ClientFilterOption = {
   id: string;
   businessName: string;
   clientName: string | null;
+  /** Shown under the client name in the analytics band. */
+  website?: string | null;
 };
 
 export function ClientFilterChip({
@@ -22,6 +24,7 @@ export function ClientFilterChip({
   onChange,
   disabled,
   locked = false,
+  tone = "default",
 }: {
   value: string | null;
   options: ClientFilterOption[];
@@ -33,6 +36,8 @@ export function ClientFilterChip({
    *  client the popover trigger is rendered as informational (no
    *  popover opens) since there's nothing to switch to. */
   locked?: boolean;
+  /** "band": light-on-dark style for the analytics band. */
+  tone?: "default" | "band";
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -76,9 +81,11 @@ export function ClientFilterChip({
             disabled={disabled || lockedSingle}
             className={cn(
               "h-8 gap-1.5 text-[12px] font-normal max-w-[220px]",
-              current
-                ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 border-transparent hover:bg-primary/18"
-                : "",
+              tone === "band"
+                ? "h-9 rounded-[12px] border-white/15 bg-white/5 text-[13px] text-white hover:bg-white/10 hover:text-white"
+                : current
+                  ? "bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 border-transparent hover:bg-primary/18"
+                  : "",
               lockedSingle && "opacity-100 cursor-default"
             )}
           >
@@ -170,7 +177,7 @@ export function ClientFilterChip({
           onClick={() => pick(null)}
           disabled={disabled}
           title="Clear client filter"
-          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          className={tone === "band" ? "h-9 w-9 text-white/70 hover:bg-white/10 hover:text-white" : "h-8 w-8 text-muted-foreground hover:text-foreground"}
         >
           <X className="h-3.5 w-3.5" />
         </Button>

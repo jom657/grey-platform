@@ -529,17 +529,17 @@ export async function getBacklinks(clientId: string, opts?: { refresh?: boolean 
 
 /** Clients for the filter chip (CLIENT users: only their own). */
 export async function listAnalyticsClientsForPicker(): Promise<
-  { id: string; businessName: string; clientName: string | null }[]
+  { id: string; businessName: string; clientName: string | null; website: string | null }[]
 > {
   const access = await requireAnalyticsAccess();
   if (access.kind === "agency") {
     const own = (await loadPortalStoreClients(access.agencyId, { activeOnly: true })) ?? [];
-    return own.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
+    return own.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null, website: c.website }));
   }
   const where: Prisma.ClientAccountWhereInput =
     access.kind === "client" ? { id: { in: access.clientIds } } : clientScopeWhere(await getAgencyScope());
   const clients = await loadStoreClientNames(where);
-  return clients.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
+  return clients.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null, website: c.website ?? null }));
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

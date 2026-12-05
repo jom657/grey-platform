@@ -23,7 +23,7 @@ Moved out of CLAUDE.md. Directory map and key components.
   - `chat/` - Floating chat widget (team + WhatsApp tabs)
   - `admin/` - Admin settings components (WhatsApp pairing UI)
   - `agents/` - All AI Agents UI: AgentChat, ClientsTable, AgentsTable, ConversationsTable, MemoryList, ActivityFeed, KnowledgeUploadForm, ContentLibrary, SkillBuilder, ClientAssistantPanel (floating), ToolCallCard, etc.
-  - `analytics/` - Cross-client marketing analytics: AnalyticsCard (with `elevated`/`container` variants), AnalyticsOverviewView, AnalyticsKpiGrid, AnalyticsWindowToggle, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, charts, primitives (SUBCARD_CHROME / MetricTile / Tile / BarRow / AnalyticsDataTable), per-platform sections in `sections/`
+  - `analytics/` - Cross-client marketing analytics: AnalyticsCard (with `elevated`/`container` variants), AnalyticsOverviewView (band + tabs + `overview/` screens), AnalyticsWindowToggle, ClientHealthSection, OverallAnalysisSection, DetailedSections, LeadsSparkline, charts, primitives (SUBCARD_CHROME / MetricTile / Tile / BarRow / AnalyticsDataTable), per-platform sections in `sections/`
 - **src/stores/** - Zustand stores (board-store.ts)
 - **src/lib/** - Utilities (auth config, prisma client, helpers)
   - `whatsapp/` - baileys connection, message handler, SSE broadcaster, AI agent

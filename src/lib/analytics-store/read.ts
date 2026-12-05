@@ -168,11 +168,11 @@ export function toStoreClient(r: StoreClientRow, agencyKey: number): StoreClient
 }
 
 /** Id and name only (the client picker): same gate as loadStoreClients, no sources. */
-export async function loadStoreClientNames(where: Prisma.ClientAccountWhereInput): Promise<{ id: string; businessName: string }[]> {
+export async function loadStoreClientNames(where: Prisma.ClientAccountWhereInput): Promise<{ id: string; businessName: string; website: string | null }[]> {
   return prisma.clientAccount.findMany({
     where: { AND: [where, { agency: { features: { has: ANALYTICS_FEATURE } } }] },
     orderBy: { businessName: "asc" },
-    select: { id: true, businessName: true },
+    select: { id: true, businessName: true, website: true },
   });
 }
 
