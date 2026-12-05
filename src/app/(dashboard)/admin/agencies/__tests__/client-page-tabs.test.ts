@@ -1,0 +1,97 @@
+/**
+ * @jest-environment node
+ */
+// The team's client page in two tabs: focus opens Setup, the starting tab follows setup.
+import type { ReactElement } from "react";
+
+jest.mock("next/navigation", () => ({
+  notFound: jest.fn(() => {
+    throw new Error("notFound");
+  }),
+}));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(), portalAuth: jest.fn() }));
+jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn(async () => ({ userId: "u1" })) }));
+jest.mock("@/lib/agency-workspace/team-access", () => ({ teamMayConnectReportingLogin: jest.fn(async () => true) }));
+const ROWS = [
+  { id: "a1", agencyId: "agA", businessName: "A Plumbing", website: "a.com", reportDay: 5, createdAt: new Date("2026-09-15T00:00:00Z"), agency: { name: "Agency A" } },
+];
+jest.mock("@/lib/prisma", () => ({
+  prisma: {
+    clientAccount: {
+      findFirst: async ({ where }: { where: { id: string; agencyId: string } }) =>
+        ROWS.find((r) => r.id === where.id && r.agencyId === where.agencyId) ?? null,
+    },
+  },
+}));
+const linkedIds = jest.fn(async () => 0);
+jest.mock("@/lib/agency-workspace/client-setup", () => ({
+  ...jest.requireActual("@/lib/agency-workspace/client-setup"),
+  countLinkedIds: (...a: unknown[]) => (linkedIds as unknown as (...x: unknown[]) => Promise<number>)(...a),
+}));
+const goalsMock = jest.fn(async () => null as null | { goal: string });
+jest.mock("@/lib/reports/goals", () => ({ getGoals: (...a: unknown[]) => (goalsMock as unknown as (...x: unknown[]) => unknown)(...a) }));
+const linkRows = jest.fn(() => [] as unknown[]);
+jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: () => linkRows() }));
+jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
+jest.mock("@/lib/reports/work-panel-data", () => ({
+  loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [], more: 0, manual: [], plan: null })),
+}));
+
+import AgencyClientPage from "@/app/(dashboard)/admin/agencies/[agencyId]/clients/[clientId]/page";
+
+function componentNames(node: unknown): string[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(componentNames);
+  const el = node as ReactElement<{ children?: unknown }>;
+  const own = typeof el.type === "function" ? [(el.type as { name: string }).name] : [];
+  return [...own, ...componentNames(el.props?.children)];
+}
+const render = async (sp: Record<string, string> = {}, clientId = "a1", agencyId = "agA") =>
+  componentNames(await AgencyClientPage({ params: Promise.resolve({ agencyId, clientId }), searchParams: Promise.resolve(sp) }));
+
+function allDone() {
+  linkedIds.mockResolvedValue(2);
+  goalsMock.mockResolvedValue({ goal: "More calls" });
+  linkRows.mockReturnValue([{ revokedAt: null, expired: false }]);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  linkedIds.mockResolvedValue(0);
+  goalsMock.mockResolvedValue(null);
+  linkRows.mockReturnValue([]);
+});
+
+it("?focus=report-day opens Setup even with every step done", async () => {
+  allDone();
+  const names = await render({ focus: "report-day" });
+  expect(names).toContain("ReportDayCard");
+  expect(names).toContain("DataSourcesCard");
+  expect(names).not.toContain("ClientWorkPanel");
+});
+
+it("an explicit tab beats focus", async () => {
+  const names = await render({ focus: "report-day", tab: "this-month" });
+  expect(names).toContain("ClientWorkPanel");
+});
+
+it("opens on Setup while a step is open", async () => {
+  const names = await render();
+  expect(names).toContain("ClientGoalsCard");
+  expect(names).toContain("ReportLinkPanel");
+  expect(names).not.toContain("ClientWorkPanel");
+});
+
+it("opens on This month when every step is done", async () => {
+  allDone();
+  const names = await render();
+  expect(names).toContain("ClientWorkPanel");
+  expect(names).toContain("ReportNotes");
+  expect(names).not.toContain("ClientGoalsCard");
+  expect(names).toContain("SetupChecklist");
+  expect(names).toContain("ClientPageTabs");
+});
+
+it("another agency's client is a 404", async () => {
+  await expect(render({}, "a1", "agB")).rejects.toThrow("notFound");
+});
