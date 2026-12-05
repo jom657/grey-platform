@@ -60,7 +60,7 @@ export default async function AgencyClientPage({
         <DataSourcesCard
           clientAccountId={client.id}
           focus={focusService}
-          connectLoginHref={`/admin/agencies/${agencyId}?view=accounts`}
+          connectLoginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
         />
       </section>
 

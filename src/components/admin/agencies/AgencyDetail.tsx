@@ -75,25 +75,9 @@ type ServiceRow = {
   connectLabel?: string;
 };
 
+// Google logins first (the Analytics and Search Console row sits above them), then Meta and
+// the LSA portal session, then WhatsApp and CallRail.
 const SERVICES: ServiceRow[] = [
-  {
-    service: "WHATSAPP",
-    title: "WhatsApp number",
-    usedFor: "Sends call leads to client groups. Use the number already in those groups.",
-    icon: MessageCircle,
-    secretLabel: "Whapi channel token",
-    webhookHint: "Paste this into the agency's Whapi channel so group messages reach the app.",
-    save: saveWhatsappConnection,
-  },
-  {
-    service: "CALLRAIL",
-    title: "CallRail",
-    usedFor: "Brings in the calls that become leads.",
-    icon: PhoneCall,
-    secretLabel: "CallRail API key",
-    webhookHint: "Paste this into the agency's CallRail account so new calls reach the app.",
-    save: saveCallrailConnection,
-  },
   {
     service: "GOOGLE_GBP",
     title: "Google Business Profile login",
@@ -134,6 +118,24 @@ const SERVICES: ServiceRow[] = [
     icon: ScanSearch,
     secretLabel: "Sidecar session name",
     save: saveLsaPortalConnection,
+  },
+  {
+    service: "WHATSAPP",
+    title: "WhatsApp number",
+    usedFor: "Sends call leads to client groups. Use the number already in those groups.",
+    icon: MessageCircle,
+    secretLabel: "Whapi channel token",
+    webhookHint: "Paste this into the agency's Whapi channel so group messages reach the app.",
+    save: saveWhatsappConnection,
+  },
+  {
+    service: "CALLRAIL",
+    title: "CallRail",
+    usedFor: "Brings in the calls that become leads.",
+    icon: PhoneCall,
+    secretLabel: "CallRail API key",
+    webhookHint: "Paste this into the agency's CallRail account so new calls reach the app.",
+    save: saveCallrailConnection,
   },
 ];
 
@@ -795,7 +797,7 @@ export function AgencyAccounts({
         </Card>
       )}
 
-      <Card className="!gap-0 !py-0 overflow-hidden">
+      <Card id="connected-accounts" className="!gap-0 !py-0 scroll-mt-6 overflow-hidden">
         <SectionHeader
           icon={Link2}
           title="Connected accounts"

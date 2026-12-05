@@ -38,7 +38,8 @@ export function clientFocusHref(agencyId: string, clientAccountId: string, focus
 
 export function agencySetupSteps(input: SetupInput): SetupStep[] {
   const base = agencyBase(input.agencyId);
-  const accounts = `${base}?view=accounts`;
+  // The Accounts tab, scrolled to the logins list.
+  const accounts = `${base}?view=accounts#connected-accounts`;
 
   // 1. Logins. A BROKEN reporting login counts as missing (it never falls back).
   const reporting = input.reportingLogins.some((l) => l.status === "CONNECTED");
@@ -53,7 +54,7 @@ export function agencySetupSteps(input: SetupInput): SetupStep[] {
     done: missing.length === 0,
     detail: missing.length === 0 ? "Analytics, Search Console and Business Profile are connected." : `Still needed: ${missing.join(" and ")}.`,
     items: [],
-    action: missing.length === 0 ? null : { label: "Connect", href: accounts },
+    action: missing.length === 0 ? null : { label: "Go to accounts", href: accounts },
   };
 
   // 2. Link each client's accounts (Business Profile, Search Console, Analytics; Ads when used).

@@ -31,7 +31,7 @@ describe("agencySetupSteps", () => {
     const [logins] = agencySetupSteps({ ...base, reportingLogins: [] });
     expect(logins.done).toBe(false);
     expect(logins.detail).toBe("Still needed: the Analytics and Search Console login.");
-    expect(logins.action).toEqual({ label: "Connect", href: "/admin/agencies/a1?view=accounts" });
+    expect(logins.action).toEqual({ label: "Go to accounts", href: "/admin/agencies/a1?view=accounts#connected-accounts" });
   });
 
   it("step 1: a broken reporting login or no Business Profile login is still needed; the platform account counts", () => {
