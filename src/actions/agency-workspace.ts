@@ -19,6 +19,10 @@ import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@
 import { normalizeGoalFields, setGoals } from "@/lib/reports/goals";
 import { tenantDb } from "@/lib/tenant/db";
 import type { WorkKind } from "@prisma/client";
+import { draftMonthlyReport } from "@/lib/reports/monthly/draft";
+import { buildSnapshot } from "@/lib/reports/monthly/snapshot";
+import { cleanEdits, refreshContent } from "@/lib/reports/monthly/content";
+import { getMonthlyReport, publish, ReportConflictError, saveDraftContent, unpublish } from "@/lib/reports/monthly/store";
 
 // Every action takes the host it is called from. "team" (the team console's agency pages) skips the
 // portal session entirely, so an admin's portal-preview cookie can't refuse team writes; it then
@@ -286,5 +290,80 @@ export async function setWorkItemHidden(
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   if (!(await ownsWorkRef(client.agencyId, client.id, kind, String(refId)))) throw new Error("Forbidden");
   await setHidden(client.agencyId, client.id, kind, String(refId), !!hidden, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+}
+
+// ---- Monthly reports ---------------------------------------------------------------------------
+// Every action authorizes the client first, then proves the report id is that client's (through tenantDb).
+async function ownedReport(agencyId: string, clientAccountId: string, id: string) {
+  const r = await tenantDb(agencyId).clientMonthlyReport.findFirst({ where: { id: String(id), clientAccountId }, select: { month: true } });
+  if (!r) throw new Error("Forbidden");
+  const row = await getMonthlyReport(agencyId, clientAccountId, r.month);
+  if (!row) throw new Error("Forbidden");
+  return row;
+}
+
+export async function draftReport(
+  clientAccountId: string,
+  month: string,
+  period?: { start: string; end: string },
+  scope: Scope = "portal",
+): Promise<{ id: string; aiError: string | null }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const res = await draftMonthlyReport(client.agencyId, client.id, String(month), { period: period ? { start: String(period.start), end: String(period.end) } : undefined, userId: caller.userId });
+  revalidateClientPages(client.agencyId, client.id);
+  return res;
+}
+
+export async function saveReport(
+  clientAccountId: string,
+  id: string,
+  edits: unknown,
+  expectedUpdatedAt: string,
+  scope: Scope = "portal",
+): Promise<{ updatedAt: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  try {
+    const saved = await saveDraftContent(client.agencyId, row.id, cleanEdits(edits, row.content), caller.userId, String(expectedUpdatedAt));
+    revalidateClientPages(client.agencyId, client.id);
+    return { updatedAt: saved.updatedAt };
+  } catch (e) {
+    if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
+    throw e;
+  }
+}
+
+export async function refreshReportNumbers(clientAccountId: string, id: string, scope: Scope = "portal"): Promise<{ updatedAt: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  if (row.status !== "DRAFT") throw new Error("Unpublish first");
+  const snap = await buildSnapshot(client.agencyId, client.id, { start: row.periodStart, end: row.periodEnd });
+  try {
+    const saved = await saveDraftContent(client.agencyId, row.id, refreshContent(row.content, snap), caller.userId, row.updatedAt);
+    revalidateClientPages(client.agencyId, client.id);
+    return { updatedAt: saved.updatedAt };
+  } catch (e) {
+    if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
+    throw e;
+  }
+}
+
+export async function publishReport(clientAccountId: string, id: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  await publish(client.agencyId, row.id, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+}
+
+export async function unpublishReport(clientAccountId: string, id: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  await unpublish(client.agencyId, row.id);
   revalidateClientPages(client.agencyId, client.id);
 }

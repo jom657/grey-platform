@@ -85,7 +85,7 @@ export function parseContent(json: unknown): ReportContentV1 {
   return contentSchema.parse(json) as unknown as ReportContentV1;
 }
 
-const workKey = (w: { kind: string; doneOn: string; title: string; url: string | null }) => `${w.kind}|${w.doneOn}|${w.title}|${w.url ?? ""}`;
+export const workKey = (w: { kind: string; doneOn: string; title: string; url: string | null }) => `${w.kind}|${w.doneOn}|${w.title}|${w.url ?? ""}`;
 
 const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -143,4 +143,22 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
     out.work = [...autoOut, ...manual].slice(0, WORK_MAX);
   }
   return out;
+}
+
+/**
+ * Fresh numbers, work and goals from a new snapshot on top of an existing report: text, headline `shown` flags
+ * (by key), work `hidden` flags (by kind|doneOn|title|url) and MANUAL lines are kept.
+ */
+export function refreshContent(
+  old: ReportContentV1,
+  snap: { headline: ReportContentV1["headline"]; work: ReportContentV1["work"]; goals: ReportGoals | null },
+): ReportContentV1 {
+  const shown = new Map(old.headline.map((h) => [h.key, h.shown]));
+  const hidden = new Map(old.work.filter((w) => w.kind !== "MANUAL").map((w) => [workKey(w), w.hidden]));
+  return {
+    ...old,
+    headline: snap.headline.map((h) => ({ ...h, shown: shown.get(h.key) ?? true })),
+    work: [...snap.work.map((w) => ({ ...w, hidden: hidden.get(workKey(w)) ?? w.hidden })), ...old.work.filter((w) => w.kind === "MANUAL")],
+    goals: snap.goals,
+  };
 }

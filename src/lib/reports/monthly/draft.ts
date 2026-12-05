@@ -7,7 +7,7 @@ import { buildVerdict } from "@/lib/reports/verdict";
 import { validateMonth } from "@/lib/reports/notes";
 import { buildSnapshot, validPeriod } from "./snapshot";
 import { createDraft, getMonthlyReport, setDraftAi } from "./store";
-import { COMING_UP_MAX, IMPROVED_LINES, IMPROVED_MAX, SUMMARY_MAX, VERDICT_MAX, type ReportContentV1 } from "./content";
+import { COMING_UP_MAX, IMPROVED_LINES, IMPROVED_MAX, SUMMARY_MAX, VERDICT_MAX, workKey, type ReportContentV1 } from "./content";
 
 type Snapshot = Awaited<ReturnType<typeof buildSnapshot>>;
 type Period = { start: string; end: string };
@@ -103,7 +103,6 @@ export function templateText(s: Snapshot, month: string): AiText {
   };
 }
 
-const workKey = (w: { kind: string; doneOn: string; title: string; url: string | null }) => `${w.kind}|${w.doneOn}|${w.title}|${w.url ?? ""}`;
 
 function wholeMonth(month: string): Period {
   const y = Number(month.slice(0, 4));
