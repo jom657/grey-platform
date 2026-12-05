@@ -10,7 +10,7 @@ import { PortalAutomations } from "@/components/portal/PortalAutomations";
 import { getPortalReport } from "@/lib/portal/reports";
 import { PortalReports } from "@/components/portal/PortalReports";
 import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analytics";
-import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
+import { PortalClientSummary } from "@/components/portal/PortalClientSummary";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
@@ -25,7 +25,7 @@ export default async function PortalClientPage({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ period?: string; window?: string; source?: string; workMonth?: string }>;
+  searchParams: Promise<{ period?: string; window?: string; workMonth?: string }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -41,7 +41,7 @@ export default async function PortalClientPage({
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
-    getPortalClientAnalytics(me.agencyId, clientId, window),
+    getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }),
     loadWorkPanelData(me.agencyId, client.id, sp.workMonth),
   ]);
 
@@ -91,7 +91,7 @@ export default async function PortalClientPage({
             <PortalWindowToggle window={window} />
           </div>
           <div className="mt-4">
-            <PortalAnalytics data={analytics} scopeLabel={client.businessName} />
+            <PortalClientSummary clientId={client.id} data={analytics} />
           </div>
         </section>
       )}
