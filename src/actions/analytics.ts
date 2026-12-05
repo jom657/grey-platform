@@ -14,6 +14,9 @@ import {
   loadStoreClientNames,
   loadStoreClients,
   platformLinks,
+  readAiTraffic,
+  readCampaigns,
+  readChannelTotals,
   readClientRows,
   readCoverage,
   readDetailed,
@@ -27,6 +30,7 @@ import {
 } from "@/lib/analytics-store/read";
 import { resolveWindow } from "@/lib/analytics/window";
 import { buildClientHealth, coveredPresence, emptyClientHealth } from "@/lib/analytics/health-score";
+import { buildOverviewBoard, type OverviewBoard } from "@/lib/analytics/overview-board";
 import { buildOverallAnalysis, computeClientHeadline, emptyOverallAnalysis } from "@/lib/analytics/analysis";
 import { buildAgencySummary, type AgencySummaryRow } from "@/lib/analytics/agency-summary";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
@@ -386,6 +390,52 @@ export async function getClientHealth(
   if (agencyEmpty || !store) return { configured, window, windowLabel, health: emptyClientHealth(windowLabel) };
   const health = await healthFor(store, clients, range, windowLabel, { projectLinks: access.kind !== "agency" });
   return { configured, window, windowLabel, health };
+}
+
+// ── All clients: the overview board ──────────────────────────────────────────
+
+export type OverviewBoardResult = { configured: boolean; windowLabel: string; board: OverviewBoard | null };
+
+/** The "All clients" board. Team and agencies (their own clients); CLIENT users get none. No project links. */
+export async function getOverviewBoard(
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<OverviewBoardResult> {
+  const access = await requireAnalyticsAccess();
+  const { range, windowLabel } = windowOf(windowKey, customRange);
+  const configured = isStoreConfigured();
+  if (access.kind === "client" || !configured) return { configured, windowLabel, board: null };
+  const { clients, agencyEmpty, store } = await clientsInView(access, null);
+  if (agencyEmpty || !store) return { configured, windowLabel, board: null };
+  const [cov, inputs, rows, campaigns, channels, aiTraffic] = await withStore(store, (q) =>
+    Promise.all([
+      readCoverage(q, clients, range),
+      readHealthInputs(q, clients, range),
+      readClientRows(q, clients, range),
+      readCampaigns(q, clients, range),
+      readChannelTotals(q, clients, range),
+      readAiTraffic(q, clients, range),
+    ])
+  );
+  const health = buildClientHealth(
+    inputs.map((i) => ({
+      ...i,
+      // A source whose prior window isn't stored yet would score as huge growth: treat it as absent.
+      present: coveredPresence(i.present, cov.get(i.clientId) ?? {}),
+      projectId: null,
+      projectName: null,
+    })),
+    windowLabel
+  );
+  const board = buildOverviewBoard({
+    health,
+    rows: rows.map((r) => ({ ...r, projectId: null, projectName: null })),
+    coverage: cov,
+    campaigns,
+    channels,
+    aiTraffic,
+  });
+  return { configured, windowLabel, board };
 }
 
 // ── All agencies: the per-agency summary ─────────────────────────────────────
