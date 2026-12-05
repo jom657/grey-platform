@@ -5,6 +5,9 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { kpiCards } from "@/components/analytics/overview/kpi-cards";
+import { ImprovingCard, NeedsAttentionCard } from "@/components/analytics/overview/ClientListsCards";
+import { AiTrafficCard } from "@/components/analytics/overview/AiTrafficCard";
+import { ATTENTION_TRACKING_LABEL } from "@/lib/analytics/overview-board";
 import { KpiRow, OverviewAllClients } from "@/components/analytics/overview/OverviewAllClients";
 import { NO_LINKS, type ClientRow, type OverviewKpis } from "@/lib/analytics/types";
 
@@ -21,15 +24,63 @@ const KPIS: OverviewKpis = {
 };
 const SPARKS = { gbpActions: [], spend: [], leads: [], calls: [], sessions: [], gscClicks: [], gscImpressions: [] };
 
-it("six cards in the agreed order", () => {
-  expect(kpiCards(KPIS, SPARKS, "all").map((c) => c.label)).toEqual([
-    "Search clicks",
-    "Impressions",
-    "Profile actions",
-    "Website sessions",
+const COVERED = { leads: true, spend: true, gscClicks: true, sessions: true, aiVisits: true };
+const BOARD = { aiVisits: { current: 12, prior: 8 }, kpiCovered: COVERED };
+
+it("all clients: cards in the agreed order", () => {
+  expect(kpiCards(KPIS, SPARKS, "all", null, BOARD).map((c) => c.label)).toEqual([
     "Leads",
+    "Cost per lead",
     "Ad spend",
+    "Search clicks",
+    "Website sessions",
+    "AI visits",
   ]);
+});
+
+it("uncovered KPI has no change", () => {
+  const cards = kpiCards(KPIS, SPARKS, "all", null, { ...BOARD, kpiCovered: { ...COVERED, leads: false } });
+  expect(cards[0].prior).toBeNull();
+  expect(cards[3].prior).toBe(1100);
+});
+
+it("no board yet: no change anywhere and AI visits reads a dash", () => {
+  const cards = kpiCards(KPIS, SPARKS, "all");
+  expect(cards.every((c) => c.prior === null)).toBe(true);
+  expect(cards.at(-1)!.value).toBe("—");
+});
+
+it("cost per lead reads a dash without leads or spend", () => {
+  const none = kpiCards({ ...KPIS, leads: { ...n(0), ghlForms: 0, lsa: 0 } }, SPARKS, "all", null, BOARD)[1];
+  expect(none.value).toBe("—");
+  expect(none.invert).toBe(true);
+});
+
+it("lists render their empty copy", () => {
+  const imp = renderToStaticMarkup(React.createElement(ImprovingCard, { items: [], onOpenClient: () => {} }));
+  const att = renderToStaticMarkup(React.createElement(NeedsAttentionCard, { items: [], onOpenClient: () => {} }));
+  expect(imp).toContain("No client is clearly improving this period.");
+  expect(att).toContain("Nothing needs attention.");
+});
+
+it("needs attention shows the tracking label and the driver", () => {
+  const items = [
+    { clientId: "a", businessName: "Summit Roofing", score: null, label: ATTENTION_TRACKING_LABEL, driver: null },
+    { clientId: "b", businessName: "Bay Dental", score: 31, label: null, driver: { group: "traffic" as const, value: -34 } },
+  ];
+  const out = renderToStaticMarkup(React.createElement(NeedsAttentionCard, { items, onOpenClient: () => {} }));
+  expect(out).toContain(ATTENTION_TRACKING_LABEL);
+  expect(out).toContain("Traffic -34");
+  expect(out).toContain("<button");
+});
+
+it("AI card footnote counts clients without Google Analytics", () => {
+  const ai = { current: 10, prior: 5, bySource: [{ source: "ChatGPT", sessions: 10 }], byClient: [{ clientId: "a", businessName: "Summit", sessions: 10 }], clientsWithoutGa: 3, covered: true };
+  const html = (x: typeof ai) => renderToStaticMarkup(React.createElement(AiTrafficCard, { ai: x, windowLabel: "Last 30 days", onOpenClient: () => {} }));
+  expect(html(ai)).toContain("3 clients have no Google Analytics linked");
+  expect(html({ ...ai, clientsWithoutGa: 1 })).toContain("1 client has no Google Analytics linked");
+  expect(html({ ...ai, clientsWithoutGa: 0 })).not.toContain("Google Analytics linked");
+  expect(html({ ...ai, current: 0, prior: 0, bySource: [], byClient: [] })).toContain("No visits from AI assistants this period.");
 });
 
 it("cost per lead in one-client mode, ad spend when there are no leads", () => {
@@ -42,7 +93,7 @@ it("cost per lead in one-client mode, ad spend when there are no leads", () => {
 });
 
 it("profile actions without data show a dash", () => {
-  const card = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "all")[2];
+  const card = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "one")[2];
   expect(card.value).toBe("—");
   expect(card.current).toBeNull();
 });
@@ -99,7 +150,7 @@ it("a dash says why: not connected, or no profile data", () => {
   const byKey = Object.fromEntries(cards.map((c) => [c.key, c]));
   expect(byKey.sessions.context).toBe("Not connected");
   expect(byKey.gscClicks.context).toBeUndefined();
-  const gbp = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "all")[2];
+  const gbp = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "one")[2];
   expect(gbp.context).toBe("No Business Profile data");
 });
 
