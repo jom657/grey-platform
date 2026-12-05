@@ -87,6 +87,25 @@ describe("/health page", () => {
     expect(html).not.toContain("All clear");
   });
 
+  it("puts agencies first, filters problems by ?kind and links each agency", async () => {
+    (readHealth as jest.Mock).mockResolvedValue({
+      openCount: 2,
+      agencies: [{ id: "a1", name: "Alpha", clients: 3, logins: 1, analytics: 0, automations: 0, clientEmail: "OFF", clientEmailReason: null, noticeEndsAt: null, setUp: true }],
+      needsAttention: [
+        { agencyId: "a1", agencyName: "Alpha", kind: "LOGIN_BROKEN", more: 0, items: [{ id: "i1", message: "Google login broken", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: "/x" }] },
+        { agencyId: "a1", agencyName: "Alpha", kind: "CLIENT_EMAIL_OFF", more: 0, items: [{ id: "i2", message: "Client email is off", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: null }] },
+      ],
+    });
+    const all = renderToStaticMarkup(await HealthPage());
+    expect(all.indexOf("Agencies")).toBeLessThan(all.indexOf("Needs attention"));
+    expect(all).toContain('href="/admin/agencies/a1"');
+    expect(all).toContain("Google login broken");
+    expect(all).toContain("Client email is off");
+    const email = renderToStaticMarkup(await HealthPage({ searchParams: Promise.resolve({ kind: "email" }) }));
+    expect(email).not.toContain("Google login broken");
+    expect(email).toContain("Client email is off");
+  });
+
   it("turns away CLIENT users", async () => {
     user.mockResolvedValue({ role: "CLIENT" });
     await expect(render()).rejects.toThrow("REDIRECT:/");

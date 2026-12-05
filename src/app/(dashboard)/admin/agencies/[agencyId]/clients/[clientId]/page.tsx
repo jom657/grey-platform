@@ -9,23 +9,32 @@ import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
+import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
+import { CLIENT_GOOGLE_SERVICES } from "@/lib/agencies/constants";
+import type { GoogleService } from "@/lib/platform/client-login";
 
 const TEAM_READ_ONLY = "Only admins and managers can change this";
 
 // A client's page for the team, inside its agency. The agency id in the URL
 // must own the client: another agency's client id is a 404.
+// ?focus=<GOOGLE_*> opens that account's picker; ?focus=report-day the report day field
+// (links from the agency page's setup checklist and client table).
 export default async function AgencyClientPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ agencyId: string; clientId: string }>;
+  searchParams?: Promise<{ focus?: string }>;
 }) {
   const { userId } = await requireAdminOrManager();
   // The report link and note actions admit only an active ADMIN or MANAGER (not MEMBER): same check here.
   const readOnly = !(await teamMayConnectReportingLogin(userId));
   const { agencyId, clientId } = await params;
+  const focus = (await searchParams)?.focus;
+  const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
-    select: { id: true, businessName: true, website: true, agency: { select: { name: true } } },
+    select: { id: true, businessName: true, website: true, reportDay: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
   const [rawLinks, rawNotes] = await Promise.all([listReportLinks(agencyId, client.id), listAllReportNotes(agencyId, client.id)]);
@@ -48,8 +57,20 @@ export default async function AgencyClientPage({
 
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-4 text-lg font-semibold text-foreground">Data sources</h2>
-        <DataSourcesCard clientAccountId={client.id} />
+        <DataSourcesCard
+          clientAccountId={client.id}
+          focus={focusService}
+          connectLoginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
+        />
       </section>
+
+      <ReportDayCard
+        agencyId={agencyId}
+        clientAccountId={client.id}
+        reportDay={client.reportDay}
+        readOnly={readOnly}
+        focused={focus === "report-day"}
+      />
 
       <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
       <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />

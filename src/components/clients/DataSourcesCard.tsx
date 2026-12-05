@@ -5,7 +5,7 @@
 // the client's chosen ids, a picker of what that login can see, setup steps
 // when nothing is connected, grey Ads link requests, and a one-time sign-in
 // link the team copies and passes on (nothing is emailed).
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Check, Copy, Link2, Loader2, Plus, RefreshCw, Search, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -56,8 +56,14 @@ export function DataSourcesCard({
   clientAccountId,
   onIdsChanged,
   host = "team",
+  focus,
+  connectLoginHref,
 }: {
   clientAccountId: string;
+  /** Team: this service is scrolled to, highlighted, and its picker opened (?focus= on the client page). */
+  focus?: GoogleService;
+  /** Team: where the agency's logins are connected (its agency page, Accounts tab), linked from the setup steps. */
+  connectLoginHref?: string;
   /** Portal: the agency's own view (portal actions; no pin, sign-in link, link request or release). */
   host?: ClientsHost;
   /** GBP / Ads ids changed: the client form's own id fields follow. */
@@ -117,6 +123,8 @@ export function DataSourcesCard({
           accessEmail={accessEmail}
           onChanged={load}
           onIdsChanged={onIdsChanged}
+          focused={s.service === focus}
+          connectLoginHref={connectLoginHref}
         />
       ))}
     </div>
@@ -149,8 +157,12 @@ function ServiceRow({
   accessEmail,
   onChanged,
   onIdsChanged,
+  focused = false,
+  connectLoginHref,
 }: {
   clientAccountId: string;
+  focused?: boolean;
+  connectLoginHref?: string;
   view: DataSourceView;
   host: ClientsHost;
   accessEmail: string | null;
@@ -221,6 +233,17 @@ function ServiceRow({
     });
   }
 
+  // Opened from a "Link" button: bring this service into view and list what its login can see.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const autoLoaded = useRef(false);
+  useEffect(() => {
+    if (!focused || autoLoaded.current) return;
+    autoLoaded.current = true;
+    rowRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (view.login.ok && !(portal && sharedLogin)) loadVisible();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when first shown focused
+  }, [focused]);
+
   function pin(value: string) {
     start(async () => {
       const r = await setPinned(clientAccountId, service, value ? (value as LoginKind) : null);
@@ -286,7 +309,14 @@ function ServiceRow({
   const unchosen = (visible ?? []).filter((v) => !view.ids.some((i) => i.id === v.id));
 
   return (
-    <div className="rounded-xl border border-border/60 bg-background/40 p-3.5">
+    <div
+      ref={rowRef}
+      id={`source-${service}`}
+      className={cn(
+        "scroll-mt-24 rounded-xl border bg-background/40 p-3.5 transition-shadow",
+        focused ? "border-primary ring-2 ring-primary/30" : "border-border/60",
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-[13px] font-semibold text-foreground">{SERVICE_LABEL[service]}</p>
@@ -461,6 +491,17 @@ function ServiceRow({
                     <li key={line}>{line}</li>
                   ))}
                 </ol>
+              ) : connectLoginHref ? (
+                <p className="mt-1">
+                  {service === "GOOGLE_GA" || service === "GOOGLE_GSC"
+                    ? "Connect the agency's Google login for Analytics and Search Console"
+                    : `Connect the agency's ${SERVICE_LABEL[service]} login`}{" "}
+                  on its{" "}
+                  <a href={connectLoginHref} className="font-medium text-primary hover:underline">
+                    Accounts tab
+                  </a>
+                  .
+                </p>
               ) : (
                 <p className="mt-1">Connect the agency&apos;s own Google login on its agency page, or the platform account.</p>
               )}

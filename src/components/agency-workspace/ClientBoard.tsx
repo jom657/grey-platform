@@ -2,10 +2,11 @@
 // A server component with no client JS: the tabs are links that set ?tab=.
 // The brand red is only for actions (Add clients) and the Needs you count.
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./StatusPill";
-import type { AgencyBoard, BoardRow, NeedsYou, ServiceKey } from "@/lib/agency-workspace/board";
+import { SERVICE_LABEL, type AgencyBoard, type BoardRow, type NeedsYou, type ServiceKey } from "@/lib/agency-workspace/board";
 
 export type BoardTab = "all" | "setup" | "due";
 const DAY_MS = 86_400_000;
@@ -42,6 +43,7 @@ export function ClientBoard({
   tab = "all",
   today = new Date(),
   canAdd = true,
+  showSummary = true,
 }: {
   board: AgencyBoard;
   host: "portal" | "team";
@@ -50,10 +52,15 @@ export function ClientBoard({
   today?: Date;
   /** False for a team MEMBER: Add clients is ADMIN/MANAGER only (its page 404s for MEMBER). */
   canAdd?: boolean;
+  /** False on the team's agency page, where the setup checklist above takes their place. */
+  showSummary?: boolean;
 }) {
   const base = host === "portal" ? "/portal" : `/admin/agencies/${agencyId}`;
   const clientHref = (id: string) => (host === "portal" ? `/portal/clients/${id}` : `${base}/clients/${id}`);
   const addHref = `${base}/add-clients`;
+  // Team only: the client page opens on that account's picker (or the report day field).
+  const focusHref = (id: string, focus: string | null) =>
+    host === "team" && focus ? `${clientHref(id)}?focus=${focus}` : clientHref(id);
 
   const addButton = canAdd ? (
     <Link href={addHref} className={cn(buttonVariants({ size: "sm" }), "rounded-full")}>
@@ -86,6 +93,7 @@ export function ClientBoard({
 
   return (
     <div className="space-y-4">
+      {showSummary && (
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-border bg-card p-5">
           <h2 className="text-sm font-semibold text-foreground">Setup</h2>
@@ -116,7 +124,7 @@ export function ClientBoard({
                 <li key={`${n.clientAccountId ?? "all"}-${n.action}-${i}`} className="flex items-center justify-between gap-3 py-2 text-sm text-foreground">
                   <span>{n.text}</span>
                   {n.clientAccountId ? (
-                    <Link href={clientHref(n.clientAccountId)} className="shrink-0 font-medium text-primary hover:underline">
+                    <Link href={focusHref(n.clientAccountId, n.service)} className="shrink-0 font-medium text-primary hover:underline">
                       {ACTION_LABEL[n.action]}
                     </Link>
                   ) : (
@@ -130,6 +138,7 @@ export function ClientBoard({
           )}
         </section>
       </div>
+      )}
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -160,12 +169,13 @@ export function ClientBoard({
                 ))}
                 <th className="px-3 py-2.5 font-medium">Search clicks, 30 days</th>
                 <th className="px-3 py-2.5 font-medium">Next report</th>
+                <th className="w-10 px-3 py-2.5"><span className="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 3} className="px-4 py-8 text-center text-muted-foreground">No clients in this view.</td>
+                  <td colSpan={COLUMNS.length + 4} className="px-4 py-8 text-center text-muted-foreground">No clients in this view.</td>
                 </tr>
               )}
               {visible.map((r) => (
@@ -175,13 +185,36 @@ export function ClientBoard({
                     {r.website && <p className="text-xs text-muted-foreground">{r.website}</p>}
                   </td>
                   {COLUMNS.map((c) => (
-                    <td key={c.key} className="px-3 py-3"><StatusPill state={r.cells[c.key]} /></td>
+                    <td key={c.key} className="px-3 py-3">
+                      <StatusPill
+                        state={r.cells[c.key]}
+                        href={host === "team" ? focusHref(r.clientAccountId, c.key) : undefined}
+                        label={SERVICE_LABEL[c.key]}
+                      />
+                    </td>
                   ))}
                   <td className="px-3 py-3 tabular-nums">
                     {r.searchClicks30d == null ? <span className="text-muted-foreground">Waiting for data</span> : nf.format(r.searchClicks30d)}
                   </td>
                   <td className="px-3 py-3 text-foreground">
-                    {r.nextReport ? dateFmt.format(new Date(r.nextReport)) : <span className="text-muted-foreground">No report day set</span>}
+                    {r.nextReport ? (
+                      dateFmt.format(new Date(r.nextReport))
+                    ) : host === "team" ? (
+                      <Link href={focusHref(r.clientAccountId, "report-day")} className="font-medium text-primary hover:underline">
+                        Set report day
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">No report day set</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <Link
+                      href={clientHref(r.clientAccountId)}
+                      aria-label={`Open ${r.businessName}`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
                   </td>
                 </tr>
               ))}

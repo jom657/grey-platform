@@ -33,6 +33,7 @@ Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The po
 
 - `getAgencyBoard(agencyId)` (`src/lib/agency-workspace/board.ts`) gives one row per client: data-source cells (`cellState`), next report date (`nextReportDate` from `ClientAccount.reportDay`, 1-31, parsed by `parseReportDay`), and status.
 - It is rendered by `ClientBoard` / `StatusPill` on the portal home and on `/admin/agencies/[agencyId]` (team), with a per-client page at `/admin/agencies/[agencyId]/clients/[clientId]`.
+- **Team agency page (design `2026-12-05-agency-page-setup-design.md`):** header, open health items (only when any), the "Get this agency ready" checklist (`agencySetupSteps` in `setup-steps.ts`: logins = reporting login + Business Profile, link each client, report day; per-client fixes only on the current step), then tabs by `?view=` (Clients, Accounts, Settings). Accounts has a "Google Analytics and Search Console" row that starts the reporting login (`startReportingLogin(agencyId, "team")`). On the team board, unlinked cells and a missing report day link to the client page with `?focus=<GOOGLE_*>` (scrolls to that Data sources service, highlights it, opens "What this login can see") or `?focus=report-day` (`ReportDayCard`, team action `setTeamClientReportDay` in `src/actions/client-report-day.ts`, ADMIN/MANAGER, scoped by agency). Needs you also lists partly linked clients.
 
 ## Add clients (onboarding)
 
