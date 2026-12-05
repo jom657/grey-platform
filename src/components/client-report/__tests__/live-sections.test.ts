@@ -5,8 +5,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ClientReportView } from "../ClientReportView";
 import { ReportHeader } from "../ReportHeader";
-import { Delta } from "../Delta";
-import { fmtMoney } from "../format";
 import { reportLink } from "../views";
 import type { ClientReport } from "@/lib/reports/client-report";
 
@@ -151,6 +149,15 @@ describe("client report: this month", () => {
     expect(past).toMatch(/font-semibold[^"]*">November 2026<\/a>/);
   });
 
+  it("header: one h1 per view (the client name is a paragraph), 44px picker items, icon-only PDF button", () => {
+    const h = renderToStaticMarkup(createElement(ReportHeader, { report: live, view: "overview", linkFor: reportLink }));
+    expect(h).not.toContain("<h1");
+    expect(h).toContain("Smith Plumbing");
+    for (const m of h.matchAll(/<a [^>]*href="(\?[^"]*)"[^>]*class="([^"]*)"/g)) if (!m[1].includes("print")) expect(m[2]).toContain("min-h-11");
+    expect(h).toMatch(/<a [^>]*aria-label="Save as PDF"/);
+    expect(h).toContain("min-w-11");
+  });
+
   it("rankings: a rolling window says the last 5 weeks; a monthly report names its month", () => {
     const rankings = { weeks: [{ top3: 1, top10: 1, top20: 0, rest: 0 }], top3: 1, top10: 2, gained: 1 };
     const t = text(html({ ...live, rankings: { ...rankings, period: "the last 5 weeks" } }));
@@ -162,28 +169,5 @@ describe("client report: this month", () => {
   it("no platform brand in any of the new markup", () => {
     expect(html(live)).not.toMatch(BANNED);
     expect(html({ ...base, month: "2026-11", liveFallback: { startsOn: "2026-12-04" }, plan: live.plan, workDone: live.workDone })).not.toMatch(BANNED);
-  });
-});
-
-describe("Delta", () => {
-  const d = (props: Parameters<typeof Delta>[0]) => renderToStaticMarkup(createElement(Delta, props));
-
-  it("a change that rounds to 0% is No change in the neutral colour, no arrow", () => {
-    const h = d({ value: 1001, prev: 1000, percent: true });
-    expect(h).toContain("No change");
-    expect(h).toContain("text-muted-foreground");
-    expect(h).not.toMatch(/[▲▼]|text-good|text-bad/);
-    expect(d({ value: 1001, prev: 1000, percent: true, vs: "2026-11" })).toContain("No change vs November");
-  });
-
-  it("an absolute change that rounds to 0 is No change too", () => {
-    const h = d({ value: 54.3, prev: 54, format: fmtMoney });
-    expect(h).toContain("No change");
-    expect(h).not.toMatch(/[▲▼]|\$0/);
-  });
-
-  it("a real change keeps its arrow and colour", () => {
-    expect(d({ value: 1100, prev: 1000, percent: true })).toMatch(/text-good[^"]*">▲ 10%/);
-    expect(d({ value: 56, prev: 54, format: fmtMoney, lowerIsBetter: true })).toMatch(/text-bad[^"]*">▲ \$2/);
   });
 });

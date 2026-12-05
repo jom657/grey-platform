@@ -1465,6 +1465,29 @@
   .client-report .report-pad-bottom { padding-bottom: calc(58px + env(safe-area-inset-bottom) + 1.5rem); }
 }
 @media print {
+  /* A dark-mode reader still prints dark text on white paper: put the light palette back on the report itself. */
+  .client-report,
+  .dark .client-report {
+    color-scheme: light;
+    --background: #FFFFFF;
+    --foreground: #141416;
+    --card: #FFFFFF;
+    --card-foreground: #141416;
+    --popover: #FFFFFF;
+    --popover-foreground: #141416;
+    --muted: #F7F7F9;
+    --muted-foreground: #5C5C66;
+    --secondary: #EAEAEE;
+    --secondary-foreground: #141416;
+    --border: #E3E3E8;
+    --input: #D5D5DC;
+    --good: #2F8A3E;
+    --good-soft: #E6F3E8;
+    --warn: #B86E00;
+    --warn-soft: #FBEFD9;
+    --bad: #B42318;
+    --bad-soft: #FEE4E2;
+  }
   .client-report { height: auto; overflow: visible; }
   .client-report .report-tool,
   .client-report .report-tabs,

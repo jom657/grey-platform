@@ -104,6 +104,13 @@ describe("overview", () => {
     expect(text(html(base))).not.toContain("What improved");
   });
 
+  it("the two columns are used only when What improved and What we did are both there", () => {
+    const liveR = { ...base, live: { through: "2026-12-07", currentLabel: "x", priorLabel: "y", tiles: [], improved: ["Search clicks up 18%"], failed: false } };
+    const withWork = { ...liveR, workDone: { items: [{ day: "2026-12-02", kind: "MANUAL" as const, text: "Did a thing", url: null, ref: null }], more: 0 } };
+    expect(html(withWork)).toContain("min-[760px]:grid-cols-2");
+    expect(html({ ...withWork, workDone: { items: [], more: 0 } })).not.toContain("min-[760px]:grid-cols-2");
+    expect(html({ ...withWork, live: { ...liveR.live, improved: [] } })).not.toContain("min-[760px]:grid-cols-2");
+  });
   it("what we did: at most 4, total in the subtitle, link to the work view", () => {
     const h = html(live);
     expect(text(h)).toContain("12 things so far");

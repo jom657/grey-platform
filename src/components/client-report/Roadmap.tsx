@@ -16,7 +16,7 @@ export function Roadmap({ goals }: { goals: ReportGoals }) {
             <span className="flex flex-col items-center" aria-hidden>
               <span
                 className={`mt-1 size-3.5 shrink-0 rounded-full border-2 ${
-                  state === "next" ? "border-border bg-background" : "border-[color:var(--report-accent)] bg-[color:var(--report-accent)]"
+                  state === "next" ? "border-muted-foreground/60 bg-muted" : "border-[color:var(--report-accent)] bg-[color:var(--report-accent)]"
                 } ${state === "current" ? "ring-4 ring-[color:var(--report-accent)]/20" : ""}`}
               />
               <span className="mt-1 w-px flex-1 bg-border" />

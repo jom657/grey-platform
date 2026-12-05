@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { fmtDay, monthLabel } from "./format";
 import { ReportThemeToggle } from "./ReportThemeToggle";
 import type { LinkFor, ReportView } from "./views";
@@ -9,9 +10,9 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
   const thisMonth = !!live || !!liveFallback;
   const label = live ? "This month" : liveFallback ? "Last month" : monthLabel(month);
   const item = (selected: boolean) =>
-    `block rounded-lg px-3 py-1.5 text-sm hover:bg-muted ${selected ? "font-semibold text-[color:var(--report-accent)]" : "text-foreground"}`;
+    `flex min-h-11 items-center rounded-lg px-3 text-sm text-foreground hover:bg-muted ${selected ? "font-semibold underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4" : ""}`;
   return (
-    <header className="report-header flex flex-wrap items-center gap-3.5 border-b border-border bg-card px-5 py-4 sm:px-7">
+    <header className="report-header flex flex-wrap items-center gap-2 border-b border-border bg-card px-5 py-4 min-[760px]:gap-3.5 sm:px-7">
       {agency.logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- agency logo is an external URL
         <img src={agency.logoUrl} alt="" className="h-10 w-10 rounded-[10px] object-contain" />
@@ -21,10 +22,10 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[17px] font-semibold text-foreground">{client.name}</h1>
-        <p className="text-sm text-muted-foreground">Your report from {agency.brandName}</p>
+        <p className="truncate text-[17px] font-semibold text-foreground">{client.name}</p>
+        <p className="truncate text-sm text-muted-foreground">Your report from {agency.brandName}</p>
       </div>
-      {live && <p className="text-sm tabular-nums text-muted-foreground">Updated through {fmtDay(live.through)}</p>}
+      {live && <p className="order-last w-full text-sm tabular-nums text-muted-foreground min-[760px]:order-none min-[760px]:w-auto">Updated through {fmtDay(live.through)}</p>}
       <details className="relative">
         <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-full border border-border px-3.5 text-sm text-foreground">
           {label} <span aria-hidden>▾</span>
@@ -41,8 +42,9 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
         </ul>
       </details>
       <ReportThemeToggle />
-      <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} className="report-tool flex min-h-11 items-center rounded-full border border-border px-3.5 text-sm text-foreground hover:bg-muted">
-        Save as PDF
+      <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} aria-label="Save as PDF" className="report-tool flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border text-sm text-foreground hover:bg-muted min-[760px]:px-3.5">
+        <Download aria-hidden className="h-4 w-4 min-[760px]:hidden" />
+        <span className="max-[759px]:sr-only">Save as PDF</span>
       </a>
     </header>
   );

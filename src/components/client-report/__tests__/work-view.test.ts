@@ -106,6 +106,19 @@ describe("work and goals view", () => {
     expect(h).not.toContain("<ol");
   });
 
+  it("a strategy or roadmap without a written goal shows no plan and no strategy", () => {
+    const h = text(html({ ...base, goals: { ...goals, goal: null } }));
+    expect(h).not.toContain("The plan");
+    expect(h).not.toContain("Service pages first.");
+    expect(h).not.toContain("Fix the site.");
+    expect(h).toContain("Wrote a page");
+  });
+
+  it("future roadmap steps have a visible ring and fill", () => {
+    const ol = html({ ...base, goals }).match(/<ol[\s\S]*?<\/ol>/)![0];
+    expect(ol).toContain("border-muted-foreground/60 bg-muted");
+  });
+
   it("work done groups by week, newest first, with every item", () => {
     const h = text(html(base));
     expect(h).toContain("Nov 23 to Nov 29");

@@ -27,7 +27,7 @@ export function ClientReportView({
   const month = report.live || report.liveFallback ? "now" : report.month;
   const all = view === "all";
   // A view with nothing to show gets no section: an empty one would still force a printed page break (a blank page).
-  const analytics = all || view === "analytics" ? AnalyticsView({ report }) : null;
+  const analytics = all || view === "analytics" ? AnalyticsView({ report, all }) : null;
   return (
     <main className="client-report h-screen overflow-auto bg-background text-foreground" style={{ "--report-accent": report.agency.accent } as CSSProperties}>
       {print && <PrintOnLoad />}

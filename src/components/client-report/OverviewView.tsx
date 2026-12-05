@@ -47,7 +47,7 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
         )}
       </div>
       {(improved.length > 0 || visible > 0) && (
-        <div className="grid gap-8 min-[760px]:grid-cols-2">
+        <div className={`grid gap-8 ${improved.length > 0 && visible > 0 ? "min-[760px]:grid-cols-2" : ""}`}>
           <WhatImproved improved={improved} subtitle="Compared with the same days last month" />
           <WorkDone workDone={report.workDone} subtitle={doneSubtitle} limit={4} seeAllHref={workHref} />
         </div>

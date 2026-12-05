@@ -110,7 +110,7 @@ export function WorkDone({
         ))
       )}
       {short && seeAllHref && (
-        <a href={seeAllHref} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-[color:var(--report-accent)] underline underline-offset-2">
+        <a href={seeAllHref} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-foreground underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4">
           See all work
         </a>
       )}

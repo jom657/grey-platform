@@ -13,7 +13,8 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
   const thisMonth = !!live || !!liveFallback;
   const now = today ?? new Date().toISOString().slice(0, 10);
   const goal = goals?.goal ?? null;
-  const hasPlan = !!goals && !!(goal || goals.strategy || Object.values(goals.roadmap).some(Boolean));
+  // No written goal, no plan section (the spec): then only Work done and Coming up show.
+  const hasPlan = !!goals && !!goal;
   const workTitle = thisMonth ? "Work done so far this month" : `Work done in ${monthName(report.month)}`;
   const doneSubtitle = thisMonth ? "So far this month, newest first" : `${monthName(report.month)}, newest first`;
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;

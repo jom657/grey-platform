@@ -12,7 +12,7 @@ export function MapGridCard({ report }: { report: ClientReport }) {
         {g.links.map((l) => (
           <li key={l.id} className="flex items-center justify-between py-2">
             {l.url ? (
-              <a href={l.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[color:var(--report-accent)] underline-offset-2 hover:underline">
+              <a href={l.url} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4">
                 {l.label}
               </a>
             ) : (

@@ -33,19 +33,30 @@ function searchChange(n: number | null): string {
 }
 
 /** The numbers view: search clicks, six months, top searches, how people arrive, the Google profile, then rankings, grid and AI cards. */
-export function AnalyticsView({ report }: { report: ClientReport }) {
-  if (!report.live && report.empty) return null; // Overview already says there's no data
+export function AnalyticsView({ report, all = false }: { report: ClientReport; all?: boolean }) {
   const { search, channels, profile, history } = report.analytics;
   const top = report.topSearches.slice(0, 5);
-  const anything = !!(search || channels || profile || history || top.length);
+  const anything = !!(search || channels || profile || history || top.length || report.rankings || report.mapGrid || report.aiVisibility);
+  // In the all-views (print) page an empty section would still force a page break, and Overview already says there's no data.
+  if (all && !anything) return null;
+  const when = report.live ? "this month" : `in ${monthName(report.month)}`;
+  const emptyNote = report.live?.failed
+    ? "Couldn't load this month's numbers"
+    : report.empty && !(report.live && report.live.tiles.length === 0)
+      ? "No data for this month yet"
+      : "Your numbers will show here once your accounts are linked.";
   const cur = report.live ? "This month" : monthName(report.month);
   const prior = report.live ? "Same days last month" : monthName(previousMonth(report.month));
   const visits = channels?.reduce((s, c) => s + c.sessions, 0) ?? 0;
   return (
     <div className="grid max-w-[980px] gap-8">
       <div className="grid gap-3">
-        {report.analyticsVerdict && <h1 className="report-serif text-[clamp(30px,5vw,44px)] leading-tight text-foreground">{report.analyticsVerdict}</h1>}
-        {!anything && <p className="text-muted-foreground">Your numbers will show here once your accounts are linked.</p>}
+        {anything && report.analyticsVerdict ? (
+          <h1 className="report-serif text-[clamp(30px,5vw,44px)] leading-tight text-foreground">{report.analyticsVerdict}</h1>
+        ) : (
+          !anything && <h1 className="text-[clamp(24px,3.6vw,34px)] font-semibold leading-tight text-foreground">Your numbers</h1>
+        )}
+        {!anything && <p className="text-muted-foreground">{emptyNote}</p>}
       </div>
       {search && (
         <section>
@@ -65,7 +76,7 @@ export function AnalyticsView({ report }: { report: ClientReport }) {
               <Change value={search.position.value} prev={search.position.prev} kind="position" />
             </Fig>
           </div>
-          <SearchChart daily={search.daily} label="Daily clicks from Google, this month against last month" />
+          <SearchChart daily={search.daily} label={`Daily clicks from Google, ${report.live ? "this month" : monthName(report.month)} against ${report.live ? "last month" : monthName(previousMonth(report.month))}`} />
           <div className="mt-2 flex gap-5 text-[13px] text-muted-foreground">
             <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-2 border-[color:var(--report-accent)]" />{cur}</span>
             {search.daily.some((d) => d.prev !== null) && (
@@ -86,7 +97,7 @@ export function AnalyticsView({ report }: { report: ClientReport }) {
       {top.length > 0 && (
         <section className={SECTION}>
           <h2 className="text-lg font-semibold text-foreground">Searches you show up for</h2>
-          <p className="mb-3 text-sm text-muted-foreground">Your best searches this month, and how far they moved</p>
+          <p className="mb-3 text-sm text-muted-foreground">Your best searches {when}, and how far they moved</p>
           <table className="w-full text-[15px]">
             <thead>
               <tr className="border-b border-border text-left text-[13px] text-muted-foreground">
@@ -130,22 +141,30 @@ export function AnalyticsView({ report }: { report: ClientReport }) {
                 <Fig label="Calls">{fmtNumber(profile.calls)}</Fig>
                 <Fig label="Website clicks">{fmtNumber(profile.website)}</Fig>
               </div>
-              <h3 className="mt-2 text-sm font-medium text-foreground">Where people saw you</h3>
-              <ShareBars
-                label="Where people saw you"
-                rows={[
-                  { label: "Google search", value: profile.views.search, shown: fmtNumber(profile.views.search) },
-                  { label: "Google Maps", value: profile.views.maps, shown: fmtNumber(profile.views.maps) },
-                ]}
-              />
-              <h3 className="mt-2 text-sm font-medium text-foreground">On what</h3>
-              <ShareBars
-                label="On what"
-                rows={[
-                  { label: "Phone", value: profile.views.phone, shown: fmtNumber(profile.views.phone) },
-                  { label: "Computer", value: profile.views.computer, shown: fmtNumber(profile.views.computer) },
-                ]}
-              />
+              {profile.views.search + profile.views.maps > 0 && (
+                <>
+                  <h3 className="mt-2 text-sm font-medium text-foreground">Where people saw you</h3>
+                  <ShareBars
+                    label="Where people saw you"
+                    rows={[
+                      { label: "Google search", value: profile.views.search, shown: fmtNumber(profile.views.search) },
+                      { label: "Google Maps", value: profile.views.maps, shown: fmtNumber(profile.views.maps) },
+                    ]}
+                  />
+                </>
+              )}
+              {profile.views.phone + profile.views.computer > 0 && (
+                <>
+                  <h3 className="mt-2 text-sm font-medium text-foreground">On what</h3>
+                  <ShareBars
+                    label="On what"
+                    rows={[
+                      { label: "Phone", value: profile.views.phone, shown: fmtNumber(profile.views.phone) },
+                      { label: "Computer", value: profile.views.computer, shown: fmtNumber(profile.views.computer) },
+                    ]}
+                  />
+                </>
+              )}
             </section>
           )}
         </div>

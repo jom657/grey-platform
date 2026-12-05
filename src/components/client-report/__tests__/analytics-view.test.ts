@@ -46,7 +46,7 @@ const base: ClientReport = {
   liveFallback: null,
 };
 const html = (r: ClientReport) => renderToStaticMarkup(createElement(AnalyticsView, { report: r }));
-const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("analytics view", () => {
   it("shows the verdict, search block, chart and legend", () => {
@@ -90,6 +90,58 @@ describe("analytics view", () => {
     const t = text(html(r));
     expect(t).toContain("Your numbers will show here once your accounts are linked.");
     expect(t).not.toContain("Your Google profile");
+  });
+  it("a month with no data shows a muted line, not a blank page", () => {
+    const empty = { ...base, topSearches: [], analytics: { search: null, channels: null, profile: null, history: null }, empty: true };
+    const t = text(html(empty));
+    expect(t).toContain("No data for this month yet");
+    expect(html(empty)).not.toContain("report-serif");
+    expect(t).not.toContain("accounts are linked");
+  });
+  it("a failed live read says it couldn't load", () => {
+    const failed = {
+      ...base,
+      topSearches: [],
+      analytics: { search: null, channels: null, profile: null, history: null },
+      empty: false,
+      live: { through: "2026-12-07", currentLabel: "Dec 1–7", priorLabel: "Nov 1–7", tiles: [], improved: [], failed: true },
+    };
+    expect(text(html(failed))).toContain("Couldn't load this month's numbers");
+  });
+  it("nothing linked keeps the linked line", () => {
+    const none = { ...base, topSearches: [], analytics: { search: null, channels: null, profile: null, history: null } };
+    expect(text(html(none))).toContain("Your numbers will show here once your accounts are linked.");
+  });
+  it("rankings, map grid or AI visibility count as content", () => {
+    const only = { ...base, topSearches: [], analytics: { search: null, channels: null, profile: null, history: null }, empty: true, rankings: { period: "x", weeks: [], rows: [] } as never };
+    const t = text(html(only));
+    expect(t).not.toContain("No data for this month yet");
+    expect(t).toContain("Google is sending you more customers.");
+  });
+  it("the print/all page leaves an empty analytics section out", () => {
+    const empty = { ...base, topSearches: [], analytics: { search: null, channels: null, profile: null, history: null }, empty: true };
+    expect(AnalyticsView({ report: empty, all: true })).toBeNull();
+    expect(AnalyticsView({ report: empty })).not.toBeNull();
+  });
+  it("says the month by name on finished months and 'this month' when live", () => {
+    expect(text(html(base))).toContain("Your best searches in November");
+    expect(html(base)).toContain("Daily clicks from Google, November against October");
+    const live = { ...base, month: "2026-12", live: { through: "2026-12-07", currentLabel: "x", priorLabel: "y", tiles: [], improved: [], failed: false } };
+    expect(text(html(live))).toContain("Your best searches this month");
+    expect(html(live)).toContain("Daily clicks from Google, this month against last month");
+  });
+  it("skips a profile view group whose values are all 0", () => {
+    const r = { ...base, analytics: { ...base.analytics, profile: { directions: 5, calls: 2, website: 1, views: { search: 0, maps: 0, phone: 4, computer: 6 } } } };
+    const h = html(r);
+    expect(h).not.toMatch(/<h3[^>]*>Where people saw you/);
+    expect(h).toMatch(/<h3[^>]*>On what/);
+  });
+  it("history shows a dash and no bar for a month with no rows", () => {
+    const months = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"].map((month, i) => ({ month, n: i === 2 ? null : 10 + i }));
+    const h = html({ ...base, analytics: { ...base.analytics, history: { metric: "clicks", months } } });
+    const cell = h.match(/data-month="2026-08"[\s\S]*?<\/div>/)![0];
+    expect(cell).toContain("—");
+    expect(cell).not.toContain("<i ");
   });
   it("renders rankings after the new blocks", () => {
     const r = { ...base, rankings: { period: "x", weeks: [], rows: [] } as never };

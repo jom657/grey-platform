@@ -112,7 +112,7 @@ export default async function MyReportPage({ searchParams }: Props) {
       footer={
         <>
           {multi && (
-            <a href="/my-report" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <a href="/my-report" className="flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Choose another report
             </a>
           )}
