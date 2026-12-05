@@ -23,6 +23,7 @@ import { getOutboundMode, type OutboundMode } from "@/lib/platform/outbound";
 import { heartbeat } from "@/lib/platform/heartbeat";
 import { recordBeat } from "@/lib/scheduler-heartbeat";
 import { addDays, localDay, windowDays, type SourceKind } from "./fetch/types";
+import { publishBackfillSnapshot, setBackfillKick } from "./backfill-kick";
 
 export { windowDays };
 
@@ -49,7 +50,8 @@ export const REPULL_WINDOWS: Record<FetcherName, { nightly: number; weekly?: num
   ga4: { nightly: 3 },
   ads: { nightly: 30, weekly: 90 },
   "fb-ads": { nightly: 30, weekly: 90 },
-  lsa: { nightly: 7 },
+  // Weekly 30: a disputed lead can be credited weeks later (Jom, 2026-12-05).
+  lsa: { nightly: 7, weekly: 30 },
   gbp: { nightly: 7, weekly: 30 },
   callrail: { nightly: 2 },
   ghl: { nightly: 2 },
@@ -74,23 +76,27 @@ export const FINALITY_LAG_DAYS: Record<FetcherName, number> = {
 
 /**
  * Days of history fetched on first connect (design §6 said 13–16 months; Jom, 2026-12-05: only the
- * last 30 days). Sources not listed get none beyond their nightly window.
+ * last 30 days, LSA and Business Profile included). Sources not listed get none beyond their nightly window.
  */
-export const BACKFILL_DAYS: Partial<Record<FetcherName, number>> = { gsc: 30, ga4: 30, ads: 30, "fb-ads": 30 };
+export const BACKFILL_DAYS: Partial<Record<FetcherName, number>> = { gsc: 30, ga4: 30, ads: 30, "fb-ads": 30, lsa: 30, gbp: 30 };
 
 /**
  * Days per backfill window. Ads and Facebook fetch a window in one request per
  * query; Search Console and GA4 stay one request per day (§5 top-N), so their
  * windows are a week (one load transaction per week).
  */
-export const BACKFILL_CHUNK_DAYS: Partial<Record<FetcherName, number>> = { gsc: 7, ga4: 7, ads: 30, "fb-ads": 30 };
+export const BACKFILL_CHUNK_DAYS: Partial<Record<FetcherName, number>> = { gsc: 7, ga4: 7, ads: 30, "fb-ads": 30, lsa: 30, gbp: 30 };
 
 /** Search Console reports in Pacific Time (design §4.3). */
 export const GSC_TIME_ZONE = "America/Los_Angeles";
 
 export const BACKFILL_MAX_CONCURRENT = 2;
-/** Off-hours for backfills, server UTC, "HH:MM-HH:MM" (may wrap midnight). Override: ANALYTICS_BACKFILL_HOURS. */
-export const DEFAULT_BACKFILL_HOURS = "01:00-06:00";
+/**
+ * Hours backfills may run, server UTC, "HH:MM-HH:MM" (may wrap midnight). Override: ANALYTICS_BACKFILL_HOURS.
+ * Default all day: with 30 days of history a backfill is a handful of requests, so a newly
+ * linked source fills in right away (Jom, 2026-12-05; it was 01:00-06:00 for 16 months of history).
+ */
+export const DEFAULT_BACKFILL_HOURS = "00:00-24:00";
 /** Share of planned sources (login skips excluded) that must be loaded for the freshness ping. Override: ANALYTICS_FRESHNESS_MIN_SHARE. */
 export const DEFAULT_FRESHNESS_MIN_SHARE = 0.95;
 /**
@@ -344,17 +350,23 @@ export interface BackfillCandidate {
 
 /**
  * At most `max` backfills run at once (one per source and fetcher). Each tick
- * starts candidates while slots are free and the gate is open; the rest wait
- * for a later tick. Single Railway instance, so an in-process count is global.
+ * starts candidates while slots are free and the gate is open; when one
+ * finishes, the next starts at once (no wait for the 10-minute tick). Ticks
+ * never overlap: one asked for while another runs is done right after it.
+ * `publish` gets what's loading and what's waiting after every tick (the Data
+ * sources card shows it). Single Railway instance, so an in-process count is global.
  */
 export class BackfillRunner<C extends BackfillCandidate = BackfillCandidate> {
   private readonly active = new Map<string, Promise<void>>();
+  private ticking: Promise<string[]> | null = null;
+  private again = false;
   constructor(
     private readonly deps: {
       max?: number;
       gateOpen: () => Promise<boolean>;
       candidates: () => Promise<C[]>;
       run: (c: C) => Promise<void>;
+      publish?: (running: string[], queued: string[]) => void;
     },
   ) {}
 
@@ -368,23 +380,81 @@ export class BackfillRunner<C extends BackfillCandidate = BackfillCandidate> {
     await Promise.resolve();
   }
 
+  /** Resolves once no tick is running (tests). */
+  async idle(): Promise<void> {
+    while (this.ticking) await this.ticking.catch(() => {});
+  }
+
   async tick(): Promise<string[]> {
-    const max = this.deps.max ?? BACKFILL_MAX_CONCURRENT;
-    if (this.active.size >= max) return [];
-    if (!(await this.deps.gateOpen())) return [];
-    const started: string[] = [];
-    for (const c of await this.deps.candidates()) {
-      if (this.active.size >= max) break;
-      if (this.active.has(c.key)) continue;
-      const p = this.deps
-        .run(c)
-        .catch((err) => console.error(`[analytics-backfill] ${c.key} failed:`, (err as Error).message))
-        .finally(() => this.active.delete(c.key));
-      this.active.set(c.key, p);
-      started.push(c.key);
+    if (this.ticking) {
+      this.again = true;
+      return [];
     }
+    const run = (async () => {
+      const started: string[] = [];
+      do {
+        this.again = false;
+        started.push(...(await this.fill()));
+      } while (this.again);
+      return started;
+    })();
+    this.ticking = run;
+    try {
+      return await run;
+    } finally {
+      this.ticking = null;
+    }
+  }
+
+  private async fill(): Promise<string[]> {
+    const max = this.deps.max ?? BACKFILL_MAX_CONCURRENT;
+    // Full and nobody watching the queue: nothing to do until a slot frees.
+    if (this.active.size >= max && !this.deps.publish) return [];
+    const open = await this.deps.gateOpen();
+    if (!open && !this.deps.publish) return [];
+    const list = await this.deps.candidates();
+    const started: string[] = [];
+    if (open) {
+      for (const c of list) {
+        if (this.active.size >= max) break;
+        if (this.active.has(c.key)) continue;
+        const p = this.deps
+          .run(c)
+          .catch((err) => console.error(`[analytics-backfill] ${c.key} failed:`, (err as Error).message))
+          .finally(() => {
+            this.active.delete(c.key);
+            // A slot is free: start the next one now.
+            void this.tick().catch((err) => console.error("[analytics-backfill] refill failed:", (err as Error).message));
+          });
+        this.active.set(c.key, p);
+        started.push(c.key);
+      }
+    }
+    this.deps.publish?.(
+      this.running(),
+      list.filter((c) => !this.active.has(c.key)).map((c) => c.key),
+    );
     return started;
   }
+}
+
+/**
+ * Take turns between agencies: one from each agency in turn, each agency's own
+ * in its original order, so one agency onboarding 50 clients doesn't hold up
+ * the next agency's first client.
+ */
+export function interleaveByAgency<T extends { agencyId?: string }>(items: T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const it of items) {
+    const k = it.agencyId ?? "";
+    const list = groups.get(k);
+    if (list) list.push(it);
+    else groups.set(k, [it]);
+  }
+  const lists = [...groups.values()];
+  const out: T[] = [];
+  for (let i = 0; out.length < items.length; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+  return out;
 }
 
 export type DayOutcome =
@@ -554,13 +624,56 @@ export async function runFreshnessCheck(now = new Date()): Promise<FreshnessRepo
   return report;
 }
 
-interface BackfillJob extends BackfillCandidate, BackfillPlan {}
+interface BackfillJob extends BackfillCandidate, BackfillPlan {
+  clientAccountId?: string;
+  agencyId?: string;
+  clientName?: string;
+  kind?: SourceKind;
+}
 
-/** Sources whose history doesn't yet reach the target. */
-export async function backfillCandidates(now = new Date()): Promise<BackfillJob[]> {
+/**
+ * Fetchers that share their source with another: LSA rides on the Ads
+ * account's source, whose watermark moves with the Ads loads. Their backfill
+ * progress is read from their own successful runs instead.
+ */
+export const SHARED_SOURCE_FETCHERS: ReadonlySet<FetcherName> = new Set<FetcherName>(["lsa"]);
+
+/** The oldest day each source has loaded for one fetcher, from its successful runs (job ids `af-<source>-<fetcher>[-…]`). */
+export async function oldestLoadedByRuns(sourceIds: number[], fetcher: FetcherName): Promise<Map<number, string>> {
+  if (sourceIds.length === 0) return new Map();
+  const { withWriter } = await import("./db");
+  const rows = await withWriter(
+    async (q) =>
+      (
+        await q.query<{ source_id: number; oldest: string | null }>(
+          `SELECT r.source_id, MIN(r.window_start)::text AS oldest
+             FROM analytics_meta.fetch_run r
+             JOIN analytics_meta.source s ON s.client_key = r.client_key AND s.source_id = r.source_id
+            WHERE r.source_id = ANY($1::int[]) AND r.status = 'succeeded'
+              AND (r.job_id = 'af-' || r.source_id || '-' || $2 OR r.job_id LIKE 'af-' || r.source_id || '-' || $2 || '-%')
+            GROUP BY r.source_id`,
+          [sourceIds, fetcher],
+        )
+      ).rows,
+  );
+  return new Map(rows.filter((r) => r.oldest).map((r) => [r.source_id, r.oldest!]));
+}
+
+async function oldestLoadedFor(sourceId: number, fetcher: FetcherName): Promise<string | null> {
+  if (SHARED_SOURCE_FETCHERS.has(fetcher)) return (await oldestLoadedByRuns([sourceId], fetcher)).get(sourceId) ?? null;
+  return (await readWatermarks([sourceId])).get(sourceId)?.backfilledFrom ?? null;
+}
+
+/** Sources whose history doesn't yet reach the target (optionally one client's). */
+export async function backfillCandidates(now = new Date(), opts: { clientAccountId?: string } = {}): Promise<BackfillJob[]> {
   const mode = getOutboundMode();
-  const sources = await listPlanSources();
-  const wm = await readWatermarks();
+  const sources = (await listPlanSources()).filter((s) => !opts.clientAccountId || s.clientAccountId === opts.clientAccountId);
+  const wm = await readWatermarks(sources.map((s) => s.sourceId));
+  const shared = new Map<FetcherName, Map<number, string>>();
+  for (const f of SHARED_SOURCE_FETCHERS) {
+    const ids = sources.filter((s) => KIND_FETCHERS[s.kind].includes(f)).map((s) => s.sourceId);
+    shared.set(f, await oldestLoadedByRuns(ids, f));
+  }
   const out: BackfillJob[] = [];
   for (const s of sources) {
     if (!agencyHasAnalytics(s.agency)) continue;
@@ -568,15 +681,28 @@ export async function backfillCandidates(now = new Date()): Promise<BackfillJob[
       if (!fetcherAllowed(fetcher, mode)) continue;
       const target = backfillTarget(now, s, fetcher);
       if (!target) continue;
-      const oldest = wm.get(s.sourceId)?.backfilledFrom ?? null;
+      const oldest = SHARED_SOURCE_FETCHERS.has(fetcher)
+        ? (shared.get(fetcher)?.get(s.sourceId) ?? null)
+        : (wm.get(s.sourceId)?.backfilledFrom ?? null);
       if (oldest && oldest <= target) continue;
       const key = `${s.sourceId}-${fetcher}`;
       if ((pausedUntil.get(key) ?? 0) > now.getTime()) continue;
       const end = addDays(sourceToday(now, s), -FINALITY_LAG_DAYS[fetcher]);
-      out.push({ key, sourceId: s.sourceId, fetcher, target, end, chunkDays: BACKFILL_CHUNK_DAYS[fetcher] ?? 7 });
+      out.push({
+        key,
+        sourceId: s.sourceId,
+        fetcher,
+        target,
+        end,
+        chunkDays: BACKFILL_CHUNK_DAYS[fetcher] ?? 7,
+        clientAccountId: s.clientAccountId,
+        agencyId: s.agencyId,
+        clientName: s.clientName,
+        kind: s.kind,
+      });
     }
   }
-  return out;
+  return interleaveByAgency(out);
 }
 
 /** Sources whose backfill stopped on a failure wait (a day, or until their quota's retry time). */
@@ -591,25 +717,43 @@ export async function backfillGateOpen(now = new Date()): Promise<boolean> {
   return !disk.red;
 }
 
-async function runOneBackfill(job: BackfillJob): Promise<void> {
+/** Only the disk check (the analytics:backfill command runs whenever it's started). */
+async function diskGateOpen(): Promise<boolean> {
+  const { diskCheck } = await import("./maintenance");
+  const disk = await diskCheck();
+  if (disk.red) console.warn(`[analytics-backfill] paused: ${disk.detail}`);
+  return !disk.red;
+}
+
+async function runOneBackfill(
+  job: BackfillJob,
+  opts: { gateOpen?: () => Promise<boolean>; onWindow?: (from: string, to: string, out: DayOutcome) => void } = {},
+): Promise<void> {
   const { runFetchJob } = await import("./fetch-worker");
   const planDay = new Date().toISOString().slice(0, 10);
   let last: DayOutcome | null = null;
-  await runBackfill(job, {
-    gateOpen: () => backfillGateOpen(),
-    ensurePartitions: (from) => ensurePartitions(from),
-    // One source's row, not the whole table (Phase C review M-6).
-    oldestLoaded: async () => (await readWatermarks([job.sourceId])).get(job.sourceId)?.backfilledFrom ?? null,
-    runWindow: async (from, to) => {
-      const data: FetchJobData = { sourceId: job.sourceId, fetcher: job.fetcher, from, to, runKind: "backfill", planDay };
-      try {
-        last = await runFetchJob(data, `${fetchJobId(data)}-backfill`);
-      } catch (err) {
-        last = { status: "failed", reason: (err as Error).message };
-      }
-      return last;
-    },
-  });
+  try {
+    await runBackfill(job, {
+      gateOpen: opts.gateOpen ?? (() => backfillGateOpen()),
+      ensurePartitions: (from) => ensurePartitions(from),
+      // One source's row, not the whole table (Phase C review M-6); LSA from its own runs.
+      oldestLoaded: () => oldestLoadedFor(job.sourceId, job.fetcher),
+      runWindow: async (from, to) => {
+        const data: FetchJobData = { sourceId: job.sourceId, fetcher: job.fetcher, from, to, runKind: "backfill", planDay };
+        try {
+          last = await runFetchJob(data, `${fetchJobId(data)}-backfill`);
+        } catch (err) {
+          last = { status: "failed", reason: (err as Error).message };
+        }
+        opts.onWindow?.(from, to, last);
+        return last;
+      },
+    });
+  } catch (err) {
+    // e.g. partitions or the database: try again in an hour, not in a refill loop.
+    pausedUntil.set(job.key, Date.now() + 3600_000);
+    throw err;
+  }
   const outcome = last as DayOutcome | null;
   if (outcome?.status === "deferred") {
     // The source's quota is spent: resume after its retry time.
@@ -617,7 +761,47 @@ async function runOneBackfill(job: BackfillJob): Promise<void> {
   } else if (outcome && outcome.status !== "loaded") {
     // Don't hammer a failing source every 10 minutes: retry after a day.
     pausedUntil.set(job.key, Date.now() + 20 * 3600_000);
+  } else {
+    // Nothing fetched, or loaded but still short of the target (the gate closed
+    // part-way, or a window that didn't move the watermark): wait an hour rather
+    // than let the finish-then-refill loop pick it straight up again.
+    const oldest = outcome ? await oldestLoadedFor(job.sourceId, job.fetcher) : null;
+    if (!outcome || !oldest || oldest > job.target) pausedUntil.set(job.key, Date.now() + 3600_000);
   }
+}
+
+export type BackfillNowResult = { jobs: number; loaded: number; failed: number };
+
+/**
+ * Every pending backfill, now (the `analytics:backfill` command): one source
+ * and fetcher at a time, ignoring the hours window but not the disk check.
+ * Re-runnable: a source whose history already reaches the target is skipped.
+ */
+export async function runBackfillsNow(opts: { clientAccountId?: string; log?: (line: string) => void; now?: Date } = {}): Promise<BackfillNowResult> {
+  const log = opts.log ?? ((l: string) => console.log(l));
+  if (!(await diskGateOpen())) {
+    log("Paused: the database disk check is red (ANALYTICS_BACKFILL_MAX_DB_GB). Nothing fetched.");
+    return { jobs: 0, loaded: 0, failed: 0 };
+  }
+  const jobs = await backfillCandidates(opts.now ?? new Date(), { clientAccountId: opts.clientAccountId });
+  const result: BackfillNowResult = { jobs: jobs.length, loaded: 0, failed: 0 };
+  for (const job of jobs) {
+    log(`${job.clientName ?? job.clientAccountId ?? "?"} · ${job.kind ?? "?"} ${job.fetcher} (source ${job.sourceId}): back to ${job.target}`);
+    let ok = true;
+    await runOneBackfill(job, {
+      gateOpen: diskGateOpen,
+      onWindow: (from, to, out) => {
+        if (out.status === "loaded") log(`  ${from} to ${to}: loaded ${out.rows} rows`);
+        else {
+          ok = false;
+          log(`  ${from} to ${to}: ${out.status}${"reason" in out ? `: ${out.reason}` : ` until ${out.retryAt.toISOString()}`}`);
+        }
+      },
+    });
+    if (ok) result.loaded++;
+    else result.failed++;
+  }
+  return result;
 }
 
 let backfillRunner: BackfillRunner<BackfillJob> | null = null;
@@ -628,6 +812,7 @@ export function getBackfillRunner(): BackfillRunner<BackfillJob> {
     gateOpen: () => backfillGateOpen(),
     candidates: () => backfillCandidates(),
     run: (c) => runOneBackfill(c),
+    publish: publishBackfillSnapshot,
   }));
 }
 
@@ -642,7 +827,23 @@ async function beat<T>(name: string, fn: () => Promise<T>, detail: (v: T) => str
   }
 }
 
-let started: { mode: "fetch-only" | "full" } | null = null;
+let started: { mode: "fetch-only" | "full" | "backfill-only" } | null = null;
+
+function tickBackfill(): void {
+  void getBackfillRunner()
+    .tick()
+    .then((s) => s.length && console.log(`[analytics-backfill] started ${s.join(", ")}`))
+    .catch((err) => console.error("[analytics-backfill] tick failed:", (err as Error).message));
+}
+
+/**
+ * A source was just linked to a client: start its backfill now instead of at
+ * the next 10-minute tick (registered as the kick in ./backfill-kick once
+ * backfills run in this process). A running backfill or full slots just wait.
+ */
+export function kickBackfill(): void {
+  if (started) tickBackfill();
+}
 
 /**
  * Start the analytics worker and its cron jobs. "fetch-only" (pre-launch:
@@ -652,16 +853,25 @@ let started: { mode: "fetch-only" | "full" } | null = null;
  * check, not the plan), analytics-partitions, analytics-retention,
  * analytics-vacuum, analytics-analyze.
  */
-export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" }): Promise<void> {
+export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" | "backfill-only" }): Promise<void> {
   if (started) return;
   started = opts;
+  setBackfillKick(kickBackfill);
+  const utc = { timezone: "UTC" };
+  if (opts.mode === "backfill-only") {
+    // ANALYTICS_FETCH=backfill: history for newly linked sources only. No worker,
+    // no nightly plan, no freshness check (backfills call the fetcher directly).
+    cron.schedule(CRON.backfill, tickBackfill, utc);
+    tickBackfill();
+    console.log("[analytics] backfill-only schedule started");
+    return;
+  }
   const { startAnalyticsFetchWorker } = await import("./fetch-worker");
   const worker = await startAnalyticsFetchWorker();
   worker.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") console.error("[analytics-fetch] worker error:", err.message);
   });
 
-  const utc = { timezone: "UTC" };
   // The plan only queues work: recorded, but the dead-man ping waits for the freshness check.
   cron.schedule(
     CRON.nightly,
@@ -673,16 +883,7 @@ export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" }):
     () => beat("analytics-fetch", () => runFreshnessCheck(), (r) => `fresh=${r.fresh}/${r.expected - r.loginSkipped} loginSkipped=${r.loginSkipped}`),
     utc,
   );
-  cron.schedule(
-    CRON.backfill,
-    () => {
-      void getBackfillRunner()
-        .tick()
-        .then((s) => s.length && console.log(`[analytics-backfill] started ${s.join(", ")}`))
-        .catch((err) => console.error("[analytics-backfill] tick failed:", (err as Error).message));
-    },
-    utc,
-  );
+  cron.schedule(CRON.backfill, tickBackfill, utc);
   if (opts.mode === "full") {
     const m = await import("./maintenance");
     cron.schedule(CRON.partitions, () => beat("analytics-partitions", () => m.runPartitionMonitor(), (n) => `created=${n}`), utc);
@@ -696,6 +897,7 @@ export async function startAnalyticsJobs(opts: { mode: "fetch-only" | "full" }):
 /** Tests only. */
 export function __resetAnalyticsJobsForTests(): void {
   started = null;
+  setBackfillKick(null);
   backfillRunner = null;
   pausedUntil.clear();
 }

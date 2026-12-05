@@ -21,8 +21,8 @@ COPY src ./src
 COPY prisma/migrations ./prisma/migrations
 COPY prisma/raw-objects.ts prisma/deploy-migrate.ts prisma/deploy-lock.ts ./prisma/
 COPY analytics-db ./analytics-db
-# One-off operator scripts run in the container (`railway ssh`): first admin, analytics smoke fetch
-COPY scripts/create-admin.ts scripts/analytics-smoke-fetch.ts ./scripts/
+# One-off operator scripts run in the container (`railway ssh`): first admin, analytics smoke fetch, analytics backfill
+COPY scripts/create-admin.ts scripts/analytics-smoke-fetch.ts scripts/analytics-backfill.ts ./scripts/
 COPY public ./public
 # Database server CA (public, not a secret): PGSSLROOTCERT=/app/certs/platform-db-ca.crt
 COPY certs ./certs

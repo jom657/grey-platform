@@ -4,7 +4,19 @@ export async function register() {
     // starts — no scheduler, no workers, no WhatsApp connection. A copied
     // database must never act on real clients. Sends are also refused at the
     // send layer (src/lib/platform/outbound.ts), for the inline fallbacks.
-    const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly } = await import("@/lib/platform/outbound");
+    const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly, analyticsBackfillOnly } = await import("@/lib/platform/outbound");
+    if (!shouldStartBackgroundJobs() && analyticsBackfillOnly()) {
+      // ANALYTICS_FETCH=backfill: only the 30-day history of newly linked sources,
+      // no nightly fetch. Reads only; nothing else starts.
+      try {
+        const { startAnalyticsJobs } = await import("@/lib/analytics-store/jobs");
+        await startAnalyticsJobs({ mode: "backfill-only" });
+      } catch (err) {
+        console.error("[instrumentation] analytics backfill mode failed to start:", err);
+      }
+      console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + ANALYTICS_FETCH=backfill: only the analytics backfill started`);
+      return;
+    }
     if (!shouldStartBackgroundJobs() && analyticsFetchOnly()) {
       // Pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on): only the
       // analytics-fetch worker and its planner (nightly plan + backfill). They

@@ -25,6 +25,7 @@ import {
   KINDS,
   clientExists,
   loadDataSources,
+  loadSourceHistory,
   loadVisibleProperties,
   mirrorLegacyColumn,
   removeClientLogin,
@@ -32,12 +33,13 @@ import {
   type DataSourceView,
   type PickerItem,
   type Result,
+  type SourceHistoryMap,
 } from "@/lib/platform/data-source-card";
 import { AdsLinkError, getAdsLinkStatus, sendAdsLinkRequest, type AdsLinkStatus } from "@/lib/platform/ads-link";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 
 const PAGE = "/analytics/clients";
-export type { DataSourceView, LoginState, PickerItem } from "@/lib/platform/data-source-card";
+export type { DataSourceView, IdHistory, LoginState, PickerItem, SourceHistoryMap } from "@/lib/platform/data-source-card";
 
 function loginError(err: unknown): { ok: false; code?: ClientLoginErrorCode; error: string } {
   if (err instanceof ClientLoginError) {
@@ -75,6 +77,12 @@ export async function getDataSources(
 ): Promise<{ ok: true; services: DataSourceView[]; accessEmail: string | null } | { ok: false; error: string }> {
   await requireAdminOrManager();
   return loadDataSources(clientAccountId);
+}
+
+/** History loading / queued per chosen id (the card polls this while any is pending). */
+export async function getDataSourceHistory(clientAccountId: string): Promise<SourceHistoryMap> {
+  await requireAdminOrManager();
+  return loadSourceHistory(clientAccountId);
 }
 
 /** The picker: what the client's resolved login can see for this service. */

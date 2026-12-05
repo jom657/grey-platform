@@ -59,6 +59,7 @@ const NOT_PORTAL_WRITES: Record<string, string> = {
 const PORTAL_READS = new Set([
   "listPortalClientAccounts",
   "getPortalDataSources",
+  "getPortalDataSourceHistory",
   "listPortalVisibleProperties",
 ]);
 

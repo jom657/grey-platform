@@ -90,3 +90,11 @@ export function shouldStartBackgroundJobs(): boolean {
 export function analyticsFetchOnly(): boolean {
   return getOutboundMode() !== "live" && process.env.ANALYTICS_FETCH?.trim().toLowerCase() === "on";
 }
+
+/**
+ * ANALYTICS_FETCH=backfill (outside live): only the backfill of newly linked
+ * sources (30 days of history), no nightly fetch. Reads only, like "on".
+ */
+export function analyticsBackfillOnly(): boolean {
+  return getOutboundMode() !== "live" && process.env.ANALYTICS_FETCH?.trim().toLowerCase() === "backfill";
+}
