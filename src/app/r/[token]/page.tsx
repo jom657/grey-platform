@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
+import { pickView, reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth, type ClientReport } from "@/lib/reports/client-report";
 import { resolveReportLink } from "@/lib/reports/links";
@@ -11,7 +12,7 @@ import { resolveReportLink } from "@/lib/reports/links";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ month?: string | string[] }> };
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ month?: string | string[]; view?: string | string[]; print?: string | string[] }> };
 
 // Neutral blank icon, so the browser doesn't show the platform's. (src/app/favicon.ico is added by
 // Next's file convention and can't be overridden per route; see the task report.)
@@ -51,5 +52,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function ReportPage(props: Props) {
   const report = await load(props);
-  return report ? <ClientReportView report={report} /> : <NotActive />;
+  if (!report) return <NotActive />;
+  const sp = await props.searchParams;
+  const view = pickView(sp.view);
+  return <ClientReportView report={report} view={view} linkFor={reportLink} print={sp.print === "1" && view === "all"} />;
 }

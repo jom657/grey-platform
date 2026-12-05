@@ -7,6 +7,7 @@ import { ClientReportView } from "../ClientReportView";
 import { ReportHeader } from "../ReportHeader";
 import { Delta } from "../Delta";
 import { fmtMoney } from "../format";
+import { reportLink } from "../views";
 import type { ClientReport } from "@/lib/reports/client-report";
 
 const BANNED = /magnet|reporting ceo|team\.marketing/i;
@@ -71,7 +72,7 @@ const live: ClientReport = {
   plan: { body: "Two more blog posts <b>x</b>", updatedAt: "2026-12-03T10:00:00.000Z" },
 };
 
-const html = (r: ClientReport) => renderToStaticMarkup(createElement(ClientReportView, { report: r }));
+const html = (r: ClientReport) => renderToStaticMarkup(createElement(ClientReportView, { report: r, view: "all", linkFor: reportLink }));
 const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 describe("client report: this month", () => {
@@ -149,12 +150,12 @@ describe("client report: this month", () => {
   });
 
   it("month picker: This month first, selected on a live report, links to now", () => {
-    const h = renderToStaticMarkup(createElement(ReportHeader, { report: live }));
+    const h = renderToStaticMarkup(createElement(ReportHeader, { report: live, view: "overview", linkFor: reportLink }));
     const items = [...h.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
     expect(items[0]).toEqual(["?", "This month"]);
     expect(items[1]).toEqual(["?month=2026-11", "November 2026"]);
     expect(h).toMatch(/font-semibold[^"]*">This month<\/a>/);
-    const past = renderToStaticMarkup(createElement(ReportHeader, { report: { ...base, month: "2026-11" } }));
+    const past = renderToStaticMarkup(createElement(ReportHeader, { report: { ...base, month: "2026-11" }, view: "overview", linkFor: reportLink }));
     expect(past).not.toMatch(/font-semibold[^"]*">This month<\/a>/);
     expect(past).toMatch(/font-semibold[^"]*">November 2026<\/a>/);
   });

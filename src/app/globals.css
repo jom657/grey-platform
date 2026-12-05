@@ -1439,6 +1439,41 @@
   --bad: #F97066;
   --bad-soft: #3A1B19;
 }
+.client-report {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+.client-report .report-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+/* One entrance per page load. */
+.client-report .report-rise {
+  animation: report-rise 0.5s ease-out both;
+}
+@keyframes report-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-report .report-rise { animation: none; }
+}
+/* Keep the phone bottom bar from covering content. */
+@media (max-width: 759px) {
+  .client-report .report-pad-bottom { padding-bottom: calc(58px + env(safe-area-inset-bottom) + 1.5rem); }
+}
+@media print {
+  .client-report { height: auto; overflow: visible; }
+  .client-report .report-tool,
+  .client-report .report-tabs,
+  .client-report .report-thumb-bar,
+  .client-report details { display: none !important; }
+  .client-report .report-view { break-before: page; }
+  .client-report .report-view:first-of-type { break-before: auto; }
+  .client-report .report-rise { animation: none; }
+}
 
 /* Client surfaces: text selection uses a neutral tint, never the brand red (inputs use selection:bg-primary). */
 .client-surface *::selection,

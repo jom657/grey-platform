@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
+import { reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
 import type { ClientReport } from "@/lib/reports/client-report";
 
@@ -59,19 +60,19 @@ const text = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").r
 
 describe("client report shows no platform brand", () => {
   it("real report", () => {
-    const h = html(createElement(ClientReportView, { report: real }));
+    const h = html(createElement(ClientReportView, { report: real, view: "all", linkFor: reportLink }));
     expect(h).not.toMatch(BANNED);
     expect(h).toContain("Prepared by Bright Agency");
     expect(h).toContain("--report-accent");
     expect(h).not.toMatch(/#F40300|#A80000/i);
   });
   it("a report with data but no rankings omits the rankings card", () => {
-    const h = html(createElement(ClientReportView, { report: { ...real, rankings: null } }));
+    const h = html(createElement(ClientReportView, { report: { ...real, rankings: null }, view: "all", linkFor: reportLink }));
     expect(text(h)).not.toContain("Where you show up on Google");
-    expect(text(html(createElement(ClientReportView, { report: real })))).toContain("Where you show up on Google");
+    expect(text(html(createElement(ClientReportView, { report: real, view: "all", linkFor: reportLink })))).toContain("Where you show up on Google");
   });
   it("empty report: says so and shows no standalone 0", () => {
-    const h = html(createElement(ClientReportView, { report: empty }));
+    const h = html(createElement(ClientReportView, { report: empty, view: "all", linkFor: reportLink }));
     expect(h).not.toMatch(BANNED);
     expect(text(h)).toContain("No data for this month yet");
     expect(text(h)).not.toMatch(/(^|\s)0(\s|$)/);
@@ -100,11 +101,11 @@ describe("client report shows no platform brand", () => {
         failed: false,
       },
     };
-    const h = html(createElement(ClientReportView, { report: live }));
+    const h = html(createElement(ClientReportView, { report: live, view: "all", linkFor: reportLink }));
     expect(text(h)).toContain("What we did");
     expect(h).not.toMatch(BANNED);
     expect(h).not.toMatch(/#F40300|#A80000/i);
-    const fb = html(createElement(ClientReportView, { report: { ...real, workDone, plan: live.plan, liveFallback: { startsOn: "2026-12-04" } } }));
+    const fb = html(createElement(ClientReportView, { report: { ...real, workDone, plan: live.plan, liveFallback: { startsOn: "2026-12-04" } }, view: "all", linkFor: reportLink }));
     expect(text(fb)).toContain("This month starts showing on");
     expect(fb).not.toMatch(BANNED);
   });

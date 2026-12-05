@@ -5,6 +5,7 @@ import { auth, clientAuth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
+import { pickView, reportLink, type LinkFor } from "@/components/client-report/views";
 import { SignOutButton } from "@/components/client-report/SignOutButton";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
 
@@ -14,7 +15,7 @@ import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/l
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[] }> };
+type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[]; view?: string | string[]; print?: string | string[] }> };
 
 export const metadata: Metadata = {
   title: "Report",
@@ -100,10 +101,14 @@ export default async function MyReportPage({ searchParams }: Props) {
     return <NotActive />;
   }
   const multi = clients.length > 1;
+  const view = pickView(sp.view);
+  const linkFor: LinkFor = (p) => reportLink(p, multi ? { client: clientId } : {});
   return (
     <ClientReportView
       report={report}
-      monthHref={multi ? (m) => (m === "now" ? `?client=${encodeURIComponent(clientId)}` : `?client=${encodeURIComponent(clientId)}&month=${m}`) : undefined}
+      view={view}
+      linkFor={linkFor}
+      print={sp.print === "1" && view === "all"}
       footer={
         <>
           {multi && (
