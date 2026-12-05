@@ -102,7 +102,7 @@ export function OneClientBody({
     .sort((a, b) => b.clicks - a.clicks)
     .slice(0, 5)
     .map((q) => ({ label: q.query, value: q.clicks }));
-  const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0;
+  const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0 || kpis.spend.lsa > 0;
   const gbp = detailed?.gbp.connected ? detailed.gbp : null;
 
   return (

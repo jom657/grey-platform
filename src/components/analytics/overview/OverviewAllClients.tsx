@@ -25,6 +25,7 @@ export function AdSpendDonut({ kpis }: { kpis: OverviewKpis }) {
   const data = [
     { label: "Google Ads", value: kpis.spend.google },
     { label: "Facebook Ads", value: kpis.spend.fb },
+    { label: "Local Services Ads", value: kpis.spend.lsa },
   ].filter((d) => d.value > 0);
   return (
     <ChartCard title="Ad spend" subtitle={fmtMoney(kpis.spend.current)}>

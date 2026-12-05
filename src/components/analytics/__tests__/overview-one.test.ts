@@ -92,3 +92,18 @@ it("the overview takes highlights from its parent, so a tab switch doesn't refet
   );
   expect(html).toContain("Before vs after");
 });
+
+describe("ad spend donut with LSA", () => {
+  const withSpend = (spend: OverviewKpis["spend"]) => ({ ...KPIS, spend });
+  it("renders a Local Services Ads slice next to Google and Facebook", () => {
+    const html = body({ kpis: withSpend({ ...n(1700), fb: 500, google: 1000, lsa: 200 }) });
+    expect(html).toContain("Local Services Ads");
+    expect(html).toContain("Google Ads");
+    expect(html).toContain("Facebook Ads");
+  });
+  it("an LSA-only client shows the donut, not 'No ad spend'", () => {
+    const html = body({ kpis: withSpend({ ...n(200), fb: 0, google: 0, lsa: 200 }) });
+    expect(html).toContain("Local Services Ads");
+    expect(html).not.toContain("No ad spend in this period");
+  });
+});
