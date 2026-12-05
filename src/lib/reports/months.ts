@@ -1,5 +1,7 @@
 // Calendar-month helpers shared by the client report and the analytics highlights.
 import type { WindowRange } from "@/lib/analytics/types";
+import { shiftDay } from "@/lib/analytics/window";
+import type { CoverageKind } from "@/lib/analytics-store/read";
 
 /** How far back the Before vs after history reads. */
 export const MAX_LOOKBACK_MONTHS = 18;
@@ -58,4 +60,43 @@ export function firstFullMonth(daily: { date: string; clicks: number; impression
     if (v.first === monthStart(m)) return { month: m, clicks: v.clicks };
   }
   return null;
+}
+
+/** The month so far: the 1st through `through` (inclusive), against the same number of days of the month before (capped at the 1st). */
+export function monthToDateWindow(month: string, through: string): WindowRange {
+  const currentStart = monthStart(month);
+  const currentEnd = shiftDay(through, 1);
+  const days = dayDiff(currentStart, currentEnd);
+  const priorStart = monthStart(shiftMonth(month, -1));
+  const priorEnd = shiftDay(priorStart, days);
+  return { currentStart, currentEnd, priorStart, priorEnd: priorEnd > currentStart ? currentStart : priorEnd, days };
+}
+
+/** Fewest days of this month the page needs before it shows live numbers. */
+export const LIVE_MIN_DAYS = 3;
+/** A source this many days behind the freshest one is left out of the window and named instead. */
+export const STALE_BEHIND_DAYS = 5;
+
+export type LoadedThrough = { kind: CoverageKind; through: string };
+export type LiveWindow =
+  | { win: WindowRange; through: string; stale: LoadedThrough[] }
+  | { fallback: true; startsOn: string };
+
+/** The live window ends at the oldest source that is keeping up; sources far behind are listed as stale. */
+export function liveWindow(now: Date, loaded: LoadedThrough[]): LiveWindow {
+  const today = now.toISOString().slice(0, 10);
+  const tomorrow = shiftDay(today, 1);
+  const month = today.slice(0, 7);
+  const fallbackFrom = (lag: number) => {
+    const startsOn = shiftDay(`${month}-03`, lag);
+    return { fallback: true as const, startsOn: startsOn < tomorrow ? tomorrow : startsOn };
+  };
+  if (!loaded.length) return fallbackFrom(0);
+  const freshest = loaded.reduce((m, l) => (l.through > m ? l.through : m), loaded[0].through);
+  const stale = loaded.filter((l) => dayDiff(l.through, freshest) > STALE_BEHIND_DAYS);
+  const kept = loaded.filter((l) => !stale.includes(l));
+  const through = kept.reduce((m, l) => (l.through < m ? l.through : m), kept[0].through);
+  const win = monthToDateWindow(month, through);
+  if (win.days < LIVE_MIN_DAYS) return fallbackFrom(Math.max(0, dayDiff(freshest, today)));
+  return { win, through, stale };
 }
