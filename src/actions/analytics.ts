@@ -35,6 +35,7 @@ import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { buildRankTracker, type RankTrackerResult, type RankTrackerData } from "@/lib/dataforseo/rank-tracker";
 import { buildBacklinks, type BacklinksResult, type BacklinksData } from "@/lib/dataforseo/backlinks";
 import { readSnapshot, writeSnapshot } from "@/lib/analytics-snapshots";
+import { readClientHighlights, type ClientHighlights } from "@/lib/reports/highlights";
 import type {
   AnalyticsWindow,
   ClientRow,
@@ -47,6 +48,7 @@ import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { ClientHealth, NarrativeBullet, OverallAnalysis } from "@/lib/analytics/analysis-types";
 
 export type { PlatformLinks } from "@/lib/analytics/types";
+export type { ClientHighlights } from "@/lib/reports/highlights";
 
 /** Access scope for the analytics surface.
  *  - `admin`  ADMIN / MANAGER: every client (within the agency switcher's view)
@@ -433,6 +435,12 @@ async function requireOneClientWithAccess(
   const [client] = await loadStoreClients({ id: clientId });
   if (!client) throw new Error("Forbidden: client not in your scope.");
   return { client, access };
+}
+
+/** One client's Before vs after + Keyword rankings (stored data). Agencies: own clients only, tenant login. */
+export async function getClientHighlights(clientId: string): Promise<ClientHighlights> {
+  const { client, access } = await requireOneClientWithAccess(clientId);
+  return readClientHighlights(client, storeAccessFor([client], { team: access.kind === "admin" }));
 }
 
 /**
