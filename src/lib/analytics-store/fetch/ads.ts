@@ -31,6 +31,11 @@ const METRICS = [
   "metrics.phone_calls",
 ];
 
+// Google refuses metrics.phone_calls on `customer` (400 INVALID_ARGUMENT,
+// PROHIBITED_METRIC_IN_SELECT_OR_WHERE_CLAUSE), so the day totals take it from
+// the campaign rows (every campaign, removed ones included) instead.
+const TOTALS_METRICS = METRICS.filter((m) => m !== "metrics.phone_calls");
+
 /** `segments.date = 'day'` for one day, `BETWEEN` for a window. */
 export function dateFilter(from: string, to: string = from): string {
   assertDay(from);
@@ -48,7 +53,7 @@ export function campaignQuery(from: string, to: string = from): string {
 }
 
 export function totalsQuery(from: string, to: string = from): string {
-  return [`SELECT segments.date, ${METRICS.join(", ")}`, "FROM customer", `WHERE ${dateFilter(from, to)}`].join("\n");
+  return [`SELECT segments.date, ${TOTALS_METRICS.join(", ")}`, "FROM customer", `WHERE ${dateFilter(from, to)}`].join("\n");
 }
 
 export interface AdsMetrics {
@@ -115,15 +120,21 @@ export function parseCampaignRows(results: unknown[], days: string | string[]): 
   return rows.sort((a, b) => cmp(a.day, b.day) || cmp(a.campaign_external_id as string, b.campaign_external_id as string));
 }
 
-/** One totals row per day of the window; a day with no customer row (no activity) is explicit zeros. */
-export function parseTotalsWindow(results: unknown[], days: string[]): TotalsRow[] {
+/**
+ * One totals row per day of the window; a day with no customer row (no
+ * activity) is explicit zeros. phone_calls is the sum of that day's campaign
+ * rows (see TOTALS_METRICS).
+ */
+export function parseTotalsWindow(results: unknown[], days: string[], campaignRows: FactRow[] = []): TotalsRow[] {
   const byDay = new Map<string, AdsMetrics | undefined>();
   for (const raw of results as (Dated & { metrics?: AdsMetrics })[]) byDay.set(rowDay(raw, days), raw.metrics);
-  return days.map((day) => ({ day, ...measures(byDay.get(day)) }));
+  const calls = new Map<string, bigint>();
+  for (const r of campaignRows) calls.set(r.day, (calls.get(r.day) ?? BigInt(0)) + BigInt(String(r.phone_calls ?? "0")));
+  return days.map((day) => ({ day, ...measures(byDay.get(day)), phone_calls: String(calls.get(day) ?? BigInt(0)) }));
 }
 
-export function parseTotals(results: unknown[], day: string): TotalsRow {
-  return parseTotalsWindow(results, [day])[0];
+export function parseTotals(results: unknown[], day: string, campaignRows: FactRow[] = []): TotalsRow {
+  return parseTotalsWindow(results, [day], campaignRows)[0];
 }
 
 export async function fetchWindow(source: SourceRow, from: string, to: string, login: FetchLogin): Promise<FetchDayResult> {
@@ -132,10 +143,11 @@ export async function fetchWindow(source: SourceRow, from: string, to: string, l
   const session = new FetchSession(source, login);
   const totals = await adsSearch(session, source.externalId, totalsQuery(from, to));
   const campaigns = await adsSearch(session, source.externalId, campaignQuery(from, to));
+  const rows = parseCampaignRows(campaigns, days);
   return {
     table: "ads_campaign_day",
-    rows: parseCampaignRows(campaigns, days),
-    totals: parseTotalsWindow(totals, days),
+    rows,
+    totals: parseTotalsWindow(totals, days, rows),
     flags: {},
   };
 }
