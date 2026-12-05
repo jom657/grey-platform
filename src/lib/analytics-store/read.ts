@@ -1928,6 +1928,21 @@ export async function readClientSources(q: Queryable, client: StoreClient, win: 
   return { gsc, ga, googleAds, lsa, gbp };
 }
 
+/** Search Console, GA4 and GBP for one client (client report dashboard): `readClientSources` without Ads and LSA. */
+export async function readDashboardSources(
+  q: Queryable,
+  client: StoreClient,
+  win: WindowRange
+): Promise<{ gsc: GscSection | null; ga: GaSection | null; gbp: GbpSection | null }> {
+  const links = platformLinks(client);
+  const [gsc, ga, gbp] = await Promise.all([
+    links.gsc ? gscSection(q, scopeOf([client], ["GOOGLE_GSC"]), win, client) : Promise.resolve(null),
+    links.ga ? gaSection(q, scopeOf([client], ["GOOGLE_GA"]), win) : Promise.resolve(null),
+    links.gbp ? gbpSection(q, [client], win) : Promise.resolve(null),
+  ]);
+  return { gsc, ga, gbp };
+}
+
 /** Search Console + GBP blocks for one client (project Analytics tab). */
 export async function readSearchAndProfile(
   q: Queryable,

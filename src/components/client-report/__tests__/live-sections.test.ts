@@ -24,6 +24,7 @@ const base: ClientReport = {
   aiVisibility: null,
   notes: [],
   empty: false,
+  analytics: { search: null, channels: null, profile: null, history: null },
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,

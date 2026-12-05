@@ -27,6 +27,7 @@ const real: ClientReport = {
   aiVisibility: { fetchedAt: "2026-11-20T00:00:00.000Z", engines: [{ engine: "Claude Haiku", mentioned: true }] },
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
+  analytics: { search: null, channels: null, profile: null, history: null },
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,
@@ -42,6 +43,7 @@ const empty: ClientReport = {
   aiVisibility: null,
   notes: [],
   empty: true,
+  analytics: { search: null, channels: null, profile: null, history: null },
 };
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);

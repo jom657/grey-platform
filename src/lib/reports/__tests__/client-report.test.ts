@@ -95,6 +95,11 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
     gbp: { summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
+// The month / live window read: same shape as readSearchAndProfile's non-history branch, plus GA.
+const readDashboardSources = jest.fn(async (q: unknown, c: unknown, win: { currentStart: string }) => ({
+  ...(await readSearchAndProfile(q, c, win)),
+  ga: null,
+}));
 let weekly: { tracked: string[]; rows: { week: number; query: string; impressions: number; posx: number }[] } = { tracked: [], rows: [] };
 let gridLinks: { linkId: string; label: string; ranAt: string; keywords: unknown[] }[] = [];
 let weeklyThrows = false;
@@ -122,6 +127,7 @@ jest.mock("@/lib/analytics-store/read", () => ({
   readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
+  readDashboardSources: (...a: unknown[]) => (readDashboardSources as (...x: unknown[]) => unknown)(...a),
 }));
 
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
@@ -251,6 +257,21 @@ describe("getClientReport", () => {
   it("falls back to the latest month for an unlisted one", async () => {
     const r = await getClientReport("A", "c1", "1999-01", NOW);
     expect(r.month).toBe("2026-11");
+  });
+});
+
+describe("dashboard analytics", () => {
+  it("builds a history ending on the month and leaves unfed parts null", async () => {
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.analytics.history?.metric).toBe("clicks");
+    expect(r.analytics.history?.months.at(-1)).toEqual({ month: "2026-11", n: 300 });
+    expect(r.analytics.channels).toBeNull();
+    expect(r.analytics.profile).toBeNull();
+  });
+  it("is all null with no store", async () => {
+    storeOff = true;
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.analytics).toEqual({ search: null, channels: null, profile: null, history: null });
   });
 });
 

@@ -8,6 +8,7 @@ import {
   isLsaSource,
   platformLinks,
   readCoverage,
+  readDashboardSources,
   readKpis,
   readLoadedThrough,
   readSearchAndProfile,
@@ -23,6 +24,7 @@ import type { WindowRange } from "@/lib/analytics/types";
 import { shiftDay } from "@/lib/analytics/window";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, liveWindow, shiftMonth, type LoadedThrough } from "@/lib/reports/months";
 import { buildImprovements, type ImprovementInput } from "@/lib/reports/improvements";
+import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import { buildRankings, readAiVisibility, readMapGrid } from "@/lib/reports/sections";
 import { readWorkDone } from "@/lib/reports/work-done";
 import { getPlan } from "@/lib/reports/work-items";
@@ -90,10 +92,16 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       withStore(access, async (q) => {
         const [kpis, search, coverage] = await Promise.all([
           readKpis(q, [readable], win),
-          links.gsc || links.gbp ? readSearchAndProfile(q, readable, win) : Promise.resolve(null),
+          links.gsc || links.ga || links.gbp ? readDashboardSources(q, readable, win) : Promise.resolve(null),
           readCoverage(q, [readable], win),
         ]);
-        return { kpis, gsc: links.gsc ? search?.gsc ?? null : null, gbp: links.gbp ? search?.gbp ?? null : null, coverage: coverage.get(store.id) ?? {} };
+        return {
+          kpis,
+          gsc: links.gsc ? search?.gsc ?? null : null,
+          ga: links.ga ? search?.ga ?? null : null,
+          gbp: links.gbp ? search?.gbp ?? null : null,
+          coverage: coverage.get(store.id) ?? {},
+        };
       }),
     ),
     section("rankings", async () => {
@@ -101,9 +109,13 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       return withStore(access, (q) => readWeeklyQueryPositions(q, readable, moverWindow(through)));
     }),
     section("before and after", async () => {
-      if (!links.gsc) return null;
-      const hist = await withStore(access, (q) => readSearchAndProfile(q, readable, historyWindow(shiftMonth(lastFull, -MAX_LOOKBACK_MONTHS), lastFull)));
-      return beforeAfter(hist.gsc?.daily ?? [], lastFull);
+      if (!links.gsc && !links.gbp) return null;
+      const hist = await withStore(access, (q) => readSearchAndProfile(q, readable, historyWindow(shiftMonth(month, -MAX_LOOKBACK_MONTHS), month)));
+      return {
+        before: links.gsc ? beforeAfter(hist.gsc?.daily ?? [], lastFull) : null,
+        gscDaily: links.gsc ? hist.gsc?.daily ?? [] : [],
+        gbpDaily: links.gbp ? hist.gbp?.daily ?? [] : [],
+      };
     }),
     section("map grid", () => readMapGrid(clientAccountId)),
     section("ai visibility", () => readAiVisibility(store.clientKey, now)),
@@ -116,7 +128,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       const floor = FLOORS[t.key];
       return floor === undefined || t.value === null ? [] : [{ label: t.label, current: t.value, prior: t.prev, floor, lowerIsBetter: t.lowerIsBetter }];
     }),
-    beforeAfter: history,
+    beforeAfter: history?.before ?? null,
   });
   const live: LiveSection = {
     through,
@@ -132,7 +144,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     agency: ctx.agency,
     month,
     months: lastMonths(now),
-    hero: { beforeAfter: history ? { from: history.from, to: history.to, fromMonth: history.fromMonth } : null, calls: null, third: null },
+    hero: { beforeAfter: history?.before ? { from: history.before.from, to: history.before.to, fromMonth: history.before.fromMonth } : null, calls: null, third: null },
     kpis: [],
     topSearches: (read?.gsc?.topQueries ?? []).slice(0, 10).map((r) => ({
       query: r.query,
@@ -145,6 +157,12 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     aiVisibility,
     notes,
     empty: !!read && tiles.every((t) => t.value === null),
+    analytics: {
+      search: toSearch(read?.gsc ?? null, read?.coverage.gsc === true),
+      channels: toChannels(read?.ga ?? null),
+      profile: toProfile(read?.gbp ?? null),
+      history: history ? toHistory(history.gscDaily, history.gbpDaily, month) : null,
+    },
     ...extras,
     live,
     liveFallback: null,

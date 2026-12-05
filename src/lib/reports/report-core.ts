@@ -8,12 +8,25 @@ import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
 import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
-import { platformLinks, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
+import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
 import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
+import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 
 export const DEFAULT_ACCENT = "#334155";
+
+export type Fig = { value: number; prev: number | null };
+export type ChannelName = "Google search" | "Typed it in" | "Google Maps" | "Ads" | "Social media" | "Email" | "Other websites";
+/** Client-sized figures for the Analytics view; every part is null when its source is missing or empty. */
+export type ReportAnalytics = {
+  search: { clicks: Fig; impressions: Fig; position: Fig; daily: { day: string; n: number; prev: number | null }[] } | null;
+  channels: { name: ChannelName; sessions: number; share: number }[] | null;
+  profile: { directions: number; calls: number; website: number; views: { search: number; maps: number; phone: number; computer: number } } | null;
+  history: { metric: "clicks" | "actions"; months: { month: string; n: number }[] } | null;
+};
+
+export const EMPTY_ANALYTICS: ReportAnalytics = { search: null, channels: null, profile: null, history: null };
 
 export type ClientReport = {
   client: { name: string };
@@ -32,6 +45,7 @@ export type ClientReport = {
   aiVisibility: AiVisibility | null;
   notes: { body: string; createdAt: string }[];
   empty: boolean;
+  analytics: ReportAnalytics;
   /** What we did in `month` (on a live fallback: this month). Empty when the feed fails. */
   workDone: { items: WorkDoneItem[]; more: number };
   /** This month so far; set only by getLiveClientReport. */
@@ -188,6 +202,12 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     aiVisibility,
     notes,
     empty: kpis.every((k) => k.value === null),
+    analytics: {
+      search: toSearch(read?.gsc ?? null, gscCell.prev !== null),
+      channels: toChannels(read?.ga ?? null),
+      profile: toProfile(read?.gbp ?? null),
+      history: read ? toHistory(read.gscDaily, read.gbpDaily, selected) : null,
+    },
     workDone: EMPTY_WORK_DONE,
     live: null,
     plan: null,
@@ -201,11 +221,19 @@ async function readMonth(store: StoreClient, month: string) {
   const win = monthWindow(month);
   const history = historyWindow(shiftMonth(month, -MAX_LOOKBACK_MONTHS), month);
   return withStore(storeAccessFor([store], { team: false }), async (q) => {
-    const [kpis, search, hist] = await Promise.all([
+    const [kpis, dash, hist] = await Promise.all([
       readKpis(q, [readable], win),
-      links.gsc || links.gbp ? readSearchAndProfile(q, readable, win) : Promise.resolve(null),
-      links.gsc ? readSearchAndProfile(q, readable, history) : Promise.resolve(null),
+      links.gsc || links.ga || links.gbp ? readDashboardSources(q, readable, win) : Promise.resolve(null),
+      links.gsc || links.gbp ? readSearchAndProfile(q, readable, history) : Promise.resolve(null),
     ]);
-    return { kpis, gsc: links.gsc ? search?.gsc ?? null : null, gbp: links.gbp ? search?.gbp ?? null : null, firstFull: firstFullMonth(hist?.gsc?.daily ?? []) };
+    return {
+      kpis,
+      gsc: links.gsc ? dash?.gsc ?? null : null,
+      ga: links.ga ? dash?.ga ?? null : null,
+      gbp: links.gbp ? dash?.gbp ?? null : null,
+      firstFull: firstFullMonth(hist?.gsc?.daily ?? []),
+      gscDaily: links.gsc ? hist?.gsc?.daily ?? [] : [],
+      gbpDaily: links.gbp ? hist?.gbp?.daily ?? [] : [],
+    };
   });
 }
