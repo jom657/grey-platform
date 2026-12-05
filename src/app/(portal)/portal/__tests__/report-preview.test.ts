@@ -108,6 +108,22 @@ it("the preview is embedded: no <main>, no h-screen", async () => {
   expect(html).toContain("client-report");
 });
 
+it("the embedded preview has no Save as PDF link and never prints", async () => {
+  const cases: Record<string, string>[] = [{}, { view: "all" }, { view: "all", print: "1" }];
+  for (const sp of cases) {
+    const html = await render("c1", sp);
+    expect(html).not.toContain("print=1");
+    expect(html).not.toContain("Save as PDF");
+  }
+});
+
+it("the standalone view still has Save as PDF", () => {
+  const { ClientReportView } = jest.requireActual("@/components/client-report/ClientReportView");
+  const { createElement } = jest.requireActual("react");
+  const html = renderToStaticMarkup(createElement(ClientReportView, { report, view: "overview", linkFor: () => "?view=all" }));
+  expect(html).toContain("print=1");
+});
+
 it("the standalone view still renders <main>", () => {
   const { ClientReportView } = jest.requireActual("@/components/client-report/ClientReportView");
   const { createElement } = jest.requireActual("react");

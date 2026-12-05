@@ -29,10 +29,12 @@ jest.mock("@/lib/tenant/db", () => ({
 }));
 jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
 
-const linkedIds = jest.fn(async () => 0);
+const NONE = { fb: false, googleAds: false, lsa: false, ghl: false, ga: false, gsc: false, gbp: false, geogrid: false, adviceLocal: false };
+const linkedAccounts = jest.fn(async () => ({ count: 0, links: NONE as Record<string, boolean> }));
+const linkedIds = { mockResolvedValue: (n: number) => linkedAccounts.mockResolvedValue({ count: n, links: { ...NONE, gsc: n > 0 } }) };
 jest.mock("@/lib/agency-workspace/client-setup", () => ({
   ...jest.requireActual("@/lib/agency-workspace/client-setup"),
-  countLinkedIds: (...a: unknown[]) => (linkedIds as unknown as (...x: unknown[]) => Promise<number>)(...a),
+  loadClientLinkedAccounts: (...a: unknown[]) => (linkedAccounts as unknown as (...x: unknown[]) => Promise<unknown>)(...a),
 }));
 const getOnboarding = jest.fn(async () => null);
 jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: (...a: unknown[]) => (getOnboarding as unknown as (...x: unknown[]) => unknown)(...a) }));
@@ -142,10 +144,12 @@ it("shows the checklist and tabs on every tab", async () => {
   }
 });
 
-it("Setup renders accounts, report day, report link and automations", async () => {
+it("Setup renders accounts, report day, report link and automations, without the analytics store", async () => {
   const names = await render({ tab: "setup" });
   for (const n of ["PortalAccountsCard", "ReportDayCard", "ReportLinkPanel"]) expect(names).toContain(n);
   expect(getAutomations).toHaveBeenCalled();
+  expect(getAnalytics).not.toHaveBeenCalled();
+  expect(linkedAccounts).toHaveBeenCalledWith("agA", "a1");
 });
 
 it("agency A can't open agency B's client", async () => {
@@ -181,9 +185,29 @@ it("Results shows the summary when a source is linked", async () => {
   expect(textOf(await renderTree({ tab: "results" }))).not.toContain("Results show here once");
 });
 
-it("the accounts card gets null links when analytics is unavailable", async () => {
-  getAnalytics.mockResolvedValueOnce({ state: "unavailable" } as never);
-  expect(propsOf(await renderTree({ tab: "setup" }), "PortalAccountsCard")[0].links).toBeNull();
+it("the accounts card and the checklist read the same linked ids", async () => {
+  linkedIds.mockResolvedValue(1);
+  const tree = await renderTree({ tab: "setup" });
+  expect(propsOf(tree, "PortalAccountsCard")[0].links).toMatchObject({ gsc: true, ga: false });
+  const steps = propsOf(tree, "SetupChecklist")[0].steps as { key: string; done: boolean }[];
+  expect(steps.find((x) => x.key === "accounts")?.done).toBe(true);
+});
+
+it("nothing linked: the card lists every source as not linked and the checklist agrees", async () => {
+  const tree = await renderTree({ tab: "setup" });
+  const links = propsOf(tree, "PortalAccountsCard")[0].links as Record<string, boolean>;
+  expect(links).not.toBeNull();
+  expect(Object.values(links).some(Boolean)).toBe(false);
+  const steps = propsOf(tree, "SetupChecklist")[0].steps as { key: string; done: boolean }[];
+  expect(steps.find((x) => x.key === "accounts")?.done).toBe(false);
+});
+
+it("Setup links keep the window, period and work month", async () => {
+  const tree = await renderTree({ tab: "setup", window: "90d", workMonth: "2026-11" });
+  const href = propsOf(tree, "SetupChecklist")[0].setupHref as string;
+  expect(href).toContain("window=90d");
+  expect(href).toContain("workMonth=2026-11");
+  expect(href).toContain("tab=setup");
 });
 
 it("the This month badge counts the current month even when workMonth is last month", async () => {

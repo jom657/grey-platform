@@ -56,6 +56,7 @@ export async function setPortalClientReportDay(
     return { ok: false, error: (e as Error).message };
   }
   await db.clientAccount.update({ where: { id: clientAccountId }, data: { reportDay } });
+  revalidatePath("/portal"); // the board shows the next report date
   revalidatePath(`/portal/clients/${clientAccountId}`);
   return { ok: true, reportDay };
 }

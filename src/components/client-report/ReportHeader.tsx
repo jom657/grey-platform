@@ -4,7 +4,8 @@ import { ReportThemeToggle } from "./ReportThemeToggle";
 import type { LinkFor, ReportView } from "./views";
 import type { ClientReport } from "@/lib/reports/client-report";
 
-export function ReportHeader({ report, view, linkFor }: { report: ClientReport; view: ReportView; linkFor: LinkFor }) {
+/** `pdf: false` hides "Save as PDF" (the in-app preview, where printing would include the app around it). */
+export function ReportHeader({ report, view, linkFor, pdf = true }: { report: ClientReport; view: ReportView; linkFor: LinkFor; pdf?: boolean }) {
   const monthHref = (m: string) => linkFor({ month: m, view });
   const { agency, client, month, months, live, liveFallback } = report;
   const thisMonth = !!live || !!liveFallback;
@@ -42,10 +43,12 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
         </ul>
       </details>
       <ReportThemeToggle />
-      <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} aria-label="Save as PDF" className="report-tool flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-border text-sm text-foreground hover:bg-muted min-[760px]:px-3.5">
-        <Download aria-hidden className="h-4 w-4 min-[760px]:hidden" />
-        <span className="max-[759px]:sr-only">Save as PDF</span>
-      </a>
+      {pdf && (
+        <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} aria-label="Save as PDF" className="report-tool flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-border text-sm text-foreground hover:bg-muted min-[760px]:px-3.5">
+          <Download aria-hidden className="h-4 w-4 min-[760px]:hidden" />
+          <span className="max-[759px]:sr-only">Save as PDF</span>
+        </a>
+      )}
     </header>
   );
 }

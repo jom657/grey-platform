@@ -22,9 +22,9 @@ export function ClientReportView({
   linkFor: LinkFor;
   /** Extra controls under the report (signed-in clients only: sign out, other reports). Never on /r/. */
   footer?: ReactNode;
-  /** Open the print dialog once on load (the all-views "Save as PDF" page). */
+  /** Open the print dialog once on load (the all-views "Save as PDF" page). Ignored when embedded. */
   print?: boolean;
-  /** Inside the app's own scroll container (the preview pages): no <main>, no viewport height, no own scroll. */
+  /** Inside the app's own scroll container (the preview pages): no <main>, no viewport height, no own scroll, no "Save as PDF" (it would print the app around it; the client's own link makes the PDF). */
   embedded?: boolean;
 }) {
   const month = report.live || report.liveFallback ? "now" : report.month;
@@ -34,9 +34,9 @@ export function ClientReportView({
   const Root = embedded ? "div" : "main";
   return (
     <Root className={`client-report bg-background text-foreground${embedded ? "" : " h-screen overflow-auto"}`} style={{ "--report-accent": report.agency.accent } as CSSProperties}>
-      {print && <PrintOnLoad />}
+      {print && !embedded && <PrintOnLoad />}
       <div className="mx-auto max-w-[1180px]">
-        <ReportHeader report={report} view={view} linkFor={linkFor} />
+        <ReportHeader report={report} view={view} linkFor={linkFor} pdf={!embedded} />
         {!all && <ReportTabs view={view} month={month} linkFor={linkFor} />}
         <div className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
           {(all || view === "overview") && (

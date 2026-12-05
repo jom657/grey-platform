@@ -117,12 +117,15 @@ export function ClientWorkPanel({
 
   return (
     <section className="rounded-2xl border border-border bg-card p-5">
-      <div className="flex items-center gap-2.5">
-        <ListChecks className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-lg font-semibold text-foreground">{isCurrent ? "This month's work" : "Last month's work"}</h2>
-        <span className="text-sm text-muted-foreground">{monthLabel}</span>
+      {/* Stacked on phones (title, then the month switch); side by side from sm up. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <ListChecks className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <h2 className="text-lg font-semibold text-foreground">{isCurrent ? "This month's work" : "Last month's work"}</h2>
+          <span className="text-sm text-muted-foreground">{monthLabel}</span>
+        </div>
         {previous && (
-          <nav aria-label="Month" className="ml-auto flex gap-1 text-sm">
+          <nav aria-label="Month" className="flex gap-1 text-sm sm:ml-auto">
             {[
               { m: current, label: "This month" },
               { m: previous, label: "Last month" },
@@ -132,7 +135,7 @@ export function ClientWorkPanel({
                 href={monthHref(m)}
                 scroll={false}
                 aria-current={m === month ? "page" : undefined}
-                className={`rounded-md px-2.5 py-1 ${m === month ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                className={`inline-flex min-h-[44px] items-center rounded-md px-2.5 ${m === month ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {label}
               </Link>

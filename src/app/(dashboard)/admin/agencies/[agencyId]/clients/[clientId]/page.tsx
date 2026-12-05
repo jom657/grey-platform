@@ -97,7 +97,7 @@ export default async function AgencyClientPage({
             See what the client sees
           </Link>
         </div>
-        <SetupChecklist steps={steps} setupHref={clientTabHref(base, "setup", {})} />
+        <SetupChecklist steps={steps} setupHref={clientTabHref(base, "setup", keep)} />
         <ClientPageTabs tabs={tabRows} active={tab} hrefFor={(t) => clientTabHref(base, t, keep)} />
       </div>
 

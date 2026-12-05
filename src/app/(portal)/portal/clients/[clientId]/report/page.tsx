@@ -14,7 +14,7 @@ export default async function PortalReportPreview({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ month?: string | string[]; view?: string | string[]; print?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; view?: string | string[] }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -38,7 +38,7 @@ export default async function PortalReportPreview({
     <>
       <ReportPreviewBar clientName={client.businessName} backHref={base} />
       {report ? (
-        <ClientReportView embedded report={report} view={view} linkFor={(p) => `${base}/report${reportLink(p)}`} print={sp.print === "1" && view === "all"} />
+        <ClientReportView embedded report={report} view={view} linkFor={(p) => `${base}/report${reportLink(p)}`} />
       ) : (
         <p className="px-6 py-10 text-center text-sm text-muted-foreground">The report could not be loaded. Try again in a moment.</p>
       )}

@@ -25,7 +25,7 @@ import { PortalAccountsCard } from "@/components/portal/PortalAccountsCard";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
 import { SetupChecklist } from "@/components/agency-workspace/SetupChecklist";
 import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/ClientPageTabs";
-import { clientSetupSteps, countLinkedIds, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
+import { clientSetupSteps, loadClientLinkedAccounts, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
 
 /** A report with nothing in it (no performance numbers, no work, no highlights) is the same as no report. */
 function hasReportContent(r: NonNullable<Awaited<ReturnType<typeof getPortalReport>>>): boolean {
@@ -62,15 +62,15 @@ export default async function PortalClientPage({
   const window = parsePortalWindow(sp.window);
 
   // The checklist needs the links, goal, report day, linked ids and onboarding on every tab.
-  const [rawLinks, forms, goals, linkedIds] = await Promise.all([
+  const [rawLinks, forms, goals, accounts] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getGoals(me.agencyId, client.id),
-    countLinkedIds(me.agencyId, client.id),
+    loadClientLinkedAccounts(me.agencyId, client.id),
   ]);
   const links = toLinkRows(rawLinks);
   const steps = clientSetupSteps({
-    linkedIds,
+    linkedIds: accounts.count,
     reportDay: client.reportDay,
     links,
     goal: goals?.goal ?? null,
@@ -79,9 +79,9 @@ export default async function PortalClientPage({
   const tab = pickClientTab(sp.tab, steps, TABS);
 
   // Only what the open tab shows (the work list also feeds the This month badge).
-  const needsAnalytics = tab === "results" || tab === "setup";
+  // Setup's accounts card reads the linked ids above, not the analytics store.
   const [analytics, report, automations, work, rawNotes] = await Promise.all([
-    needsAnalytics ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
+    tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "results" ? getPortalReport(me.agencyId, clientId, period) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
     loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
@@ -144,7 +144,7 @@ export default async function PortalClientPage({
         </div>
       </div>
 
-      <SetupChecklist steps={steps} setupHref={clientTabHref(base, "setup", {})} />
+      <SetupChecklist steps={steps} setupHref={clientTabHref(base, "setup", keep)} />
       <ClientPageTabs tabs={tabRows} active={tab} hrefFor={(t) => clientTabHref(base, t, keep)} />
 
       {tab === "this-month" && (
@@ -171,7 +171,7 @@ export default async function PortalClientPage({
           {!analyticsShown && !reportShown && (
             <p className="mt-8 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
               Results show here once this client&apos;s accounts are linked.{" "}
-              <Link href={clientTabHref(base, "setup", {})} className="font-medium text-primary hover:underline">
+              <Link href={clientTabHref(base, "setup", keep)} className="font-medium text-primary hover:underline">
                 Go to Setup
               </Link>
             </p>
@@ -225,7 +225,7 @@ export default async function PortalClientPage({
             </section>
           </div>
           <div className="space-y-6">
-            <PortalAccountsCard links={analytics?.state === "ready" ? analytics.links : null} />
+            <PortalAccountsCard links={accounts.links} />
             <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
             <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
             <section>

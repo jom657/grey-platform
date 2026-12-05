@@ -47,3 +47,11 @@ it("sets on its own client", async () => {
   await expect(setPortalClientReportDay("c1", "15")).resolves.toEqual({ ok: true, reportDay: 15 });
   expect(update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { reportDay: 15 } });
 });
+
+it("revalidates the board and the client page", async () => {
+  const { revalidatePath } = jest.requireMock("next/cache") as { revalidatePath: jest.Mock };
+  findFirst.mockResolvedValue({ id: "c1" });
+  await setPortalClientReportDay("c1", "15");
+  expect(revalidatePath).toHaveBeenCalledWith("/portal");
+  expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c1");
+});
