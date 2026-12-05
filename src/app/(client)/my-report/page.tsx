@@ -7,7 +7,7 @@ import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
 import { pickView, reportLink, type LinkFor } from "@/components/client-report/views";
 import { SignOutButton } from "@/components/client-report/SignOutButton";
-import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { loadClientLinkReport } from "@/lib/reports/client-report";
 import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 // A signed-in CLIENT user's own report (spec §5.5). Same view as /r/<token>. The client comes from
@@ -90,16 +90,14 @@ export default async function MyReportPage({ searchParams }: Props) {
   const clientId = chosen.id;
   const view = pickView(sp.view);
   // Load inside the try, render outside it (react-hooks/error-boundaries).
-  let report: Awaited<ReturnType<typeof getClientReport>>;
+  let report: Awaited<ReturnType<typeof loadClientLinkReport>>;
   let analytics: Awaited<ReturnType<typeof loadReportAnalytics>>;
   try {
     // agencyId comes from the client row above, never from the request.
-    // No month, or month=now: this month so far; a past month: that month's report.
+    // Same months as /r/: the latest published report by default, month=now for this month so far.
     // The live analytics (Analytics view and PDF only) load alongside; they never throw.
     [report, analytics] = await Promise.all([
-      month === undefined || month === "now"
-        ? getLiveClientReport(chosen.agencyId, clientId)
-        : getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths())),
+      loadClientLinkReport(chosen.agencyId, clientId, month),
       loadReportAnalytics(chosen.agencyId, clientId, view, sp),
     ]);
   } catch (err) {

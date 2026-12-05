@@ -4,12 +4,12 @@ import { getPortalClient } from "@/lib/portal/clients";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { pickView, reportLink } from "@/components/client-report/views";
 import { ReportPreviewBar } from "@/components/agency-workspace/ReportPreviewBar";
-import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { loadClientLinkReport, type ClientReport } from "@/lib/reports/client-report";
 import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 export const dynamic = "force-dynamic";
 
-// "See what the client sees": the live client report inside the portal, for the agency's own clients.
+// "See what the client sees": the client report (same months as the link) inside the portal, for the agency's own clients.
 export default async function PortalReportPreview({
   params,
   searchParams,
@@ -24,18 +24,16 @@ export default async function PortalReportPreview({
   if (!client) notFound();
   const sp = await searchParams;
   const month = typeof sp.month === "string" ? sp.month : undefined;
-  let report = null;
-  try {
-    report =
-      month === undefined || month === "now"
-        ? await getLiveClientReport(me.agencyId, clientId)
-        : await getClientReport(me.agencyId, clientId, pickMonth(month, lastMonths()));
-  } catch (err) {
-    console.error("[client-report] preview load failed", err instanceof Error ? err.message : "error");
-  }
-  const base = `/portal/clients/${clientId}`;
   const view = pickView(sp.view);
-  const analytics = report ? await loadReportAnalytics(me.agencyId, clientId, view, sp) : undefined;
+  // Same months as the client's link; the report and the live analytics load together.
+  const [report, analytics] = await Promise.all([
+    loadClientLinkReport(me.agencyId, clientId, month).catch((err): ClientReport | null => {
+      console.error("[client-report] preview load failed", err instanceof Error ? err.message : "error");
+      return null;
+    }),
+    loadReportAnalytics(me.agencyId, clientId, view, sp),
+  ]);
+  const base = `/portal/clients/${clientId}`;
   return (
     <>
       <ReportPreviewBar clientName={client.businessName} backHref={base} />

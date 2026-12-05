@@ -41,9 +41,6 @@ const report: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
@@ -55,13 +52,13 @@ const report: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
-const getLive = jest.fn(async () => report);
-const getMonth = jest.fn(async () => report);
+const loadLink = jest.fn(async () => report);
 jest.mock("@/lib/reports/client-report", () => ({
   ...jest.requireActual("@/lib/reports/client-report"),
-  getLiveClientReport: (...a: unknown[]) => (getLive as unknown as (...x: unknown[]) => unknown)(...a),
-  getClientReport: (...a: unknown[]) => (getMonth as unknown as (...x: unknown[]) => unknown)(...a),
+  loadClientLinkReport: (...a: unknown[]) => (loadLink as unknown as (...x: unknown[]) => unknown)(...a),
 }));
 
 import Page from "../[agencyId]/clients/[clientId]/report/page";
@@ -78,14 +75,13 @@ beforeEach(() => {
 it("renders the agency's own client", async () => {
   const html = await render("agA", "a1");
   expect(html).toContain("Back to Smith Plumbing");
-  expect(getLive).toHaveBeenCalledWith("agA", "a1");
+  expect(loadLink).toHaveBeenCalledWith("agA", "a1", undefined);
 });
 
 it("another agency's client is a 404 and reads no report", async () => {
   await expect(render("agA", "b1")).rejects.toThrow("notFound");
   expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "b1", agencyId: "agA" } }));
-  expect(getLive).not.toHaveBeenCalled();
-  expect(getMonth).not.toHaveBeenCalled();
+  expect(loadLink).not.toHaveBeenCalled();
 });
 
 it("keeps the team preview base path in report links", async () => {
@@ -99,7 +95,7 @@ it("refused by requireAdminOrManager: no client lookup, no report", async () => 
   requireAdminOrManager.mockRejectedValueOnce(new Error("Forbidden: internal team role required"));
   await expect(render("agA", "a1")).rejects.toThrow("Forbidden");
   expect(findFirst).not.toHaveBeenCalled();
-  expect(getLive).not.toHaveBeenCalled();
+  expect(loadLink).not.toHaveBeenCalled();
 });
 
 it("the embedded preview has no Save as PDF link", async () => {

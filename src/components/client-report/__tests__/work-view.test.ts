@@ -24,9 +24,6 @@ const base: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [
     { body: "First note.", createdAt: "2026-11-05T00:00:00.000Z" },
     { body: "Second note.", createdAt: "2026-11-20T00:00:00.000Z" },
@@ -44,6 +41,8 @@ const base: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
 const goals: ReportGoals = {
   goal: "Be the first plumber in Mesa.",

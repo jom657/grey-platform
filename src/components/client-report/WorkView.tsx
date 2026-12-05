@@ -17,8 +17,13 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
   const hasPlan = !!goals && !!goal;
   const workTitle = thisMonth ? "Work done so far this month" : `Work done in ${monthName(report.month)}`;
   const doneSubtitle = thisMonth ? "So far this month, newest first" : `${monthName(report.month)}, newest first`;
-  const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
-  const sortedNotes = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const { published } = report;
+  // A published report shows its own Coming up and note, frozen at publish; the live month shows the plan and every note.
+  const livePlan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
+  const plan = published ? (published.comingUp.trim() ? { body: published.comingUp, updatedAt: published.publishedAt } : null) : livePlan;
+  const sortedNotes = published
+    ? published.note.trim() ? [{ body: published.note, createdAt: published.publishedAt }] : []
+    : [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const hasWork = report.workDone.items.some((i) => !i.hidden);
   return (
     <div className="grid max-w-[1040px] gap-8">
@@ -48,10 +53,10 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
           {hasWork && <WorkDone workDone={report.workDone} subtitle={doneSubtitle} title="Work done" today={thisMonth ? now : undefined} />}
         </div>
       )}
-      {plan && <ComingUp plan={plan} />}
+      {plan && <ComingUp plan={plan} subtitle={published ? "What we're working on next" : undefined} />}
       {sortedNotes.length > 0 && (
         <section className="grid gap-3">
-          <h2 className="text-lg font-semibold text-foreground">Notes from your team</h2>
+          <h2 className="text-lg font-semibold text-foreground">{published ? "A note from your team" : "Notes from your team"}</h2>
           {sortedNotes.map((n) => (
             <blockquote key={n.createdAt + n.body} className="max-w-[65ch] border-l-2 border-[color:var(--report-accent)] pl-4">
               <p className="whitespace-pre-wrap text-[15px] text-foreground">{n.body}</p>

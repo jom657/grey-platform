@@ -112,3 +112,18 @@ export function liveWindow(now: Date, loaded: LoadedThrough[]): LiveWindow {
   }
   return { win, through, stale };
 }
+
+const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** "Dec 1–8", or "Nov 28–Dec 2" across months (inclusive days). */
+export function dayRangeLabel(from: string, to: string): string {
+  const a = shortDay(from);
+  const b = shortDay(to);
+  return from.slice(0, 7) === to.slice(0, 7) ? `${a}–${b.split(" ")[1]}` : `${a}–${b}`;
+}
+
+/** A report period with its year: "Nov 1–30, 2026", or "Dec 15, 2026–Jan 14, 2027" across years. */
+export function periodLabel(from: string, to: string): string {
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${dayRangeLabel(from, to)}, ${from.slice(0, 4)}`;
+  return `${shortDay(from)}, ${from.slice(0, 4)}–${shortDay(to)}, ${to.slice(0, 4)}`;
+}

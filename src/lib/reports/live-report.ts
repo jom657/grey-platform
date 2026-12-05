@@ -22,10 +22,9 @@ import {
 } from "@/lib/analytics-store/read";
 import type { WindowRange } from "@/lib/analytics/types";
 import { shiftDay } from "@/lib/analytics/window";
-import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, liveWindow, shiftMonth, type LoadedThrough } from "@/lib/reports/months";
+import { MAX_LOOKBACK_MONTHS, dayRangeLabel, firstFullMonth, historyWindow, lastMonths, liveWindow, shiftMonth, type LoadedThrough } from "@/lib/reports/months";
 import { buildImprovements, type ImprovementInput } from "@/lib/reports/improvements";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
-import { buildRankings, readAiVisibility, readMapGrid } from "@/lib/reports/sections";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 import { readWorkDone } from "@/lib/reports/work-done";
 import { getPlan } from "@/lib/reports/work-items";
@@ -49,13 +48,6 @@ const MOVER_WEEKS = 5;
 export const FLOORS: Partial<Record<LiveTile["key"], number>> = { calls: 5, leads: 3, gscClicks: 25, sessions: 50, gbpActions: 10, cpl: 0 };
 
 const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-
-/** "Dec 1–8", or "Nov 28–Dec 2" across months (inclusive days). */
-export function dayRangeLabel(from: string, to: string): string {
-  const a = shortDay(from);
-  const b = shortDay(to);
-  return from.slice(0, 7) === to.slice(0, 7) ? `${a}–${b.split(" ")[1]}` : `${a}–${b}`;
-}
 
 /** Store readers see LSA, and HighLevel forms only once HighLevel is fetched (live mode); never CallRail. */
 export function liveReadable(store: StoreClient): StoreClient {
@@ -89,7 +81,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const links = platformLinks(store);
   const lastFull = shiftMonth(month, -1);
 
-  const [notes, read, weekly, history, mapGrid, aiVisibility] = await Promise.all([
+  const [notes, read, weekly, history] = await Promise.all([
     readNotes(agencyId, clientAccountId, month),
     section("live tiles", () =>
       withStore(access, async (q) => {
@@ -107,7 +99,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
         };
       }),
     ),
-    section("rankings", async () => {
+    section("ranking movers", async () => {
       if (!links.gsc) return null;
       return withStore(access, (q) => readWeeklyQueryPositions(q, readable, moverWindow(through)));
     }),
@@ -120,8 +112,6 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
         gbpDaily: links.gbp ? hist.gbp?.daily ?? [] : [],
       };
     }),
-    section("map grid", () => readMapGrid(clientAccountId)),
-    section("ai visibility", () => readAiVisibility(store.clientKey, now)),
   ]);
 
   const tiles = read ? liveTiles(store, read, stale, loaded ?? []) : [];
@@ -162,9 +152,6 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       position: r.position,
       positionChange: r.positionPrior === null ? null : Math.round((r.positionPrior - r.position) * 10) / 10,
     })),
-    rankings: weekly ? liveRankings(weekly.tracked, weekly.rows) : null,
-    mapGrid,
-    aiVisibility,
     notes,
     empty: !!read && tiles.every((t) => t.value === null),
     analytics: {
@@ -179,19 +166,9 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     analyticsVerdict: buildAnalyticsVerdict({ headline }),
     live,
     liveFallback: null,
+    published: null,
+    publishedMonths: [],
   };
-}
-
-/**
- * The rankings card over the MOVER_WEEKS weeks ending on the loaded day, labelled as a rolling window
- * (not a calendar month). Left out when the final week has no data, since its counts would read as all
- * searches below 20.
- */
-function liveRankings(tracked: string[], rows: WeeklyQueryRow[]) {
-  const finalWeek = new Set(tracked);
-  if (!rows.some((r) => r.week === MOVER_WEEKS - 1 && r.impressions > 0 && finalWeek.has(r.query))) return null;
-  const built = buildRankings(tracked, rows, MOVER_WEEKS);
-  return built ? { ...built, period: `the last ${MOVER_WEEKS} weeks` } : null;
 }
 
 /** The MOVER_WEEKS full weeks ending on `through` (inclusive). */

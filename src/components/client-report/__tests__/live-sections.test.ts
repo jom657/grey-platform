@@ -20,9 +20,6 @@ const base: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
@@ -34,6 +31,8 @@ const base: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
 
 const live: ClientReport = {
@@ -143,7 +142,7 @@ describe("client report: this month", () => {
   it("month picker: This month first, selected on a live report, links to now", () => {
     const h = renderToStaticMarkup(createElement(ReportHeader, { report: live, view: "overview", linkFor: reportLink }));
     const items = [...h.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
-    expect(items[0]).toEqual(["?", "This month"]);
+    expect(items[0]).toEqual(["?month=now", "This month"]);
     expect(items[1]).toEqual(["?month=2026-11", "November 2026"]);
     expect(h).toMatch(/font-semibold[^"]*">This month<\/a>/);
     const past = renderToStaticMarkup(createElement(ReportHeader, { report: { ...base, month: "2026-11" }, view: "overview", linkFor: reportLink }));

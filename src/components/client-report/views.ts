@@ -24,10 +24,14 @@ export function pickWindow(v: unknown): ClientWindow {
   return typeof v === "string" && WINDOWS.includes(v) ? (v as ClientWindow) : "30d";
 }
 
-/** Builds a report link that keeps `extra` (e.g. client) and omits the defaults: overview, month=now, source overview, window 30d. */
+/**
+ * Builds a report link that keeps `extra` (e.g. client). `month` is written whenever given ("now" included:
+ * with no month the link opens the default, the latest published report). Omits the other defaults:
+ * overview, source overview, window 30d.
+ */
 export function reportLink(p: LinkParams, extra: Record<string, string> = {}): string {
   const q = new URLSearchParams(extra);
-  if (p.month && p.month !== "now") q.set("month", p.month);
+  if (p.month) q.set("month", p.month);
   if (p.view && p.view !== "overview") q.set("view", p.view);
   if (p.source && p.source !== "overview") q.set("source", p.source);
   if (p.window && p.window !== "30d") q.set("window", p.window);

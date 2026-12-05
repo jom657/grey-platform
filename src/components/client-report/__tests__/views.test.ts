@@ -17,21 +17,34 @@ describe("pickView", () => {
 describe("reportLink", () => {
   it("keeps month and view, and omits the defaults", () => {
     expect(reportLink({ month: "2026-11", view: "analytics" })).toBe("?month=2026-11&view=analytics");
-    expect(reportLink({ month: "now", view: "overview" })).toBe("?");
+    expect(reportLink({ view: "overview" })).toBe("?");
     expect(reportLink({ view: "work" })).toBe("?view=work");
+  });
+  it("reportLink keeps month=now (no month is the default: the latest published report)", () => {
+    expect(reportLink({ month: "now", view: "overview" })).toBe("?month=now");
+    expect(reportLink({ month: "now", view: "all" })).toBe("?month=now&view=all");
   });
   it("keeps the client param for /my-report", () => {
     expect(reportLink({ month: "2026-11", view: "work" }, { client: "c 1" })).toBe("?client=c+1&month=2026-11&view=work");
-    expect(reportLink({ month: "now" }, { client: "abc" })).toBe("?client=abc");
+    expect(reportLink({ month: "now" }, { client: "abc" })).toBe("?client=abc&month=now");
+    expect(reportLink({}, { client: "abc" })).toBe("?client=abc");
   });
 });
 
 describe("ReportTabs", () => {
   const html = renderToStaticMarkup(createElement(ReportTabs, { view: "analytics", month: "2026-11", linkFor: (p) => reportLink(p) }));
-  it("links all three views (desktop row and phone bar), keeping the month", () => {
-    expect(html.match(/href="\?month=2026-11"/g)).toHaveLength(2);
-    expect(html.match(/href="\?month=2026-11&amp;view=analytics"/g)).toHaveLength(2);
-    expect(html.match(/href="\?month=2026-11&amp;view=work"/g)).toHaveLength(2);
+  it("from Analytics, links carry no month (back to the default report)", () => {
+    expect(html.match(/href="\?"/g)).toHaveLength(2);
+    expect(html.match(/href="\?view=analytics"/g)).toHaveLength(2);
+    expect(html.match(/href="\?view=work"/g)).toHaveLength(2);
+  });
+  it("Overview and Work keep the month between them; the Analytics link drops it", () => {
+    const fromOverview = renderToStaticMarkup(createElement(ReportTabs, { view: "overview", month: "2026-11", linkFor: (p) => reportLink(p) }));
+    expect(fromOverview.match(/href="\?month=2026-11"/g)).toHaveLength(2);
+    expect(fromOverview.match(/href="\?month=2026-11&amp;view=work"/g)).toHaveLength(2);
+    expect(fromOverview.match(/href="\?view=analytics"/g)).toHaveLength(2);
+    const fromNow = renderToStaticMarkup(createElement(ReportTabs, { view: "work", month: "now", linkFor: (p) => reportLink(p) }));
+    expect(fromNow.match(/href="\?month=now"/g)).toHaveLength(2);
   });
   it("marks only the active tab with aria-current", () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(2);

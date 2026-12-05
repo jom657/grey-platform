@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { pickView, reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
-import { getClientReport, getLiveClientReport, lastMonths, pickMonth, type ClientReport } from "@/lib/reports/client-report";
+import { loadClientLinkReport, type ClientReport } from "@/lib/reports/client-report";
 import { resolveReportLink } from "@/lib/reports/links";
 import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
@@ -34,9 +34,9 @@ const loadReport = cache(async (token: string, month: string | undefined): Promi
   try {
     const link = await resolveLink(token);
     if (!link) return null;
-    // No month, or month=now: this month so far; a past month: that month's report.
-    if (month === undefined || month === "now") return await getLiveClientReport(link.agencyId, link.clientAccountId);
-    return await getClientReport(link.agencyId, link.clientAccountId, pickMonth(month, lastMonths()));
+    // No month (or junk): the latest published report, else this month so far; month=now: this month so far;
+    // a past month: its published report, else the report built from stored data.
+    return await loadClientLinkReport(link.agencyId, link.clientAccountId, month);
   } catch (err) {
     // Never log the token; a failed read looks like an inactive link.
     console.error("[client-report] load failed", err instanceof Error ? err.message : "error");
