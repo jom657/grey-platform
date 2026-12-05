@@ -6,7 +6,7 @@ jest.mock("@/actions/analytics", () => ({ getClientHighlights: jest.fn() }));
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OneClientBody } from "@/components/analytics/overview/OverviewOneClient";
+import { OneClientBody, OverviewOneClient } from "@/components/analytics/overview/OverviewOneClient";
 import { BeforeAfterCard } from "@/components/analytics/overview/BeforeAfterCard";
 import { KeywordRankingsCard } from "@/components/analytics/overview/KeywordRankingsCard";
 import { pickForClient } from "@/components/analytics/overview/use-highlights";
@@ -79,4 +79,16 @@ it("pickForClient guards against a stale client", () => {
   const R = { beforeAfter: null, rankings: null };
   expect(pickForClient({ forId: "a", result: R }, "b")).toBeNull();
   expect(pickForClient({ forId: "a", result: R }, "a")).toBe(R);
+});
+
+it("the overview takes highlights from its parent, so a tab switch doesn't refetch", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(OverviewOneClient, {
+      kpis: KPIS,
+      detailed: detailed(true),
+      windowLabel: "Last 30 days",
+      highlights: { beforeAfter: { fromMonth: "2026-06", from: 410, toMonth: "2026-11", to: 1284 }, rankings: null },
+    })
+  );
+  expect(html).toContain("Before vs after");
 });

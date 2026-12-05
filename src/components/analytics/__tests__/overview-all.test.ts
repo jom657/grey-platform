@@ -5,7 +5,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { kpiCards } from "@/components/analytics/overview/kpi-cards";
-import { OverviewAllClients } from "@/components/analytics/overview/OverviewAllClients";
+import { KpiRow, OverviewAllClients } from "@/components/analytics/overview/OverviewAllClients";
 import { NO_LINKS, type ClientRow, type OverviewKpis } from "@/lib/analytics/types";
 
 const n = (current: number, prior = 0) => ({ current, prior, deltaPct: null });
@@ -92,4 +92,35 @@ it("clients table sorts by clicks and shows dashes for no leads", () => {
 
 it("never says Magnet", () => {
   expect(render()).not.toMatch(/magnet/i);
+});
+
+it("a dash says why: not connected, or no profile data", () => {
+  const cards = kpiCards(KPIS, SPARKS, "one", { ...NO_LINKS, gsc: true });
+  const byKey = Object.fromEntries(cards.map((c) => [c.key, c]));
+  expect(byKey.sessions.context).toBe("Not connected");
+  expect(byKey.gscClicks.context).toBeUndefined();
+  const gbp = kpiCards({ ...KPIS, gbpActions: { ...n(0), hasData: false } }, SPARKS, "all")[2];
+  expect(gbp.context).toBe("No Business Profile data");
+});
+
+it("the KPI row prints the reason under a dash", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(KpiRow, { cards: kpiCards(KPIS, SPARKS, "one", { ...NO_LINKS, gsc: true }) })
+  );
+  expect(html).toContain("Not connected");
+});
+
+it("a long client name is capped so it can't widen the table", () => {
+  const long = "Very Long Business Name ".repeat(10);
+  const html = renderToStaticMarkup(
+    React.createElement(OverviewAllClients, {
+      kpis: KPIS,
+      clients: [row("x", long, 5, 1)],
+      detailed: null,
+      windowLabel: "Last 30 days",
+      onOpenClient: () => {},
+    })
+  );
+  expect(html).toMatch(/class="[^"]*max-w-\[260px\][^"]*truncate[^"]*" title="Very Long/);
+  expect(html).toMatch(/<div class="overflow-x-auto"><table/);
 });

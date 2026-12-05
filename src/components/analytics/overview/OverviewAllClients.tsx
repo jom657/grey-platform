@@ -15,7 +15,7 @@ export function KpiRow({ cards }: { cards: ReturnType<typeof kpiCards> }) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
       {cards.map((c) => (
-        <SourceKpiCard key={c.key} label={c.label} value={c.value} current={c.current} prior={c.prior} invertDelta={c.invert} spark={c.spark} />
+        <SourceKpiCard key={c.key} label={c.label} value={c.value} current={c.current} prior={c.prior} invertDelta={c.invert} spark={c.spark} context={c.context} />
       ))}
     </div>
   );
@@ -77,6 +77,7 @@ export function OverviewAllClients({
       </div>
 
       <TableCard title="Clients" subtitle={`${clients.length} client${clients.length === 1 ? "" : "s"}, ${windowLabel.toLowerCase()}`} maxHeight={null}>
+        <div className="overflow-x-auto">
         <DataTable>
           <thead>
             <tr>
@@ -108,7 +109,7 @@ export function OverviewAllClients({
                     <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--an-sunk)] text-[12px] font-semibold text-foreground">
                       {initialsOf(c.businessName)}
                     </span>
-                    <span className="truncate font-medium text-foreground" title={c.businessName}>
+                    <span className="max-w-[260px] truncate font-medium text-foreground" title={c.businessName}>
                       {c.businessName}
                     </span>
                   </span>
@@ -121,6 +122,7 @@ export function OverviewAllClients({
             ))}
           </tbody>
         </DataTable>
+        </div>
       </TableCard>
     </div>
   );

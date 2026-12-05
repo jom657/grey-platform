@@ -23,6 +23,7 @@ import { AGENCY_HIDDEN_SOURCES } from "./agency-sources";
 import { resolveSource, showTabs } from "./overview-routing";
 import { OverviewAllClients } from "./overview/OverviewAllClients";
 import { OverviewOneClient } from "./overview/OverviewOneClient";
+import { useHighlights } from "./overview/use-highlights";
 import { FacebookAdsView } from "./source-views/FacebookAdsView";
 import { GoogleAdsView } from "./source-views/GoogleAdsView";
 import { LsaView } from "./source-views/LsaView";
@@ -95,6 +96,8 @@ export function AnalyticsOverviewView({
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
   const [clientId, setClientId] = useState<string | null>(initialClientId);
+  // Before vs after and Keyword rankings: read once per client, kept across tab switches.
+  const highlights = useHighlights(clientId);
   const [activeSource, setActiveSource] = useState<SourceId>(() =>
     resolveSource(parseSourceId(searchParams.get("source")), { clientId: initialClientId, agency: isAgency })
   );
@@ -341,7 +344,7 @@ export function AnalyticsOverviewView({
           <div className="space-y-6">
             {clientId != null ? (
               <OverviewOneClient
-                clientId={clientId}
+                highlights={highlights}
                 kpis={data.kpis}
                 detailed={detailedPayload}
                 windowLabel={data.windowLabel}

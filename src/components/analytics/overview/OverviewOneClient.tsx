@@ -13,7 +13,6 @@ import { AdSpendDonut, KpiRow } from "./OverviewAllClients";
 import { BeforeAfterCard } from "./BeforeAfterCard";
 import { KeywordRankingsCard } from "./KeywordRankingsCard";
 import { kpiCards } from "./kpi-cards";
-import { useHighlights } from "./use-highlights";
 
 function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
   const { current, prior } = kpis.leads;
@@ -135,19 +134,20 @@ export function OneClientBody({
   );
 }
 
+/** The parent holds `highlights` (useHighlights), so leaving the Overview for a source tab and
+ *  coming back doesn't read them again. */
 export function OverviewOneClient({
-  clientId,
   kpis,
   detailed,
   windowLabel,
+  highlights,
   links = null,
 }: {
-  clientId: string;
+  highlights: ClientHighlights | null;
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
   windowLabel: string;
   links?: PlatformLinks | null;
 }) {
-  const highlights = useHighlights(clientId);
   return <OneClientBody kpis={kpis} detailed={detailed} windowLabel={windowLabel} highlights={highlights} links={links} />;
 }

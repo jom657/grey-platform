@@ -13,6 +13,8 @@ export type KpiCard = {
   prior: number | null;
   invert?: boolean;
   spark: number[];
+  /** Why the value is "—" (shown under it). */
+  context?: string;
 };
 
 type Sparks = ReturnType<typeof deriveKpiSparklines>;
@@ -26,7 +28,7 @@ function fmtCost(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-const DASH = { value: "—", current: null, prior: null, invert: undefined, spark: [] as number[] };
+const DASH = { value: "—", current: null, prior: null, invert: undefined, spark: [] as number[], context: "Not connected" };
 
 /** Which connection each card needs; Ad spend and Leads need any one of theirs. */
 function connected(key: string, links: PlatformLinks): boolean {
@@ -61,6 +63,7 @@ export function kpiCards(kpis: OverviewKpis, sparks: Sparks, mode: "all" | "one"
       current: gbp ? kpis.gbpActions.current : null,
       prior: gbp ? kpis.gbpActions.prior : null,
       spark: gbp ? values(sparks.gbpActions) : [],
+      context: gbp ? undefined : "No Business Profile data",
     },
     { key: "sessions", label: "Website sessions", value: fmtNum(kpis.sessions.current), current: kpis.sessions.current, prior: kpis.sessions.prior, spark: values(sparks.sessions) },
     { key: "leads", label: "Leads", value: fmtNum(kpis.leads.current), current: kpis.leads.current, prior: kpis.leads.prior, spark: values(sparks.leads) },
