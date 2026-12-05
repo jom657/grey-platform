@@ -24,6 +24,7 @@ import {
   loadStoreClients,
   platformLinks,
   readClientRows,
+  readCoverage,
   readDetailed,
   readHealthInputs,
   readKpis,
@@ -471,5 +472,44 @@ describe("M10: the live HighLevel revenue read runs only when OUTBOUND_MODE=live
     (buildOpportunitiesSection as jest.Mock).mockResolvedValue({ connected: true });
     await readDetailed(q, [magnetClient], WIN, "x");
     expect(buildOpportunitiesSection).toHaveBeenCalledWith("loc_1", WIN, expect.any(Number));
+  });
+});
+
+describe("readCoverage", () => {
+  const gscOnly = (id: string, key: number, ...ids: number[]): StoreClient => ({
+    ...bareClient,
+    id,
+    clientKey: key,
+    sources: ids.map((n) => ({ sourceId: n, kind: "GOOGLE_GSC" as const, externalId: `s${n}`, label: null })),
+  });
+
+  it("marks a kind covered only when every source starts on or before the prior window", async () => {
+    const { q, calls } = fakeQ((sql) =>
+      sql.includes("analytics_api.gsc_day ")
+        ? [
+            { source_id: 1, first: "2026-10-20" },
+            { source_id: 2, first: "2026-10-30" },
+          ]
+        : []
+    );
+    const a = gscOnly("a", 1, 1);
+    const b = gscOnly("b", 2, 2);
+    const ab = gscOnly("ab", 3, 1, 2);
+    const none = gscOnly("none", 4, 3);
+    const cov = await readCoverage(q, [a, b, ab, none, bareClient], WIN);
+    expect(cov.get("a")).toEqual({ gsc: true });
+    expect(cov.get("b")).toEqual({ gsc: false });
+    expect(cov.get("ab")).toEqual({ gsc: false });
+    expect(cov.get("none")).toEqual({ gsc: false });
+    expect(cov.get("ca_bare")).toEqual({});
+    expect(calls.length).toBe(1);
+    expect(calls[0].sql).toMatch(/analytics_api\./);
+    expect(calls[0].sql).not.toMatch(/analytics_meta/);
+  });
+
+  it("a custom range longer than history reads uncovered", async () => {
+    const { q } = fakeQ(() => [{ source_id: 1, first: "2026-09-01" }]);
+    const cov = await readCoverage(q, [gscOnly("a", 1, 1)], { ...WIN, priorStart: "2026-06-01" });
+    expect(cov.get("a")).toEqual({ gsc: false });
   });
 });

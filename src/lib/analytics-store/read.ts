@@ -619,6 +619,50 @@ async function gbpTotals(q: Queryable, g: GbpState): Promise<Map<number, CurPri>
 
 const MICROS = { cost_micros: "cost_micros" };
 
+export type CoverageKind = "gsc" | "ga" | "ads" | "fb" | "lsa" | "gbp" | "forms";
+/** Only kinds the client has a source for; true = every such source's earliest day ≤ win.priorStart. */
+export type ClientCoverage = Partial<Record<CoverageKind, boolean>>;
+
+const COVERAGE_VIEWS: { kind: CoverageKind; view: string; pick: (c: StoreClient, s: StoreSource) => boolean }[] = [
+  { kind: "gsc", view: "gsc_day", pick: (_c, s) => s.kind === "GOOGLE_GSC" },
+  { kind: "ga", view: "ga_day", pick: (_c, s) => s.kind === "GOOGLE_GA" },
+  { kind: "ads", view: "ads_day", pick: (c, s) => s.kind === "GOOGLE_ADS" && !isLsaSource(c, s) },
+  { kind: "fb", view: "fb_day", pick: (_c, s) => s.kind === "FACEBOOK_ADS" },
+  { kind: "lsa", view: "lsa_day", pick: isLsaSource },
+  { kind: "gbp", view: "gbp_day", pick: (_c, s) => s.kind === "GOOGLE_GBP" },
+  { kind: "forms", view: "forms_day", pick: (_c, s) => s.kind === "GHL" },
+];
+
+/**
+ * Per client and source kind: does the store hold data back to the prior
+ * window's start? A source with no rows counts as not covered. Reads the
+ * analytics_api views only (the tenant login can't read analytics_meta).
+ */
+export async function readCoverage(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<Map<string, ClientCoverage>> {
+  const out = new Map<string, ClientCoverage>(clients.map((c) => [c.id, {}]));
+  await Promise.all(
+    COVERAGE_VIEWS.map(async ({ kind, view, pick }) => {
+      const scope = scopeWhere(clients, pick);
+      if (empty(scope)) return;
+      const r = await rows(
+        q,
+        `SELECT source_id, min(day)::text AS first FROM analytics_api.${view} WHERE ${SCOPE_WHERE} GROUP BY source_id`,
+        [scope.clientKeys, scope.sourceIds]
+      );
+      const first = new Map(r.map((x) => [num(x.source_id), x.first == null ? null : String(x.first)]));
+      for (const client of clients) {
+        for (const source of client.sources) {
+          if (!pick(client, source)) continue;
+          const f = first.get(source.sourceId);
+          const cov = out.get(client.id)!;
+          cov[kind] = (cov[kind] ?? true) && f != null && f <= win.priorStart;
+        }
+      }
+    })
+  );
+  return out;
+}
+
 /** The overview's headline KPIs over the clients' connected sources. */
 export async function readKpis(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<OverviewKpis> {
   const fb = scopeOf(clients, ["FACEBOOK_ADS"]);

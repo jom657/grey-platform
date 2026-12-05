@@ -15,6 +15,7 @@ import {
   loadStoreClients,
   platformLinks,
   readClientRows,
+  readCoverage,
   readDetailed,
   readHealthInputs,
   readKpis,
@@ -25,7 +26,7 @@ import {
   type StoreClient,
 } from "@/lib/analytics-store/read";
 import { resolveWindow } from "@/lib/analytics/window";
-import { buildClientHealth, emptyClientHealth } from "@/lib/analytics/health-score";
+import { buildClientHealth, coveredPresence, emptyClientHealth } from "@/lib/analytics/health-score";
 import { buildOverallAnalysis, computeClientHeadline, emptyOverallAnalysis } from "@/lib/analytics/analysis";
 import { buildAgencySummary, type AgencySummaryRow } from "@/lib/analytics/agency-summary";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
@@ -147,13 +148,18 @@ async function projectLookup(clientIds: string[]): Promise<Map<string, { project
 }
 
 async function healthFor(store: ReadAccess, clients: StoreClient[], win: WindowRange, label: string): Promise<ClientHealth> {
-  const [inputs, lookup] = await Promise.all([
-    withStore(store, (q) => readHealthInputs(q, clients, win)),
+  const [{ inputs, cov }, lookup] = await Promise.all([
+    withStore(store, async (q) => {
+      const [inputs, cov] = await Promise.all([readHealthInputs(q, clients, win), readCoverage(q, clients, win)]);
+      return { inputs, cov };
+    }),
     projectLookup(clients.map((c) => c.id)),
   ]);
   return buildClientHealth(
     inputs.map((i) => ({
       ...i,
+      // A source whose prior window isn't stored yet would score as huge growth: treat it as absent.
+      present: coveredPresence(i.present, cov.get(i.clientId) ?? {}),
       projectId: lookup.get(i.clientId)?.projectId ?? null,
       projectName: lookup.get(i.clientId)?.projectName ?? null,
     })),

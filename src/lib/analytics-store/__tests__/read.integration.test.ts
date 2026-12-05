@@ -217,4 +217,11 @@ run("analytics store reader (C6a)", () => {
     const d = await read.withStore({ kind: "tenant", agencyKey: agencyKey.grey }, (q) => read.readDetailed(q, [m], win, "x"));
     expect(d.gsc.topQueries).toEqual([]);
   });
+
+  it("readCoverage runs on the tenant login and sees only the agency's sources", async () => {
+    const m = storeClient("magnetClient", "magnet", "gscM");
+    const cov = await read.withStore({ kind: "tenant", agencyKey: agencyKey.grey }, (q) => read.readCoverage(q, [m], win));
+    // Agency A's rows are invisible to B: its GSC source has no readable day, so never "covered".
+    expect(cov.get(m.id)?.gsc).not.toBe(true);
+  });
 });
