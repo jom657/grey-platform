@@ -100,3 +100,18 @@ it("a past month reads that month's report", async () => {
 it("shows no platform brand", async () => {
   expect(await render("c1")).not.toMatch(/reporting ceo|agency seo|magnet|info@team\.marketing/i);
 });
+
+it("the preview is embedded: no <main>, no h-screen", async () => {
+  const html = await render("c1");
+  expect(html).not.toContain("<main");
+  expect(html).not.toContain("h-screen");
+  expect(html).toContain("client-report");
+});
+
+it("the standalone view still renders <main>", () => {
+  const { ClientReportView } = jest.requireActual("@/components/client-report/ClientReportView");
+  const { createElement } = jest.requireActual("react");
+  const html = renderToStaticMarkup(createElement(ClientReportView, { report, view: "overview", linkFor: () => "?" }));
+  expect(html).toContain("<main");
+  expect(html).toContain("h-screen");
+});

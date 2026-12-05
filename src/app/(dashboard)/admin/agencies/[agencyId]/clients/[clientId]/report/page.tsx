@@ -3,7 +3,6 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { pickView, reportLink } from "@/components/client-report/views";
-import { NotActive } from "@/components/client-report/NotActive";
 import { ReportPreviewBar } from "@/components/agency-workspace/ReportPreviewBar";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
 
@@ -38,9 +37,9 @@ export default async function TeamReportPreview({
     <>
       <ReportPreviewBar clientName={client.businessName} backHref={base} />
       {report ? (
-        <ClientReportView report={report} view={view} linkFor={(p) => `${base}/report${reportLink(p)}`} print={sp.print === "1" && view === "all"} />
+        <ClientReportView embedded report={report} view={view} linkFor={(p) => `${base}/report${reportLink(p)}`} print={sp.print === "1" && view === "all"} />
       ) : (
-        <NotActive />
+        <p className="px-6 py-10 text-center text-sm text-muted-foreground">The report could not be loaded. Try again in a moment.</p>
       )}
     </>
   );

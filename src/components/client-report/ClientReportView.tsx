@@ -15,6 +15,7 @@ export function ClientReportView({
   linkFor,
   footer,
   print,
+  embedded,
 }: {
   report: ClientReport;
   view: ReportView;
@@ -23,13 +24,16 @@ export function ClientReportView({
   footer?: ReactNode;
   /** Open the print dialog once on load (the all-views "Save as PDF" page). */
   print?: boolean;
+  /** Inside the app's own scroll container (the preview pages): no <main>, no viewport height, no own scroll. */
+  embedded?: boolean;
 }) {
   const month = report.live || report.liveFallback ? "now" : report.month;
   const all = view === "all";
   // A view with nothing to show gets no section: an empty one would still force a printed page break (a blank page).
   const analytics = all || view === "analytics" ? AnalyticsView({ report, all }) : null;
+  const Root = embedded ? "div" : "main";
   return (
-    <main className="client-report h-screen overflow-auto bg-background text-foreground" style={{ "--report-accent": report.agency.accent } as CSSProperties}>
+    <Root className={`client-report bg-background text-foreground${embedded ? "" : " h-screen overflow-auto"}`} style={{ "--report-accent": report.agency.accent } as CSSProperties}>
       {print && <PrintOnLoad />}
       <div className="mx-auto max-w-[1180px]">
         <ReportHeader report={report} view={view} linkFor={linkFor} />
@@ -50,6 +54,6 @@ export function ClientReportView({
           {footer && <div className="flex flex-wrap items-center justify-center gap-4 pb-4">{footer}</div>}
         </div>
       </div>
-    </main>
+    </Root>
   );
 }
