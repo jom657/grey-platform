@@ -113,3 +113,26 @@ test("queries only published work inside the month, capped at now", async () => 
   expect(wheres.reply.replyState).toBe("POSTED");
   expect(wheres.fix.status).toBe("DONE");
 });
+
+test("manual items dated after now are skipped", async () => {
+  tables.manual = [
+    { id: "m1", doneOn: "2026-12-20", title: "today", url: null },
+    { id: "m2", doneOn: "2026-12-25", title: "later", url: null },
+  ];
+  const text = (await run()).items.map((i) => i.text);
+  expect(text).toContain("today");
+  expect(text).not.toContain("later");
+});
+
+test("a photo without a caption reads Added a photo", async () => {
+  tables.photo = [{ id: "p2", caption: null, wpUrl: null, publishedAt: d("2026-12-06T10:00:00Z") }];
+  expect((await run()).items.map((i) => i.text)).toContain("Added a photo");
+});
+
+test("includeHidden with grouping: hidden reply is its own flagged row, group count drops", async () => {
+  hidden = new Set(["REVIEW_REPLY:r2"]);
+  const rows = (await run({ includeHidden: true })).items.filter((i) => i.kind === "REVIEW_REPLY");
+  const single = rows.find((i) => i.hidden);
+  expect(single).toMatchObject({ ref: { kind: "REVIEW_REPLY", refId: "r2" }, hidden: true });
+  expect(rows.find((i) => !i.hidden)).toMatchObject({ text: "Replied to 2 reviews", refs: ["r1", "r3"] });
+});

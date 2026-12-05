@@ -187,7 +187,9 @@ export async function readWorkDone(
   }
 
   for (const w of manual) {
-    entries.push({ ts: new Date(`${w.doneOn}T00:00:00.000Z`).getTime(), item: { day: w.doneOn, kind: "MANUAL", text: w.title, url: w.url, ref: null } });
+    const ts = new Date(`${w.doneOn}T00:00:00.000Z`).getTime();
+    if (ts > now.getTime()) continue; // nothing dated after today
+    entries.push({ ts, item: { day: w.doneOn, kind: "MANUAL", text: w.title, url: w.url, ref: null } });
   }
 
   entries.sort((a, b) => b.ts - a.ts);
