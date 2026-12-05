@@ -5,6 +5,8 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
+import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
@@ -38,13 +40,14 @@ export default async function AgencyClientPage({
   const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
-    select: { id: true, businessName: true, website: true, reportDay: true, agency: { select: { name: true } } },
+    select: { id: true, businessName: true, website: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
-  const [rawLinks, rawNotes, work] = await Promise.all([
+  const [rawLinks, rawNotes, work, goals] = await Promise.all([
     listReportLinks(agencyId, client.id),
     listAllReportNotes(agencyId, client.id),
     loadWorkPanelData(agencyId, client.id, sp?.workMonth),
+    getGoals(agencyId, client.id),
   ]);
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
@@ -82,6 +85,14 @@ export default async function AgencyClientPage({
 
       <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
       <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
+      <ClientGoalsCard
+        clientAccountId={client.id}
+        goals={goals}
+        defaultStartedOn={client.createdAt.toISOString().slice(0, 10)}
+        readOnly={readOnly}
+        readOnlyNote={TEAM_READ_ONLY}
+        scope="team"
+      />
       <ClientWorkPanel
         key={work.month}
         clientAccountId={client.id}

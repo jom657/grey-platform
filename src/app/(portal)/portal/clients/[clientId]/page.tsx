@@ -14,6 +14,8 @@ import { PortalClientSummary } from "@/components/portal/PortalClientSummary";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
+import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
@@ -35,7 +37,7 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [rawLinks, rawNotes, forms, automations, report, analytics, work] = await Promise.all([
+  const [rawLinks, rawNotes, forms, automations, report, analytics, work, goals] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
     listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
@@ -43,6 +45,7 @@ export default async function PortalClientPage({
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }),
     loadWorkPanelData(me.agencyId, client.id, sp.workMonth),
+    getGoals(me.agencyId, client.id),
   ]);
 
   const links = toLinkRows(rawLinks);
@@ -111,6 +114,7 @@ export default async function PortalClientPage({
       <div className="mt-10 space-y-6">
         <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
         <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
+        <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
         <ClientWorkPanel
           key={work.month}
           clientAccountId={client.id}
