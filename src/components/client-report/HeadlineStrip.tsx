@@ -21,7 +21,7 @@ export function HeadlineStrip({ headline }: { headline: Headline[] }) {
         return (
           <div key={h.key} data-stat={h.key} className="bg-card p-4 sm:p-5">
             <p className="text-sm text-muted-foreground">{h.label}</p>
-            <p className="report-serif mt-1 text-4xl font-semibold tabular-nums text-foreground">{fmtNumber(h.value)}</p>
+            <p className="mt-1 text-4xl font-semibold tabular-nums text-foreground">{fmtNumber(h.value)}</p>
             {change.text && (
               <p className={`mt-1 text-sm ${change.good === true ? "font-medium text-[color:var(--report-accent)]" : "text-muted-foreground"}`}>{change.text}</p>
             )}

@@ -28,7 +28,7 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
   const workHref = linkFor({ month: thisMonth ? "now" : report.month, view: "work" });
   const visible = report.workDone.items.filter((i) => !i.hidden).length;
   const total = visible + report.workDone.more;
-  const doneSubtitle = `${total} ${total === 1 ? "thing" : "things"} ${thisMonth ? "so far" : `in ${monthName(report.month)}`}`;
+  const doneSubtitle = `${total} ${total === 1 ? "thing" : "things"} ${live ? "so far" : `in ${monthName(report.month)}`}`;
   const note = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
   const improved = live ? live.improved : [];
@@ -37,7 +37,7 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
     <div className="grid max-w-[980px] gap-8">
       <div className="grid gap-3">
         <p className="text-sm text-muted-foreground">{periodLine(report)}</p>
-        {report.verdict && <h1 className="report-serif text-[clamp(30px,5vw,48px)] font-semibold leading-tight text-foreground">{report.verdict}</h1>}
+        {report.verdict && <h1 className="report-serif text-[clamp(30px,5vw,48px)] leading-tight text-foreground">{report.verdict}</h1>}
         {live?.failed ? (
           <p className="text-muted-foreground">Couldn&apos;t load this month&apos;s numbers</p>
         ) : report.empty ? (

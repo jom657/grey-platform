@@ -12,7 +12,7 @@ export function AnalyticsView({ report }: { report: ClientReport }) {
   return (
     <>
       <HeroRow report={report} />
-      {/* A live report has no monthly KPIs: LiveTiles shows its numbers. */}
+      {/* A live report has no monthly KPIs: the Overview shows its headline numbers. */}
       {!report.live && <KpiTiles report={report} />}
       <TopSearches report={report} />
       <RankingsCard report={report} />

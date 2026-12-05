@@ -113,6 +113,16 @@ describe("overview", () => {
     expect(html(base)).toContain(`href="${esc(reportLink({ month: "2026-11", view: "work" }))}"`);
   });
 
+  it("fallback is last month's report: things in the month, never so far", () => {
+    const t = text(html({ ...base, liveFallback: { startsOn: "2026-12-04" } }));
+    expect(t).toContain("12 things in November");
+    expect(t).not.toContain("so far");
+  });
+
+  it("stat numbers are not in the serif face", () => {
+    expect(renderToStaticMarkup(createElement(HeadlineStrip, { headline: base.headline }))).not.toContain("report-serif");
+  });
+
   it("goal progress hidden without a goal", () => {
     expect(text(html(base))).not.toContain("Where we are with your goal");
     expect(text(html({ ...base, goals: { ...goals, goal: null } }))).not.toContain("Where we are with your goal");

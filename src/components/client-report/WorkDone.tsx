@@ -29,9 +29,9 @@ export function WorkDone({
 }) {
   const all = workDone.items.filter((i) => !i.hidden);
   if (all.length === 0) return null;
-  const items = limit ? all.slice(0, limit) : all;
+  const items = limit !== undefined ? all.slice(0, limit) : all;
   return (
-    <section className={limit ? "" : "rounded-2xl border border-border bg-card p-5"}>
+    <section className={limit !== undefined ? "" : "rounded-2xl border border-border bg-card p-5"}>
       <h2 className="text-lg font-semibold text-foreground">What we did</h2>
       <p className="mb-3 text-sm text-muted-foreground">{subtitle}</p>
       <ul className="divide-y divide-border/60">
@@ -59,12 +59,12 @@ export function WorkDone({
           );
         })}
       </ul>
-      {limit && seeAllHref && (
+      {limit !== undefined && seeAllHref && (
         <a href={seeAllHref} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-[color:var(--report-accent)] underline underline-offset-2">
           See all work
         </a>
       )}
-      {!limit && workDone.more > 0 && <p className="mt-2 text-sm text-muted-foreground">and {workDone.more} more</p>}
+      {limit === undefined && workDone.more > 0 && <p className="mt-2 text-sm text-muted-foreground">and {workDone.more} more</p>}
     </section>
   );
 }
