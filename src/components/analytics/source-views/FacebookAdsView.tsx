@@ -38,11 +38,15 @@ export function FacebookAdsView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: FbAdsData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
   const accent = "#5b8def";
@@ -79,7 +83,7 @@ export function FacebookAdsView({
 
   return (
     <div className="space-y-5">
-      <SourceHeader
+      <SourceHeader clientFacing={clientFacing}
         meta={meta}
         scopeLabel={scopeLabel}
         subtitle={subtitleOverride}
@@ -92,7 +96,9 @@ export function FacebookAdsView({
           iconColor={accent}
           title="No active Facebook Ads spend"
           description={
-            pausedCount > 0
+            clientFacing
+              ? "There was no Facebook Ads spend in this period."
+              : pausedCount > 0
               ? `You have ${pausedCount} paused campaign${pausedCount === 1 ? "" : "s"} from earlier in the quarter. Resume any of them, or create a new campaign from a saved template.`
               : "No Facebook accounts reporting in this window. Connect an ad account on the client's Data sources to start surfacing data here."
           }
@@ -101,7 +107,7 @@ export function FacebookAdsView({
 
       <SectionTitle
         title="Headline metrics"
-        subtitle="vs equal-length prior period"
+        subtitle={sub("vs equal-length prior period")}
       />
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
@@ -196,7 +202,7 @@ export function FacebookAdsView({
                 <Th>Last run</Th>
                 <Th>Budget</Th>
                 <Th>Status</Th>
-                <Th width="9%" align="right"></Th>
+                {!clientFacing && <Th width="9%" align="right"></Th>}
               </tr>
             </thead>
             <tbody>
@@ -246,15 +252,17 @@ export function FacebookAdsView({
                         paused
                       </span>
                     </Td>
-                    <Td align="right">
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
-                      >
-                        Resume
-                        <ChevronRight className="h-3 w-3" />
-                      </button>
-                    </Td>
+                    {!clientFacing && (
+                      <Td align="right">
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
+                        >
+                          Resume
+                          <ChevronRight className="h-3 w-3" />
+                        </button>
+                      </Td>
+                    )}
                   </tr>
                 ))
               )}

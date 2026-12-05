@@ -5,6 +5,7 @@ import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { pickView, reportLink } from "@/components/client-report/views";
 import { ReportPreviewBar } from "@/components/agency-workspace/ReportPreviewBar";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function PortalReportPreview({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ month?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; view?: string | string[]; source?: string | string[]; window?: string | string[] }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -34,11 +35,12 @@ export default async function PortalReportPreview({
   }
   const base = `/portal/clients/${clientId}`;
   const view = pickView(sp.view);
+  const analytics = report ? await loadReportAnalytics(me.agencyId, clientId, view, sp) : undefined;
   return (
     <>
       <ReportPreviewBar clientName={client.businessName} backHref={base} />
       {report ? (
-        <ClientReportView embedded report={report} view={view} linkFor={(p) => `${base}/report${reportLink(p)}`} />
+        <ClientReportView embedded report={report} view={view} analytics={analytics} linkFor={(p) => `${base}/report${reportLink(p)}`} />
       ) : (
         <p className="px-6 py-10 text-center text-sm text-muted-foreground">The report could not be loaded. Try again in a moment.</p>
       )}

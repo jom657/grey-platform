@@ -32,6 +32,7 @@ export function FormsView({
   meta,
   scopeLabel,
   hideHeader = false,
+  clientFacing = false,
 }: {
   data: FormsData;
   meta: SourceMeta;
@@ -39,7 +40,10 @@ export function FormsView({
   /** Skip the SourceHeader chrome when this view is composed inside
    *  another (e.g. the combined GhlView). */
   hideHeader?: boolean;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
   const accent = "#c084fc";
@@ -50,12 +54,12 @@ export function FormsView({
 
   return (
     <div className="space-y-5">
-      {!hideHeader && <SourceHeader meta={meta} scopeLabel={scopeLabel} />}
+      {!hideHeader && <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />}
 
       {!hideHeader && (
         <SectionTitle
           title="Headline metrics"
-          subtitle="vs equal-length prior period"
+          subtitle={sub("vs equal-length prior period")}
         />
       )}
 

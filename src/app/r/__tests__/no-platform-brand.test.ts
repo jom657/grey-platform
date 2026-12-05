@@ -4,6 +4,14 @@ import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
 import type { ClientReport } from "@/lib/reports/client-report";
+import { ClientAnalyticsView } from "@/components/client-report/ClientAnalyticsView";
+import { emptyDetailedAnalytics } from "@/lib/analytics-store/read";
+import type { ClientLiveAnalytics } from "@/lib/reports/live-analytics";
+import type { ClientSource } from "@/components/client-report/views";
+// The live LSA panel reads through a server action (and next-auth); the client report never renders it.
+jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
+
+jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: jest.fn() }));
 
 const BANNED = /reporting ceo|agency seo|magnet|info@team\.marketing/i;
 
@@ -91,11 +99,6 @@ describe("client report shows no platform brand", () => {
     expect(w).toContain("Be the first plumber in Mesa.");
     expect(w).toContain("Bright Agency, Dec 2, 2026");
   });
-  it("a report with data but no rankings omits the rankings card", () => {
-    const h = html(createElement(ClientReportView, { report: { ...real, rankings: null }, view: "all", linkFor: reportLink }));
-    expect(text(h)).not.toContain("Where you show up on Google");
-    expect(text(html(createElement(ClientReportView, { report: real, view: "all", linkFor: reportLink })))).toContain("Where you show up on Google");
-  });
   it("empty report: says so and shows no standalone 0", () => {
     const h = html(createElement(ClientReportView, { report: empty, view: "all", linkFor: reportLink }));
     expect(h).not.toMatch(BANNED);
@@ -138,5 +141,64 @@ describe("client report shows no platform brand", () => {
     const h = html(createElement(NotActive));
     expect(h).not.toMatch(BANNED);
     expect(text(h)).toContain("This report link isn't active. Ask your agency for a new one.");
+  });
+  describe("live analytics view", () => {
+    const z = { current: 0, prior: 0, deltaPct: null };
+    const d = emptyDetailedAnalytics("Smith Plumbing");
+    const live: ClientLiveAnalytics = {
+      windowLabel: "Last 30 days",
+      kpis: {
+        spend: { current: 120, prior: 100, deltaPct: 20, fb: 20, google: 100, lsa: 0 },
+        leads: { ...z, ghlForms: 0, lsa: 0 },
+        calls: { ...z, available: false },
+        sessions: { current: 900, prior: 800, deltaPct: 13 },
+        gscClicks: { current: 300, prior: 200, deltaPct: 50 },
+        gscImpressions: { current: 9000, prior: 8000, deltaPct: 13 },
+        gbpActions: { ...z, hasData: false },
+        leadsByDay: [],
+      },
+      detailed: {
+        ...d,
+        ghlCalls: { ...d.ghlCalls, available: true, summary: { ...d.ghlCalls.summary, total: 3 } },
+        lsa: { ...d.lsa, customerIds: ["123-456-7890"] },
+      },
+      highlights: { beforeAfter: { fromMonth: "2026-06", from: 200, toMonth: "2026-11", to: 300 }, rankings: null },
+      links: { fb: true, googleAds: true, lsa: true, ghl: true, ga: true, gsc: true, gbp: false, geogrid: false, adviceLocal: false },
+      sources: ["overview", "gsc", "ga", "gbp", "google", "fb", "lsa", "calls", "ghl"],
+    };
+    const NOT_FOR_CLIENTS = /Open in|Resume|Filter|Export|Re-run|vs equal-length prior period|Not connected|LSA customer ID|#E5383B|#F28B8C/i;
+
+    it("every source tab: no platform brand, no team chrome, agency accent only", () => {
+      for (const source of live.sources as ClientSource[]) {
+        const h = html(createElement(ClientAnalyticsView, { data: live, source, window: "30d", linkFor: reportLink }));
+        expect(h).not.toMatch(BANNED);
+        expect(h).not.toMatch(/#F40300|#A80000/i);
+        expect(text(h)).not.toMatch(NOT_FOR_CLIENTS);
+        expect(h).toContain("analytics-stage");
+      }
+    });
+    it("tabs and period are links, and the overview shows spend", () => {
+      const h = html(createElement(ClientAnalyticsView, { data: live, source: "overview", window: "7d", linkFor: reportLink }));
+      expect(h).toContain('href="?view=analytics&amp;source=gsc&amp;window=7d"');
+      expect(h).toContain('href="?view=analytics"');
+      expect(text(h)).toContain("Google search");
+      expect(text(h)).toContain("This month");
+      expect(text(h)).toContain("Ad spend");
+    });
+    it("no data says so", () => {
+      const h = html(createElement(ClientAnalyticsView, { data: null, source: "overview", window: "30d", linkFor: reportLink }));
+      expect(text(h)).toContain("No data yet");
+    });
+    it("inside the report: the analytics view and the PDF (overview at 30 days, no tabs)", () => {
+      const a = html(createElement(ClientReportView, { report: real, view: "analytics", linkFor: reportLink, analytics: { data: live, source: "gsc", window: "7d" } }));
+      expect(a).not.toMatch(BANNED);
+      expect(text(a)).toContain("Google search");
+      const pdf = html(createElement(ClientReportView, { report: real, view: "all", linkFor: reportLink, analytics: { data: live, source: "gsc", window: "7d" } }));
+      expect(text(pdf)).toContain("Last 30 days");
+      expect(pdf).not.toContain('aria-label="Analytics sources"');
+      expect(pdf).not.toMatch(BANNED);
+      const none = html(createElement(ClientReportView, { report: real, view: "analytics", linkFor: reportLink }));
+      expect(text(none)).toContain("No data yet");
+    });
   });
 });

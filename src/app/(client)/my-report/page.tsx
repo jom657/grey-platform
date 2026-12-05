@@ -8,6 +8,7 @@ import { NotActive } from "@/components/client-report/NotActive";
 import { pickView, reportLink, type LinkFor } from "@/components/client-report/views";
 import { SignOutButton } from "@/components/client-report/SignOutButton";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 // A signed-in CLIENT user's own report (spec §5.5). Same view as /r/<token>. The client comes from
 // the user's own projects (Project.clientUsers -> ClientAccount); ?client= must be one of them (404
@@ -15,7 +16,7 @@ import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/l
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[]; view?: string | string[]; print?: string | string[] }> };
+type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[]; view?: string | string[]; source?: string | string[]; window?: string | string[]; print?: string | string[] }> };
 
 export const metadata: Metadata = {
   title: "Report",
@@ -102,12 +103,14 @@ export default async function MyReportPage({ searchParams }: Props) {
   }
   const multi = clients.length > 1;
   const view = pickView(sp.view);
+  const analytics = await loadReportAnalytics(chosen.agencyId, clientId, view, sp);
   const linkFor: LinkFor = (p) => reportLink(p, multi ? { client: clientId } : {});
   return (
     <ClientReportView
       report={report}
       view={view}
       linkFor={linkFor}
+      analytics={analytics}
       print={sp.print === "1" && view === "all"}
       footer={
         <>

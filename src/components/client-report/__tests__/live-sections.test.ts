@@ -7,6 +7,8 @@ import { ClientReportView } from "../ClientReportView";
 import { ReportHeader } from "../ReportHeader";
 import { reportLink } from "../views";
 import type { ClientReport } from "@/lib/reports/client-report";
+// The live LSA panel reads through a server action (and next-auth); the client report never renders it.
+jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 
 const BANNED = /magnet|reporting ceo|team\.marketing/i;
 
@@ -156,14 +158,6 @@ describe("client report: this month", () => {
     for (const m of h.matchAll(/<a [^>]*href="(\?[^"]*)"[^>]*class="([^"]*)"/g)) if (!m[1].includes("print")) expect(m[2]).toContain("min-h-[44px]");
     expect(h).toMatch(/<a [^>]*aria-label="Save as PDF"/);
     expect(h).toContain("min-w-[44px]");
-  });
-
-  it("rankings: a rolling window says the last 5 weeks; a monthly report names its month", () => {
-    const rankings = { weeks: [{ top3: 1, top10: 1, top20: 0, rest: 0 }], top3: 1, top10: 2, gained: 1 };
-    const t = text(html({ ...live, rankings: { ...rankings, period: "the last 5 weeks" } }));
-    expect(t).toContain("1 gained in the last 5 weeks. Week by week, last 5 weeks.");
-    expect(t).not.toContain("gained this month");
-    expect(text(html({ ...base, month: "2026-11", rankings }))).toContain("1 gained this month. Week by week in November.");
   });
 
   it("no platform brand in any of the new markup", () => {

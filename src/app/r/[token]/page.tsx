@@ -5,6 +5,7 @@ import { pickView, reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
 import { getClientReport, getLiveClientReport, lastMonths, pickMonth, type ClientReport } from "@/lib/reports/client-report";
 import { resolveReportLink } from "@/lib/reports/links";
+import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 // Public client report (no login). The token is a secret: it's never logged, and an unknown, revoked
 // or expired link all answer the same neutral page. No platform brand anywhere (title, description,
@@ -12,20 +13,24 @@ import { resolveReportLink } from "@/lib/reports/links";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ month?: string | string[]; view?: string | string[]; print?: string | string[] }> };
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ month?: string | string[]; view?: string | string[]; source?: string | string[]; window?: string | string[]; print?: string | string[] }> };
 
 // Neutral blank icon, so the browser doesn't show the platform's. (src/app/favicon.ico is added by
 // Next's file convention and can't be overridden per route; see the task report.)
 const NEUTRAL_ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23334155'/%3E%3C/svg%3E";
 
 // Cached per request: generateMetadata and the page share one read.
-const loadReport = cache(async (token: string, month: string | undefined): Promise<ClientReport | null> => {
+type Loaded = { report: ClientReport; agencyId: string; clientAccountId: string };
+const loadReport = cache(async (token: string, month: string | undefined): Promise<Loaded | null> => {
   try {
     const link = await resolveReportLink(token);
     if (!link) return null;
     // No month, or month=now: this month so far; a past month: that month's report.
-    if (month === undefined || month === "now") return await getLiveClientReport(link.agencyId, link.clientAccountId);
-    return await getClientReport(link.agencyId, link.clientAccountId, pickMonth(month, lastMonths()));
+    const report =
+      month === undefined || month === "now"
+        ? await getLiveClientReport(link.agencyId, link.clientAccountId)
+        : await getClientReport(link.agencyId, link.clientAccountId, pickMonth(month, lastMonths()));
+    return { report, agencyId: link.agencyId, clientAccountId: link.clientAccountId };
   } catch (err) {
     // Never log the token; a failed read looks like an inactive link.
     console.error("[client-report] load failed", err instanceof Error ? err.message : "error");
@@ -40,7 +45,7 @@ async function load({ params, searchParams }: Props) {
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
-  const report = await load(props);
+  const report = (await load(props))?.report;
   const base = { robots: { index: false, follow: false }, description: "Monthly results" };
   if (!report) return { ...base, title: "Report", icons: { icon: NEUTRAL_ICON } };
   return {
@@ -51,9 +56,11 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function ReportPage(props: Props) {
-  const report = await load(props);
-  if (!report) return <NotActive />;
+  const loaded = await load(props);
+  if (!loaded) return <NotActive />;
   const sp = await props.searchParams;
   const view = pickView(sp.view);
-  return <ClientReportView report={report} view={view} linkFor={reportLink} print={sp.print === "1" && view === "all"} />;
+  // Live analytics only for the Analytics view and the PDF; never throws (a failed read is "No data yet").
+  const analytics = await loadReportAnalytics(loaded.agencyId, loaded.clientAccountId, view, sp);
+  return <ClientReportView report={loaded.report} view={view} linkFor={reportLink} analytics={analytics} print={sp.print === "1" && view === "all"} />;
 }

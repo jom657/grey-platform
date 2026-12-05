@@ -1442,6 +1442,24 @@
 .client-report {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
+/* The agency's analytics components on the client's Analytics view (ClientAnalyticsView wraps them
+   in .analytics-stage for the card, table and pill rules): report tokens and the agency accent,
+   never the analytics red. Dark mode lightens the accent so a dark one still reads on a dark card. */
+.client-report .analytics-stage,
+.dark .client-report .analytics-stage {
+  --an-panel: var(--card);
+  --an-card: var(--card);
+  --an-sunk: var(--muted);
+  --an-line: var(--border);
+  --an-series: var(--report-accent);
+  --an-series-fill: color-mix(in oklab, var(--an-series) 16%, transparent);
+  --an-up: var(--good);
+  --an-down: var(--bad);
+  --an-grey: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+}
+.dark .client-report .analytics-stage {
+  --an-series: color-mix(in oklab, var(--report-accent) 70%, white);
+}
 .client-report .report-serif {
   font-family: var(--font-serif);
   font-weight: 400;
@@ -1488,6 +1506,7 @@
     --bad: #B42318;
     --bad-soft: #FEE4E2;
   }
+  .dark .client-report .analytics-stage { --an-series: var(--report-accent); }
   .client-report { height: auto; overflow: visible; }
   .client-report .report-tool,
   .client-report .report-tabs,
