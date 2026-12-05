@@ -58,7 +58,12 @@ const goalsMock = jest.fn(async () => null as null | { goal: string });
 jest.mock("@/lib/reports/goals", () => ({ getGoals: (...a: unknown[]) => (goalsMock as unknown as (...x: unknown[]) => unknown)(...a) }));
 const activeLink = { revokedAt: null, expired: false };
 const linkRows = jest.fn(() => [] as unknown[]);
-jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: () => linkRows() }));
+const currentLink = jest.fn(async () => null as null | { id: string; url: string; createdAt: Date });
+jest.mock("@/lib/reports/links", () => ({
+  listReportLinks: jest.fn(async () => []),
+  currentReportLink: (...a: unknown[]) => (currentLink as unknown as (...x: unknown[]) => unknown)(...a),
+  toLinkRows: () => linkRows(),
+}));
 jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
 jest.mock("@/lib/reports/work-panel-data", () => ({
   loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null })),
@@ -107,6 +112,7 @@ function allDone() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  currentLink.mockResolvedValue(null);
   linkedIds.mockResolvedValue(0);
   goalsMock.mockResolvedValue(null);
   linkRows.mockReturnValue([]);
@@ -226,4 +232,13 @@ it("a preview is read-only on the Setup cards", async () => {
   portalAuth.mockResolvedValue({ ...owner, preview: true });
   const tree = await renderTree({ tab: "setup" });
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
+});
+
+it("the report link panel gets the current link (none without one)", async () => {
+  const none = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
+  expect(none[0].current).toBeNull();
+  currentLink.mockResolvedValue({ id: "l1", url: "https://example.test/r/abc", createdAt: new Date("2026-12-01T00:00:00Z") });
+  const withLink = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
+  expect(currentLink).toHaveBeenCalledWith("agA", "a1");
+  expect(withLink[0].current).toEqual({ url: "https://example.test/r/abc", createdAt: "2026-12-01T00:00:00.000Z" });
 });

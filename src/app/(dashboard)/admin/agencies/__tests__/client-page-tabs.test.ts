@@ -31,7 +31,12 @@ jest.mock("@/lib/agency-workspace/client-setup", () => ({
 const goalsMock = jest.fn(async () => null as null | { goal: string });
 jest.mock("@/lib/reports/goals", () => ({ getGoals: (...a: unknown[]) => (goalsMock as unknown as (...x: unknown[]) => unknown)(...a) }));
 const linkRows = jest.fn(() => [] as unknown[]);
-jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: () => linkRows() }));
+const currentLink = jest.fn(async () => null as null | { id: string; url: string; createdAt: Date });
+jest.mock("@/lib/reports/links", () => ({
+  listReportLinks: jest.fn(async () => []),
+  currentReportLink: (...a: unknown[]) => (currentLink as unknown as (...x: unknown[]) => unknown)(...a),
+  toLinkRows: () => linkRows(),
+}));
 jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
 jest.mock("@/lib/reports/work-panel-data", () => ({
   loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [], more: 0, manual: [], plan: null })),
@@ -57,6 +62,7 @@ function allDone() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  currentLink.mockResolvedValue(null);
   linkedIds.mockResolvedValue(0);
   goalsMock.mockResolvedValue(null);
   linkRows.mockReturnValue([]);
@@ -94,4 +100,22 @@ it("opens on This month when every step is done", async () => {
 
 it("another agency's client is a 404", async () => {
   await expect(render({}, "a1", "agB")).rejects.toThrow("notFound");
+});
+
+/** Props of every element whose component is named `name`. */
+function propsOf(node: unknown, name: string): Record<string, unknown>[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap((n) => propsOf(n, name));
+  const el = node as ReactElement<Record<string, unknown>>;
+  const own = typeof el.type === "function" && (el.type as { name: string }).name === name ? [el.props] : [];
+  return [...own, ...propsOf(el.props?.children, name)];
+}
+
+it("the report link panel gets the current link (none without one)", async () => {
+  const none = propsOf(await AgencyClientPage({ params: Promise.resolve({ agencyId: "agA", clientId: "a1" }), searchParams: Promise.resolve({ tab: "setup" }) }), "ReportLinkPanel");
+  expect(none[0].current).toBeNull();
+  currentLink.mockResolvedValue({ id: "l1", url: "https://example.test/r/abc", createdAt: new Date("2026-12-01T00:00:00Z") });
+  const withLink = propsOf(await AgencyClientPage({ params: Promise.resolve({ agencyId: "agA", clientId: "a1" }), searchParams: Promise.resolve({ tab: "setup" }) }), "ReportLinkPanel");
+  expect(currentLink).toHaveBeenCalledWith("agA", "a1");
+  expect(withLink[0].current).toEqual({ url: "https://example.test/r/abc", createdAt: "2026-12-01T00:00:00.000Z" });
 });
