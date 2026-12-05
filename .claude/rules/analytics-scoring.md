@@ -48,4 +48,4 @@ A **0–100 SEO-weighted composite score** per client, where **50 = no change** 
 **Portfolio score** = mean of rated rows (excludes `no-data` and `tracking-issue`). Surfaced top-right of the Client Health card.
 
 ### Overall Analysis (`src/lib/analytics/analysis.ts`, `buildOverallAnalysis`)
-Narrative summary card. `pickHeadline()` picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.
+Narrative summary card. `pickDriver()` (exported, also used by the overview board) picks each client's biggest-absolute sub-score movement (e.g. "Traffic +100" vs "Rank -64") so the winners/losers list answers *what's driving each client this period*. Bullets describe portfolio-level moves in organic surface, clicks, rank, conversions. Driven entirely off the same SEO-weighted sub-scores as Client Health, so the two cards always agree.
