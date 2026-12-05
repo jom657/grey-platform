@@ -631,7 +631,7 @@ async function gbpTotals(q: Queryable, g: GbpState): Promise<Map<number, CurPri>
 const MICROS = { cost_micros: "cost_micros" };
 
 export type CoverageKind = "gsc" | "ga" | "ads" | "fb" | "lsa" | "gbp" | "forms";
-/** Only kinds the client has a source for; true = every such source's earliest day ≤ win.priorStart. */
+/** Only kinds the client has a source for; true = every such source's earliest day ≤ win.priorStart (plus `coverageSlackDays`). */
 export type ClientCoverage = Partial<Record<CoverageKind, boolean>>;
 
 const COVERAGE_VIEWS: { kind: CoverageKind; view: string; pick: (c: StoreClient, s: StoreSource) => boolean }[] = [
@@ -646,12 +646,22 @@ const COVERAGE_VIEWS: { kind: CoverageKind; view: string; pick: (c: StoreClient,
 ];
 
 /**
+ * Days a source may start after the prior window's start and still count as
+ * covered: a tenth of the window, at most 3. History is 60 days (Jom,
+ * 2026-12-05) and a 30-day view snapped back to Search Console's last day
+ * (3 days late) starts its prior period ~62 days ago; 2 missing days of 30
+ * barely move the change, a whole missing week would.
+ */
+export const coverageSlackDays = (days: number): number => Math.min(3, Math.floor(days / 10));
+
+/**
  * Per client and source kind: does the store hold data back to the prior
- * window's start? A source with no rows counts as not covered. Reads the
+ * window's start (less `coverageSlackDays`)? A source with no rows counts as not covered. Reads the
  * analytics_api views only (the tenant login can't read analytics_meta).
  */
 export async function readCoverage(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<Map<string, ClientCoverage>> {
   const out = new Map<string, ClientCoverage>(clients.map((c) => [c.id, {}]));
+  const coveredFrom = shiftDay(win.priorStart, coverageSlackDays(win.days));
   await Promise.all(
     COVERAGE_VIEWS.map(async ({ kind, view, pick }) => {
       const scope = scopeWhere(clients, pick);
@@ -667,7 +677,7 @@ export async function readCoverage(q: Queryable, clients: StoreClient[], win: Wi
           if (!pick(client, source)) continue;
           const f = first.get(source.sourceId);
           const cov = out.get(client.id)!;
-          cov[kind] = (cov[kind] ?? true) && f != null && f <= win.priorStart;
+          cov[kind] = (cov[kind] ?? true) && f != null && f <= coveredFrom;
         }
       }
     })

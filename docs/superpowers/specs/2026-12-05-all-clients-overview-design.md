@@ -58,7 +58,7 @@ A change against the previous period is shown only when the previous period is *
 
 **Covered** (my call, after review): a source is covered for a window when its earliest stored day in the analytics store is on or before the prior window's start. This is computed by one new read, `readCoverage(q, clients, win)`: `SELECT source_id, min(day)` per relevant `analytics_api.*_day` view (gsc_day, ga_day, ads_day, fb_day, lsa_day, forms_day, gbp_day), scoped like every other read. Why this and not `analytics_meta.source_day_status` or the watermark: those tables are granted only to `analytics_reader` and `analytics_writer`. The agency role (`analytics_tenant`) can't read them, and there's no `analytics_api` view over them. Reading `min(day)` from the API views works for both roles with no migration. Known limitation: a source whose early days really had no rows (no traffic) looks uncovered. That errs towards "—", which is the safe side. `windowTotals` is not changed. Totals combine with coverage in the builder: a client's or the portfolio's change is shown only when every source contributing to that figure is covered.
 
-Windows: the picker offers 7 days, 30 days, month to date and custom. With 90 days of history (see "Ships first"), every preset is covered. A custom range longer than 45 days falls back to "—" through the same rule.
+Windows: the picker offers 7 days, 30 days, month to date and custom. With 60 days of history (see "Ships first"; Jom chose 60 over 90, 2026-12-05) and a coverage slack of up to 3 days (`coverageSlackDays`) for Search Console's delay, every preset is covered. A custom range longer than 45 days falls back to "—" through the same rule.
 
 ### 1. KPI row
 
@@ -171,7 +171,7 @@ getOverviewBoard(window, customRange?): Promise<OverviewBoardResult>
 
 ## Ships first (separate small change)
 
-**Raise history to 90 days** so 30-day comparisons exist as soon as a client is linked: `BACKFILL_DAYS` in `src/lib/analytics-store/jobs.ts` → 90 for gsc, ga4, ads, fb-ads, lsa, gbp, plus a one-off `npm run analytics:backfill` for already linked sources. All six APIs keep at least 90 days of history. Without this the page still works. Trends read "New" and changes read "—" until 60 days have accumulated, because of the coverage masking under "Calls made after review" item 1.
+**Raise history to 60 days** (Jom, 2026-12-05; this spec first said 90) so 30-day comparisons exist as soon as a client is linked: `BACKFILL_DAYS` in `src/lib/analytics-store/jobs.ts` → 60 for gsc, ga4, ads, fb-ads, lsa, gbp, plus a one-off `npm run analytics:backfill` for already linked sources. All six APIs keep at least 90 days of history. Without this the page still works. Trends read "New" and changes read "—" until 60 days have accumulated, because of the coverage masking under "Calls made after review" item 1.
 
 ## Later (not in this build)
 

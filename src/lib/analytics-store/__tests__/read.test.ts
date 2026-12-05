@@ -26,6 +26,7 @@ import {
   readAiTraffic,
   readClientRows,
   readCoverage,
+  coverageSlackDays,
   readDetailed,
   readChannelTotals,
   readCampaigns,
@@ -680,6 +681,27 @@ describe("readCoverage", () => {
     expect(calls.length).toBe(1);
     expect(calls[0].sql).toMatch(/analytics_api\./);
     expect(calls[0].sql).not.toMatch(/analytics_meta/);
+  });
+
+  it("a 30-day window accepts a source starting up to 3 days late (60 days of history); a 7-day window none", async () => {
+    const win30: WindowRange = { currentStart: "2026-11-03", currentEnd: "2026-12-03", priorStart: "2026-10-04", priorEnd: "2026-11-03", days: 30 };
+    const { q } = fakeQ((sql) =>
+      sql.includes("analytics_api.gsc_day ")
+        ? [
+            { source_id: 1, first: "2026-10-06" },
+            { source_id: 2, first: "2026-10-08" },
+            { source_id: 3, first: "2026-10-26" },
+          ]
+        : []
+    );
+    const cov = await readCoverage(q, [gscOnly("late2", 1, 1), gscOnly("late4", 2, 2)], win30);
+    expect(cov.get("late2")).toEqual({ gsc: true });
+    expect(cov.get("late4")).toEqual({ gsc: false });
+    const cov7 = await readCoverage(q, [gscOnly("late1", 3, 3)], WIN);
+    expect(cov7.get("late1")).toEqual({ gsc: false });
+    expect(coverageSlackDays(30)).toBe(3);
+    expect(coverageSlackDays(7)).toBe(0);
+    expect(coverageSlackDays(90)).toBe(3);
   });
 
   it("a custom range longer than history reads uncovered", async () => {

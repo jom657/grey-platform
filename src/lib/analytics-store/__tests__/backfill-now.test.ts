@@ -60,7 +60,7 @@ jest.mock("node-cron", () => ({ __esModule: true, default: { schedule: (...a: un
 import { __resetAnalyticsJobsForTests, backfillCandidates, runBackfillsNow, startAnalyticsJobs } from "../jobs";
 import { backfillNewSources, backfillStatusFor, publishBackfillSnapshot } from "../backfill-kick";
 
-const NOW = new Date("2026-12-05T10:00:00Z"); // target: 90 days before Dec 5 = Sep 6
+const NOW = new Date("2026-12-05T10:00:00Z"); // target: 60 days before Dec 5 = Oct 6
 const keys = (jobs: { key: string }[]) => jobs.map((j) => j.key).sort();
 
 beforeEach(() => {
@@ -72,14 +72,14 @@ beforeEach(() => {
 });
 
 describe("backfillCandidates", () => {
-  it("every linked source and fetcher without 90 days, LSA and Business Profile included", async () => {
+  it("every linked source and fetcher without 60 days, LSA and Business Profile included", async () => {
     expect(keys(await backfillCandidates(NOW))).toEqual(["3-ads", "3-lsa", "4-gbp", "7-ga4"]);
   });
 
   it("LSA keeps its own progress: Ads reaching back doesn't finish it", async () => {
-    watermarks = { 3: "2026-09-01", 4: "2026-09-01", 7: "2026-09-01" };
+    watermarks = { 3: "2026-10-01", 4: "2026-10-05", 7: "2026-10-05" };
     expect(keys(await backfillCandidates(NOW))).toEqual(["3-lsa"]);
-    lsaRuns = { 3: "2026-09-05" };
+    lsaRuns = { 3: "2026-10-05" };
     expect(await backfillCandidates(NOW)).toEqual([]);
   });
 
@@ -89,8 +89,8 @@ describe("backfillCandidates", () => {
 });
 
 describe("runBackfillsNow (the analytics:backfill command)", () => {
-  it("loads each source back to 90 days and reports per window; re-running finds nothing to do", async () => {
-    watermarks = { 4: "2026-09-05", 7: "2026-09-05" };
+  it("loads each source back to 60 days and reports per window; re-running finds nothing to do", async () => {
+    watermarks = { 4: "2026-10-05", 7: "2026-10-05" };
     lsaRuns = {};
     runFetchJob.mockImplementation(async (data: { sourceId: number; fetcher: string; from: string }) => {
       if (data.fetcher === "lsa") lsaRuns[data.sourceId] = data.from;
@@ -100,14 +100,12 @@ describe("runBackfillsNow (the analytics:backfill command)", () => {
     const lines: string[] = [];
     const r = await runBackfillsNow({ now: NOW, log: (l) => lines.push(l) });
     expect(r).toEqual({ jobs: 2, loaded: 2, failed: 0 });
-    // Three 30-day windows each (Ads and LSA fetch a range in one request), newest first, ending yesterday.
+    // Two 30-day windows each (Ads and LSA fetch a range in one request), newest first, ending yesterday.
     expect(runFetchJob.mock.calls.map((c) => [c[0].fetcher, c[0].from, c[0].to, c[0].runKind])).toEqual([
       ["ads", "2026-11-05", "2026-12-04", "backfill"],
       ["ads", "2026-10-06", "2026-11-04", "backfill"],
-      ["ads", "2026-09-06", "2026-10-05", "backfill"],
       ["lsa", "2026-11-05", "2026-12-04", "backfill"],
       ["lsa", "2026-10-06", "2026-11-04", "backfill"],
-      ["lsa", "2026-09-06", "2026-10-05", "backfill"],
     ]);
     expect(lines[0]).toContain("Believe Plumbing");
     expect(lines.some((l) => /loaded 5 rows/.test(l))).toBe(true);
@@ -118,7 +116,7 @@ describe("runBackfillsNow (the analytics:backfill command)", () => {
   });
 
   it("a failing source is reported and counted, the others still run", async () => {
-    watermarks = { 4: "2026-09-05", 7: "2026-09-05" };
+    watermarks = { 4: "2026-10-05", 7: "2026-10-05" };
     runFetchJob.mockImplementation(async (data: { fetcher: string; sourceId: number; from: string }) => {
       if (data.fetcher === "ads") return { status: "skipped", reason: "login broken" };
       lsaRuns[data.sourceId] = data.from;
@@ -131,7 +129,7 @@ describe("runBackfillsNow (the analytics:backfill command)", () => {
   });
 
   it("a source that loads but doesn't move back waits an hour instead of looping", async () => {
-    watermarks = { 4: "2026-09-05", 7: "2026-09-05" };
+    watermarks = { 4: "2026-10-05", 7: "2026-10-05" };
     runFetchJob.mockResolvedValue({ status: "loaded", rows: 0 }); // nothing moves
     await runBackfillsNow({ now: NOW, log: () => {} });
     expect(await backfillCandidates(NOW)).toEqual([]);

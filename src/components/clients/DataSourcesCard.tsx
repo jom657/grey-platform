@@ -318,12 +318,12 @@ function ClientLoginLine({
   );
 }
 
-/** The id's 90-day history: loading now, waiting its turn, or just loaded. */
+/** The id's 60-day history: loading now, waiting its turn, or just loaded. */
 function HistoryChip({ history, loaded }: { history?: IdHistory; loaded: boolean }) {
   const chip = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1";
   if (history?.state === "running") {
     return (
-      <span className={cn(chip, "bg-primary/10 text-primary ring-primary/25")} title="Loading the last 90 days from Google">
+      <span className={cn(chip, "bg-primary/10 text-primary ring-primary/25")} title="Loading the last 60 days from Google">
         <Loader2 className="h-3 w-3 animate-spin" /> Loading history
       </span>
     );
@@ -333,7 +333,7 @@ function HistoryChip({ history, loaded }: { history?: IdHistory; loaded: boolean
     return (
       <span
         className={cn(chip, "bg-muted text-muted-foreground ring-border")}
-        title="Waiting its turn to load the last 90 days (a few sources load at a time)"
+        title="Waiting its turn to load the last 60 days (a few sources load at a time)"
       >
         <Clock className="h-3 w-3" /> Queued{where ? `, ${where}` : ""}
       </span>
@@ -381,7 +381,7 @@ function ServiceRow({
   loadedNow,
 }: {
   clientAccountId: string;
-  /** Chosen ids whose 90-day history is loading or queued. */
+  /** Chosen ids whose 60-day history is loading or queued. */
   history: Record<string, IdHistory>;
   /** The id's history was loading or queued earlier while this card was open (now it's in). */
   loadedNow: (id: string) => boolean;

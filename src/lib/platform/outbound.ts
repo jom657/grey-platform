@@ -93,7 +93,7 @@ export function analyticsFetchOnly(): boolean {
 
 /**
  * ANALYTICS_FETCH=backfill (outside live): only the backfill of newly linked
- * sources (90 days of history), no nightly fetch. Reads only, like "on".
+ * sources (60 days of history), no nightly fetch. Reads only, like "on".
  */
 export function analyticsBackfillOnly(): boolean {
   return getOutboundMode() !== "live" && process.env.ANALYTICS_FETCH?.trim().toLowerCase() === "backfill";

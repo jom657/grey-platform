@@ -35,7 +35,7 @@ export type LoginState =
 export type PickerItem = VisibleProperty & { takenByOtherClient: boolean; match: PickerMatch };
 
 /**
- * An id's 90-day history: loading now, or waiting its turn (1 = next). `position`
+ * An id's 60-day history: loading now, or waiting its turn (1 = next). `position`
  * is null for the portal (the queue is shared by every agency). Ids with nothing
  * pending aren't listed.
  */
@@ -273,7 +273,7 @@ export async function saveDataSourceIds(
   clearAgencyGoogleCache();
   // Saving a client's ids is a Fix for its analytics problems: re-check them now.
   await reconcileAfterFix(clientFixSelectors(clientAccountId));
-  // A newly added id gets its 90 days of history now (when backfills run here).
+  // A newly added id gets its 60 days of history now (when backfills run here).
   backfillNewSources();
   return { ok: true };
 }

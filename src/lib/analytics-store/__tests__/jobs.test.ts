@@ -190,13 +190,13 @@ describe("planWindows", () => {
 });
 
 describe("backfill (design §6)", () => {
-  it("covers the last 90 days per source, LSA and GBP included, and nothing for the others", () => {
-    expect(BACKFILL_DAYS).toEqual({ gsc: 90, ga4: 90, ads: 90, "fb-ads": 90, lsa: 90, gbp: 90 });
-    expect(backfillTarget(NIGHT, src(1, "GOOGLE_GSC"), "gsc")).toBe("2026-09-04");
-    expect(backfillTarget(NIGHT, src(2, "GOOGLE_GA", "UTC"), "ga4")).toBe("2026-09-04");
-    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "ads")).toBe("2026-09-04");
-    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "lsa")).toBe("2026-09-04");
-    expect(backfillTarget(NIGHT, src(4, "GOOGLE_GBP", "UTC"), "gbp")).toBe("2026-09-04");
+  it("covers the last 60 days per source, LSA and GBP included, and nothing for the others", () => {
+    expect(BACKFILL_DAYS).toEqual({ gsc: 60, ga4: 60, ads: 60, "fb-ads": 60, lsa: 60, gbp: 60 });
+    expect(backfillTarget(NIGHT, src(1, "GOOGLE_GSC"), "gsc")).toBe("2026-10-04");
+    expect(backfillTarget(NIGHT, src(2, "GOOGLE_GA", "UTC"), "ga4")).toBe("2026-10-04");
+    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "ads")).toBe("2026-10-04");
+    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "lsa")).toBe("2026-10-04");
+    expect(backfillTarget(NIGHT, src(4, "GOOGLE_GBP", "UTC"), "gbp")).toBe("2026-10-04");
     expect(backfillTarget(NIGHT, src(6, "CALLRAIL"), "callrail")).toBeNull();
   });
 
@@ -207,7 +207,7 @@ describe("backfill (design §6)", () => {
   });
 
   it("the hours window is all day by default, env-overridable and may wrap midnight", () => {
-    // 90 days of history is a handful of requests: a newly linked source fills in right away.
+    // 60 days of history is a handful of requests: a newly linked source fills in right away.
     const def = parseHoursWindow(undefined);
     expect(def).toEqual({ startMin: 0, endMin: 1440 });
     for (const t of ["00:00", "05:59", "12:00", "23:59"]) expect(inHoursWindow(new Date(`2026-12-03T${t}:00Z`), def)).toBe(true);
