@@ -20,19 +20,21 @@ const TEAM_READ_ONLY = "Only admins and managers can change this";
 // A client's page for the team, inside its agency. The agency id in the URL
 // must own the client: another agency's client id is a 404.
 // ?focus=<GOOGLE_*> opens that account's picker; ?focus=report-day the report day field
-// (links from the agency page's setup checklist and client table).
+// (links from the agency page's setup checklist and client table). ?workMonth=YYYY-MM shows last
+// month in the work panel.
 export default async function AgencyClientPage({
   params,
   searchParams,
 }: {
   params: Promise<{ agencyId: string; clientId: string }>;
-  searchParams?: Promise<{ focus?: string }>;
+  searchParams?: Promise<{ focus?: string; workMonth?: string }>;
 }) {
   const { userId } = await requireAdminOrManager();
   // The report link and note actions admit only an active ADMIN or MANAGER (not MEMBER): same check here.
   const readOnly = !(await teamMayConnectReportingLogin(userId));
   const { agencyId, clientId } = await params;
-  const focus = (await searchParams)?.focus;
+  const sp = await searchParams;
+  const focus = sp?.focus;
   const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
@@ -42,7 +44,7 @@ export default async function AgencyClientPage({
   const [rawLinks, rawNotes, work] = await Promise.all([
     listReportLinks(agencyId, client.id),
     listAllReportNotes(agencyId, client.id),
-    loadWorkPanelData(agencyId, client.id),
+    loadWorkPanelData(agencyId, client.id, sp?.workMonth),
   ]);
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
@@ -81,8 +83,12 @@ export default async function AgencyClientPage({
       <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
       <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
       <ClientWorkPanel
+        key={work.month}
         clientAccountId={client.id}
         month={work.month}
+        current={work.current}
+        previous={work.previous}
+        dateRange={work.dateRange}
         items={work.items} more={work.more}
         manual={work.manual}
         plan={work.plan}

@@ -1,9 +1,11 @@
 "use client";
 
 // What the agency controls on a client's "This month" page: the Coming up plan, work added by
-// hand, and which automatic items stay hidden from the client. Plain text only.
+// hand, and which automatic items (and each social share) stay hidden from the client. This month
+// or last month (?workMonth=); the plan is this month only. Plain text only.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { addWorkItem, deleteWorkItem, saveClientPlan, setWorkItemHidden } from "@/actions/agency-workspace";
 import { fmtDay } from "@/components/client-report/format";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
+import type { WorkKind } from "@prisma/client";
 
 const PREVIEW_NOTE = "Preview is read-only";
 const PLAN_MAX = 2000;
@@ -20,9 +23,15 @@ const TITLE_MAX = 200;
 
 export type ManualWorkRow = { id: string; doneOn: string; title: string; url: string | null };
 
+const monthName = (month: string, year = true) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+
 export function ClientWorkPanel({
   clientAccountId,
   month,
+  current = month,
+  previous,
+  dateRange,
   items,
   more = 0,
   manual,
@@ -32,7 +41,12 @@ export function ClientWorkPanel({
   scope = "portal",
 }: {
   clientAccountId: string;
+  /** The month shown: `current` (this month) or `previous` (last month). */
   month: string;
+  current?: string;
+  previous?: string;
+  /** Days the date field allows for `month` (the server checks the same range). */
+  dateRange?: { min: string; max: string };
   items: WorkDoneItem[];
   /** Automatic items past the list's cap. */
   more?: number;
@@ -44,14 +58,36 @@ export function ClientWorkPanel({
   scope?: "portal" | "team";
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [pending, start] = useTransition();
   const [planBody, setPlanBody] = useState(plan?.body ?? "");
-  const [doneOn, setDoneOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const range = dateRange ?? { min: `${month}-01`, max: new Date().toISOString().slice(0, 10) };
+  const [doneOn, setDoneOn] = useState(range.max);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const disabled = readOnly || pending;
-  const monthLabel = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const monthLabel = monthName(month);
+  const isCurrent = month === current;
+  const when = isCurrent ? "this month" : `in ${monthName(month, false)}`;
+  const monthHref = (m: string) => {
+    const q = new URLSearchParams(searchParams?.toString() ?? "");
+    if (m === current) q.delete("workMonth");
+    else q.set("workMonth", m);
+    const qs = q.toString();
+    return `${pathname}${qs ? `?${qs}` : ""}`;
+  };
+  const hideButton = (kind: WorkKind, refId: string, hidden: boolean | undefined) => (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => run(() => setWorkItemHidden(clientAccountId, kind, refId, !hidden, scope), "Couldn't update the item.")}
+      disabled={disabled}
+    >
+      {hidden ? "Show" : "Hide"}
+    </Button>
+  );
 
   function run(task: () => Promise<unknown>, fallback: string, done?: () => void) {
     start(async () => {
@@ -83,34 +119,54 @@ export function ClientWorkPanel({
     <section className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-center gap-2.5">
         <ListChecks className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-lg font-semibold text-foreground">This month&apos;s work</h2>
+        <h2 className="text-lg font-semibold text-foreground">{isCurrent ? "This month's work" : "Last month's work"}</h2>
         <span className="text-sm text-muted-foreground">{monthLabel}</span>
+        {previous && (
+          <nav aria-label="Month" className="ml-auto flex gap-1 text-sm">
+            {[
+              { m: current, label: "This month" },
+              { m: previous, label: "Last month" },
+            ].map(({ m, label }) => (
+              <Link
+                key={m}
+                href={monthHref(m)}
+                scroll={false}
+                aria-current={m === month ? "page" : undefined}
+                className={`rounded-md px-2.5 py-1 ${m === month ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
       {readOnly && <p className="mt-1 text-xs text-muted-foreground">{readOnlyNote}</p>}
 
-      <div className="mt-5 space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">Coming up</h3>
-        <p className="text-sm text-muted-foreground">Shown to your client on their report this month</p>
-        <Textarea
-          rows={4}
-          maxLength={PLAN_MAX}
-          value={planBody}
-          onChange={(e) => setPlanBody(e.target.value)}
-          disabled={disabled}
-          aria-label="Coming up"
-          placeholder="What you plan to do next"
-        />
-        <Button onClick={() => run(() => saveClientPlan(clientAccountId, planBody, scope), "Couldn't save the plan.", () => toast.success("Plan saved"))} disabled={disabled}>
-          Save plan
-        </Button>
-      </div>
+      {isCurrent && (
+        <div className="mt-5 space-y-2">
+          <h3 className="text-sm font-semibold text-foreground">Coming up</h3>
+          <p className="text-sm text-muted-foreground">Shown to your client on their report this month</p>
+          <Textarea
+            rows={4}
+            maxLength={PLAN_MAX}
+            value={planBody}
+            onChange={(e) => setPlanBody(e.target.value)}
+            disabled={disabled}
+            aria-label="Coming up"
+            placeholder="What you plan to do next"
+          />
+          <Button onClick={() => run(() => saveClientPlan(clientAccountId, planBody, scope), "Couldn't save the plan.", () => toast.success("Plan saved"))} disabled={disabled}>
+            Save plan
+          </Button>
+        </div>
+      )}
 
       <div className="mt-6 space-y-3">
         <h3 className="text-sm font-semibold text-foreground">Work added by hand</h3>
         <div className="grid gap-3 sm:grid-cols-[10rem_1fr_1fr]">
           <div className="space-y-1.5">
             <Label htmlFor={`work-date-${clientAccountId}`}>Date</Label>
-            <Input id={`work-date-${clientAccountId}`} type="date" value={doneOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDoneOn(e.target.value)} disabled={disabled} />
+            <Input id={`work-date-${clientAccountId}`} type="date" value={doneOn} min={range.min} max={range.max} onChange={(e) => setDoneOn(e.target.value)} disabled={disabled} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`work-title-${clientAccountId}`}>What you did</Label>
@@ -126,7 +182,7 @@ export function ClientWorkPanel({
         </Button>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <ul className="divide-y divide-border">
-          {manual.length === 0 && <li className="py-3 text-sm text-muted-foreground">Nothing added by hand this month.</li>}
+          {manual.length === 0 && <li className="py-3 text-sm text-muted-foreground">Nothing added by hand {when}.</li>}
           {manual.map((m) => (
             <li key={m.id} className="flex items-start justify-between gap-3 py-3">
               <p className="text-sm text-foreground">
@@ -142,27 +198,34 @@ export function ClientWorkPanel({
       </div>
 
       <div className="mt-6 space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">This month&apos;s automatic items</h3>
+        <h3 className="text-sm font-semibold text-foreground">Automatic items</h3>
         <p className="text-sm text-muted-foreground">Hide anything your client shouldn&apos;t see</p>
         <ul className="divide-y divide-border">
-          {items.length === 0 && <li className="py-3 text-sm text-muted-foreground">No automatic items yet this month.</li>}
+          {items.length === 0 && <li className="py-3 text-sm text-muted-foreground">No automatic items {when}.</li>}
           {items.map((it) => {
             const ref = it.ref;
             return (
-              <li key={`${it.ref?.kind}:${it.ref?.refId}:${it.day}:${it.text}`} className="flex items-start justify-between gap-3 py-3">
-                <p className={`text-sm ${it.hidden ? "text-muted-foreground line-through" : "text-foreground"}`}>
-                  <span className="mr-2 tabular-nums text-muted-foreground">{fmtDay(it.day)}</span>
-                  {it.text}
-                </p>
-                {ref && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => run(() => setWorkItemHidden(clientAccountId, ref.kind, ref.refId, !it.hidden, scope), "Couldn't update the item.")}
-                    disabled={disabled}
-                  >
-                    {it.hidden ? "Show" : "Hide"}
-                  </Button>
+              <li key={`${it.ref?.kind}:${it.ref?.refId}:${it.day}:${it.text}`} className="py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <p className={`text-sm ${it.hidden ? "text-muted-foreground line-through" : "text-foreground"}`}>
+                    <span className="mr-2 tabular-nums text-muted-foreground">{fmtDay(it.day)}</span>
+                    {it.text}
+                  </p>
+                  {ref && hideButton(ref.kind, ref.refId, it.hidden)}
+                </div>
+                {it.shares && it.shares.length > 0 && (
+                  // A hidden blog post hides its shares too: they stay listed, greyed, so the agency sees what the hide covers.
+                  <ul className="mt-2 space-y-1.5 border-l border-border pl-4">
+                    {it.shares.map((s) => (
+                      <li key={s.refId} className="flex items-center justify-between gap-3">
+                        <p className={`text-sm ${it.hidden || s.hidden ? "text-muted-foreground" : "text-foreground"} ${s.hidden ? "line-through" : ""}`}>
+                          Shared on {s.channel}
+                          {it.hidden && !s.hidden && <span className="ml-2 text-xs">(hidden with the post)</span>}
+                        </p>
+                        {hideButton("SOCIAL_POST", s.refId, s.hidden)}
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </li>
             );

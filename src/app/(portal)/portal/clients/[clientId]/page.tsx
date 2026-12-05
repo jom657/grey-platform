@@ -25,7 +25,7 @@ export default async function PortalClientPage({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ period?: string; window?: string; source?: string }>;
+  searchParams: Promise<{ period?: string; window?: string; source?: string; workMonth?: string }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -42,7 +42,7 @@ export default async function PortalClientPage({
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window),
-    loadWorkPanelData(me.agencyId, client.id),
+    loadWorkPanelData(me.agencyId, client.id, sp.workMonth),
   ]);
 
   const links = toLinkRows(rawLinks);
@@ -111,7 +111,19 @@ export default async function PortalClientPage({
       <div className="mt-10 space-y-6">
         <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
         <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
-        <ClientWorkPanel clientAccountId={client.id} month={work.month} items={work.items} more={work.more} manual={work.manual} plan={work.plan} readOnly={me.preview} />
+        <ClientWorkPanel
+          key={work.month}
+          clientAccountId={client.id}
+          month={work.month}
+          current={work.current}
+          previous={work.previous}
+          dateRange={work.dateRange}
+          items={work.items}
+          more={work.more}
+          manual={work.manual}
+          plan={work.plan}
+          readOnly={me.preview}
+        />
       </div>
 
       <section className="mt-10">

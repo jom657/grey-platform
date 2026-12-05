@@ -32,6 +32,7 @@ beforeEach(() => {
     social: [
       { id: "s1", blogPostId: "b1", channel: "FACEBOOK", url: "https://fb/1" },
       { id: "s2", blogPostId: "b1", channel: "LINKEDIN", url: null },
+      { id: "s3", blogPostId: "b1", channel: "WORDPRESS_COM", url: "https://wp/3" },
     ],
     gbp: [{ id: "g1", body: `${"x".repeat(90)}\nsecond`, publishedAt: d("2026-12-04T10:00:00Z") }],
     reply: ["r1", "r2", "r3"].map((id) => ({ id, postedAt: d("2026-12-01T09:00:00Z") })),
@@ -64,7 +65,11 @@ test("texts, urls and folded shares", async () => {
   ]));
   const blog = items.find((i) => i.kind === "BLOG_POST")!;
   expect(blog.url).toBe("https://docs.google.com/document/d/doc1");
-  expect(blog.shares).toHaveLength(2);
+  expect(blog.shares).toEqual([
+    { channel: "Facebook", url: "https://fb/1", refId: "s1" },
+    { channel: "LinkedIn", url: null, refId: "s2" },
+    { channel: "WordPress.com", url: "https://wp/3", refId: "s3" },
+  ]);
   expect(items.filter((i) => i.kind === "BLOG_POST")).toHaveLength(1);
   expect(items.find((i) => i.kind === "MANUAL")!.ref).toBeNull();
   expect(items.find((i) => i.kind === "REVIEW_REPLY")).toMatchObject({ ref: null, refs: ["r1", "r2", "r3"] });
@@ -80,7 +85,22 @@ test("hidden: dropped, reviews regroup, flagged under includeHidden, shares drop
   expect(r.items.find((i) => i.kind === "BLOG_POST")!.hidden).toBe(true);
   hidden = new Set(["SOCIAL_POST:s1"]);
   r = await run();
-  expect(r.items.find((i) => i.kind === "BLOG_POST")!.shares).toEqual([{ channel: "LINKEDIN", url: null }]);
+  expect(r.items.find((i) => i.kind === "BLOG_POST")!.shares!.map((x) => x.channel)).toEqual(["LinkedIn", "WordPress.com"]);
+});
+
+test("shares hide one by one: flagged under includeHidden, still listed when their blog post is hidden", async () => {
+  hidden = new Set(["SOCIAL_POST:s2"]);
+  let r = await run({ includeHidden: true });
+  expect(r.items.find((i) => i.kind === "BLOG_POST")!.shares).toEqual([
+    { channel: "Facebook", url: "https://fb/1", refId: "s1" },
+    { channel: "LinkedIn", url: null, refId: "s2", hidden: true },
+    { channel: "WordPress.com", url: "https://wp/3", refId: "s3" },
+  ]);
+  hidden = new Set(["BLOG_POST:b1"]);
+  r = await run({ includeHidden: true });
+  const blog = r.items.find((i) => i.kind === "BLOG_POST")!;
+  expect(blog.hidden).toBe(true);
+  expect(blog.shares!.map((x) => x.refId)).toEqual(["s1", "s2", "s3"]);
 });
 
 test("groupReviews false gives one row per reply with a ref", async () => {

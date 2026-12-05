@@ -140,7 +140,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       position: r.position,
       positionChange: r.positionPrior === null ? null : Math.round((r.positionPrior - r.position) * 10) / 10,
     })),
-    rankings: weekly ? buildRankings(weekly.tracked, weekly.rows, MOVER_WEEKS) : null,
+    rankings: weekly ? liveRankings(weekly.tracked, weekly.rows) : null,
     mapGrid,
     aiVisibility,
     notes,
@@ -149,6 +149,18 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     live,
     liveFallback: null,
   };
+}
+
+/**
+ * The rankings card over the MOVER_WEEKS weeks ending on the loaded day, labelled as a rolling window
+ * (not a calendar month). Left out when the final week has no data, since its counts would read as all
+ * searches below 20.
+ */
+function liveRankings(tracked: string[], rows: WeeklyQueryRow[]) {
+  const finalWeek = new Set(tracked);
+  if (!rows.some((r) => r.week === MOVER_WEEKS - 1 && r.impressions > 0 && finalWeek.has(r.query))) return null;
+  const built = buildRankings(tracked, rows, MOVER_WEEKS);
+  return built ? { ...built, period: `the last ${MOVER_WEEKS} weeks` } : null;
 }
 
 /** The MOVER_WEEKS full weeks ending on `through` (inclusive). */

@@ -68,7 +68,8 @@ import { revalidatePath } from "next/cache";
 import { addWorkItem, deleteWorkItem, saveClientPlan, setWorkItemHidden } from "../agency-workspace";
 
 const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
-const item = { doneOn: "2026-12-01", title: "Fixed schema" };
+// Today, so the real write path (this month or last month only) accepts it whenever the test runs.
+const item = { doneOn: new Date().toISOString().slice(0, 10), title: "Fixed schema" };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -137,6 +138,18 @@ describe("client page work actions", () => {
     addWork.mockImplementationOnce(((...args: unknown[]) => realWork.addWorkItem(...(args as Parameters<typeof realWork.addWorkItem>))) as never);
     await expect(addWorkItem("cA", { ...item, url: "https://ok.example/x" })).resolves.toEqual({ id: "wNew" });
     expect(workItemCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("the real write path refuses a date outside this month and last month, and creates nothing", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    const now = new Date();
+    const old = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 15)).toISOString().slice(0, 10);
+    const future = new Date(now.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+    for (const doneOn of [old, future]) {
+      addWork.mockImplementationOnce(((...args: unknown[]) => realWork.addWorkItem(...(args as Parameters<typeof realWork.addWorkItem>))) as never);
+      await expect(addWorkItem("cA", { ...item, doneOn })).rejects.toThrow();
+    }
+    expect(workItemCreate).not.toHaveBeenCalled();
   });
 
   it("team scope acts through the item's and client's own agency", async () => {

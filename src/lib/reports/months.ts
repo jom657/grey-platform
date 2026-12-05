@@ -80,16 +80,25 @@ export const STALE_BEHIND_DAYS = 5;
 export type LoadedThrough = { kind: CoverageKind; through: string };
 export type LiveWindow =
   | { win: WindowRange; through: string; stale: LoadedThrough[] }
-  | { fallback: true; startsOn: string };
+  | { fallback: true; startsOn: string | null };
 
-/** The live window ends at the oldest source that is keeping up; sources far behind are listed as stale. */
+/** A freshest loaded day this long before the 1st means the sources are broken, so no start date is promised. */
+const BROKEN_BEFORE_DAYS = 7;
+
+/**
+ * The live window ends at the oldest source that is keeping up; sources far behind are listed as stale.
+ * Too early in the month: a fallback with the day live numbers should start, or null when that day
+ * would fall after this month ends or the sources stopped loading well before the month began.
+ */
 export function liveWindow(now: Date, loaded: LoadedThrough[]): LiveWindow {
   const today = now.toISOString().slice(0, 10);
   const tomorrow = shiftDay(today, 1);
   const month = today.slice(0, 7);
+  const lastDay = shiftDay(monthStart(shiftMonth(month, 1)), -1);
   const fallbackFrom = (lag: number) => {
-    const startsOn = shiftDay(`${month}-03`, lag);
-    return { fallback: true as const, startsOn: startsOn < tomorrow ? tomorrow : startsOn };
+    const day = shiftDay(`${month}-03`, lag);
+    const startsOn = day < tomorrow ? tomorrow : day;
+    return { fallback: true as const, startsOn: startsOn > lastDay ? null : startsOn };
   };
   if (!loaded.length) return fallbackFrom(0);
   const freshest = loaded.reduce((m, l) => (l.through > m ? l.through : m), loaded[0].through);
@@ -97,6 +106,9 @@ export function liveWindow(now: Date, loaded: LoadedThrough[]): LiveWindow {
   const kept = loaded.filter((l) => !stale.includes(l));
   const through = kept.reduce((m, l) => (l.through < m ? l.through : m), kept[0].through);
   const win = monthToDateWindow(month, through);
-  if (win.days < LIVE_MIN_DAYS) return fallbackFrom(Math.max(0, dayDiff(freshest, today)));
+  if (win.days < LIVE_MIN_DAYS) {
+    if (freshest < shiftDay(monthStart(month), -BROKEN_BEFORE_DAYS)) return { fallback: true, startsOn: null };
+    return fallbackFrom(Math.max(0, dayDiff(freshest, today)));
+  }
   return { win, through, stale };
 }

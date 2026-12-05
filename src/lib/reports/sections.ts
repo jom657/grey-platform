@@ -10,6 +10,8 @@ export type Rankings = {
   top3: number;
   top10: number;
   gained: number;
+  /** Set for a rolling window ("the last 5 weeks"); absent means the report's calendar month. */
+  period?: string;
 };
 export type MapGrid = { links: { id: string; label: string; url: string | null; keywordCount: number; ranAt: string }[] };
 export type AiVisibility = { fetchedAt: string; engines: { engine: string; mentioned: boolean }[] };

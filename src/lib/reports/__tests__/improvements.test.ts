@@ -138,6 +138,12 @@ describe("buildImprovements", () => {
     ]);
   });
 
+  it("skips a lower-is-better tile that fell to 0 (no 'down 100%')", () => {
+    const tiles = [{ label: "Cost per lead", current: 0, prior: 60, floor: 0, lowerIsBetter: true }];
+    expect(buildImprovements({ ...none, tiles })).toEqual([]);
+    expect(buildImprovements({ ...none, tiles: [{ ...tiles[0], current: 40 }] })).toEqual(["Cost per lead down 33%"]);
+  });
+
   it("returns [] when nothing qualifies", () => {
     expect(buildImprovements(none)).toEqual([]);
   });

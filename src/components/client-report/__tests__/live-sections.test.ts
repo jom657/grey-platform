@@ -5,6 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ClientReportView } from "../ClientReportView";
 import { ReportHeader } from "../ReportHeader";
+import { Delta } from "../Delta";
+import { fmtMoney } from "../format";
 import type { ClientReport } from "@/lib/reports/client-report";
 
 const BANNED = /magnet|reporting ceo|team\.marketing/i;
@@ -51,8 +53,9 @@ const live: ClientReport = {
         text: "Blog post: Signs your water heater is failing",
         url: "https://example.com/blog/water-heater",
         shares: [
-          { channel: "Facebook", url: "https://facebook.com/p/1" },
-          { channel: "LinkedIn", url: null },
+          { channel: "Facebook", url: "https://facebook.com/p/1", refId: "s1" },
+          { channel: "LinkedIn", url: null, refId: "s2" },
+          { channel: "X (Twitter)", url: "https://x.com/p/3", refId: "s3", hidden: true },
         ],
         ref: { kind: "BLOG_POST", refId: "b1" },
       },
@@ -89,6 +92,7 @@ describe("client report: this month", () => {
     expect(t).toContain("What we did");
     expect(t).toContain("Dec 2");
     expect(html(live).replace(/<[^>]*>/g, "")).toContain("Shared on Facebook, LinkedIn");
+    expect(t).not.toContain("X (Twitter)"); // a hidden share never reaches the client
     expect(t).toContain("and 3 more");
     expect(t).toContain("Coming up");
     expect(t).toContain("Updated Dec 3");
@@ -150,8 +154,39 @@ describe("client report: this month", () => {
     expect(past).toMatch(/font-semibold[^"]*">November 2026<\/a>/);
   });
 
+  it("rankings: a rolling window says the last 5 weeks; a monthly report names its month", () => {
+    const rankings = { weeks: [{ top3: 1, top10: 1, top20: 0, rest: 0 }], top3: 1, top10: 2, gained: 1 };
+    const t = text(html({ ...live, rankings: { ...rankings, period: "the last 5 weeks" } }));
+    expect(t).toContain("1 gained in the last 5 weeks. Week by week, last 5 weeks.");
+    expect(t).not.toContain("gained this month");
+    expect(text(html({ ...base, month: "2026-11", rankings }))).toContain("1 gained this month. Week by week in November.");
+  });
+
   it("no platform brand in any of the new markup", () => {
     expect(html(live)).not.toMatch(BANNED);
     expect(html({ ...base, month: "2026-11", liveFallback: { startsOn: "2026-12-04" }, plan: live.plan, workDone: live.workDone })).not.toMatch(BANNED);
+  });
+});
+
+describe("Delta", () => {
+  const d = (props: Parameters<typeof Delta>[0]) => renderToStaticMarkup(createElement(Delta, props));
+
+  it("a change that rounds to 0% is No change in the neutral colour, no arrow", () => {
+    const h = d({ value: 1001, prev: 1000, percent: true });
+    expect(h).toContain("No change");
+    expect(h).toContain("text-muted-foreground");
+    expect(h).not.toMatch(/[▲▼]|text-good|text-bad/);
+    expect(d({ value: 1001, prev: 1000, percent: true, vs: "2026-11" })).toContain("No change vs November");
+  });
+
+  it("an absolute change that rounds to 0 is No change too", () => {
+    const h = d({ value: 54.3, prev: 54, format: fmtMoney });
+    expect(h).toContain("No change");
+    expect(h).not.toMatch(/[▲▼]|\$0/);
+  });
+
+  it("a real change keeps its arrow and colour", () => {
+    expect(d({ value: 1100, prev: 1000, percent: true })).toMatch(/text-good[^"]*">▲ 10%/);
+    expect(d({ value: 56, prev: 54, format: fmtMoney, lowerIsBetter: true })).toMatch(/text-bad[^"]*">▲ \$2/);
   });
 });

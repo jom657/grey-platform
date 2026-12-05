@@ -69,7 +69,7 @@ describe("client report shows no platform brand", () => {
   it("this month (live) and its fallback", () => {
     const workDone: ClientReport["workDone"] = {
       items: [
-        { day: "2026-12-02", kind: "BLOG_POST", text: "Blog post: Spring tips", url: "https://example.com/b", shares: [{ channel: "Facebook", url: "https://facebook.com/p" }], ref: { kind: "BLOG_POST", refId: "b1" } },
+        { day: "2026-12-02", kind: "BLOG_POST", text: "Blog post: Spring tips", url: "https://example.com/b", shares: [{ channel: "Facebook", url: "https://facebook.com/p", refId: "s1" }], ref: { kind: "BLOG_POST", refId: "b1" } },
         { day: "2026-12-01", kind: "MANUAL", text: "Added a citation", url: null, ref: null },
       ],
       more: 2,

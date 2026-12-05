@@ -2,6 +2,7 @@
 // items the agency added by hand, merged newest first. Always through tenantDb(agencyId).
 import { tenantDb } from "@/lib/tenant/db";
 import { isModuleEnabled } from "@/lib/platform/modules";
+import { CHANNEL_LABELS } from "@/lib/blog/constants";
 import { validateMonth } from "./notes";
 import { listHidden, listWorkItems } from "./work-items";
 import type { WorkKind } from "@prisma/client";
@@ -11,11 +12,14 @@ export type WorkDoneItem = {
   kind: WorkKind | "MANUAL";
   text: string;
   url: string | null;
-  shares?: { channel: string; url: string | null }[]; // BLOG_POST only
+  shares?: WorkShare[]; // BLOG_POST only
   ref: { kind: WorkKind; refId: string } | null; // null for MANUAL and grouped review days
   refs?: string[]; // REVIEW_REPLY group: the reply record ids
   hidden?: boolean; // only with includeHidden
 };
+
+/** One social share of a blog post; `channel` is the display name ("Facebook"), hideable on its own. */
+export type WorkShare = { channel: string; url: string | null; refId: string; hidden?: boolean };
 
 export const WORK_DONE_LIMIT = 50;
 
@@ -108,7 +112,7 @@ export async function readWorkDone(
     if (!keep("BLOG_POST", b.id)) continue;
     const shares = socials
       .filter((s) => s.blogPostId === b.id && keep("SOCIAL_POST", s.id))
-      .map((s) => ({ channel: String(s.channel), url: s.url }));
+      .map((s): WorkShare => ({ channel: CHANNEL_LABELS[s.channel] ?? String(s.channel), url: s.url, refId: s.id, ...flag("SOCIAL_POST", s.id) }));
     const ts = b.publishedAt!;
     entries.push({
       ts: ts.getTime(),

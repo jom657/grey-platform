@@ -17,7 +17,8 @@ export function RankingsCard({ report }: { report: ClientReport }) {
       <h2 className="text-lg font-semibold text-foreground">Where you show up on Google</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         {fmtNumber(r.top10)} searches in the top 10 ({fmtNumber(r.top3)} in the top 3)
-        {r.gained > 0 ? `, ${fmtNumber(r.gained)} gained this month` : ""}. Week by week in {monthName(report.month)}.
+        {r.gained > 0 ? `, ${fmtNumber(r.gained)} gained ${r.period ? `in ${r.period}` : "this month"}` : ""}.{" "}
+        {r.period ? `Week by week, ${r.period.replace(/^the /, "")}.` : `Week by week in ${monthName(report.month)}.`}
       </p>
       <div className="flex h-28 items-end gap-3" role="img" aria-label="Searches by Google position, week by week">
         {r.weeks.map((w, i) => (

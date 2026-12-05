@@ -43,4 +43,15 @@ describe("liveWindow", () => {
     expect(liveWindow(at("2026-12-04"), [{ kind: "ga", through: "2026-12-02" }])).toMatchObject({ fallback: true });
     expect(liveWindow(at("2026-12-10"), [])).toEqual({ fallback: true, startsOn: "2026-12-11" });
   });
+  it("promises no start date when it would fall after this month ends", () => {
+    // Feb 28 with the month barely loaded and a long lag: the start day lands in March → null
+    expect(liveWindow(at("2026-02-28"), [{ kind: "ga", through: "2026-02-01" }])).toEqual({ fallback: true, startsOn: null });
+    // Feb 27, through Feb 1: the 3rd + 26 days = Mar 1 → null; one day earlier it is still in February
+    expect(liveWindow(at("2026-02-27"), [{ kind: "ga", through: "2026-02-01" }])).toEqual({ fallback: true, startsOn: null });
+    expect(liveWindow(at("2026-02-26"), [{ kind: "ga", through: "2026-02-01" }])).toEqual({ fallback: true, startsOn: "2026-02-28" });
+  });
+  it("promises no start date when the freshest day is more than 7 days before the month began", () => {
+    expect(liveWindow(at("2026-12-02"), [{ kind: "ga", through: "2026-11-23" }])).toEqual({ fallback: true, startsOn: null });
+    expect(liveWindow(at("2026-12-02"), [{ kind: "ga", through: "2026-11-24" }])).toMatchObject({ fallback: true, startsOn: expect.any(String) });
+  });
 });

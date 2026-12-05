@@ -33,6 +33,8 @@ function tileSentence(t: ImprovementInput["tiles"][number]): string | null {
   const { prior, current } = t;
   if (prior === null || prior <= 0) return null;
   if (current + prior < t.floor) return null;
+  // Lower is better at 0 means nothing to compare (no spend, no leads), not "down 100%".
+  if (t.lowerIsBetter && current <= 0) return null;
   const change = t.lowerIsBetter ? (prior - current) / prior : (current - prior) / prior;
   if (change < MIN_CHANGE) return null;
   const n = Math.round(change * 100);

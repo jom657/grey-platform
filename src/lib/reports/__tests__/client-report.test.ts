@@ -508,6 +508,18 @@ describe("getLiveClientReport", () => {
     expect(byKey.cpl).toMatchObject({ value: 100, reason: "Not updated since Dec 2" });
   });
 
+  it("rankings cover the last 5 weeks, and are left out when the final week has no data", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    weekly = { tracked: ["emergency plumber", "drain cleaning"], rows: [wrow(0, "emergency plumber", 15), wrow(4, "emergency plumber", 3)] };
+    let r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.rankings).toMatchObject({ period: "the last 5 weeks", top3: 1, top10: 1, gained: 1 });
+    expect(r.rankings!.weeks).toHaveLength(5);
+    weekly = { tracked: ["emergency plumber"], rows: [wrow(0, "emergency plumber", 8), wrow(3, "emergency plumber", 3)] };
+    r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.rankings).toBeNull();
+  });
+
   it("a search averaging 3.4 is not called a top-3 entry", async () => {
     loaded = loadAll("2026-12-08");
     coverage = coverAll();

@@ -10,6 +10,8 @@ run("work items, plan and hidden items against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
   let prisma: any, w: typeof import("../work-items");
   let A: string, B: string, aClient: string, authorId: string;
+  // Dates below sit in this month or last month relative to DEC (the add window).
+  const DEC = new Date("2026-12-10T12:00:00Z");
 
   beforeAll(async () => {
     assertPlatformDatabase(URL_);
@@ -36,8 +38,8 @@ run("work items, plan and hidden items against canary data", () => {
   });
 
   it("adds an item, lists it in its month only, newest first", async () => {
-    const { id } = await w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: `${PREFIX}dec` }, authorId);
-    await w.addWorkItem(A, aClient, { doneOn: "2026-11-30", title: `${PREFIX}nov` }, authorId);
+    const { id } = await w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: `${PREFIX}dec` }, authorId, DEC);
+    await w.addWorkItem(A, aClient, { doneOn: "2026-11-30", title: `${PREFIX}nov` }, authorId, DEC);
     const dec = await w.listWorkItems(A, aClient, "2026-12");
     const mine = dec.filter((i) => i.title.startsWith(PREFIX));
     expect(mine.map((i) => i.title)).toEqual([`${PREFIX}dec`]);
@@ -45,12 +47,12 @@ run("work items, plan and hidden items against canary data", () => {
   });
 
   it("agency B can't list or delete A's items", async () => {
-    const { id } = await w.addWorkItem(A, aClient, { doneOn: "2026-12-02", title: `${PREFIX}private`, url: "https://x.test" }, authorId);
+    const { id } = await w.addWorkItem(A, aClient, { doneOn: "2026-12-02", title: `${PREFIX}private`, url: "https://x.test" }, authorId, DEC);
     expect(await w.listWorkItems(B, aClient, "2026-12")).toEqual([]);
     expect(await w.deleteWorkItemFor(B, id)).toBe(false);
     expect(await prisma.clientWorkItem.count({ where: { id } })).toBe(1);
     expect(await w.deleteWorkItemFor(A, id)).toBe(true);
-    await expect(w.addWorkItem(B, aClient, { doneOn: "2026-12-02", title: `${PREFIX}x` }, authorId)).rejects.toThrow("Forbidden");
+    await expect(w.addWorkItem(B, aClient, { doneOn: "2026-12-02", title: `${PREFIX}x` }, authorId, DEC)).rejects.toThrow("Forbidden");
   });
 
   it("normalizes links", () => {
@@ -62,11 +64,11 @@ run("work items, plan and hidden items against canary data", () => {
   });
 
   it("refuses a long title, a long plan and a future date", async () => {
-    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: "x".repeat(201) }, authorId)).rejects.toThrow();
-    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: "   " }, authorId)).rejects.toThrow();
+    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: "x".repeat(201) }, authorId, DEC)).rejects.toThrow();
+    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-12-01", title: "   " }, authorId, DEC)).rejects.toThrow();
     const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
     await expect(w.addWorkItem(A, aClient, { doneOn: tomorrow, title: `${PREFIX}future` }, authorId)).rejects.toThrow();
-    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-02-30", title: `${PREFIX}bad` }, authorId)).rejects.toThrow();
+    await expect(w.addWorkItem(A, aClient, { doneOn: "2026-02-30", title: `${PREFIX}bad` }, authorId, DEC)).rejects.toThrow();
     await expect(w.setPlan(A, aClient, "x".repeat(2001), authorId)).rejects.toThrow();
   });
 
