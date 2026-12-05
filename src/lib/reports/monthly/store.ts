@@ -134,6 +134,25 @@ export async function saveDraftContent(
 
 export const saveContent = saveDraftContent;
 
+/**
+ * Replaces a DRAFT's content and AI meta after a (re)draft. DRAFT only: a published report is never
+ * overwritten by a redraft. No stale check: the redraft is the newer write by design.
+ */
+export async function setDraftAi(
+  agencyId: string,
+  id: string,
+  content: ReportContentV1,
+  meta: { aiDraftedAt: Date | null; aiError: string | null; userId: string | null },
+): Promise<MonthlyReportRow> {
+  await ownReport(agencyId, id);
+  const res = await tenantDb(agencyId).clientMonthlyReport.updateMany({
+    where: { id, status: "DRAFT" },
+    data: { content: parseContent(content) as object, aiDraftedAt: meta.aiDraftedAt, aiError: meta.aiError, updatedById: meta.userId },
+  });
+  if (res.count !== 1) throw new Error("Unpublish first");
+  return toRow(await ownReport(agencyId, id));
+}
+
 export async function publish(agencyId: string, id: string, userId: string | null): Promise<MonthlyReportRow> {
   const row = await ownReport(agencyId, id);
   // Only DRAFT -> PUBLISHED; publishing a published report is a no-op that keeps publishedAt.

@@ -106,4 +106,17 @@ run("monthly report store against canary data", () => {
     expect(await s.getPublishedContent(A, aClient, "2026-11")).toBeNull();
     expect((await s.getPublishedContent(A, aClient, "2026-09"))?.periodEnd).toBe("2026-11-30");
   });
+
+  it("setDraftAi replaces content and AI meta on a draft, refuses published and other agencies", async () => {
+    const r = await draft();
+    const when = new Date("2026-12-06T10:00:00Z");
+    const next = { ...content, verdict: "new" };
+    const row = await s.setDraftAi(A, r.id, next, { aiDraftedAt: when, aiError: "boom", userId: null });
+    expect(row.content.verdict).toBe("new");
+    expect(row.aiError).toBe("boom");
+    expect(row.aiDraftedAt).toBe(when.toISOString());
+    await expect(s.setDraftAi(B, r.id, next, { aiDraftedAt: null, aiError: null, userId: null })).rejects.toThrow("Forbidden");
+    await s.publish(A, r.id, null);
+    await expect(s.setDraftAi(A, r.id, next, { aiDraftedAt: null, aiError: null, userId: null })).rejects.toThrow("Unpublish first");
+  });
 });
