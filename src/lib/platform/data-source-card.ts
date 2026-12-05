@@ -18,6 +18,7 @@ import { DataSourceIdTakenError, normalizeExternalId, syncClientDataSourceIds } 
 import { platformAccessEmail } from "@/lib/platform/access-email";
 import { listVisibleProperties as listVisibleFor, type VisibleProperty } from "@/lib/platform/visible-properties";
 import { pickerMatch, sortByMatch, type PickerMatch } from "@/lib/platform/picker-match";
+import { backfillNewSources, backfillStatusFor } from "@/lib/analytics-store/backfill-kick";
 
 export const KINDS: readonly LoginKind[] = ["CLIENT", "AGENCY", "GREY"];
 
@@ -33,6 +34,15 @@ export type LoginState =
  */
 export type PickerItem = VisibleProperty & { takenByOtherClient: boolean; match: PickerMatch };
 
+/**
+ * An id's 30-day history: loading now, or waiting its turn (1 = next). `position`
+ * is null for the portal (the queue is shared by every agency). Ids with nothing
+ * pending aren't listed.
+ */
+export type IdHistory = { state: "running" } | { state: "queued"; position: number | null };
+/** Per service, per chosen id. */
+export type SourceHistoryMap = Partial<Record<GoogleService, Record<string, IdHistory>>>;
+
 export type DataSourceView = {
   service: GoogleService;
   login: LoginState;
@@ -46,6 +56,8 @@ export type DataSourceView = {
    */
   clientLogin: { email: string | null; working: boolean } | null;
   ids: VisibleProperty[];
+  /** Chosen ids whose history is loading or queued (keyed by id). */
+  history: Record<string, IdHistory>;
   /** Removed (inactive) ids that weren't released: they still belong to this client. */
   removed: VisibleProperty[];
 };
@@ -105,12 +117,13 @@ export async function loadDataSources(
       // Active ids, plus removed ones not released yet (the card can release those).
       ids: {
         where: { OR: [{ active: true }, { releasedAt: null }] },
-        select: { externalId: true, label: true, active: true },
+        select: { externalId: true, label: true, active: true, analyticsKey: true },
         orderBy: { createdAt: "asc" },
       },
     },
   });
   const byService = new Map(sources.map((s) => [s.service, s]));
+  const history = historyFor(sources);
   const own = await prisma.clientConnection.findMany({
     where: { clientAccountId },
     select: { service: true, status: true, accountEmail: true, oauthClientId: true },
@@ -134,11 +147,50 @@ export async function loadDataSources(
             }
           : null,
         ids: (src?.ids ?? []).filter((i) => i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
+        history: history[service] ?? {},
         removed: (src?.ids ?? []).filter((i) => !i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
       };
     }),
   );
   return { ok: true, services, accessEmail: platformAccessEmail() };
+}
+
+type HistorySource = { service: string; ids: { externalId: string; active: boolean; analyticsKey: number }[] };
+
+function historyFor(sources: HistorySource[]): SourceHistoryMap {
+  const active = sources.flatMap((s) => s.ids.filter((i) => i.active).map((i) => ({ service: s.service, ...i })));
+  const status = backfillStatusFor(active.map((i) => i.analyticsKey));
+  const out: SourceHistoryMap = {};
+  for (const i of active) {
+    const st = status.get(i.analyticsKey);
+    if (!st) continue;
+    const service = i.service as GoogleService;
+    (out[service] ??= {})[i.externalId] = st;
+  }
+  return out;
+}
+
+/**
+ * Just the history states (the card polls this while something is loading or
+ * queued). Read from this process's backfill runner: cheap, one small query.
+ */
+export async function loadSourceHistory(clientAccountId: string): Promise<SourceHistoryMap> {
+  const sources = await prisma.clientDataSource.findMany({
+    where: { clientAccountId },
+    select: { service: true, ids: { where: { active: true }, select: { externalId: true, active: true, analyticsKey: true } } },
+  });
+  return historyFor(sources);
+}
+
+/** The portal's copy: no place in line (the queue is shared by every agency). */
+export function withoutQueuePositions(map: SourceHistoryMap): SourceHistoryMap {
+  const out: SourceHistoryMap = {};
+  for (const [service, ids] of Object.entries(map) as [GoogleService, Record<string, IdHistory>][]) {
+    out[service] = Object.fromEntries(
+      Object.entries(ids).map(([id, h]) => [id, h.state === "queued" ? { state: "queued" as const, position: null } : h]),
+    );
+  }
+  return out;
 }
 
 /**
@@ -221,5 +273,7 @@ export async function saveDataSourceIds(
   clearAgencyGoogleCache();
   // Saving a client's ids is a Fix for its analytics problems: re-check them now.
   await reconcileAfterFix(clientFixSelectors(clientAccountId));
+  // A newly added id gets its 30 days of history now (when backfills run here).
+  backfillNewSources();
   return { ok: true };
 }

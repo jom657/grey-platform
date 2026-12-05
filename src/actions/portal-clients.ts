@@ -21,9 +21,12 @@ import { ClientLoginError, checkClientLogin, type ClientLoginErrorCode, type Goo
 import { DataSourceIdTakenError, normalizeExternalId } from "@/lib/platform/data-source-ids";
 import {
   loadDataSources,
+  loadSourceHistory,
   loadVisibleProperties,
   saveDataSourceIds,
+  withoutQueuePositions,
   type DataSourceView,
+  type SourceHistoryMap,
   type PickerItem,
   type Result,
 } from "@/lib/platform/data-source-card";
@@ -130,7 +133,25 @@ export async function getPortalDataSources(
   const r = await loadDataSources(clientAccountId);
   // The grey address is the platform's, not the agency's: never shown here.
   // Nor the client's own login address (team detail).
-  return r.ok ? { ...r, accessEmail: null, services: r.services.map((v) => ({ ...v, clientLogin: null })) } : r;
+  // No place in line either: the queue is shared by every agency.
+  return r.ok
+    ? {
+        ...r,
+        accessEmail: null,
+        services: r.services.map((v) => ({
+          ...v,
+          clientLogin: null,
+          history: withoutQueuePositions({ [v.service]: v.history })[v.service] ?? {},
+        })),
+      }
+    : r;
+}
+
+export async function getPortalDataSourceHistory(clientAccountId: string): Promise<SourceHistoryMap> {
+  const me = await portalAuth();
+  if (!me) return {};
+  if (!(await ownsClient(me.agencyId, clientAccountId))) return {};
+  return withoutQueuePositions(await loadSourceHistory(clientAccountId));
 }
 
 export async function listPortalVisibleProperties(

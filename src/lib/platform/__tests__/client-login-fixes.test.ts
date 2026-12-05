@@ -26,7 +26,8 @@ jest.mock("@/lib/agencies/google-oauth", () => ({
   googleReconnectNeeded: (_s: string, id: string | null) => id !== "plat-id",
 }));
 
-import { loadDataSources, loadVisibleProperties, removeClientLogin } from "../data-source-card";
+import { loadDataSources, loadSourceHistory, loadVisibleProperties, removeClientLogin, withoutQueuePositions } from "../data-source-card";
+import { publishBackfillSnapshot, setBackfillKick } from "@/lib/analytics-store/backfill-kick";
 
 const { missingScopes } = jest.requireActual<typeof import("@/lib/agencies/google-oauth")>("@/lib/agencies/google-oauth");
 const { googleApiErrorText } = jest.requireActual<typeof import("@/lib/platform/visible-properties")>(
@@ -123,5 +124,27 @@ describe("loadVisibleProperties: the client's own site first", () => {
       ["https://tilereset.com/", null],
       ["https://bloomroofingaz.com/", null],
     ]);
+  });
+});
+
+describe("history loading / queued per chosen id", () => {
+  afterEach(() => setBackfillKick(null));
+
+  it("maps the backfill queue onto the client's ids; the portal copy has no place in line", async () => {
+    db.clientDataSource.findMany.mockResolvedValue([
+      { service: "GOOGLE_GA", ids: [{ externalId: "123", active: true, analyticsKey: 7 }] },
+      { service: "GOOGLE_ADS", ids: [{ externalId: "4567890123", active: true, analyticsKey: 3 }] },
+      { service: "GOOGLE_GSC", ids: [{ externalId: "https://a.test/", active: true, analyticsKey: 9 }] },
+    ]);
+    publishBackfillSnapshot(["3-lsa"], ["8-gbp", "7-ga4"]);
+    const h = await loadSourceHistory("c1");
+    expect(h).toEqual({
+      GOOGLE_GA: { "123": { state: "queued", position: 2 } },
+      GOOGLE_ADS: { "4567890123": { state: "running" } },
+    });
+    expect(withoutQueuePositions(h)).toEqual({
+      GOOGLE_GA: { "123": { state: "queued", position: null } },
+      GOOGLE_ADS: { "4567890123": { state: "running" } },
+    });
   });
 });

@@ -7,13 +7,14 @@
 // link the team copies and passes on (nothing is emailed).
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Check, Copy, Link2, Loader2, Plus, RefreshCw, Search, Unlink, X } from "lucide-react";
+import { Check, Clock, Copy, Link2, Loader2, Plus, RefreshCw, Search, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
   disconnectClientLogin,
   getAdsLinkStatusAction,
+  getDataSourceHistory,
   getDataSources,
   listVisibleProperties,
   sendAdsLinkRequestAction,
@@ -21,10 +22,17 @@ import {
   setDataSourceIds,
   setPinned,
   type DataSourceView,
+  type IdHistory,
   type PickerItem,
+  type SourceHistoryMap,
 } from "@/actions/data-sources";
 import { releaseDataSourceIdAction } from "@/actions/data-source-release";
-import { getPortalDataSources, listPortalVisibleProperties, setPortalDataSourceIds } from "@/actions/portal-clients";
+import {
+  getPortalDataSourceHistory,
+  getPortalDataSources,
+  listPortalVisibleProperties,
+  setPortalDataSourceIds,
+} from "@/actions/portal-clients";
 import { clientsFeatureVisible, type ClientsHost } from "@/components/analytics/clients/clients-page-config";
 import type { GoogleService, LoginKind } from "@/lib/platform/client-login";
 import type { VisibleProperty } from "@/lib/platform/visible-properties";
@@ -79,6 +87,12 @@ export function DataSourcesCard({
   const [services, setServices] = useState<DataSourceView[] | null>(null);
   const [accessEmail, setAccessEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Ids whose history was loading or queued while this card was open ("service:id").
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const remember = useCallback((map: SourceHistoryMap) => {
+    const keys = Object.entries(map).flatMap(([service, ids]) => Object.keys(ids ?? {}).map((id) => `${service}:${id}`));
+    if (keys.length) setSeen((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys])));
+  }, []);
 
   const fetchView = useCallback(async () => {
     try {
@@ -94,12 +108,48 @@ export function DataSourcesCard({
       return null;
     }
     setServices(r.services);
+    remember(Object.fromEntries(r.services.map((v) => [v.service, v.history])));
     setAccessEmail(r.accessEmail);
     setError(null);
     return r.services;
-  }, []);
+  }, [remember]);
 
   const load = useCallback(async () => apply(await fetchView()), [apply, fetchView]);
+
+  // History loading / queued per id: polled while any is pending, and for a
+  // minute after a change (the backfill picks a new id up a moment after it's saved).
+  const [history, setHistory] = useState<SourceHistoryMap | null>(null);
+  const [polls, setPolls] = useState(0);
+  const watchUntil = useRef(0);
+  const current: SourceHistoryMap = history ?? Object.fromEntries((services ?? []).map((s) => [s.service, s.history]));
+  const pendingAny = Object.values(current).some((m) => m && Object.keys(m).length > 0);
+
+  const changed = useCallback(async () => {
+    watchUntil.current = Date.now() + 60_000;
+    setHistory(null);
+    return load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!services || (!pendingAny && Date.now() > watchUntil.current)) return;
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const h = await (host === "portal" ? getPortalDataSourceHistory : getDataSourceHistory)(clientAccountId);
+        if (alive) {
+          setHistory(h);
+          remember(h);
+        }
+      } catch {
+        // Keep the last state; the next poll tries again.
+      }
+      if (alive) setPolls((n) => n + 1);
+    }, 5000);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [services, pendingAny, polls, host, clientAccountId, remember]);
 
   useEffect(() => {
     let alive = true;
@@ -128,7 +178,9 @@ export function DataSourcesCard({
           view={s}
           host={host}
           accessEmail={accessEmail}
-          onChanged={load}
+          history={current[s.service] ?? {}}
+          loadedNow={(id) => seen.has(`${s.service}:${id}`)}
+          onChanged={changed}
           onIdsChanged={onIdsChanged}
           focused={s.service === focus}
           connectLoginHref={connectLoginHref}
@@ -266,6 +318,37 @@ function ClientLoginLine({
   );
 }
 
+/** The id's 30-day history: loading now, waiting its turn, or just loaded. */
+function HistoryChip({ history, loaded }: { history?: IdHistory; loaded: boolean }) {
+  const chip = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1";
+  if (history?.state === "running") {
+    return (
+      <span className={cn(chip, "bg-primary/10 text-primary ring-primary/25")} title="Loading the last 30 days from Google">
+        <Loader2 className="h-3 w-3 animate-spin" /> Loading history
+      </span>
+    );
+  }
+  if (history?.state === "queued") {
+    const where = history.position === 1 ? "next" : history.position ? `#${history.position} in line` : null;
+    return (
+      <span
+        className={cn(chip, "bg-muted text-muted-foreground ring-border")}
+        title="Waiting its turn to load the last 30 days (a few sources load at a time)"
+      >
+        <Clock className="h-3 w-3" /> Queued{where ? `, ${where}` : ""}
+      </span>
+    );
+  }
+  if (loaded) {
+    return (
+      <span className={cn(chip, "bg-emerald-500/12 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300")}>
+        <Check className="h-3 w-3" /> History loaded
+      </span>
+    );
+  }
+  return null;
+}
+
 function LoginChip({ view, portal }: { view: DataSourceView; portal: boolean }) {
   const ok = view.login.ok;
   return (
@@ -294,8 +377,14 @@ function ServiceRow({
   onIdsChanged,
   focused = false,
   connectLoginHref,
+  history,
+  loadedNow,
 }: {
   clientAccountId: string;
+  /** Chosen ids whose 30-day history is loading or queued. */
+  history: Record<string, IdHistory>;
+  /** The id's history was loading or queued earlier while this card was open (now it's in). */
+  loadedNow: (id: string) => boolean;
   focused?: boolean;
   connectLoginHref?: string;
   view: DataSourceView;
@@ -527,6 +616,7 @@ function ServiceRow({
                   {i.label !== i.id ? `${i.label} ` : ""}
                   <span className="font-mono text-muted-foreground">{i.id}</span>
                 </span>
+                <HistoryChip history={history[i.id]} loaded={!history[i.id] && loadedNow(i.id)} />
                 {showAdsLink && (
                   <>
                     {linkStatus[i.id] && <span className="text-muted-foreground">{linkStatus[i.id]}</span>}
