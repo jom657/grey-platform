@@ -10,6 +10,7 @@ import { fmtMoney, fmtNum } from "../number-format";
 import { BarList, ChartCard, DataTable, SourceKpiCard, TableCard, Td, Th } from "../source-primitives";
 import { initialsOf } from "../AnalyticsBand";
 import { kpiCards } from "./kpi-cards";
+import { LoadingBlock } from "./LoadingBlock";
 
 export function KpiRow({ cards }: { cards: ReturnType<typeof kpiCards> }) {
   return (
@@ -43,12 +44,15 @@ export function OverviewAllClients({
   kpis,
   clients,
   detailed,
+  loading = false,
   windowLabel,
   onOpenClient,
 }: {
   kpis: OverviewKpis;
   clients: ClientRow[];
   detailed: DetailedAnalytics | null;
+  /** The detailed read for this period is still on the way. */
+  loading?: boolean;
   windowLabel: string;
   onOpenClient: (id: string) => void;
 }) {
@@ -63,12 +67,16 @@ export function OverviewAllClients({
 
       <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <ChartCard title="Search clicks, all clients" subtitle={`${windowLabel}, previous period dashed`}>
-          <AreaSparkline
-            buckets={daily.map((d) => ({ date: d.date, value: d.clicks }))}
-            comparison={detailed?.gsc.dailyPriorClicks}
-            label="clicks"
-            height={240}
-          />
+          {loading ? (
+            <LoadingBlock height={240} />
+          ) : (
+            <AreaSparkline
+              buckets={daily.map((d) => ({ date: d.date, value: d.clicks }))}
+              comparison={detailed?.gsc.dailyPriorClicks}
+              label="clicks"
+              height={240}
+            />
+          )}
         </ChartCard>
         <ChartCard title="Top clients" subtitle="By search clicks">
           <BarList data={top} formatValue={fmtNum} />

@@ -33,6 +33,7 @@ jest.mock("@/lib/portal/analytics", () => ({
 const readKpis: jest.Mock = jest.fn(async () => ({ leadsByDay: [] }));
 const readClientRows: jest.Mock = jest.fn(async () => []);
 const readDetailed: jest.Mock = jest.fn(async () => ({ scopeLabel: "x" }));
+const readHealthInputs: jest.Mock = jest.fn(async () => []);
 const loadStoreClients = jest.fn(async () => []);
 const storeAccessFor = jest.fn((_c: unknown, o: { team: boolean }) => ({ kind: o.team ? "team" : "tenant" }));
 jest.mock("@/lib/analytics-store/read", () => ({
@@ -42,13 +43,15 @@ jest.mock("@/lib/analytics-store/read", () => ({
   platformLinks: jest.fn(() => ({})),
   readClientRows: (...a: unknown[]) => readClientRows(...a),
   readDetailed: (...a: unknown[]) => readDetailed(...a),
-  readHealthInputs: jest.fn(async () => []),
+  readHealthInputs: (...a: unknown[]) => readHealthInputs(...a),
   readKpis: (...a: unknown[]) => readKpis(...a),
   readTopQueries: jest.fn(async () => []),
   storeAccessFor: (c: unknown, o: { team: boolean }) => storeAccessFor(c, o),
   withStore: async (_s: unknown, fn: (q: unknown) => unknown) => fn({}),
 }));
-jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: jest.fn(), writeSnapshot: jest.fn() }));
+const readSnapshot: jest.Mock = jest.fn(async () => ({ payload: { ok: true }, fetchedAt: new Date("2026-12-01T00:00:00Z") }));
+jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: (...a: unknown[]) => readSnapshot(...a), writeSnapshot: jest.fn() }));
+jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: () => true }));
 
 import {
   getAgencySummary,
@@ -78,8 +81,8 @@ it("agency B's overview only includes B's clients, on the tenant login", async (
   expect(idsRead(readKpis)).toEqual(["b1", "b2"]);
   expect(storeAccessFor).toHaveBeenCalledWith(expect.anything(), { team: false });
   expect(loadStoreClients).not.toHaveBeenCalled();
-  // HighLevel never reaches the read.
-  expect((readKpis.mock.calls[0][1] as C[]).flatMap((c) => c.sources.map((s) => s.kind))).not.toContain("GHL");
+  // Agencies see their own clients' HighLevel too (Jom, 2026-12-05).
+  expect((readKpis.mock.calls[0][1] as C[]).flatMap((c) => c.sources.map((s) => s.kind))).toContain("GHL");
 });
 
 it("the agency comes from the portal login, never from arguments", async () => {
@@ -100,31 +103,48 @@ it("its own clientId narrows to that client", async () => {
   expect(idsRead(readKpis)).toEqual(["b2"]);
 });
 
-it("detailed reads for the agency never call the live APIs", async () => {
+it("detailed reads for the agency are the same as the team's (live sources included)", async () => {
   await getDetailedOverview("30d");
-  expect(readDetailed.mock.calls[0][4]).toEqual({ live: false });
+  expect(readDetailed.mock.calls[0][4]).toBeUndefined();
 });
 
 it("the picker lists only the agency's clients", async () => {
   expect((await listAnalyticsClientsForPicker()).map((c) => c.id).sort()).toEqual(["b1", "b2"]);
 });
 
-it("team-only narrative and health read empty for the agency", async () => {
-  expect((await getOverallAnalysis("30d")).analysis.clientsEvaluated).toBe(0);
+it("narrative and health score only the agency's own clients, on the tenant login, without project links", async () => {
+  const prisma = jest.requireMock("@/lib/prisma").default;
+  await getOverallAnalysis("30d");
+  expect(idsRead(readHealthInputs)).toEqual(["b1", "b2"]);
+  readHealthInputs.mockClear();
   await getClientHealth("30d");
-  expect(readKpis).not.toHaveBeenCalled();
+  expect(idsRead(readHealthInputs)).toEqual(["b1", "b2"]);
+  expect(storeAccessFor).toHaveBeenCalledWith(expect.anything(), { team: false });
+  expect(prisma.project.findMany).not.toHaveBeenCalled();
+});
+
+it("agency A's narrative never includes agency B's clients", async () => {
+  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", preview: false });
+  await getClientHealth("30d", undefined, "b1");
+  expect(idsRead(readHealthInputs)).toEqual(["a1"]);
 });
 
 it("getAgencySummary is refused", async () => {
   await expect(getAgencySummary("30d")).rejects.toThrow("Forbidden");
 });
 
-it("the on-demand paid panels (Site Health, AI visibility, Rank tracker, Backlinks) are refused, own client or not", async () => {
-  await expect(getSiteHealth("b1")).rejects.toThrow("Forbidden");
-  await expect(getLlmVisibility("b1")).rejects.toThrow("Forbidden");
-  await expect(getRankTracker("b1")).rejects.toThrow("Forbidden");
-  await expect(getBacklinks("b1")).rejects.toThrow("Forbidden");
-  expect(mockLoadPortal).not.toHaveBeenCalled();
+it("the on-demand panels (Site Health, AI visibility, Rank tracker, Backlinks) open for the agency's own client", async () => {
+  await expect(getLlmVisibility("b1")).resolves.toMatchObject({ configured: true });
+  await expect(getBacklinks("b1")).resolves.toBeDefined();
+  expect(mockLoadPortal).toHaveBeenCalledWith("B", { clientId: "b1" });
+});
+
+it("the on-demand panels refuse another agency's client", async () => {
+  await expect(getSiteHealth("a1")).rejects.toThrow("Forbidden");
+  await expect(getLlmVisibility("a1")).rejects.toThrow("Forbidden");
+  await expect(getRankTracker("a1")).rejects.toThrow("Forbidden");
+  await expect(getBacklinks("a1")).rejects.toThrow("Forbidden");
+  expect(readSnapshot).not.toHaveBeenCalled();
 });
 
 it("a platform ADMIN previewing the agency reads that agency's data on the tenant login", async () => {
