@@ -3,7 +3,7 @@
 const NOW = new Date("2026-12-04T10:00:00Z");
 process.env.ANALYTICS_TENANT_URL = "postgres://unused";
 
-type Linked = { gsc?: boolean; ga?: boolean; gbp?: boolean };
+type Linked = { gsc?: boolean; ga?: boolean; gbp?: boolean; ads?: boolean; fb?: boolean; lsa?: boolean };
 let linked: Linked = { gsc: true, ga: true, gbp: true };
 let storeOff = false;
 
@@ -15,11 +15,18 @@ const clientRow = () => ({
   businessName: "Smith Plumbing",
   website: null,
   status: "ACTIVE",
-  lsaCustomerId: null,
+  lsaCustomerId: linked.lsa ? "x5" : null,
   dataSources: [
     {
       service: "GOOGLE",
-      ids: [linked.gsc && src(1, "GOOGLE_GSC"), linked.ga && src(2, "GOOGLE_GA"), linked.gbp && src(3, "GOOGLE_GBP")].filter(Boolean),
+      ids: [
+        linked.gsc && src(1, "GOOGLE_GSC"),
+        linked.ga && src(2, "GOOGLE_GA"),
+        linked.gbp && src(3, "GOOGLE_GBP"),
+        linked.ads && src(4, "GOOGLE_ADS"),
+        linked.lsa && src(5, "GOOGLE_ADS"),
+        linked.fb && src(6, "FACEBOOK_ADS"),
+      ].filter(Boolean),
     },
   ],
 });
@@ -39,19 +46,31 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/platform/agency-info", () => ({
   getAgencyAnalytics: jest.fn(async () => (storeOff ? { analyticsKey: 1, enabled: false } : { analyticsKey: 1, enabled: true })),
 }));
+const withReader = jest.fn();
+const withTenantRead = jest.fn(async (_k: number, fn: (q: unknown) => unknown) => fn({}));
 jest.mock("@/lib/analytics-store/db", () => ({
-  withReader: jest.fn(),
-  withTenantRead: jest.fn(async (_k: number, fn: (q: unknown) => unknown) => fn({})),
+  withReader: (...a: unknown[]) => (withReader as (...x: unknown[]) => unknown)(...a),
+  withTenantRead: (...a: unknown[]) => (withTenantRead as (...x: unknown[]) => unknown)(...a),
 }));
+let workFails = false;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const readWorkDone = jest.fn(async (..._a: unknown[]) => {
+  if (workFails) throw new Error("boom");
+  return { items: [{ day: "2026-12-01", kind: "MANUAL", text: "Added a citation", url: null, ref: null }], more: 0 };
+});
+jest.mock("@/lib/reports/work-done", () => ({ readWorkDone: (...a: unknown[]) => (readWorkDone as (...x: unknown[]) => unknown)(...a) }));
+const getPlan = jest.fn(async () => ({ body: "Two more blog posts.", updatedAt: "2026-12-01T00:00:00.000Z" }));
+jest.mock("@/lib/reports/work-items", () => ({ getPlan: (...a: unknown[]) => (getPlan as (...x: unknown[]) => unknown)(...a) }));
 const notes = jest.fn(async () => [{ id: "n1", body: "Rankings improved.", createdAt: new Date("2026-12-02T00:00:00Z") }]);
 jest.mock("@/lib/reports/notes", () => ({ listReportNotes: (...a: unknown[]) => (notes as (...x: unknown[]) => unknown)(...a) }));
 
 const kpi = (current: number, prior: number) => ({ current, prior, deltaPct: null });
-let kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
+type KpiData = { gsc: ReturnType<typeof kpi>; sessions: ReturnType<typeof kpi>; gbp: ReturnType<typeof kpi> & { hasData: boolean }; spend?: ReturnType<typeof kpi>; leads?: ReturnType<typeof kpi> };
+let kpiData: KpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const readKpis = jest.fn(async (..._a: unknown[]) => ({
-  spend: { ...kpi(0, 0), fb: 0, google: 0, lsa: 0 },
-  leads: { ...kpi(0, 0), ghlForms: 0, lsa: 0 },
+  spend: { ...(kpiData.spend ?? kpi(0, 0)), fb: 0, google: 0, lsa: 0 },
+  leads: { ...(kpiData.leads ?? kpi(0, 0)), ghlForms: 0, lsa: 0 },
   calls: { ...kpi(0, 0), available: false },
   sessions: kpiData.sessions,
   gscClicks: kpiData.gsc,
@@ -91,14 +110,21 @@ const readSnapshot = jest.fn(async (..._a: unknown[]) => snapshot);
 jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: (...a: unknown[]) => (readSnapshot as (...x: unknown[]) => unknown)(...a) }));
 const mapLocationsForClient = jest.fn(async () => gridLinks);
 jest.mock("@/lib/seo-utils/grid-summary", () => ({ mapLocationsForClient: (...a: unknown[]) => (mapLocationsForClient as (...x: unknown[]) => unknown)(...a) }));
+type Kind = "gsc" | "ga" | "ads" | "fb" | "lsa" | "gbp" | "forms";
+let loaded: { kind: Kind; through: string }[] = [];
+let coverage: Partial<Record<Kind, boolean>> = {};
+const readLoadedThrough = jest.fn(async () => loaded);
+const readCoverage = jest.fn(async () => new Map([["c1", coverage]]));
 jest.mock("@/lib/analytics-store/read", () => ({
   ...jest.requireActual("@/lib/analytics-store/read"),
+  readLoadedThrough: (...a: unknown[]) => (readLoadedThrough as (...x: unknown[]) => unknown)(...a),
+  readCoverage: (...a: unknown[]) => (readCoverage as (...x: unknown[]) => unknown)(...a),
   readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
 }));
 
-import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
 
 beforeEach(() => {
   linked = { gsc: true, ga: true, gbp: true };
@@ -109,6 +135,9 @@ beforeEach(() => {
   snapshot = null;
   kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
   historyDaily = [day("2026-06-01", 100), day("2026-06-02", 100), day("2026-07-01", 150), day("2026-11-01", 300)];
+  workFails = false;
+  loaded = [];
+  coverage = {};
 });
 
 describe("months", () => {
@@ -292,5 +321,134 @@ describe("rankings, map grid and ai visibility", () => {
   it("drops a cached llm visibility result older than 90 days", async () => {
     snapshot = { fetchedAt: new Date("2026-08-01T00:00:00Z"), payload: { models: ["Claude Haiku"], prompts: [] } };
     expect((await getClientReport("A", "c1", "2026-11", NOW)).aiVisibility).toBeNull();
+  });
+});
+
+describe("getClientReport: work done", () => {
+  it("includes the month's work done, with no live parts", async () => {
+    readWorkDone.mockClear();
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(readWorkDone).toHaveBeenCalledWith("A", "c1", "2026-11", expect.anything());
+    expect(r.workDone.items).toHaveLength(1);
+    expect(r.live).toBeNull();
+    expect(r.plan).toBeNull();
+    expect(r.liveFallback).toBeNull();
+  });
+});
+
+describe("getLiveClientReport", () => {
+  const DEC10 = new Date("2026-12-10T09:00:00Z");
+  const loadAll = (through: string, kinds: Kind[] = ["gsc", "ga", "gbp"]) => kinds.map((kind) => ({ kind, through }));
+  const coverAll = (kinds: Kind[] = ["gsc", "ga", "gbp"]) => Object.fromEntries(kinds.map((k) => [k, true]));
+
+  it("shows the connected tiles in order, with labels and the plan", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.month).toBe("2026-12");
+    expect(r.months[0]).toBe("2026-11");
+    expect(r.liveFallback).toBeNull();
+    expect(r.live!.tiles.map((t) => t.key)).toEqual(["calls", "gscClicks", "sessions", "gbpActions"]);
+    expect(r.live!.tiles.map((t) => t.label)).toEqual(["Calls", "Search clicks", "Website visits", "Profile actions"]);
+    expect(r.live!.tiles[0]).toMatchObject({ value: 22, prev: 18 });
+    expect(r.live!.tiles[2]).toMatchObject({ value: 900, prev: 800 });
+    expect(r.live).toMatchObject({ through: "2026-12-08", currentLabel: "Dec 1–8", priorLabel: "Nov 1–8" });
+    expect(readKpis.mock.calls.at(-1)![2]).toMatchObject({ currentStart: "2026-12-01", currentEnd: "2026-12-09", priorStart: "2026-11-01", priorEnd: "2026-11-09" });
+    expect(r.plan).toEqual({ body: "Two more blog posts.", updatedAt: "2026-12-01T00:00:00.000Z" });
+    expect(r.workDone.items).toHaveLength(1);
+  });
+
+  it("adds Leads, Ad spend and Cost per lead with ads and 4 leads", async () => {
+    linked = { gsc: true, ga: true, gbp: true, ads: true, lsa: true };
+    loaded = loadAll("2026-12-08", ["gsc", "ga", "ads", "lsa", "gbp"]);
+    coverage = coverAll(["gsc", "ga", "ads", "lsa", "gbp"]);
+    kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(4, 3) };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    const tiles = r.live!.tiles;
+    expect(tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions", "spend", "cpl"]);
+    expect(tiles.find((t) => t.key === "spend")).toMatchObject({ label: "Ad spend", value: 400, prev: 300 });
+    expect(tiles.find((t) => t.key === "cpl")).toMatchObject({ label: "Cost per lead", value: 100, prev: 100, lowerIsBetter: true });
+  });
+
+  it("has no Cost per lead with fewer than 3 leads", async () => {
+    linked = { gsc: true, ga: true, gbp: true, fb: true, lsa: true };
+    loaded = loadAll("2026-12-08", ["gsc", "ga", "fb", "lsa", "gbp"]);
+    coverage = coverAll(["gsc", "ga", "fb", "lsa", "gbp"]);
+    kpiData = { ...kpiData, spend: kpi(400, 300), leads: kpi(2, 3) };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.tiles.map((t) => t.key)).toEqual(["calls", "leads", "gscClicks", "sessions", "gbpActions", "spend"]);
+  });
+
+  it("a stale source's tiles say when it last updated, with no change", async () => {
+    loaded = [...loadAll("2026-12-09", ["gsc", "ga"]), { kind: "gbp", through: "2026-12-03" }];
+    coverage = coverAll();
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    const byKey = Object.fromEntries(r.live!.tiles.map((t) => [t.key, t]));
+    expect(byKey.calls).toMatchObject({ value: 22, prev: null, reason: "Not updated since Dec 3" });
+    expect(byKey.gbpActions).toMatchObject({ value: 40, prev: null, reason: "Not updated since Dec 3" });
+    expect(byKey.gscClicks).toMatchObject({ prev: 200 });
+    expect(byKey.gscClicks.reason).toBeUndefined();
+    expect(r.live!.through).toBe("2026-12-09");
+  });
+
+  it("an uncovered source keeps its number without a change", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = { gsc: true, ga: false, gbp: true };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r.live!.tiles.find((t) => t.key === "sessions")).toMatchObject({ value: 900, prev: null, reason: "No earlier data yet" });
+  });
+
+  it("lists what improved: a search into the top 3 over 5 weeks ending on the loaded day, and tiles up", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    weekly = { tracked: ["emergency plumber"], rows: [wrow(0, "emergency plumber", 8), wrow(4, "emergency plumber", 3)] };
+    readWeekly.mockClear();
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(readWeekly).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ currentStart: "2026-11-04", currentEnd: "2026-12-09" }));
+    expect(r.live!.improved[0]).toBe('"emergency plumber" moved from 8 to 3 on Google');
+    expect(r.live!.improved).toContain("Search clicks up 50%");
+  });
+
+  it("falls back to last month's report before 3 days are loaded", async () => {
+    const DEC2 = new Date("2026-12-02T09:00:00Z");
+    loaded = loadAll("2026-12-01");
+    readWorkDone.mockClear();
+    readKpis.mockClear();
+    const r = await getLiveClientReport("A", "c1", DEC2);
+    expect(r.month).toBe("2026-11");
+    expect(r.live).toBeNull();
+    expect(r.liveFallback).toEqual({ startsOn: "2026-12-04" }); // Dec 1 loaded on Dec 2: one day of source lag
+    expect(readWorkDone).toHaveBeenCalledTimes(1);
+    expect(readWorkDone).toHaveBeenCalledWith("A", "c1", "2026-12", expect.anything());
+    expect(r.plan).not.toBeNull();
+    expect(r.kpis.find((k) => k.key === "gscClicks")).toMatchObject({ value: 300 });
+    expect(readKpis.mock.calls[0][2]).toMatchObject({ currentStart: "2026-11-01", currentEnd: "2026-12-01" });
+  });
+
+  it("reads the store with the agency's tenant login, never the team reader", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    withReader.mockClear();
+    withTenantRead.mockClear();
+    await getLiveClientReport("A", "c1", DEC10);
+    expect(withTenantRead).toHaveBeenCalled();
+    for (const c of withTenantRead.mock.calls) expect(c[0]).toBe(1);
+    expect(withReader).not.toHaveBeenCalled();
+  });
+
+  it("a failing work feed leaves What we did empty and the rest intact", async () => {
+    loaded = loadAll("2026-12-08");
+    coverage = coverAll();
+    workFails = true;
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    spy.mockRestore();
+    expect(r.workDone).toEqual({ items: [], more: 0 });
+    expect(r.live!.tiles).toHaveLength(4);
+    expect(r.plan).not.toBeNull();
+  });
+
+  it("another agency's client is not found", async () => {
+    await expect(getLiveClientReport("B", "c1", DEC10)).rejects.toThrow("Report not found");
   });
 });

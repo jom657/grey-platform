@@ -6,9 +6,10 @@ import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
 import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
-import { platformLinks, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore } from "@/lib/analytics-store/read";
+import { platformLinks, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
 import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, pickMonth, shiftMonth } from "@/lib/reports/months";
+import { readWorkDone, type WorkDoneItem } from "@/lib/reports/work-done";
 
 export { lastMonths, pickMonth };
 
@@ -31,9 +32,25 @@ export type ClientReport = {
   aiVisibility: AiVisibility | null;
   notes: { body: string; createdAt: string }[];
   empty: boolean;
+  /** What we did in `month` (on a live fallback: this month). Empty when the feed fails. */
+  workDone: { items: WorkDoneItem[]; more: number };
+  /** This month so far; set only by getLiveClientReport. */
+  live: LiveSection | null;
+  /** Coming up; live only. */
+  plan: { body: string; updatedAt: string } | null;
+  /** This month was asked for but too few days are loaded: this is last month's report. */
+  liveFallback: { startsOn: string } | null;
 };
 
-// ── Months ───────────────────────────────────────────────────────────────────
+export type LiveTile = {
+  key: "calls" | "leads" | "gscClicks" | "sessions" | "gbpActions" | "spend" | "cpl";
+  label: string;
+  value: number | null;
+  prev: number | null;
+  lowerIsBetter?: boolean;
+  reason?: string;
+};
+export type LiveSection = { through: string; currentLabel: string; priorLabel: string; tiles: LiveTile[]; improved: string[] };
 
 // ── Report ───────────────────────────────────────────────────────────────────
 
@@ -49,15 +66,29 @@ function cell(connected: boolean, notConnected: string, cur: number, prior: numb
   return { value: cur, prev: prior > 0 ? prior : null };
 }
 
-export async function getClientReport(
-  agencyId: string,
-  clientAccountId: string,
-  month: string,
-  now: Date = new Date(),
-): Promise<ClientReport> {
-  const months = lastMonths(now);
-  const selected = pickMonth(month, months);
+export const EMPTY_WORK_DONE: ClientReport["workDone"] = { items: [], more: 0 };
 
+/** One part of the report: a failure is logged and the part is null, never a thrown page. */
+export async function section<T>(name: string, fn: () => Promise<T | null>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[client-report] ${name} failed:`, err instanceof Error ? err.message : "error");
+    return null;
+  }
+}
+
+export type ReportContext = {
+  agencyId: string;
+  clientAccountId: string;
+  client: ClientReport["client"];
+  agency: ClientReport["agency"];
+  /** Null when analytics is off for the agency or the store isn't configured. */
+  store: StoreClient | null;
+};
+
+/** The client (through tenantDb, so another agency's client is "not found"), its agency's brand and its store row. */
+export async function loadReportContext(agencyId: string, clientAccountId: string): Promise<ReportContext> {
   const client = await tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientAccountId }, select: { businessName: true } });
   if (!client) throw new Error("Report not found");
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { brandName: true, logoUrl: true, accentColor: true } });
@@ -68,13 +99,37 @@ export async function getClientReport(
   } catch {
     // A malformed stored colour falls back to the neutral one.
   }
+  const store = (await loadPortalStoreClients(agencyId, { clientId: clientAccountId }))?.find((c) => c.id === clientAccountId) ?? null;
+  return {
+    agencyId,
+    clientAccountId,
+    client: { name: client.businessName },
+    agency: { brandName: agency.brandName, logoUrl: agency.logoUrl, accent },
+    store,
+  };
+}
 
+export async function getClientReport(
+  agencyId: string,
+  clientAccountId: string,
+  month: string,
+  now: Date = new Date(),
+): Promise<ClientReport> {
+  const selected = pickMonth(month, lastMonths(now));
+  const ctx = await loadReportContext(agencyId, clientAccountId);
+  const [report, workDone] = await Promise.all([
+    monthlyReport(ctx, selected, now),
+    section("work done", () => readWorkDone(agencyId, clientAccountId, selected, { now })),
+  ]);
+  return { ...report, workDone: workDone ?? EMPTY_WORK_DONE };
+}
+
+/** The finished-month report (every part but What we did). */
+export async function monthlyReport(ctx: ReportContext, selected: string, now: Date): Promise<ClientReport> {
+  const { agencyId, clientAccountId, store } = ctx;
   const noteRows = await listReportNotes(agencyId, clientAccountId, selected);
   const notes = noteRows.map((n) => ({ body: n.body, createdAt: n.createdAt.toISOString() }));
-
-  const store = (await loadPortalStoreClients(agencyId, { clientId: clientAccountId }))?.find((c) => c.id === clientAccountId) ?? null;
   const links = store ? platformLinks(store) : { gsc: false, ga: false, gbp: false };
-
   let read: Awaited<ReturnType<typeof readMonth>> | null = null;
   if (store) {
     try {
@@ -110,14 +165,6 @@ export async function getClientReport(
     positionChange: r.positionPrior === null ? null : Math.round((r.positionPrior - r.position) * 10) / 10,
   }));
 
-  const section = async <T,>(name: string, fn: () => Promise<T | null>): Promise<T | null> => {
-    try {
-      return await fn();
-    } catch (err) {
-      console.error(`[client-report] ${name} failed:`, err instanceof Error ? err.message : "error");
-      return null;
-    }
-  };
   const [rankings, mapGrid, aiVisibility] = await Promise.all([
     section("rankings", async () => {
       if (!store || !links.gsc) return null;
@@ -130,10 +177,10 @@ export async function getClientReport(
   ]);
 
   return {
-    client: { name: client.businessName },
-    agency: { brandName: agency.brandName, logoUrl: agency.logoUrl, accent },
+    client: ctx.client,
+    agency: ctx.agency,
     month: selected,
-    months,
+    months: lastMonths(now),
     hero: {
       beforeAfter:
         read?.firstFull && gscCell.value !== null && read.firstFull.month !== selected
@@ -149,10 +196,14 @@ export async function getClientReport(
     aiVisibility,
     notes,
     empty: kpis.every((k) => k.value === null),
+    workDone: EMPTY_WORK_DONE,
+    live: null,
+    plan: null,
+    liveFallback: null,
   };
 }
 
-async function readMonth(store: Parameters<typeof withoutHighLevel>[0], month: string) {
+async function readMonth(store: StoreClient, month: string) {
   const readable = withoutHighLevel(store);
   const links = platformLinks(store);
   const win = monthWindow(month);
@@ -167,3 +218,5 @@ async function readMonth(store: Parameters<typeof withoutHighLevel>[0], month: s
   });
 }
 
+
+export { getLiveClientReport } from "@/lib/reports/live-report";

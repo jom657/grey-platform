@@ -27,6 +27,10 @@ const real: ClientReport = {
   aiVisibility: { fetchedAt: "2026-11-20T00:00:00.000Z", engines: [{ engine: "Claude Haiku", mentioned: true }] },
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
+  workDone: { items: [], more: 0 },
+  live: null,
+  plan: null,
+  liveFallback: null,
 };
 const empty: ClientReport = {
   ...real,
