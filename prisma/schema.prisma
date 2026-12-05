@@ -311,6 +311,7 @@ model ClientAccount {
   plan              ClientPlan?
   goals             ClientGoals?
   workHidden        ClientWorkHidden[]
+  monthlyReports    ClientMonthlyReport[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -3837,4 +3838,34 @@ model ClientWorkHidden {
 
   @@unique([kind, refId])
   @@index([clientAccountId])
+}
+
+enum MonthlyReportStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// A frozen monthly report for a client: AI-drafted, edited by the agency, then published.
+model ClientMonthlyReport {
+  id              String              @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  month           String // YYYY-MM, the month the report is about
+  periodStart     DateTime            @db.Date
+  periodEnd       DateTime            @db.Date
+  status          MonthlyReportStatus @default(DRAFT)
+  content         Json
+  aiDraftedAt     DateTime?
+  aiError         String?
+  publishedAt     DateTime?
+  publishedById   String?
+  sentAt          DateTime?
+  sentTo          String[]
+  sendError       String?
+  updatedById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([clientAccountId, month])
+  @@index([clientAccountId, status])
 }
