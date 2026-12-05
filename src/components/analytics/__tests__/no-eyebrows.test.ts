@@ -17,10 +17,7 @@ const FILES = [
     "AnalyticsOverviewView.tsx",
     "AiInsightBanner.tsx",
     "HeadlineReadCard.tsx",
-    "PerformanceScoresCard.tsx",
     "KeyFindingsCard.tsx",
-    "HealthCountTrio.tsx",
-    "TopMoversTable.tsx",
   ].map((f) => path.join(ROOT, f)),
 ].filter((f) => /\.tsx?$/.test(f));
 

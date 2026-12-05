@@ -17,7 +17,7 @@ import type {
 // Driven entirely off the SEO-weighted sub-scores so winners/losers reflect
 // the same trajectory as the Client Health Score table.
 
-function pickHeadline(row: ClientHealthRow): ClientMovementRow["headline"] {
+export function pickDriver(row: ClientHealthRow): ClientMovementRow["headline"] {
   const candidates: { group: HealthGroup; value: number }[] = [];
   if (row.subScores.rank != null) candidates.push({ group: "rank", value: row.subScores.rank });
   if (row.subScores.traffic != null) candidates.push({ group: "traffic", value: row.subScores.traffic });
@@ -39,7 +39,7 @@ function rowToMovement(row: ClientHealthRow): ClientMovementRow {
     projectId: row.projectId,
     projectName: row.projectName,
     score: row.score,
-    headline: pickHeadline(row),
+    headline: pickDriver(row),
   };
 }
 

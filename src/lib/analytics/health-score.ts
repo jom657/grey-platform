@@ -10,8 +10,21 @@ import type {
   TierDistribution,
 } from "./analysis-types";
 
+import type { ClientCoverage } from "@/lib/analytics-store/read";
+
 /** Which scored sources the client has connected. */
 export type SourcePresence = { gsc: boolean; ga: boolean; ads: boolean; lsa: boolean; gbp: boolean };
+
+/** A present source whose prior window isn't covered is treated as absent (its metrics skipped, weights renormalise). */
+export function coveredPresence(present: SourcePresence, cov: ClientCoverage): SourcePresence {
+  return {
+    gsc: present.gsc && cov.gsc === true,
+    ga: present.ga && cov.ga === true,
+    ads: present.ads && cov.ads === true,
+    lsa: present.lsa && cov.lsa === true,
+    gbp: present.gbp && cov.gbp === true,
+  };
+}
 
 export const ALL_PRESENT: SourcePresence = { gsc: true, ga: true, ads: true, lsa: true, gbp: true };
 

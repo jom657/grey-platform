@@ -32,7 +32,8 @@ export type KpiNumbers = {
 };
 
 export type OverviewKpis = {
-  spend: KpiNumbers & { fb: number; google: number };
+  /** current / prior = google + fb + lsa (LSA spend counted once). */
+  spend: KpiNumbers & { fb: number; google: number; lsa: number };
   leads: KpiNumbers & { ghlForms: number; lsa: number };
   /** HighLevel calls. `available: false` = not fetched yet (shown as "not available", never 0). */
   calls: KpiNumbers & { available: boolean };
@@ -57,6 +58,8 @@ export type ClientRow = {
   leads: number;
   sessions: number;
   gscClicks: number;
+  /** Same four values for the prior window (same length, just before the current one). */
+  prior?: { spend: number; leads: number; sessions: number; gscClicks: number };
 };
 
 /**

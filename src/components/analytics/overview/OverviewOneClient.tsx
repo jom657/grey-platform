@@ -13,6 +13,7 @@ import { AdSpendDonut, KpiRow } from "./OverviewAllClients";
 import { BeforeAfterCard } from "./BeforeAfterCard";
 import { KeywordRankingsCard } from "./KeywordRankingsCard";
 import { kpiCards } from "./kpi-cards";
+import { LoadingBlock } from "./LoadingBlock";
 
 function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
   const { current, prior } = kpis.leads;
@@ -85,12 +86,15 @@ function ProfileActionsCard({ gbp }: { gbp: DetailedAnalytics["gbp"] }) {
 export function OneClientBody({
   kpis,
   detailed,
+  loading = false,
   windowLabel,
   highlights,
   links = null,
 }: {
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
+  /** The detailed read for this period is still on the way. */
+  loading?: boolean;
   windowLabel: string;
   highlights: ClientHighlights | null;
   /** The client's connected sources; unconnected cards read "—". Null while loading. */
@@ -102,24 +106,33 @@ export function OneClientBody({
     .sort((a, b) => b.clicks - a.clicks)
     .slice(0, 5)
     .map((q) => ({ label: q.query, value: q.clicks }));
-  const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0;
+  const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0 || kpis.spend.lsa > 0;
   const gbp = detailed?.gbp.connected ? detailed.gbp : null;
 
   return (
     <div className="space-y-4">
       <KpiRow cards={cards} />
       {highlights?.beforeAfter && <BeforeAfterCard data={highlights.beforeAfter} />}
+      {highlights === null && (
+        <ChartCard title="Before vs after and keyword rankings">
+          <LoadingBlock height={72} />
+        </ChartCard>
+      )}
       <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <ChartCard title="Performance trend" subtitle={`Search clicks, ${windowLabel.toLowerCase()}, previous period dashed`}>
-          <AreaSparkline
-            buckets={daily.map((d) => ({ date: d.date, value: d.clicks }))}
-            comparison={detailed?.gsc.dailyPriorClicks}
-            label="clicks"
-            height={240}
-          />
+          {loading ? (
+            <LoadingBlock height={240} />
+          ) : (
+            <AreaSparkline
+              buckets={daily.map((d) => ({ date: d.date, value: d.clicks }))}
+              comparison={detailed?.gsc.dailyPriorClicks}
+              label="clicks"
+              height={240}
+            />
+          )}
         </ChartCard>
         <ChartCard title="Top searches" subtitle="By clicks">
-          <BarList data={topSearches} formatValue={fmtNum} />
+          {loading ? <LoadingBlock /> : <BarList data={topSearches} formatValue={fmtNum} />}
         </ChartCard>
         <LeadsCard kpis={kpis} />
       </div>
@@ -139,6 +152,7 @@ export function OneClientBody({
 export function OverviewOneClient({
   kpis,
   detailed,
+  loading = false,
   windowLabel,
   highlights,
   links = null,
@@ -146,8 +160,11 @@ export function OverviewOneClient({
   highlights: ClientHighlights | null;
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
+  loading?: boolean;
   windowLabel: string;
   links?: PlatformLinks | null;
 }) {
-  return <OneClientBody kpis={kpis} detailed={detailed} windowLabel={windowLabel} highlights={highlights} links={links} />;
+  return (
+    <OneClientBody kpis={kpis} detailed={detailed} loading={loading} windowLabel={windowLabel} highlights={highlights} links={links} />
+  );
 }

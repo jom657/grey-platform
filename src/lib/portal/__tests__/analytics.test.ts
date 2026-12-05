@@ -54,7 +54,7 @@ jest.mock("@/lib/analytics-store/db", () => ({
 
 const kpi = (current: number) => ({ current, prior: 1, deltaPct: null });
 const readKpis = jest.fn(async () => ({
-  spend: { ...kpi(50), fb: 0, google: 50 },
+  spend: { ...kpi(50), fb: 0, google: 50, lsa: 0 },
   leads: { ...kpi(4), ghlForms: 0, lsa: 4 },
   calls: { ...kpi(0), available: process.env.OUTBOUND_MODE === "live" },
   sessions: kpi(0),

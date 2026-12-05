@@ -502,7 +502,7 @@ export default async function DashboardPage() {
     {
       label: "Paid Spend",
       value: formatMoney(k.spend.current),
-      sub: `FB ${formatMoney(k.spend.fb)} · Google ${formatMoney(k.spend.google)}`,
+      sub: `FB ${formatMoney(k.spend.fb)} · Google ${formatMoney(k.spend.google)}${k.spend.lsa > 0 ? ` · LSA ${formatMoney(k.spend.lsa)}` : ""}`,
       href: "/analytics",
       icon: DollarSign,
       iconClass: "bg-amber-500/12 text-amber-500 ring-amber-500/25",

@@ -2,8 +2,9 @@
 
 // The analytics page (team /analytics and the portal's /portal/analytics), in the agencyseo.ai
 // look: one grey panel holding a dark band (title, client picker, period), then, for one client,
-// the source tabs, then the body. Without a client the page is the all-clients Overview; the
-// team also gets the portfolio analysis and client health below it.
+// the source tabs, then the body. Without a client the page is the all-clients Overview (KPI row
+// and the board: lists, AI search traffic, campaigns, clients by trend and results), with the
+// portfolio analysis below it (agencies get their own clients').
 
 import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -11,11 +12,8 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { AnalyticsWindowToggle } from "./AnalyticsWindowToggle";
 import { AnalyticsBand, initialsOf } from "./AnalyticsBand";
 import { AiInsightBanner } from "./AiInsightBanner";
-import { PerformanceScoresCard } from "./PerformanceScoresCard";
 import { HeadlineReadCard } from "./HeadlineReadCard";
 import { KeyFindingsCard } from "./KeyFindingsCard";
-import { HealthCountTrio } from "./HealthCountTrio";
-import { TopMoversTable } from "./TopMoversTable";
 import { SourceTabsBar } from "./SourceTabsBar";
 import { SourceHeader } from "./SourceHeader";
 import { SOURCE_BY_ID, parseSourceId, type SourceId } from "./source-registry";
@@ -41,16 +39,17 @@ import { LocalPresenceView } from "./source-views/LocalPresenceView";
 import { ClientFilterChip, type ClientFilterOption } from "./ClientFilterChip";
 import {
   getAnalyticsOverview,
-  getClientHealth,
   getClientLocalPresence,
   getDetailedOverview,
   getOverallAnalysis,
+  getOverviewBoard,
   type AnalyticsOverview,
-  type ClientHealthResult,
   type DetailedAnalyticsResult,
   type LocalPresence,
   type OverallAnalysisResult,
+  type OverviewBoardResult,
 } from "@/actions/analytics";
+import type { BoardCampaign } from "@/lib/analytics/overview-board";
 import type { AnalyticsWindow, CustomRange } from "@/lib/analytics/types";
 
 /** Stable cache key combining window + custom range + clientId so the effects re-run when any change. */
@@ -68,6 +67,9 @@ function hostOf(website: string | null | undefined): string {
   }
 }
 
+/** A campaign row opens its client on this tab. */
+const CAMPAIGN_TAB: Record<BoardCampaign["channel"], SourceId> = { "google-ads": "google", "facebook-ads": "fb" };
+
 type Loaded<T> = { result: T | null; forKey: string | null; error: string | null };
 
 export function AnalyticsOverviewView({
@@ -77,8 +79,8 @@ export function AnalyticsOverviewView({
   lockedClientIds = null,
   viewer = "team",
 }: {
-  /** "agency" is the agency portal: no Bing, live LSA panel, HighLevel, "Open in" links,
-   *  on-demand paid panels or team-only widgets and links. */
+  /** "agency" is the agency portal: everything about its own clients, except the live LSA panel
+   *  (team only) and links into team projects. */
   viewer?: "team" | "agency";
   initial: AnalyticsOverview;
   initialClientId?: string | null;
@@ -103,7 +105,7 @@ export function AnalyticsOverviewView({
   );
   const [detailed, setDetailed] = useState<Loaded<DetailedAnalyticsResult>>({ result: null, forKey: null, error: null });
   const [overall, setOverall] = useState<Loaded<OverallAnalysisResult>>({ result: null, forKey: null, error: null });
-  const [health, setHealth] = useState<Loaded<ClientHealthResult>>({ result: null, forKey: null, error: null });
+  const [board, setBoard] = useState<Loaded<OverviewBoardResult>>({ result: null, forKey: null, error: null });
   // Local presence (connected platforms, geogrid, AdviceLocal): one client only, keyed by client
   // id (links don't change with the period).
   const [localPresence, setLocalPresence] = useState<{ result: LocalPresence | null; forClientId: string | null }>({
@@ -111,12 +113,12 @@ export function AnalyticsOverviewView({
     forClientId: null,
   });
   const [pending, startTransition] = useTransition();
-  // Bumped by Re-run to fetch the analysis and health scores again.
+  // Bumped by Re-run to fetch the analysis and the board again.
   const [runId, setRunId] = useState(0);
 
   const dataKey = cacheKey(data.window, customRange, clientId);
   const filteringByClient = clientId != null;
-  const portfolio = !filteringByClient && !isAgency;
+  const portfolio = !filteringByClient;
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
 
   useEffect(() => {
@@ -134,7 +136,7 @@ export function AnalyticsOverviewView({
     };
   }, [data.window, customRange, clientId, dataKey]);
 
-  // Overall analysis and client health rank the whole book: team, all clients only.
+  // Overall analysis ranks the whole book (an agency's: its own clients), all clients only.
   useEffect(() => {
     if (!portfolio) return;
     let cancelled = false;
@@ -151,21 +153,22 @@ export function AnalyticsOverviewView({
     };
   }, [data.window, customRange, dataKey, portfolio, runId]);
 
+  // The all-clients board (team and agencies): everything under the KPI row.
   useEffect(() => {
-    if (!portfolio) return;
+    if (clientId != null) return;
     let cancelled = false;
-    getClientHealth(data.window, customRange)
+    getOverviewBoard(data.window, customRange)
       .then((d) => {
-        if (!cancelled) setHealth({ result: d, forKey: dataKey, error: null });
+        if (!cancelled) setBoard({ result: d, forKey: dataKey, error: null });
       })
       .catch((err: unknown) => {
-        console.error("[analytics] getClientHealth failed:", err);
-        if (!cancelled) setHealth({ result: null, forKey: dataKey, error: err instanceof Error ? err.message : String(err) });
+        console.error("[analytics] getOverviewBoard failed:", err);
+        if (!cancelled) setBoard({ result: null, forKey: dataKey, error: err instanceof Error ? err.message : String(err) });
       });
     return () => {
       cancelled = true;
     };
-  }, [data.window, customRange, dataKey, portfolio, runId]);
+  }, [data.window, customRange, dataKey, clientId, runId]);
 
   useEffect(() => {
     if (clientId == null || localPresence.forClientId === clientId) return;
@@ -188,8 +191,9 @@ export function AnalyticsOverviewView({
   const detailedError = detailed.forKey === dataKey ? detailed.error : null;
   const overallLoading = overall.forKey !== dataKey;
   const overallResult = overall.forKey === dataKey ? overall.result : null;
-  const healthLoading = health.forKey !== dataKey;
-  const healthResult = health.forKey === dataKey ? health.result : null;
+  const boardLoaded = board.forKey === dataKey;
+  const boardPayload = boardLoaded ? board.result?.board ?? null : null;
+  const boardError = boardLoaded && !boardPayload ? board.error ?? "No board" : null;
 
   const syncUrl = (next: { clientId?: string | null; source?: SourceId } = {}) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -238,7 +242,8 @@ export function AnalyticsOverviewView({
       setRunId((n) => n + 1);
     });
 
-  const handleClientChange = (nextId: string | null) => {
+  /** `requestedSource` opens that tab (a campaign row); otherwise the current tab is kept. */
+  const handleClientChange = (nextId: string | null, requestedSource?: SourceId) => {
     if (nextId === clientId) return;
     // Locked view (CLIENT users): never "all clients", never a client outside the scope.
     if (isLocked && nextId == null) {
@@ -248,13 +253,15 @@ export function AnalyticsOverviewView({
     if (isLocked && nextId != null && !lockedClientIds?.includes(nextId)) return;
     startTransition(async () => {
       const fresh = await getAnalyticsOverview(data.window, customRange, nextId);
-      const source = resolveSource(activeSource, { clientId: nextId, agency: isAgency });
+      const source = resolveSource(requestedSource ?? activeSource, { clientId: nextId, agency: isAgency });
       setClientId(nextId);
       setActiveSource(source);
       setData(fresh);
       syncUrl({ clientId: nextId, source });
     });
   };
+
+  const openCampaign = (id: string, channel: BoardCampaign["channel"]) => handleClientChange(id, CAMPAIGN_TAB[channel]);
 
   const sourceMeta = SOURCE_BY_ID[activeSource];
   const detailedPayload = detailedResult?.detailed ?? null;
@@ -347,16 +354,19 @@ export function AnalyticsOverviewView({
                 highlights={highlights}
                 kpis={data.kpis}
                 detailed={detailedPayload}
+                loading={detailedLoading}
                 windowLabel={data.windowLabel}
                 links={localPresenceForView?.links ?? null}
               />
             ) : (
               <OverviewAllClients
                 kpis={data.kpis}
-                clients={data.clients}
                 detailed={detailedPayload}
+                board={boardPayload}
+                boardError={boardError}
                 windowLabel={data.windowLabel}
                 onOpenClient={(id) => handleClientChange(id)}
+                onOpenCampaign={openCampaign}
               />
             )}
 
@@ -375,7 +385,7 @@ export function AnalyticsOverviewView({
                     </p>
                   </div>
                   <div className="ml-auto flex items-center gap-2">
-                    {(overallLoading || healthLoading) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                    {overallLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                     <button
                       type="button"
                       onClick={rerun}
@@ -387,41 +397,17 @@ export function AnalyticsOverviewView({
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-                  {overallResult ? (
-                    <HeadlineReadCard analysis={overallResult.analysis} />
-                  ) : (
-                    <div className="an-card py-12 text-center text-[14px] text-muted-foreground">
-                      {overallLoading ? "Scoring clients…" : "Couldn't load the analysis."}
-                    </div>
-                  )}
-                  {healthResult ? (
-                    <PerformanceScoresCard health={healthResult.health} />
-                  ) : (
-                    <div className="an-card py-12 text-center text-[14px] text-muted-foreground">
-                      {healthLoading ? "Scoring clients…" : "—"}
-                    </div>
-                  )}
-                </div>
+                {overallResult ? (
+                  <HeadlineReadCard analysis={overallResult.analysis} />
+                ) : (
+                  <div className="an-card py-12 text-center text-[14px] text-muted-foreground">
+                    {overallLoading ? "Scoring clients…" : "Couldn't load the analysis."}
+                  </div>
+                )}
                 {overallResult && <KeyFindingsCard bullets={overallResult.analysis.bullets} />}
               </section>
             )}
 
-            {portfolio && (
-              <section id="client-health" className="scroll-mt-6 space-y-4">
-                <h2 className="text-[18px] font-semibold tracking-tight">Client health</h2>
-                {healthResult ? (
-                  <>
-                    <HealthCountTrio distribution={healthResult.health.distribution} />
-                    <TopMoversTable health={healthResult.health} clients={data.clients} />
-                  </>
-                ) : healthLoading ? (
-                  <p className="py-6 text-center text-[14px] text-muted-foreground">Scoring clients…</p>
-                ) : (
-                  <p className="an-card text-[14px] text-muted-foreground">Couldn&rsquo;t load the health scores.</p>
-                )}
-              </section>
-            )}
           </div>
         )}
 
@@ -465,7 +451,7 @@ function SourceSectionRenderer({
   detailed,
   localPresence,
   clientId,
-  meta: metaIn,
+  meta,
   scopeLabel,
   agency = false,
 }: {
@@ -477,8 +463,7 @@ function SourceSectionRenderer({
   scopeLabel?: string;
   agency?: boolean;
 }) {
-  // Agency portal: no "Open in" links and no live LSA panel (an empty id list hides it).
-  const meta = agency ? { ...metaIn, openInUrl: undefined } : metaIn;
+  // Agency portal: no live LSA panel (an empty id list hides it; getLsaKpis is team only).
   if (agency) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":

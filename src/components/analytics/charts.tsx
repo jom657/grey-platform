@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
@@ -8,14 +8,12 @@ import { cn } from "@/lib/utils";
 // to the actual pixel width. This replaces the previous `viewBox + width:100%
 // + preserveAspectRatio="none"` recipe, which stretched every text node
 // horizontally by the chart-to-viewBox ratio (1.5–1.7× on wide containers).
-function useContainerWidth(fallback = 900): [
-  React.RefObject<HTMLDivElement | null>,
-  number,
-] {
-  const ref = useRef<HTMLDivElement | null>(null);
+function useContainerWidth(fallback = 900): [(el: HTMLDivElement | null) => void, number] {
+  // A callback ref: the chart's wrapper mounts only once there is data (the first
+  // render is often "No data" while loading), so measure whenever it appears.
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
       const cw = entries[0]?.contentRect.width ?? 0;
@@ -23,8 +21,8 @@ function useContainerWidth(fallback = 900): [
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  return [ref, w];
+  }, [el]);
+  return [setEl, w];
 }
 
 // ── Number / axis-tick formatting ─────────────────────────────────────────────
@@ -71,6 +69,8 @@ function pickTicks(n: number, count: number): number[] {
  *  Produces the gentle premium-chart curve seen in tools like Vercel
  *  Analytics, Linear, and the SEO Command Dashboard reference, instead of
  *  the angular straight-segment look of `M L L L`. */
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 function smoothPath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
   if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
@@ -84,9 +84,12 @@ function smoothPath(points: { x: number; y: number }[]): string {
     const p2 = points[i + 1];
     const p3 = points[i + 2] ?? p2;
     const c1x = p1.x + ((p2.x - p0.x) / 6) * tension * 2;
-    const c1y = p1.y + ((p2.y - p0.y) / 6) * tension * 2;
     const c2x = p2.x - ((p3.x - p1.x) / 6) * tension * 2;
-    const c2y = p2.y - ((p3.y - p1.y) / 6) * tension * 2;
+    // Keep the curve between its two points' values: no dip below zero, no false peaks.
+    const lo = Math.min(p1.y, p2.y);
+    const hi = Math.max(p1.y, p2.y);
+    const c1y = clamp(p1.y + ((p2.y - p0.y) / 6) * tension * 2, lo, hi);
+    const c2y = clamp(p2.y - ((p3.y - p1.y) / 6) * tension * 2, lo, hi);
     d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
   }
   return d;

@@ -23,8 +23,13 @@ import { withReader, withTenantRead } from "@/lib/analytics-store/db";
 import {
   loadStoreClients,
   platformLinks,
+  readAiTraffic,
   readClientRows,
+  readCoverage,
+  coverageSlackDays,
   readDetailed,
+  readChannelTotals,
+  readCampaigns,
   readHealthInputs,
   readKpis,
   storeAccessFor,
@@ -79,6 +84,16 @@ const greyClient: StoreClient = {
     { sourceId: 202, kind: "GOOGLE_ADS", externalId: "1234567890", label: "Bright Ads" },
   ],
 };
+
+/** greyClient plus a second Ads account; the first (202) is its LSA account. */
+const greyWithLsa: StoreClient = {
+  ...greyClient,
+  lsaCustomerIds: ["123-456-7890"],
+  sources: [...greyClient.sources, { sourceId: 203, kind: "GOOGLE_ADS", externalId: "9998887776", label: "Bright Search" }],
+};
+
+/** The fake ignores the WHERE clause, so keep only rows whose source is in the statement's scope ($2). */
+const inScope = (params: unknown[], rs: Record<string, unknown>[]) => rs.filter((r) => (params[1] as number[]).includes(r.source_id as number));
 
 const bareClient: StoreClient = { ...greyClient, id: "ca_bare", clientKey: 33, sources: [] };
 
@@ -209,9 +224,9 @@ describe("platformLinks", () => {
 
 describe("readKpis", () => {
   it("reads every client from the store the same way, through analytics_api views only", async () => {
-    const { q, calls } = fakeQ((sql) => {
+    const { q, calls } = fakeQ((sql, params) => {
       if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 12_500_000 }, { cost_micros: 10_000_000 })];
-      if (isTotals(sql, "ads_day")) return [totalsRow(202, { cost_micros: 7_500_000 }, { cost_micros: 0 })];
+      if (isTotals(sql, "ads_day")) return inScope(params, [totalsRow(203, { cost_micros: 7_500_000 }, { cost_micros: 0 })]);
       if (isTotals(sql, "forms_day")) return [totalsRow(103, { submissions: 4 }, { submissions: 2 })];
       if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 3 }, { leads: 1 })];
       if (isTotals(sql, "gsc_day"))
@@ -221,8 +236,8 @@ describe("readKpis", () => {
         ];
       return [];
     });
-    const k = await readKpis(q, [magnetClient, { ...greyClient, lsaCustomerIds: ["123-456-7890"] }], WIN);
-    expect(k.spend).toMatchObject({ current: 20, prior: 10, fb: 12.5, google: 7.5, deltaPct: 100 });
+    const k = await readKpis(q, [magnetClient, greyWithLsa], WIN);
+    expect(k.spend).toMatchObject({ current: 20, prior: 10, fb: 12.5, google: 7.5, lsa: 0, deltaPct: 100 });
     expect(k.leads).toMatchObject({ current: 7, prior: 3, ghlForms: 4, lsa: 3 });
     expect(k.gscClicks).toMatchObject({ current: 30, prior: 25 });
     expect(k.gscImpressions).toMatchObject({ current: 500, prior: 350 });
@@ -231,6 +246,23 @@ describe("readKpis", () => {
     // Both agencies' client keys are in scope; no GA / GBP source → no query.
     expect(calls.some((c) => (c.params[0] as number[]).includes(11) && (c.params[0] as number[]).includes(22))).toBe(true);
     expect(calls.some((c) => /analytics_api\.(ga_day|gbp_metric_day)/.test(c.sql))).toBe(false);
+  });
+
+  it("ad spend KPI is the sum of the three channel lines", async () => {
+    const { q } = fakeQ((sql, params) => {
+      if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 500_000_000 }, { cost_micros: 400_000_000 })];
+      // The LSA account's Ads rows are the same money as lsa_day: excluded by scope.
+      if (isTotals(sql, "ads_day"))
+        return inScope(params, [totalsRow(203, { cost_micros: 1_000_000_000 }, { cost_micros: 800_000_000 }), totalsRow(202, { cost_micros: 200_000_000 })]);
+      if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 5, cost_micros: 200_000_000 }, { leads: 4, cost_micros: 100_000_000 })];
+      return [];
+    });
+    const clients = [magnetClient, greyWithLsa];
+    const k = await readKpis(q, clients, WIN);
+    expect(k.spend).toMatchObject({ current: 1700, prior: 1300, fb: 500, google: 1000, lsa: 200 });
+    const ch = await readChannelTotals(q, clients, WIN);
+    expect(ch.reduce((n, c) => n + c.spend, 0)).toBe(1700);
+    expect(ch.reduce((n, c) => n + c.spendPrior, 0)).toBe(1300);
   });
 
   it("a client with nothing connected runs no query and reads zero", async () => {
@@ -255,6 +287,151 @@ describe("readClientRows", () => {
       expect.objectContaining({ clientId: "ca_magnet_1", spend: 1, gscClicks: 7 }),
       expect.objectContaining({ clientId: "ca_grey_1", spend: 3, gscClicks: 9 }),
     ]);
+  });
+});
+
+describe("readClientRows prior values", () => {
+  it("client rows carry prior values", async () => {
+    const { q } = fakeQ((sql) => {
+      if (isTotals(sql, "gsc_day")) return [totalsRow(101, { clicks: 7 }, { clicks: 4 })];
+      if (isTotals(sql, "forms_day")) return [totalsRow(103, { submissions: 5 }, { submissions: 2 })];
+      if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 6_000_000 }, { cost_micros: 3_000_000 })];
+      return [];
+    });
+    const [row] = await readClientRows(q, [magnetClient], WIN);
+    expect(row.prior).toEqual({ spend: 3, leads: 2, sessions: 0, gscClicks: 4 });
+    expect(row).toMatchObject({ spend: 6, leads: 5, gscClicks: 7 });
+  });
+});
+
+describe("readChannelTotals", () => {
+  it("facebook results fall back to conversions", async () => {
+    const { q } = fakeQ((sql) => {
+      if (isTotals(sql, "fb_day"))
+        return [totalsRow(102, { cost_micros: 2_000_000, leads: 0, conversions: 7 }, { cost_micros: 1_000_000, leads: 0, conversions: 3 })];
+      return [];
+    });
+    const ch = await readChannelTotals(q, [magnetClient], WIN);
+    expect(ch).toEqual([{ channel: "facebook-ads", spend: 2, spendPrior: 1, results: 7, resultsPrior: 3 }]);
+  });
+
+  it("only channels with a source in view appear", async () => {
+    const { q } = fakeQ();
+    expect(await readChannelTotals(q, [bareClient], WIN)).toEqual([]);
+  });
+});
+
+describe("readAiTraffic", () => {
+  const gaClient: StoreClient = {
+    ...greyClient,
+    sources: [...greyClient.sources, { sourceId: 204, kind: "GOOGLE_GA", externalId: "properties/1", label: null }],
+  };
+
+  it("AI traffic totals, top sources and top clients", async () => {
+    const { q, calls } = fakeQ((sql) => {
+      if (isTotals(sql, "ga_source_medium_day")) return [totalsRow(204, { sessions: 40 }, { sessions: 10 })];
+      if (sql.includes("split_part"))
+        return [
+          { k: "chatgpt.com", c_sessions: 30, p_sessions: 6, p__n: 3 },
+          { k: "perplexity", c_sessions: 10, p_sessions: 4, p__n: 3 },
+        ];
+      return [];
+    });
+    const r = await readAiTraffic(q, [gaClient, magnetClient], WIN);
+    expect(r.current).toBe(40);
+    expect(r.prior).toBe(10);
+    expect(r.bySource[0]).toEqual({ source: "chatgpt.com", sessions: 30 });
+    expect(r.byClient).toEqual([{ clientId: "ca_grey_1", businessName: "Bright Dental", sessions: 40 }]);
+    expect(r.clientsWithoutGa).toBe(1);
+    expectOnlyApiViews(calls);
+  });
+
+  it("no GA anywhere: nothing queried, every client counted as without GA", async () => {
+    const { q, calls } = fakeQ();
+    const r = await readAiTraffic(q, [magnetClient, greyClient], WIN);
+    expect(r).toEqual({ current: 0, prior: 0, bySource: [], byClient: [], clientsWithoutGa: 2 });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("readCampaigns", () => {
+  const adsRow = (over: Record<string, unknown> = {}) => ({
+    k: "202:c1",
+    t_name: null,
+    t_source: 202,
+    t_external: "c1",
+    c_spend: 900,
+    p_spend: 600,
+    c_conversions: 9,
+    p_conversions: 6,
+    p__n: 7,
+    ...over,
+  });
+  const fbRow = (over: Record<string, unknown> = {}) => ({
+    k: "102:f1",
+    t_name: "Spring promo",
+    t_source: 102,
+    t_external: "f1",
+    c_spend: 1200,
+    p_spend: 1000,
+    c_leads: 0,
+    p_leads: 0,
+    c_conversions: 4,
+    p_conversions: 2,
+    p__n: 7,
+    ...over,
+  });
+
+  it("campaigns from both channels, merged by spend, with their client", async () => {
+    const { q } = fakeQ((sql) => {
+      if (sql.includes("analytics_api.ads_campaign_day")) return [adsRow()];
+      if (sql.includes("analytics_api.fb_campaign_day")) return [fbRow()];
+      return [];
+    });
+    const out = await readCampaigns(q, [magnetClient, greyClient], WIN);
+    expect(out.map((r) => r.channel)).toEqual(["facebook-ads", "google-ads"]);
+    expect(out[0]).toMatchObject({
+      key: "facebook-ads:102:f1",
+      clientId: "ca_magnet_1",
+      businessName: "Acme Plumbing",
+      name: "Spring promo",
+      spend: 1200,
+      results: 4,
+      spendPrior: 1000,
+      resultsPrior: 2,
+    });
+    expect(out[1]).toMatchObject({ key: "google-ads:202:c1", clientId: "ca_grey_1", name: null, spend: 900, results: 9 });
+  });
+
+  it("facebook results are leads when either window has leads", async () => {
+    const { q } = fakeQ((sql) => (sql.includes("fb_campaign_day") ? [fbRow({ c_leads: 0, p_leads: 3, c_conversions: 4 })] : []));
+    const [r] = await readCampaigns(q, [magnetClient], WIN);
+    expect(r.results).toBe(0);
+    expect(r.resultsPrior).toBe(3);
+  });
+
+  it("no prior rows → null prior", async () => {
+    const { q } = fakeQ((sql) => (sql.includes("ads_campaign_day") ? [adsRow({ p__n: 0, p_spend: 0, p_conversions: 0 })] : []));
+    const [r] = await readCampaigns(q, [greyClient], WIN);
+    expect(r.spendPrior).toBeNull();
+    expect(r.resultsPrior).toBeNull();
+  });
+
+  it("an LSA account's campaigns are out of scope, rows from unknown sources are dropped, limit applies", async () => {
+    const { q, calls } = fakeQ((sql) =>
+      sql.includes("ads_campaign_day") ? [adsRow({ t_source: 999, k: "999:x", t_external: "x" }), adsRow({ c_spend: 5, t_source: 203, k: "203:c1" })] : []
+    );
+    const out = await readCampaigns(q, [greyWithLsa], WIN, 1);
+    expect(out).toHaveLength(1);
+    expect(out[0].spend).toBe(5);
+    expect(calls[0].params[1]).toEqual([203]);
+    expect(calls[0].sql).toMatch(/LIMIT 1\b/);
+  });
+
+  it("nothing connected runs no query", async () => {
+    const { q, calls } = fakeQ();
+    expect(await readCampaigns(q, [bareClient], WIN)).toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -471,5 +648,93 @@ describe("M10: the live HighLevel revenue read runs only when OUTBOUND_MODE=live
     (buildOpportunitiesSection as jest.Mock).mockResolvedValue({ connected: true });
     await readDetailed(q, [magnetClient], WIN, "x");
     expect(buildOpportunitiesSection).toHaveBeenCalledWith("loc_1", WIN, expect.any(Number));
+  });
+});
+
+describe("readCoverage", () => {
+  const gscOnly = (id: string, key: number, ...ids: number[]): StoreClient => ({
+    ...bareClient,
+    id,
+    clientKey: key,
+    sources: ids.map((n) => ({ sourceId: n, kind: "GOOGLE_GSC" as const, externalId: `s${n}`, label: null })),
+  });
+
+  it("marks a kind covered only when every source starts on or before the prior window", async () => {
+    const { q, calls } = fakeQ((sql) =>
+      sql.includes("analytics_api.gsc_day ")
+        ? [
+            { source_id: 1, first: "2026-10-20" },
+            { source_id: 2, first: "2026-10-30" },
+          ]
+        : []
+    );
+    const a = gscOnly("a", 1, 1);
+    const b = gscOnly("b", 2, 2);
+    const ab = gscOnly("ab", 3, 1, 2);
+    const none = gscOnly("none", 4, 3);
+    const cov = await readCoverage(q, [a, b, ab, none, bareClient], WIN);
+    expect(cov.get("a")).toEqual({ gsc: true });
+    expect(cov.get("b")).toEqual({ gsc: false });
+    expect(cov.get("ab")).toEqual({ gsc: false });
+    expect(cov.get("none")).toEqual({ gsc: false });
+    expect(cov.get("ca_bare")).toEqual({});
+    expect(calls.length).toBe(1);
+    expect(calls[0].sql).toMatch(/analytics_api\./);
+    expect(calls[0].sql).not.toMatch(/analytics_meta/);
+  });
+
+  it("a 30-day window accepts a source starting up to 3 days late (60 days of history); a 7-day window none", async () => {
+    const win30: WindowRange = { currentStart: "2026-11-03", currentEnd: "2026-12-03", priorStart: "2026-10-04", priorEnd: "2026-11-03", days: 30 };
+    const { q } = fakeQ((sql) =>
+      sql.includes("analytics_api.gsc_day ")
+        ? [
+            { source_id: 1, first: "2026-10-06" },
+            { source_id: 2, first: "2026-10-08" },
+            { source_id: 3, first: "2026-10-26" },
+          ]
+        : []
+    );
+    const cov = await readCoverage(q, [gscOnly("late2", 1, 1), gscOnly("late4", 2, 2)], win30);
+    expect(cov.get("late2")).toEqual({ gsc: true });
+    expect(cov.get("late4")).toEqual({ gsc: false });
+    const cov7 = await readCoverage(q, [gscOnly("late1", 3, 3)], WIN);
+    expect(cov7.get("late1")).toEqual({ gsc: false });
+    expect(coverageSlackDays(30)).toBe(3);
+    expect(coverageSlackDays(7)).toBe(0);
+    expect(coverageSlackDays(90)).toBe(3);
+  });
+
+  it("a custom range longer than history reads uncovered", async () => {
+    const { q } = fakeQ(() => [{ source_id: 1, first: "2026-09-01" }]);
+    const cov = await readCoverage(q, [gscOnly("a", 1, 1)], { ...WIN, priorStart: "2026-06-01" });
+    expect(cov.get("a")).toEqual({ gsc: false });
+  });
+
+  describe("HighLevel forms coverage", () => {
+    const prev = process.env.OUTBOUND_MODE;
+    afterEach(() => {
+      process.env.OUTBOUND_MODE = prev;
+    });
+    const ghl: StoreClient = {
+      ...bareClient,
+      id: "g",
+      clientKey: 9,
+      sources: [{ sourceId: 7, kind: "GHL" as const, externalId: "loc", label: null }],
+    };
+
+    it("ignores GHL sources before HighLevel is fetched", async () => {
+      process.env.OUTBOUND_MODE = "off";
+      const { q, calls } = fakeQ(() => [{ source_id: 7, first: "2026-10-01" }]);
+      const cov = await readCoverage(q, [ghl], WIN);
+      expect(cov.get("g")).toEqual({});
+      expect(calls.length).toBe(0);
+    });
+
+    it("counts GHL forms once live", async () => {
+      process.env.OUTBOUND_MODE = "live";
+      const { q } = fakeQ(() => [{ source_id: 7, first: "2026-10-01" }]);
+      const cov = await readCoverage(q, [ghl], WIN);
+      expect(cov.get("g")).toEqual({ forms: true });
+    });
   });
 });

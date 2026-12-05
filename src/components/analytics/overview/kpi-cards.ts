@@ -2,6 +2,7 @@
 // ends with Cost per lead (lower is better), or Ad spend when the client had no leads. With
 // `links` (one client), a card whose source isn't connected reads "—", never 0.
 import type { OverviewKpis, PlatformLinks } from "@/lib/analytics/types";
+import type { KpiCoverage } from "@/lib/analytics/overview-board";
 import { fmtMoney, fmtNum } from "../number-format";
 import type { deriveKpiSparklines } from "../kpi-sparklines";
 
@@ -51,7 +52,52 @@ function connected(key: string, links: PlatformLinks): boolean {
   }
 }
 
-export function kpiCards(kpis: OverviewKpis, sparks: Sparks, mode: "all" | "one", links: PlatformLinks | null = null): KpiCard[] {
+export type KpiBoard = { aiVisits: { current: number; prior: number }; kpiCovered: KpiCoverage };
+
+/** All clients: Leads, Cost per lead, Ad spend, Search clicks, Website sessions, AI visits. A change
+ *  shows only when the board says the earlier period is covered (none before the board loads). */
+function allClientCards(kpis: OverviewKpis, sparks: Sparks, board: KpiBoard | null): KpiCard[] {
+  const cov = board?.kpiCovered;
+  const prior = (key: keyof KpiCoverage, v: number | null) => (cov?.[key] === true ? v : null);
+  const { leads, spend } = kpis;
+  const hasCpl = leads.current > 0 && spend.current > 0;
+  const cpl = hasCpl ? spend.current / leads.current : null;
+  const priorCpl = leads.prior > 0 && spend.prior > 0 ? spend.prior / leads.prior : null;
+  const cplCovered = cov?.leads === true && cov?.spend === true;
+  const ai = board?.aiVisits ?? null;
+  return [
+    { key: "leads", label: "Leads", value: fmtNum(leads.current), current: leads.current, prior: prior("leads", leads.prior), spark: values(sparks.leads) },
+    {
+      key: "cpl",
+      label: "Cost per lead",
+      value: cpl == null ? "—" : fmtCost(cpl),
+      current: cpl,
+      prior: cplCovered ? priorCpl : null,
+      invert: true,
+      spark: [],
+    },
+    { key: "spend", label: "Ad spend", value: fmtMoney(spend.current), current: spend.current, prior: prior("spend", spend.prior), spark: values(sparks.spend) },
+    { key: "gscClicks", label: "Search clicks", value: fmtNum(kpis.gscClicks.current), current: kpis.gscClicks.current, prior: prior("gscClicks", kpis.gscClicks.prior), spark: values(sparks.gscClicks) },
+    { key: "sessions", label: "Website sessions", value: fmtNum(kpis.sessions.current), current: kpis.sessions.current, prior: prior("sessions", kpis.sessions.prior), spark: values(sparks.sessions) },
+    {
+      key: "aiVisits",
+      label: "AI visits",
+      value: ai ? fmtNum(ai.current) : "—",
+      current: ai ? ai.current : null,
+      prior: ai ? prior("aiVisits", ai.prior) : null,
+      spark: [],
+    },
+  ];
+}
+
+export function kpiCards(
+  kpis: OverviewKpis,
+  sparks: Sparks,
+  mode: "all" | "one",
+  links: PlatformLinks | null = null,
+  board: KpiBoard | null = null
+): KpiCard[] {
+  if (mode === "all") return allClientCards(kpis, sparks, board);
   const gbp = kpis.gbpActions.hasData;
   const cards: KpiCard[] = [
     { key: "gscClicks", label: "Search clicks", value: fmtNum(kpis.gscClicks.current), current: kpis.gscClicks.current, prior: kpis.gscClicks.prior, spark: values(sparks.gscClicks) },
