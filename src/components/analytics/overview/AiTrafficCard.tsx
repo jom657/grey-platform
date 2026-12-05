@@ -27,7 +27,7 @@ export function AiTrafficCard({
             <DeltaPill current={ai.current} prior={ai.covered ? ai.prior : null} />
             <span className="text-[12.5px] text-muted-foreground">{windowLabel}</span>
           </div>
-          <BarList data={ai.bySource.map((s) => ({ label: s.source, value: s.sessions }))} />
+          {ai.bySource.length > 0 && <BarList data={ai.bySource.map((s) => ({ label: s.source, value: s.sessions }))} />}
           {ai.byClient.length > 0 && (
             <div>
               <p className="mb-2 text-[13px] font-medium text-foreground">Top clients</p>

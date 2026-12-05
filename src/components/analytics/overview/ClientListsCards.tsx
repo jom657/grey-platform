@@ -13,7 +13,8 @@ const GROUP_LABEL: Record<HealthGroup, string> = { rank: "Rank", traffic: "Traff
 export function driverText(d: BoardListItem["driver"]): string | null {
   if (!d) return null;
   const v = Math.round(d.value);
-  return `${GROUP_LABEL[d.group]} ${v > 0 ? "+" : ""}${v}`;
+  // A true minus sign (U+2212) for falls, as in "Traffic −34".
+  return `${GROUP_LABEL[d.group]} ${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}`;
 }
 
 function ClientList({ items, empty, onOpenClient }: { items: BoardListItem[]; empty: string; onOpenClient: (id: string) => void }) {
