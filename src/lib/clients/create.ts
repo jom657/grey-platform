@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { idFieldsOf, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { afterClientCreated } from "@/lib/clients/post-create";
+import { backfillNewSources } from "@/lib/analytics-store/backfill-kick";
 import type { ClientAccountCreate } from "@/lib/clients/schema";
 
 // The one write path for a new ClientAccount, shared by the team's createClientAccount and the
@@ -23,6 +24,7 @@ export async function createClientRecord(
       })
     : await prisma.clientAccount.create({ data: parsed });
   afterClientCreated(created.id);
+  if (idFields) backfillNewSources();
   if (opts.syncMagnet !== false) await syncClientAccountToMagnet(created);
   return created;
 }

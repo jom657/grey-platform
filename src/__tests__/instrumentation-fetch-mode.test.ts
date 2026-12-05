@@ -65,6 +65,21 @@ afterAll(() => {
   process.env = { ...ENV };
 });
 
+describe("backfill-only mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=backfill)", () => {
+  it("starts only the backfill tick: no fetch worker, no nightly plan, no freshness check, nothing else", async () => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: "backfill" });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    err.mockRestore();
+    expect(workers).toEqual([]);
+    expect(crons).toEqual(["*/10 * * * *"]);
+    expect(startScheduler).not.toHaveBeenCalled();
+    expect(queueAdds).toEqual([]);
+  });
+});
+
 describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () => {
   it("starts only the analytics-fetch worker and its planner", async () => {
     setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: "on" });

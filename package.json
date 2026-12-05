@@ -31,6 +31,7 @@
     "test:analytics-read": "jest --runInBand --testPathIgnorePatterns=/node_modules/ --testPathIgnorePatterns=/[.]claude/ -- src/lib/analytics-store/__tests__/read.integration.test.ts",
     "analytics:migrate": "tsx analytics-db/migrate.ts",
     "analytics:smoke": "tsx scripts/analytics-smoke-fetch.ts",
+    "analytics:backfill": "tsx scripts/analytics-backfill.ts",
     "admin:create": "tsx scripts/create-admin.ts"
   },
   "dependencies": {

@@ -16,6 +16,7 @@ import {
   backfillTarget,
   fetchJobId,
   inHoursWindow,
+  interleaveByAgency,
   isWeeklyRun,
   jobsForWindows,
   parseHoursWindow,
@@ -56,7 +57,7 @@ describe("re-pull windows (design §5)", () => {
       ga4: { nightly: 3 },
       ads: { nightly: 30, weekly: 90 },
       "fb-ads": { nightly: 30, weekly: 90 },
-      lsa: { nightly: 7 },
+      lsa: { nightly: 7, weekly: 30 },
       gbp: { nightly: 7, weekly: 30 },
       callrail: { nightly: 2 },
       ghl: { nightly: 2 },
@@ -106,7 +107,7 @@ describe("planWindows", () => {
     ]);
   });
 
-  it("weekly widens Ads, Facebook Ads and GBP (90 / 90 / 30 days)", () => {
+  it("weekly widens Ads, Facebook Ads, GBP and LSA (90 / 90 / 30 / 30 days)", () => {
     const w = planWindows(sources, NIGHT, { weekly: true, outboundMode: "off" });
     const by = (id: number, f: string) => w.find((x) => x.sourceId === id && x.fetcher === f);
     expect(by(3, "ads")).toEqual({ sourceId: 3, fetcher: "ads", from: "2026-09-04", to: "2026-12-02", runKind: "weekly" });
@@ -114,7 +115,8 @@ describe("planWindows", () => {
     expect(by(4, "gbp")).toMatchObject({ from: "2026-11-03", to: "2026-12-02", runKind: "weekly" });
     // Sources without a weekly window keep their nightly one.
     expect(by(1, "gsc")).toMatchObject({ from: "2026-11-27", to: "2026-11-30", runKind: "nightly" });
-    expect(by(3, "lsa")).toMatchObject({ from: "2026-11-26", runKind: "nightly" });
+    // LSA: a disputed lead can be credited weeks later.
+    expect(by(3, "lsa")).toMatchObject({ from: "2026-11-03", to: "2026-12-02", runKind: "weekly" });
   });
 
   it("HighLevel is fetched only when OUTBOUND_MODE is live (its tokens connect at switch-over)", () => {
@@ -188,13 +190,13 @@ describe("planWindows", () => {
 });
 
 describe("backfill (design §6)", () => {
-  it("covers the last 30 days per source and nothing for the others", () => {
-    expect(BACKFILL_DAYS).toEqual({ gsc: 30, ga4: 30, ads: 30, "fb-ads": 30 });
+  it("covers the last 30 days per source, LSA and GBP included, and nothing for the others", () => {
+    expect(BACKFILL_DAYS).toEqual({ gsc: 30, ga4: 30, ads: 30, "fb-ads": 30, lsa: 30, gbp: 30 });
     expect(backfillTarget(NIGHT, src(1, "GOOGLE_GSC"), "gsc")).toBe("2026-11-03");
     expect(backfillTarget(NIGHT, src(2, "GOOGLE_GA", "UTC"), "ga4")).toBe("2026-11-03");
     expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "ads")).toBe("2026-11-03");
-    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "lsa")).toBeNull();
-    expect(backfillTarget(NIGHT, src(4, "GOOGLE_GBP"), "gbp")).toBeNull();
+    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "lsa")).toBe("2026-11-03");
+    expect(backfillTarget(NIGHT, src(4, "GOOGLE_GBP", "UTC"), "gbp")).toBe("2026-11-03");
     expect(backfillTarget(NIGHT, src(6, "CALLRAIL"), "callrail")).toBeNull();
   });
 
@@ -204,13 +206,14 @@ describe("backfill (design §6)", () => {
     expect(addMonths("2026-12-03", -16)).toBe("2025-08-03");
   });
 
-  it("off-hours window is env-overridable and may wrap midnight", () => {
+  it("the hours window is all day by default, env-overridable and may wrap midnight", () => {
+    // 30 days of history is a handful of requests: a newly linked source fills in right away.
     const def = parseHoursWindow(undefined);
-    expect(def).toEqual({ startMin: 60, endMin: 360 });
-    expect(inHoursWindow(new Date("2026-12-03T01:00:00Z"), def)).toBe(true);
-    expect(inHoursWindow(new Date("2026-12-03T05:59:00Z"), def)).toBe(true);
-    expect(inHoursWindow(new Date("2026-12-03T06:00:00Z"), def)).toBe(false);
-    expect(inHoursWindow(new Date("2026-12-03T00:59:00Z"), def)).toBe(false);
+    expect(def).toEqual({ startMin: 0, endMin: 1440 });
+    for (const t of ["00:00", "05:59", "12:00", "23:59"]) expect(inHoursWindow(new Date(`2026-12-03T${t}:00Z`), def)).toBe(true);
+    const night = parseHoursWindow("01:00-06:00");
+    expect(inHoursWindow(new Date("2026-12-03T05:59:00Z"), night)).toBe(true);
+    expect(inHoursWindow(new Date("2026-12-03T06:00:00Z"), night)).toBe(false);
     const wrap = parseHoursWindow("22:00-04:00");
     expect(inHoursWindow(new Date("2026-12-03T23:00:00Z"), wrap)).toBe(true);
     expect(inHoursWindow(new Date("2026-12-03T03:00:00Z"), wrap)).toBe(true);
@@ -218,7 +221,7 @@ describe("backfill (design §6)", () => {
     expect(() => parseHoursWindow("25:00-02:00")).toThrow();
   });
 
-  it("a third backfill waits until one of the first two finishes", async () => {
+  it("a third backfill waits until one of the first two finishes, then starts at once (no wait for the next tick)", async () => {
     const release: Record<string, () => void> = {};
     const started: string[] = [];
     // Sources whose history doesn't reach the target yet (A leaves once done).
@@ -243,8 +246,59 @@ describe("backfill (design §6)", () => {
     expect(runner.running()).toEqual(["A", "B"]);
     release.A();
     await runner.settled("A");
-    expect(await runner.tick()).toEqual(["C"]);
+    await runner.idle();
     expect(started).toEqual(["A", "B", "C"]);
+    expect(runner.running().sort()).toEqual(["B", "C"]);
+  });
+
+  it("publishes what's loading and what's waiting, in the order it will start", async () => {
+    const snaps: [string[], string[]][] = [];
+    const runner = new BackfillRunner({
+      max: 1,
+      gateOpen: async () => true,
+      candidates: async () => ["A", "B", "C"].map((k) => ({ key: k })),
+      run: () => new Promise<void>(() => {}),
+      publish: (running, queued) => snaps.push([running, queued]),
+    });
+    await runner.tick();
+    expect(snaps.at(-1)).toEqual([["A"], ["B", "C"]]);
+    // Full: still publishes (a newly linked source shows as queued at once), starts nothing.
+    expect(await runner.tick()).toEqual([]);
+    expect(snaps.length).toBe(2);
+  });
+
+  it("a tick asked for while one runs is done right after it, never alongside", async () => {
+    let calls = 0;
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const runner = new BackfillRunner({
+      max: 2,
+      gateOpen: async () => {
+        calls++;
+        if (calls === 1) await gate;
+        return true;
+      },
+      candidates: async () => [],
+      run: async () => {},
+    });
+    const first = runner.tick();
+    expect(await runner.tick()).toEqual([]);
+    open();
+    await first;
+    expect(calls).toBe(2);
+  });
+
+  it("interleaveByAgency takes turns between agencies, each in its own order", () => {
+    const items = [
+      { key: "a1", agencyId: "A" },
+      { key: "a2", agencyId: "A" },
+      { key: "a3", agencyId: "A" },
+      { key: "b1", agencyId: "B" },
+      { key: "c1", agencyId: "C" },
+      { key: "c2", agencyId: "C" },
+    ];
+    expect(interleaveByAgency(items).map((i) => i.key)).toEqual(["a1", "b1", "c1", "a2", "c2", "a3"]);
+    expect(interleaveByAgency([])).toEqual([]);
   });
 
   it("starts nothing while the gate is closed (outside off-hours, or disk check red)", async () => {
@@ -333,7 +387,7 @@ describe("backfill (design §6)", () => {
     });
 
     it("chunk sizes: range sources 30 days a request; per-day sources 7", () => {
-      expect(BACKFILL_CHUNK_DAYS).toEqual({ gsc: 7, ga4: 7, ads: 30, "fb-ads": 30 });
+      expect(BACKFILL_CHUNK_DAYS).toEqual({ gsc: 7, ga4: 7, ads: 30, "fb-ads": 30, lsa: 30, gbp: 30 });
     });
   });
 });
