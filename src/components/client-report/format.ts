@@ -27,6 +27,22 @@ export function fmtPosition(n: number): string {
   return n.toFixed(1);
 }
 
+/** "2026-12-02" or an ISO timestamp → "Dec 2" (UTC). */
+export function fmtDay(day: string): string {
+  const d = new Date(day.length === 10 ? `${day}T00:00:00Z` : day);
+  return `${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}`;
+}
+
+/** Dollars, no cents: 840 → "$840". */
+export function fmtMoney(n: number): string {
+  return `$${fmtNumber(n)}`;
+}
+
+/** The url when it is http(s), else null (a stored javascript: or data: url is shown as text). */
+export function safeHref(url: string | null | undefined): string | null {
+  return url && /^https?:\/\//i.test(url) ? url : null;
+}
+
 /** An ISO timestamp → "Nov 20, 2026" (UTC, so server and client agree). */
 export function fmtDate(iso: string): string {
   const d = new Date(iso);

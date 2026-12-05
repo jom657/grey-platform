@@ -2,7 +2,7 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
-import { getClientReport, lastMonths, pickMonth, type ClientReport } from "@/lib/reports/client-report";
+import { getClientReport, getLiveClientReport, lastMonths, pickMonth, type ClientReport } from "@/lib/reports/client-report";
 import { resolveReportLink } from "@/lib/reports/links";
 
 // Public client report (no login). The token is a secret: it's never logged, and an unknown, revoked
@@ -22,6 +22,8 @@ const loadReport = cache(async (token: string, month: string | undefined): Promi
   try {
     const link = await resolveReportLink(token);
     if (!link) return null;
+    // No month, or month=now: this month so far; a past month: that month's report.
+    if (month === undefined || month === "now") return await getLiveClientReport(link.agencyId, link.clientAccountId);
     return await getClientReport(link.agencyId, link.clientAccountId, pickMonth(month, lastMonths()));
   } catch (err) {
     // Never log the token; a failed read looks like an inactive link.

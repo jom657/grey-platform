@@ -66,6 +66,38 @@ describe("client report shows no platform brand", () => {
     expect(text(h)).toContain("No data for this month yet");
     expect(text(h)).not.toMatch(/(^|\s)0(\s|$)/);
   });
+  it("this month (live) and its fallback", () => {
+    const workDone: ClientReport["workDone"] = {
+      items: [
+        { day: "2026-12-02", kind: "BLOG_POST", text: "Blog post: Spring tips", url: "https://example.com/b", shares: [{ channel: "Facebook", url: "https://facebook.com/p" }], ref: { kind: "BLOG_POST", refId: "b1" } },
+        { day: "2026-12-01", kind: "MANUAL", text: "Added a citation", url: null, ref: null },
+      ],
+      more: 2,
+    };
+    const live: ClientReport = {
+      ...real,
+      month: "2026-12",
+      kpis: [],
+      hero: { ...real.hero, calls: null, third: null },
+      workDone,
+      plan: { body: "Two more blog posts.", updatedAt: "2026-12-03T00:00:00.000Z" },
+      live: {
+        through: "2026-12-07",
+        currentLabel: "Dec 1–7",
+        priorLabel: "Nov 1–7",
+        tiles: [{ key: "calls", label: "Calls", value: 9, prev: 8 }],
+        improved: ["Search clicks up 18%"],
+        failed: false,
+      },
+    };
+    const h = html(createElement(ClientReportView, { report: live }));
+    expect(text(h)).toContain("What we did");
+    expect(h).not.toMatch(BANNED);
+    expect(h).not.toMatch(/#F40300|#A80000/i);
+    const fb = html(createElement(ClientReportView, { report: { ...real, workDone, plan: live.plan, liveFallback: { startsOn: "2026-12-04" } } }));
+    expect(text(fb)).toContain("This month starts showing on");
+    expect(fb).not.toMatch(BANNED);
+  });
   it("not active", () => {
     const h = html(createElement(NotActive));
     expect(h).not.toMatch(BANNED);

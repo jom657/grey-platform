@@ -6,7 +6,7 @@ import prisma from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
 import { SignOutButton } from "@/components/client-report/SignOutButton";
-import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
 
 // A signed-in CLIENT user's own report (spec §5.5). Same view as /r/<token>. The client comes from
 // the user's own projects (Project.clientUsers -> ClientAccount); ?client= must be one of them (404
@@ -90,7 +90,11 @@ export default async function MyReportPage({ searchParams }: Props) {
   let report: Awaited<ReturnType<typeof getClientReport>>;
   try {
     // agencyId comes from the client row above, never from the request.
-    report = await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
+    // No month, or month=now: this month so far; a past month: that month's report.
+    report =
+      month === undefined || month === "now"
+        ? await getLiveClientReport(chosen.agencyId, clientId)
+        : await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
   } catch (err) {
     console.error("[my-report] load failed", err instanceof Error ? err.message : "error");
     return <NotActive />;
@@ -99,7 +103,7 @@ export default async function MyReportPage({ searchParams }: Props) {
   return (
     <ClientReportView
       report={report}
-      monthHref={multi ? (m) => `?client=${encodeURIComponent(clientId)}&month=${m}` : undefined}
+      monthHref={multi ? (m) => (m === "now" ? `?client=${encodeURIComponent(clientId)}` : `?client=${encodeURIComponent(clientId)}&month=${m}`) : undefined}
       footer={
         <>
           {multi && (
