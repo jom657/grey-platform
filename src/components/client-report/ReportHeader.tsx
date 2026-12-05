@@ -10,7 +10,7 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
   const thisMonth = !!live || !!liveFallback;
   const label = live ? "This month" : liveFallback ? "Last month" : monthLabel(month);
   const item = (selected: boolean) =>
-    `flex min-h-11 items-center rounded-lg px-3 text-sm text-foreground hover:bg-muted ${selected ? "font-semibold underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4" : ""}`;
+    `flex min-h-[44px] items-center rounded-lg px-3 text-sm text-foreground hover:bg-muted ${selected ? "font-semibold underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4" : ""}`;
   return (
     <header className="report-header flex flex-wrap items-center gap-2 border-b border-border bg-card px-5 py-4 min-[760px]:gap-3.5 sm:px-7">
       {agency.logoUrl ? (
@@ -27,7 +27,7 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
       </div>
       {live && <p className="order-last w-full text-sm tabular-nums text-muted-foreground min-[760px]:order-none min-[760px]:w-auto">Updated through {fmtDay(live.through)}</p>}
       <details className="relative">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-full border border-border px-3.5 text-sm text-foreground">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center rounded-full border border-border px-3.5 text-sm text-foreground">
           {label} <span aria-hidden>▾</span>
         </summary>
         <ul className="absolute right-0 z-10 mt-1 max-h-72 w-48 overflow-auto rounded-xl border border-border bg-card p-1 shadow-md">
@@ -42,7 +42,7 @@ export function ReportHeader({ report, view, linkFor }: { report: ClientReport; 
         </ul>
       </details>
       <ReportThemeToggle />
-      <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} aria-label="Save as PDF" className="report-tool flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border text-sm text-foreground hover:bg-muted min-[760px]:px-3.5">
+      <a href={`${linkFor({ month: thisMonth ? "now" : month, view: "all" })}&print=1`} aria-label="Save as PDF" className="report-tool flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-border text-sm text-foreground hover:bg-muted min-[760px]:px-3.5">
         <Download aria-hidden className="h-4 w-4 min-[760px]:hidden" />
         <span className="max-[759px]:sr-only">Save as PDF</span>
       </a>

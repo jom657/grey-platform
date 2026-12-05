@@ -153,9 +153,9 @@ describe("client report: this month", () => {
     const h = renderToStaticMarkup(createElement(ReportHeader, { report: live, view: "overview", linkFor: reportLink }));
     expect(h).not.toContain("<h1");
     expect(h).toContain("Smith Plumbing");
-    for (const m of h.matchAll(/<a [^>]*href="(\?[^"]*)"[^>]*class="([^"]*)"/g)) if (!m[1].includes("print")) expect(m[2]).toContain("min-h-11");
+    for (const m of h.matchAll(/<a [^>]*href="(\?[^"]*)"[^>]*class="([^"]*)"/g)) if (!m[1].includes("print")) expect(m[2]).toContain("min-h-[44px]");
     expect(h).toMatch(/<a [^>]*aria-label="Save as PDF"/);
-    expect(h).toContain("min-w-11");
+    expect(h).toContain("min-w-[44px]");
   });
 
   it("rankings: a rolling window says the last 5 weeks; a monthly report names its month", () => {

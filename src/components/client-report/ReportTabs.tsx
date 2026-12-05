@@ -20,7 +20,7 @@ export function ReportTabs({ view, month, linkFor }: { view: ReportView; month?:
               key={v}
               href={linkFor({ month, view: v })}
               aria-current={active ? "page" : undefined}
-              className={`-mb-px flex min-h-11 items-center border-b-2 px-4 text-[15px] ${active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              className={`-mb-px flex min-h-[44px] items-center border-b-2 px-4 text-[15px] ${active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             >
               {label}
             </Link>
@@ -35,7 +35,7 @@ export function ReportTabs({ view, month, linkFor }: { view: ReportView; month?:
               key={v}
               href={linkFor({ month, view: v })}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-xs ${active ? "font-semibold text-[color:var(--report-accent)]" : "text-muted-foreground"}`}
+              className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 border-t-2 text-xs ${active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground"}`}
             >
               <Icon className="h-5 w-5" aria-hidden />
               {label}

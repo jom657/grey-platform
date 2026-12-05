@@ -37,4 +37,11 @@ describe("ReportTabs", () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(2);
     expect(html).toMatch(/aria-current="page"[^>]*>(<svg[^>]*>.*?<\/svg>)?(Analytics)/);
   });
+  it("active tabs use the text colour (an agency's dark accent stays only on the line) and 44px targets", () => {
+    for (const m of html.matchAll(/<a [^>]*aria-current="page"[^>]*class="([^"]*)"/g)) {
+      expect(m[1]).toContain("text-foreground");
+      expect(m[1]).not.toContain("text-[color:var(--report-accent)]");
+    }
+    for (const m of html.matchAll(/<a [^>]*class="([^"]*)"/g)) expect(m[1]).toContain("min-h-[44px]");
+  });
 });

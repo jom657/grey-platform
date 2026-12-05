@@ -23,7 +23,7 @@ export function GoalProgress({ goals, planHref }: { goals: ReportGoals | null; p
           );
         })}
       </ol>
-      <a href={planHref} className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-foreground underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4">
+      <a href={planHref} className="mt-4 inline-flex min-h-[44px] items-center text-sm font-medium text-foreground underline decoration-[color:var(--report-accent)] decoration-2 underline-offset-4">
         See the plan
       </a>
     </div>
