@@ -1216,140 +1216,93 @@
 }
 
 /* ────────────────────────────────────────────────────────────────────────
-   Analytics redesign — flat unified card chrome
-   Scoped under `.dark .analytics-stage` (and project AI analytics tab) so
-   it overrides the legacy teal-tinted `.analytics-card-elevated` recipe
-   only inside the analytics surface, leaving every other shadcn <Card>
-   across the app untouched.
-
-   Reference: design_handoff_magnetos_dashboard/Dashboard-embed.html §Card.
-   "All cards (KPI, content panels, charts, tables, source headers) use
-   the same unified flat recipe. There is no luminous variant in the final
-   design." — README
+   Analytics surface, agencyseo.ai look (spec 2026-12-05-analytics-agencyseo-look-design.md)
+   Grey page → one white rounded panel (.an-panel) → cards (.an-card). One accent:
+   the series red. Green / red only on change figures (.an-trend). Outfit, sentence
+   case, no uppercase labels. Light tokens first, `.dark` overrides after.
    ──────────────────────────────────────────────────────────────────────── */
 .analytics-stage {
-  /* Scope the reference's premium typography stack to the analytics surface.
-     The rest of the app keeps Outfit (--font-outfit). We override
-     `--font-sans` (the Tailwind `font-sans` utility's resolved variable) so
-     EVERY child that uses `font-sans` — including utility classes baked
-     into shadcn primitives, tile labels, table cells, etc. — picks up
-     Geist inside `.analytics-stage`. The `font-family` declaration below
-     is a backup for raw text nodes that don't go through a Tailwind class.
-
-     Reference handoff: Geist Sans is the global UI font; Geist Mono is
-     reserved for `.mono` elements only (small delta pills, table .num
-     cells). `tabular-nums` is a font-variant-numeric feature that gives
-     tabular figures WITHIN Geist Sans — it should NOT switch to Geist
-     Mono (which is monospaced and renders the decimal point with a full
-     digit-width advance, breaking "5.36k" into "5 . 36k").
-
-     ss01/ss02/cv01 are the reference's stylistic-set tweaks. */
-  --font-sans:
-    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  font-family:
-    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
-    sans-serif !important;
-  font-feature-settings: "ss01", "ss02", "cv01";
-}
-
-/* tabular-nums = Geist Sans + tnum OpenType feature (NOT Geist Mono). */
-.analytics-stage .tabular-nums,
-.analytics-stage [class*="tabular-nums"] {
+  --an-panel: #ffffff;
+  --an-card: #ffffff;
+  --an-sunk: #f4f4f6;
+  --an-line: #ebebef;
+  --an-series: #e5383b;
+  --an-series-fill: rgba(229, 56, 59, 0.14);
+  --an-up: #16a34a;
+  --an-down: #dc2626;
+  --an-grey: #d4d4da;
+  --an-shadow-panel: 0 1px 2px rgba(20, 20, 22, 0.04), 0 12px 40px rgba(20, 20, 22, 0.07);
+  --an-shadow-card: 0 1px 2px rgba(20, 20, 22, 0.04), 0 2px 10px rgba(20, 20, 22, 0.04);
+  /* Inherited text tokens the source views read inline (var(--text-0..4)). */
+  --text-0: var(--foreground);
+  --text-1: color-mix(in oklab, var(--foreground) 82%, transparent);
+  --text-2: var(--muted-foreground);
+  --text-3: var(--muted-foreground);
+  --text-4: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  --line: var(--an-line);
+  --line-faint: var(--an-line);
+  --pos: var(--an-up);
+  --neg: var(--an-down);
+  --pos-soft: color-mix(in oklab, var(--an-up) 12%, transparent);
+  --neg-soft: color-mix(in oklab, var(--an-down) 12%, transparent);
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
+}
+.dark .analytics-stage {
+  --an-panel: #141417;
+  --an-card: #1b1b1f;
+  --an-sunk: #222227;
+  --an-line: #2a2a30;
+  --an-series-fill: rgba(229, 56, 59, 0.22);
+  --an-up: #34d27a;
+  --an-down: #f87171;
+  --an-grey: #3a3a42;
+  --an-shadow-panel: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 12px 40px rgba(0, 0, 0, 0.5);
+  --an-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.03);
 }
 
-/* `.mono` (or explicit `.font-mono`) = Geist Mono, with tabular figures.
-   Used by the reference for small delta pills and `.num` table cells. */
-.analytics-stage .mono,
-.analytics-stage .font-mono,
-.analytics-stage [class*="font-mono"] {
-  font-family:
-    var(--font-geist-mono), ui-monospace, "SF Mono", monospace !important;
-  font-feature-settings: "tnum", "zero";
+.analytics-stage .an-panel {
+  background: var(--an-panel);
+  border-radius: 24px;
+  box-shadow: var(--an-shadow-panel);
+  padding: 14px;
+}
+@media (max-width: 640px) {
+  .analytics-stage .an-panel { border-radius: 18px; padding: 10px; }
 }
 
-/* Pills carry monospaced delta numbers per the reference recipe. */
-.analytics-stage .pill {
-  font-family:
-    var(--font-geist-mono), ui-monospace, "SF Mono", monospace !important;
-  font-feature-settings: "tnum", "zero";
+/* Cards. The legacy class hooks some views still carry get the same card. */
+.analytics-stage .an-card,
+.analytics-stage .analytics-card-elevated,
+.analytics-stage .analytics-card-container,
+.analytics-stage [data-slot="card"] {
+  position: relative;
+  min-width: 0;
+  background: var(--an-card);
+  border: 1px solid var(--an-line);
+  border-radius: 18px;
+  box-shadow: var(--an-shadow-card);
+  padding: 16px 18px;
+}
+.analytics-stage .analytics-subcard {
+  background: var(--an-sunk);
+  border-color: var(--an-line);
+  box-shadow: none;
 }
 
-.dark .analytics-stage .analytics-card-elevated,
-.dark .analytics-stage .analytics-card-container,
-.dark .analytics-stage .analytics-subcard,
-.dark .analytics-stage [data-slot="card"] {
-  border: 1px solid var(--border) !important;
-  border-radius: 1rem !important;
-  background: var(--card) !important;
-  box-shadow: none !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
+/* Change figure: arrow + percentage, no pill. */
+.analytics-stage .an-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted-foreground);
 }
+.analytics-stage .an-trend.up { color: var(--an-up); }
+.analytics-stage .an-trend.down { color: var(--an-down); }
 
-.dark .analytics-stage .analytics-card-elevated:hover,
-.dark .analytics-stage .analytics-card-container:hover {
-  border-color: var(--line-strong) !important;
-}
-
-/* (Previously had `.source-view` rules that stripped chrome off every
-   nested `.analytics-card-container`. That was needed when source tabs
-   rendered the legacy `XxxSection.tsx` components, which wrapped all of
-   their content in one outer container card and used `Subsection` border-
-   top dividers between groups. The current `source-views/*.tsx` files
-   render each piece — SourceHeader / ChartCard / TableCard / BreakdownCard
-   / EmptyStateCard — as its own standalone card on the canvas, so those
-   strip rules were actively hiding chrome that should be visible. Rules
-   removed; if the legacy sections ever come back, restore the strips
-   from git history.) */
-
-/* ── Scrollable TableCard body ──────────────────────────────────────────────
-   Long tables (e.g. Google Ads "Top campaigns" with 12+ rows) used to
-   stretch the page down forever. The TableCard primitive now wraps its
-   children in `.analytics-table-scroll` with a `max-height` inline style.
-   The `<thead>` inside sticks to the top so column labels stay visible
-   while the rows scroll underneath. Background matches the card chrome so
-   rows scrolling past don't ghost through the header. */
-.analytics-stage .analytics-table-scroll {
-  overflow-y: auto;
-  overflow-x: hidden;
-  /* Reserve the gutter so the table layout doesn't shift when the scroll
-     bar appears on hover (Webkit auto-hides scrollbars otherwise). */
-  scrollbar-gutter: stable;
-}
-.analytics-stage .analytics-table-scroll thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--card);
-}
-.dark .analytics-stage .analytics-table-scroll thead th {
-  /* Same translucent navy as the surrounding card chrome
-     (`.analytics-card-container`) — slightly more opaque (0.96 vs 0.88) so
-     it fully obscures rows scrolling past underneath. The `backdrop-filter`
-     blur picks up any glow / grid pattern from the canvas behind. */
-  background: var(--card);
-}
-/* Webkit-only: themed scrollbar to match the rest of the dark-mode chrome. */
-.analytics-stage .analytics-table-scroll::-webkit-scrollbar {
-  width: 10px;
-}
-.analytics-stage .analytics-table-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.analytics-stage .analytics-table-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.analytics-stage .analytics-table-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.16);
-  background-clip: padding-box;
-  border: 2px solid transparent;
-}
-
-/* Pill (delta indicators, status badges) inside the analytics stage. */
+/* Legacy pills (status, "New", scores): soft, sans-serif. */
 .analytics-stage .pill {
   display: inline-flex;
   align-items: center;
@@ -1357,226 +1310,107 @@
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  font: 500 11px/1 ui-monospace, "Geist Mono", "SF Mono", monospace;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
-.analytics-stage .pill-pos { background: var(--pos-soft); color: var(--pos); }
-.analytics-stage .pill-neg { background: var(--neg-soft); color: var(--neg); }
-.analytics-stage .pill-warn { background: var(--warn-soft); color: var(--warn); }
-.analytics-stage .pill-neutral {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-2, hsl(220 10% 56%));
-}
-:root:not(.dark) .analytics-stage .pill-neutral {
-  background: rgba(0, 0, 0, 0.04);
-  color: hsl(220 10% 40%);
-}
+.analytics-stage .pill-pos { background: var(--pos-soft); color: var(--an-up); }
+.analytics-stage .pill-neg { background: var(--neg-soft); color: var(--an-down); }
+.analytics-stage .pill-warn { background: color-mix(in oklab, #f59e0b 14%, transparent); color: #b86e00; }
+.analytics-stage .pill-neutral { background: var(--an-sunk); color: var(--muted-foreground); }
 
-/* Pulsing live-dot used by the hero eyebrow + "Auto-refresh" chips. */
+/* Scrollable TableCard body: sticky header on the card colour. */
+.analytics-stage .analytics-table-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.analytics-stage .analytics-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--an-card);
+}
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.analytics-stage .analytics-table-scroll::-webkit-scrollbar-thumb { background: var(--an-line); border-radius: 8px; }
+
+/* Live dot (team "Auto-refresh" chip). */
 .analytics-stage .dot-pulse {
-  position: relative;
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.analytics-stage .dot-pulse::after {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.3;
-  animation: analytics-pulse 1.6s ease-out infinite;
-}
-@keyframes analytics-pulse {
-  0%   { transform: scale(0.8); opacity: 0.4; }
-  100% { transform: scale(2.2); opacity: 0; }
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
 }
 
-/* Source-view transition. */
-.analytics-stage .fade-up {
-  animation: analytics-fade-up 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-@keyframes analytics-fade-up {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* SourceTabsBar — flat navbar with bottom-underline active indicator.
-   No card chrome, no pill backgrounds. The active tab's underline picks
-   up each source's identity hue via the inline --tab-accent variable.
-   Horizontally scrollable below the breakpoint where every tab fits. */
+/* Source tabs: rounded-rect tabs with an icon; the active one sits on the sunk fill. */
 .analytics-stage .src-nav {
-  position: relative;
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0;
-  border-bottom: 1px solid rgba(220, 226, 222, 0.10);
+  gap: 4px;
   overflow-x: auto;
-  overflow-y: hidden;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
-  scroll-padding-inline: 16px;
-  -webkit-overflow-scrolling: touch;
-  /* Right-edge fade hints scrollability on touch screens. */
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    #000 0,
-    #000 calc(100% - 28px),
-    transparent
-  );
-  mask-image: linear-gradient(
-    90deg,
-    #000 0,
-    #000 calc(100% - 28px),
-    transparent
-  );
+  padding: 14px 4px 4px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
 }
-.analytics-stage .src-nav::-webkit-scrollbar {
-  display: none;
-}
-:root:not(.dark) .analytics-stage .src-nav {
-  border-bottom-color: hsl(220 14% 88%);
-}
-
-@media (max-width: 640px) {
-  .analytics-stage .src-nav-eyebrow,
-  .analytics-stage .src-nav-divider {
-    display: none;
-  }
-  .analytics-stage .src-tab {
-    height: 38px;
-    padding: 0 10px;
-    font-size: 11.5px;
-    gap: 6px;
-  }
-}
-
-.analytics-stage .src-nav-eyebrow {
+.analytics-stage .src-nav::-webkit-scrollbar { display: none; }
+.analytics-stage .src-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px 0 4px;
-  height: 42px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--accent, #F40300);
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
   white-space: nowrap;
-  flex-shrink: 0;
+  scroll-snap-align: start;
+  transition: background-color 120ms, color 120ms;
 }
+.analytics-stage .src-tab svg { width: 16px; height: 16px; flex: none; }
+.analytics-stage .src-tab:hover:not([aria-disabled="true"]) { color: var(--foreground); background: var(--an-sunk); }
+.analytics-stage .src-tab.active {
+  color: var(--foreground);
+  font-weight: 600;
+  background: var(--an-sunk);
+  box-shadow: inset 0 0 0 1px var(--an-line);
+}
+.analytics-stage .src-tab.active svg { color: var(--an-series); }
+.analytics-stage .src-tab[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.analytics-stage .src-tab:focus-visible { outline: 2px solid var(--an-series); outline-offset: 2px; }
 
-.analytics-stage .src-nav-divider {
-  width: 1px;
-  height: 18px;
-  margin: 0 8px 0 0;
-  background: linear-gradient(
-    180deg,
-    transparent,
-    rgba(220, 226, 222, 0.18),
-    transparent
-  );
-  flex-shrink: 0;
-}
-:root:not(.dark) .analytics-stage .src-nav-divider {
-  background: linear-gradient(
-    180deg,
-    transparent,
-    hsl(220 14% 82%),
-    transparent
-  );
-}
-
-.analytics-stage .src-nav-tabs {
+/* Dark header band. Same in both modes (it's the dark anchor of the page). */
+.analytics-stage .an-band {
   display: flex;
   align-items: center;
-  gap: 0;
-  flex: 1;
-  min-width: 0;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(180deg, #1d1d21, #121214);
 }
-.analytics-stage .src-tab {
-  scroll-snap-align: start;
+.dark .analytics-stage .an-band {
+  background: linear-gradient(180deg, #232328, #18181c);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
-
-.analytics-stage .src-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 42px;
-  padding: 0 13px;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  font: 500 12.5px/1 inherit;
-  letter-spacing: -0.005em;
-  color: var(--text-2);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+.analytics-stage .an-band-tile {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 17px;
 }
-.analytics-stage .src-tab:hover {
-  color: var(--text-0);
+.analytics-stage .an-band-tile.icon {
+  background: linear-gradient(160deg, #ff4a3d, #e00800);
+  box-shadow: 0 6px 18px rgba(244, 3, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
-:root:not(.dark) .analytics-stage .src-tab {
-  color: hsl(220 10% 38%);
-}
-:root:not(.dark) .analytics-stage .src-tab:hover {
-  color: hsl(220 14% 12%);
-}
-
-.analytics-stage .src-tab.active {
-  color: var(--text-0);
-  font-weight: 600;
-}
-:root:not(.dark) .analytics-stage .src-tab.active {
-  color: hsl(220 14% 8%);
-}
-
-/* Glowing underline indicator — picks up each source's identity color. */
-.analytics-stage .src-tab.active::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--tab-accent, var(--accent, #F40300));
-}
-.dark .analytics-stage .src-tab.active::after {
-  box-shadow:
-    0 0 10px color-mix(in oklab, var(--tab-accent, #F40300) 70%, transparent),
-    0 0 22px color-mix(in oklab, var(--tab-accent, #F40300) 35%, transparent);
-}
-:root:not(.dark) .analytics-stage .src-tab.active::after {
-  box-shadow:
-    0 0 8px color-mix(in oklab, var(--tab-accent, #F40300) 45%, transparent);
-}
-
-/* Subtle accent-tinted hover wash so the bar feels interactive. */
-.dark .analytics-stage .src-tab:hover::before {
-  content: "";
-  position: absolute;
-  inset: 6px 4px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.025);
-  pointer-events: none;
-  z-index: -1;
-}
-:root:not(.dark) .analytics-stage .src-tab:hover::before {
-  content: "";
-  position: absolute;
-  inset: 6px 4px;
-  border-radius: 6px;
-  background: hsl(220 14% 96%);
-  pointer-events: none;
-  z-index: -1;
+.analytics-stage .an-band-tile.initials {
+  background: linear-gradient(160deg, #3b3b44, #24242a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 /* Small red text on the dark canvas needs the lighter red for contrast. */

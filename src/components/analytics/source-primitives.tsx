@@ -1,20 +1,14 @@
 "use client";
 
-// Shared primitives for the per-source views (Google Ads, FB Ads, LSA, GSC,
-// Bing, GA, LLM, Forms, Calls). These mirror the reference's small set of
-// recipes in sources.jsx + charts.jsx so each per-source view is just a
-// composition of these.
-//
-// Difference from the existing `primitives.tsx`:
-//   • No outer `AnalyticsCard` wrap — every primitive is a top-level flat
-//     card on the canvas, matching the reference's "each card stands alone"
-//     layout. (The original primitives.tsx wraps everything in a container
-//     card with subsections inside, which gives the "card-in-card" look we
-//     pulled out of source views.)
-//   • Compact KpiCard with delta pill (no icon chip / no sparkline) — the
-//     per-source KPI grids in the reference are flat rows of these.
+// Shared primitives for the analytics views, in the agencyseo.ai look (spec
+// docs/superpowers/specs/2026-12-05-analytics-agencyseo-look-design.md):
+// white cards inside the analytics panel, sentence-case labels, change shown
+// as an arrow + percentage, red as the only data colour. Every source view is
+// a composition of these, so the look changes here, once.
 
+import { TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
+import { MiniArea } from "./charts";
 
 // ── Formatters (match reference Dashboard-embed.html) ────────────────────────
 
@@ -39,8 +33,10 @@ export function fmtDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-// ── Delta pill ───────────────────────────────────────────────────────────────
+// ── Change (was a pill) ──────────────────────────────────────────────────────
 
+/** Period-over-period change as an arrow + percentage. One decimal under 100%, whole from 100% up.
+ *  Green when the move is good (down for cost metrics with `invertDelta`), red when bad. */
 export function DeltaPill({
   current,
   prior,
@@ -50,35 +46,23 @@ export function DeltaPill({
   prior: number | null | undefined;
   invertDelta?: boolean;
 }) {
-  // Flat-zero: both periods reported zero. Render as a neutral "— 0%" pill
-  // to match the reference's "no activity" tile state ($0 / 0 / "— 0%"). The
-  // bare "—" pill is reserved for unknown (null) inputs.
-  if ((current ?? 0) === 0 && (prior ?? 0) === 0) {
-    if (current == null && prior == null) {
-      return <span className="pill pill-neutral">—</span>;
-    }
-    return <span className="pill pill-neutral">— 0%</span>;
+  if (current == null || prior == null || prior === 0 || current === prior) {
+    return <span className="an-trend">—</span>;
   }
-  // Unknown prior — can't compute a percent.
-  if (current == null || prior == null || prior === 0) {
-    return <span className="pill pill-neutral">—</span>;
-  }
-  const pct = Math.round(((current - prior) / prior) * 100);
-  if (pct === 0) return <span className="pill pill-neutral">— 0%</span>;
-  const positive = pct > 0;
-  const isGood = (positive && !invertDelta) || (!positive && invertDelta);
-  const cls = isGood ? "pill pill-pos" : "pill pill-neg";
-  const arrow = positive ? "↑" : "↓";
+  const pct = ((current - prior) / prior) * 100;
+  const up = pct > 0;
+  const good = up !== invertDelta;
   const abs = Math.abs(pct);
-  const display = abs >= 1000 ? `${Math.round(abs / 100)}x` : `${abs}%`;
+  const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <span className={cls}>
-      {arrow} {display}
+    <span className={`an-trend ${good ? "up" : "down"}`}>
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {abs >= 100 ? Math.round(abs) : abs.toFixed(1)}%
     </span>
   );
 }
 
-// ── Compact KPI card (used in per-source grids) ──────────────────────────────
+// ── KPI card ────────────────────────────────────────────────────────────────
 
 export function SourceKpiCard({
   label,
@@ -88,11 +72,12 @@ export function SourceKpiCard({
   prior,
   invertDelta = false,
   valueColor,
+  spark,
 }: {
   label: string;
   value: string;
   context?: string;
-  /** Raw current value used to compute the delta pill. */
+  /** Raw current value used to compute the change. */
   current?: number | null;
   /** Raw prior value. */
   prior?: number | null;
@@ -100,45 +85,46 @@ export function SourceKpiCard({
   invertDelta?: boolean;
   /** Override the value color (e.g. a risk figure like past-due). */
   valueColor?: string;
+  /** Daily values for the red sparkline under the number. */
+  spark?: number[];
 }) {
   return (
-    <AnalyticsCard variant="elevated" className="!p-0">
-      <div style={{ padding: "18px 18px 16px" }}>
-        <div className="flex items-center justify-between gap-2 mb-2.5">
-          <span
-            className="text-[10.5px] font-medium uppercase tracking-[0.14em]"
-            style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
-          >
-            {label}
-          </span>
-          <DeltaPill current={current} prior={prior} invertDelta={invertDelta} />
-        </div>
-        <div
-          className="text-[28px] font-semibold tabular-nums leading-[1.1]"
-          style={{
-            color: valueColor ?? "var(--text-0, currentColor)",
-            letterSpacing: "-0.02em",
-          }}
+    <AnalyticsCard>
+      <p className="text-[14px] text-muted-foreground truncate">{label}</p>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span
+          className="text-[26px] font-bold leading-[1.1] tabular-nums tracking-tight text-foreground"
+          style={valueColor ? { color: valueColor } : undefined}
         >
           {value}
-        </div>
-        {context && (
-          <p
-            className="text-[11.5px] mt-1.5 truncate"
-            style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
-          >
-            {context}
-          </p>
-        )}
+        </span>
+        <DeltaPill current={current} prior={prior} invertDelta={invertDelta} />
       </div>
+      {context && <p className="mt-1 text-[12.5px] text-muted-foreground truncate">{context}</p>}
+      {spark && spark.length > 1 && (
+        <div className="mt-2">
+          <MiniArea values={spark} />
+        </div>
+      )}
     </AnalyticsCard>
   );
 }
 
 // ── Card wrappers ────────────────────────────────────────────────────────────
 
-/** Header + body card. Header row carries an uppercase title + optional
- *  subtitle + right slot (chip, total, action). Body slot is the children. */
+function CardHead({ title, subtitle, right }: { title: string; subtitle?: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 px-[18px] pt-4">
+      <div className="min-w-0">
+        <h3 className="text-[16px] font-semibold tracking-tight text-foreground">{title}</h3>
+        {subtitle && <p className="mt-0.5 text-[13.5px] text-muted-foreground">{subtitle}</p>}
+      </div>
+      {right && <div className="flex shrink-0 items-center gap-2">{right}</div>}
+    </div>
+  );
+}
+
+/** Title + body card. */
 export function ChartCard({
   title,
   subtitle,
@@ -151,83 +137,41 @@ export function ChartCard({
   children: React.ReactNode;
 }) {
   return (
-    <AnalyticsCard variant="container" className="!p-0">
-      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/40">
-        <div className="min-w-0">
-          <h3
-            className="text-[13px] font-semibold uppercase tracking-[0.06em]"
-            style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
-          >
-            {title}
-          </h3>
-          {subtitle && (
-            <p
-              className="text-[11.5px] mt-1"
-              style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
-            >
-              {subtitle}
-            </p>
-          )}
-        </div>
-        {right}
-      </div>
-      <div className="px-5 py-4">{children}</div>
+    <AnalyticsCard className="!p-0">
+      <CardHead title={title} subtitle={subtitle} right={right} />
+      <div className="px-[18px] pb-4 pt-3">{children}</div>
     </AnalyticsCard>
   );
 }
 
-/** Same chrome as ChartCard but with `padding: 0` body — used by tables
- *  that paint their own edge-to-edge cells. The table body sits inside a
- *  scrollable container with a sticky `<thead>` so long tables (e.g.
- *  Google Ads "Top campaigns") don't push the rest of the page down —
- *  CSS rules live in `globals.css` under `.analytics-table-scroll`. */
+/** Same chrome as ChartCard with an edge-to-edge body for tables. Long tables
+ *  scroll inside `.analytics-table-scroll` (sticky header) instead of pushing the page down. */
 export function TableCard({
   title,
   subtitle,
   right,
   children,
-  /** Caps the table body height (px) before it becomes scrollable. Default
-   *  matches the reference's ~12-row visible region. Set to `null` to
-   *  disable the scroll cap (e.g. when the table is intentionally short). */
   maxHeight = 520,
 }: {
   title: string;
   subtitle?: React.ReactNode;
   right?: React.ReactNode;
   children: React.ReactNode;
+  /** Caps the table body height (px) before it scrolls. `null` = no cap. */
   maxHeight?: number | null;
 }) {
   return (
-    <AnalyticsCard variant="container" className="!p-0">
-      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/40">
-        <div className="min-w-0">
-          <h3
-            className="text-[13px] font-semibold uppercase tracking-[0.06em]"
-            style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
-          >
-            {title}
-          </h3>
-          {subtitle && (
-            <p
-              className="text-[11.5px] mt-1"
-              style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
-            >
-              {subtitle}
-            </p>
-          )}
-        </div>
-        {right}
+    <AnalyticsCard className="!p-0">
+      <CardHead title={title} subtitle={subtitle} right={right} />
+      <div className="mt-2 px-2 pb-1.5">
+        {maxHeight == null ? (
+          children
+        ) : (
+          <div className="analytics-table-scroll" style={{ maxHeight: `${maxHeight}px` }}>
+            {children}
+          </div>
+        )}
       </div>
-      {maxHeight == null ? (
-        children
-      ) : (
-        <div
-          className="analytics-table-scroll"
-          style={{ maxHeight: `${maxHeight}px` }}
-        >
-          {children}
-        </div>
-      )}
     </AnalyticsCard>
   );
 }
@@ -236,112 +180,69 @@ export function TableCard({
 
 export function Chip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-medium border border-border/60 text-muted-foreground whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 rounded-[10px] px-2.5 h-7 text-[13px] font-medium border border-border text-muted-foreground whitespace-nowrap">
       {children}
     </span>
   );
 }
 
-// ── Empty state ──────────────────────────────────────────────────────────────
-
+/** Empty state: a soft square icon tile, a title and one line. `iconColor` is kept for API
+ *  compatibility; the tile is neutral (red is reserved for data). */
 export function EmptyStateCard({
   icon: Icon,
-  iconColor,
   title,
   description,
 }: {
   icon: React.ComponentType<{ className?: string }>;
-  iconColor: string;
+  iconColor?: string;
   title: string;
   description: string;
 }) {
   return (
-    <AnalyticsCard variant="container" className="!p-0">
-      <div className="px-8 py-10 flex flex-col items-center text-center">
-        <span
-          className="inline-flex h-14 w-14 items-center justify-center rounded-[14px] border mb-3.5"
-          style={{
-            background: `color-mix(in oklab, ${iconColor} 14%, transparent)`,
-            borderColor: `color-mix(in oklab, ${iconColor} 22%, rgba(220,226,222,0.18))`,
-            color: iconColor,
-          }}
-        >
-          <Icon className="h-6 w-6" />
+    <AnalyticsCard>
+      <div className="flex flex-col items-center px-6 py-8 text-center">
+        <span className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--an-sunk)] text-muted-foreground">
+          <Icon className="h-5 w-5" />
         </span>
-        <h3
-          className="text-[16px] font-semibold"
-          style={{ color: "var(--text-0, currentColor)" }}
-        >
-          {title}
-        </h3>
-        <p
-          className="text-[13px] mt-1.5 max-w-[420px]"
-          style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
-        >
-          {description}
-        </p>
+        <h3 className="text-[16px] font-semibold text-foreground">{title}</h3>
+        <p className="mt-1 max-w-[420px] text-[13.5px] text-muted-foreground">{description}</p>
       </div>
     </AnalyticsCard>
   );
 }
 
-// ── Horizontal bar list (used in breakdown cards) ────────────────────────────
+// ── Bar list (red) ───────────────────────────────────────────────────────────
 
+/** Label, red bar, value per row. `color` is kept for API compatibility; bars are always the series red. */
 export function BarList({
   data,
-  color = "var(--accent, #64748B)",
   formatValue,
 }: {
   data: { label: string; value: number }[];
   color?: string;
   formatValue?: (v: number) => string;
 }) {
-  if (data.length === 0)
-    return (
-      <p className="text-[11.5px] text-muted-foreground py-3 text-center">
-        No data.
-      </p>
-    );
+  if (data.length === 0) return <p className="py-3 text-center text-[13px] text-muted-foreground">No data in this period.</p>;
   const fmt = formatValue ?? ((v: number) => v.toLocaleString());
   const max = Math.max(...data.map((d) => d.value), 1);
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="grid gap-[11px]">
       {data.map((d, i) => (
-        <div key={i}>
-          <div className="flex items-baseline justify-between mb-1">
-            <span
-              className="text-[12px] truncate"
-              style={{ color: "var(--text-1, hsl(220 14% 78%))" }}
-            >
-              {d.label}
-            </span>
-            <span
-              className="text-[12px] font-medium tabular-nums shrink-0 ml-2"
-              style={{ color: "var(--text-0, currentColor)" }}
-            >
-              {fmt(d.value)}
-            </span>
-          </div>
-          <div
-            className="h-[4px] rounded-full overflow-hidden"
-            style={{ background: "rgba(255, 255, 255, 0.05)" }}
-          >
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${(d.value / max) * 100}%`,
-                background: `linear-gradient(90deg, ${color}, color-mix(in oklab, ${color} 60%, transparent))`,
-              }}
-            />
-          </div>
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(60px,90px)_auto] items-center gap-2.5 text-[13.5px]">
+          <span className="truncate text-muted-foreground" title={d.label}>
+            {d.label}
+          </span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-[var(--an-sunk)]">
+            <span className="block h-full rounded-full bg-[var(--an-series)]" style={{ width: `${(d.value / max) * 100}%` }} />
+          </span>
+          <span className="text-right font-semibold tabular-nums text-foreground">{fmt(d.value)}</span>
         </div>
       ))}
     </div>
   );
 }
 
-/** Breakdown card = ChartCard + BarList. Used for the 4-col breakdown strips
- *  on LSA, GHL Forms, etc. */
+/** Breakdown card = ChartCard + BarList. */
 export function BreakdownCard({
   title,
   data,
@@ -360,59 +261,41 @@ export function BreakdownCard({
   );
 }
 
-// ── 24-hour heatmap (Calls "Time of Day") ────────────────────────────────────
+// ── Hour heat strip ──────────────────────────────────────────────────────────
 
+/** 24 hourly cells shaded in the series red. `color` is kept for API compatibility. */
 export function HourHeat({
   data,
-  color = "var(--c-organic, #36d399)",
 }: {
   /** 24 buckets keyed by hour 0..23. Missing buckets render as empty. */
   data: { hour: number; value: number }[];
   color?: string;
 }) {
-  // Index by hour so callers can pass sparse arrays.
   const byHour = new Map<number, number>();
   for (const d of data) byHour.set(d.hour, d.value);
   const max = Math.max(...Array.from(byHour.values()), 1);
-
   return (
     <div className="relative pb-6">
-      <div
-        className="grid gap-[3px]"
-        style={{ gridTemplateColumns: "repeat(24, 1fr)" }}
-      >
+      <div className="grid gap-[3px]" style={{ gridTemplateColumns: "repeat(24, 1fr)" }}>
         {Array.from({ length: 24 }, (_, h) => {
           const v = byHour.get(h) ?? 0;
           const intensity = v / max;
           return (
             <div
               key={h}
-              title={`${h.toString().padStart(2, "0")}:00 — ${v}`}
+              title={`${h.toString().padStart(2, "0")}:00: ${v}`}
               style={{
                 aspectRatio: "1 / 1.6",
-                background:
-                  intensity === 0
-                    ? "rgba(255,255,255,0.03)"
-                    : `color-mix(in oklab, ${color} ${10 + intensity * 70}%, transparent)`,
+                background: intensity === 0 ? "var(--an-sunk)" : `color-mix(in oklab, var(--an-series) ${12 + intensity * 78}%, transparent)`,
                 borderRadius: 4,
               }}
             />
           );
         })}
       </div>
-      <div
-        className="grid gap-[3px] absolute left-0 right-0 -bottom-1"
-        style={{ gridTemplateColumns: "repeat(24, 1fr)" }}
-      >
+      <div className="absolute -bottom-1 left-0 right-0 grid gap-[3px]" style={{ gridTemplateColumns: "repeat(24, 1fr)" }}>
         {Array.from({ length: 24 }, (_, h) => (
-          <span
-            key={h}
-            className="text-[10px] tabular-nums text-center"
-            style={{
-              color:
-                h % 4 === 0 ? "var(--text-3, hsl(220 10% 40%))" : "transparent",
-            }}
-          >
+          <span key={h} className={`text-center text-[10px] tabular-nums ${h % 4 === 0 ? "text-muted-foreground" : "text-transparent"}`}>
             {h % 4 === 0 ? `${h}h` : ""}
           </span>
         ))}
@@ -421,67 +304,34 @@ export function HourHeat({
   );
 }
 
-// ── Section title — uppercase eyebrow + horizontal gradient line ─────────────
-// Same recipe as the "CLIENT HEALTH" / "OVERALL ANALYSIS" eyebrows on the
-// Overview body, scoped here so every source-view's section separator gets
-// the identical chrome:
-//
-//   [icon] UPPERCASE TITLE  ──────────────────────────────  [right slot]
-//   subtitle description (optional, rendered below the eyebrow row)
-//
-// The icon defaults to `Layers` so callers can stay terse; pass `icon={X}`
-// to override (e.g. `Layers` for "By source", `BarChart3` for "Breakdowns").
+// ── Section title ────────────────────────────────────────────────────────────
 
-import { Layers as LayersIcon, type LucideIcon } from "lucide-react";
-
+/** A plain section heading with an optional right slot. `icon` is kept for API compatibility. */
 export function SectionTitle({
   title,
   subtitle,
   right,
-  icon: Icon = LayersIcon,
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
-  /** Lucide icon component. Defaults to Layers. */
   icon?: LucideIcon;
 }) {
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-3">
-        <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary whitespace-nowrap">
-          <Icon className="h-3 w-3" />
-          {title}
-        </p>
-        <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
-        {right}
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="min-w-0">
+        <h2 className="text-[17px] font-semibold tracking-tight text-foreground">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-[13.5px] text-muted-foreground">{subtitle}</p>}
       </div>
-      {subtitle && (
-        <p
-          className="text-[12px]"
-          style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
-        >
-          {subtitle}
-        </p>
-      )}
+      {right}
     </div>
   );
 }
 
-// ── Data table — minimal chrome ──────────────────────────────────────────────
+// ── Tables ───────────────────────────────────────────────────────────────────
 
-export function DataTable({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <table
-      style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}
-    >
-      {children}
-    </table>
-  );
+export function DataTable({ children }: { children: React.ReactNode }) {
+  return <table className="w-full border-collapse text-[14px]">{children}</table>;
 }
 
 export function Th({
@@ -500,21 +350,8 @@ export function Th({
   return (
     <th
       onClick={onClick}
-      style={{
-        width,
-        textAlign: align,
-        padding: "12px 16px",
-        borderBottom: "1px solid var(--line, rgba(220, 226, 222, 0.08))",
-        fontSize: 10.5,
-        fontWeight: 500,
-        letterSpacing: "0.12em",
-        textTransform: "uppercase",
-        color: active
-          ? "var(--text-1, currentColor)"
-          : "var(--text-3, hsl(220 10% 40%))",
-        cursor: onClick ? "pointer" : "default",
-        userSelect: "none",
-      }}
+      className={`border-b border-border px-2.5 py-2.5 text-[13px] font-medium select-none ${active ? "text-foreground" : "text-muted-foreground"} ${onClick ? "cursor-pointer" : ""}`}
+      style={{ width, textAlign: align }}
     >
       {children}
     </th>
@@ -524,85 +361,42 @@ export function Th({
 export function Td({
   children,
   align = "left",
-  mono = false,
   className,
 }: {
   children?: React.ReactNode;
   align?: "left" | "right";
-  /** Render value as monospaced numeric (Geist Mono). */
+  /** Kept for API compatibility; figures use tabular numerals either way. */
   mono?: boolean;
   className?: string;
 }) {
   return (
     <td
-      className={className}
-      style={{
-        textAlign: align,
-        padding: "14px 16px",
-        borderBottom: "1px solid var(--line-faint, rgba(220, 226, 222, 0.04))",
-        color: "var(--text-1, hsl(220 14% 78%))",
-        verticalAlign: "middle",
-        fontFamily: mono
-          ? "var(--font-geist-mono, ui-monospace, monospace)"
-          : undefined,
-        fontVariantNumeric: mono ? "tabular-nums" : undefined,
-      }}
+      className={`border-b border-border/70 px-2.5 py-[11px] align-middle tabular-nums text-foreground/85 ${className ?? ""}`}
+      style={{ textAlign: align }}
     >
       {children}
     </td>
   );
 }
 
-// ── Status pill (e.g. campaign status) ───────────────────────────────────────
+// ── Status ───────────────────────────────────────────────────────────────────
 
-export function StatusPill({
-  status,
-}: {
-  status: "active" | "paused" | "review" | "removed" | (string & {});
-}) {
-  const tone =
-    status === "active"
-      ? "pill pill-pos"
-      : status === "review"
-        ? "pill pill-warn"
-        : status === "paused"
-          ? "pill pill-neutral"
-          : "pill pill-neutral";
+export function StatusPill({ status }: { status: "active" | "paused" | "review" | "removed" | (string & {}) }) {
+  const dot = status === "active" ? "bg-[var(--an-up)]" : status === "review" ? "bg-amber-500" : "bg-muted-foreground/60";
   return (
-    <span className={tone}>
-      <span
-        className="inline-block h-1.5 w-1.5 rounded-full"
-        style={{ background: "currentColor" }}
-      />
+    <span className="inline-flex items-center gap-1.5 text-[13px] capitalize text-muted-foreground">
+      <span className={`inline-block h-[7px] w-[7px] rounded-full ${dot}`} />
       {status}
     </span>
   );
 }
 
-// ── Progress bar (used in table cells like "Share" or "Completion") ─────────
-
-export function ProgressBar({
-  value,
-  max = 100,
-  color = "var(--accent, #64748B)",
-}: {
-  value: number;
-  max?: number;
-  color?: string;
-}) {
+/** A thin red progress bar. `color` is kept for API compatibility. */
+export function ProgressBar({ value, max = 100 }: { value: number; max?: number; color?: string }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
   return (
-    <div
-      className="h-1 rounded-full overflow-hidden"
-      style={{ background: "rgba(255, 255, 255, 0.05)" }}
-    >
-      <div
-        className="h-full rounded-full transition-[width] duration-500"
-        style={{
-          width: `${pct}%`,
-          background: `linear-gradient(90deg, ${color}, color-mix(in oklab, ${color} 60%, transparent))`,
-        }}
-      />
+    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--an-sunk)]">
+      <div className="h-full rounded-full bg-[var(--an-series)] transition-[width] duration-500" style={{ width: `${pct}%` }} />
     </div>
   );
 }
