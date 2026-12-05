@@ -10,7 +10,7 @@ import { NO_LINKS, type ClientRow, type OverviewKpis } from "@/lib/analytics/typ
 
 const n = (current: number, prior = 0) => ({ current, prior, deltaPct: null });
 const KPIS: OverviewKpis = {
-  spend: { ...n(1840, 1500), fb: 840, google: 1000 },
+  spend: { ...n(1840, 1500), fb: 840, google: 1000, lsa: 0 },
   leads: { ...n(47, 36), ghlForms: 40, lsa: 7 },
   calls: { ...n(0), available: false },
   sessions: n(5200, 4800),

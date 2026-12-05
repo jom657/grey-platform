@@ -15,7 +15,7 @@ import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 
 const n = (current: number, prior = 0) => ({ current, prior, deltaPct: null });
 const KPIS: OverviewKpis = {
-  spend: { ...n(0), fb: 0, google: 0 },
+  spend: { ...n(0), fb: 0, google: 0, lsa: 0 },
   leads: { ...n(47, 36), ghlForms: 47, lsa: 0 },
   calls: { ...n(0), available: false },
   sessions: n(5200, 4800),

@@ -553,7 +553,7 @@ export async function listAnalyticsClientsForPicker(): Promise<
 function emptyKpis(days: number): OverviewKpis {
   const z = { current: 0, prior: 0, deltaPct: null };
   return {
-    spend: { ...z, fb: 0, google: 0 },
+    spend: { ...z, fb: 0, google: 0, lsa: 0 },
     leads: { ...z, ghlForms: 0, lsa: 0 },
     calls: { ...z, available: false },
     sessions: { ...z },

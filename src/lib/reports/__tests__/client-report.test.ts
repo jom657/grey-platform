@@ -50,7 +50,7 @@ const kpi = (current: number, prior: number) => ({ current, prior, deltaPct: nul
 let kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const readKpis = jest.fn(async (..._a: unknown[]) => ({
-  spend: { ...kpi(0, 0), fb: 0, google: 0 },
+  spend: { ...kpi(0, 0), fb: 0, google: 0, lsa: 0 },
   leads: { ...kpi(0, 0), ghlForms: 0, lsa: 0 },
   calls: { ...kpi(0, 0), available: false },
   sessions: kpiData.sessions,
