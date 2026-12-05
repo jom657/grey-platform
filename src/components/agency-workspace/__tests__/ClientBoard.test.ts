@@ -108,10 +108,38 @@ describe("ClientBoard", () => {
   it("lists Needs you items with their action", () => {
     const html = render(
       board([row("c1")], {
-        needsYou: [{ clientAccountId: "c1", action: "pick_site", text: "Client c1: pick the Search Console site." }],
+        needsYou: [{ clientAccountId: "c1", service: "GOOGLE_GSC", action: "pick_site", text: "Client c1: pick the Search Console site." }],
       }),
     );
     expect(html).toContain("Needs you");
     expect(html).toContain("pick the Search Console site");
+  });
+
+  it("team: unlinked cells and a missing report day are links that open the client on that field", () => {
+    const html = render(
+      board([row("c1", { cells: cells({ GOOGLE_GSC: "not_linked", GOOGLE_GA: "pick_site" }), setup: "partial" })]),
+      { host: "team" },
+    );
+    expect(html).toContain('href="/admin/agencies/a1/clients/c1?focus=GOOGLE_GSC"');
+    expect(html).toContain('href="/admin/agencies/a1/clients/c1?focus=GOOGLE_GA"');
+    expect(html).toContain('href="/admin/agencies/a1/clients/c1?focus=report-day"');
+    expect(html).toContain(">Link<");
+    expect(html).not.toContain("focus=GOOGLE_GBP");
+  });
+
+  it("team: Needs you links open the client on the account; showSummary=false hides the cards", () => {
+    const b = board([row("c1")], {
+      needsYou: [{ clientAccountId: "c1", service: "GOOGLE_GA", action: "link", text: "Client c1: link Analytics." }],
+    });
+    expect(render(b, { host: "team" })).toContain("/admin/agencies/a1/clients/c1?focus=GOOGLE_GA");
+    const hidden = render(b, { host: "team", showSummary: false });
+    expect(hidden).not.toContain("Needs you");
+    expect(hidden).toContain("Client c1");
+  });
+
+  it("portal: cells stay plain pills with no focus links", () => {
+    const html = render(board([row("c1", { cells: cells({ GOOGLE_GSC: "not_linked" }), setup: "partial" })]));
+    expect(html).toContain("Not linked");
+    expect(html).not.toContain("focus=");
   });
 });

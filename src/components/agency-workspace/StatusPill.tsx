@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import type { CellState } from "@/lib/agency-workspace/board";
 import { cn } from "@/lib/utils";
 
@@ -8,10 +10,28 @@ const PILL: Record<Exclude<CellState, "not_used">, { label: string; className: s
   pick_site: { label: "Pick site", className: "bg-[var(--warn-soft)] text-warn" },
 };
 
-/** One service cell on the client board. "Not used" is plain muted text, not a pill. */
-export function StatusPill({ state }: { state: CellState }) {
+/**
+ * One service cell on the client board. "Not used" is plain muted text, not a pill.
+ * With `href` (team), anything not yet working is a link to fix it: "Not linked" reads "Link".
+ */
+export function StatusPill({ state, href, label }: { state: CellState; href?: string; label?: string }) {
   if (state === "not_used") return <span className="text-xs text-muted-foreground">Not used</span>;
   const p = PILL[state];
+  if (href && state !== "linked") {
+    return (
+      <Link
+        href={href}
+        aria-label={label ? `${state === "not_linked" ? "Link" : p.label} ${label}` : undefined}
+        className={cn(
+          "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ring-current/30 transition-colors hover:ring-current",
+          p.className,
+        )}
+      >
+        {state === "not_linked" ? "Link" : p.label}
+        <ChevronRight className="h-3 w-3" aria-hidden />
+      </Link>
+    );
+  }
   return (
     <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium", p.className)}>
       {p.label}

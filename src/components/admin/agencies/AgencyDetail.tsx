@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   Check,
   CircleAlert,
   Copy,
@@ -40,6 +41,7 @@ import {
   type AgencyDetail,
 } from "@/actions/agencies";
 import { startAgencyPreview } from "@/actions/agency-preview";
+import { startReportingLogin } from "@/actions/agency-workspace";
 import {
   agencyMayConnect,
   isSignInLinkService,
@@ -533,10 +535,19 @@ function ServiceCard({
 }
 
 /** One segment per account, so setup progress reads at a glance. */
-function SetupMeter({ connections, kind }: { connections: Connection[]; kind: string }) {
-  // Only the logins this agency can connect count towards setup.
+function SetupMeter({
+  connections,
+  kind,
+  reportingLogins,
+}: {
+  connections: Connection[];
+  kind: string;
+  reportingLogins: ReportingLogin[];
+}) {
+  // Only the logins this agency can connect count towards setup, plus its reporting login.
   const rows = SERVICES.filter((row) => agencyMayConnect(kind, row.service));
-  const states = rows.map((row) => stateOf(connections.find((c) => c.service === row.service)));
+  const keys = ["REPORTING", ...rows.map((r) => r.service)];
+  const states = [reportingState(reportingLogins), ...rows.map((row) => stateOf(connections.find((c) => c.service === row.service)))];
   const connected = states.filter((s) => s === "connected").length;
   const broken = states.filter((s) => s === "broken" || s === "reconnect").length;
   const label = broken
@@ -562,7 +573,7 @@ function SetupMeter({ connections, kind }: { connections: Connection[]; kind: st
       >
         {states.map((state, i) => (
           <span
-            key={rows[i].service}
+            key={keys[i]}
             className={cn(
               "h-1.5 rounded-full transition-colors",
               state === "connected" && "bg-emerald-500",
@@ -577,37 +588,23 @@ function SetupMeter({ connections, kind }: { connections: Connection[]; kind: st
   );
 }
 
-export function AgencyDetailView({ agency, canPreview = false }: { agency: AgencyDetail; canPreview?: boolean }) {
-  const router = useRouter();
-  const [name, setName] = useState(agency.name);
-  const [brandName, setBrandName] = useState(agency.brandName);
-  const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
-  const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
-  const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
+export type ReportingLogin = { id: string; accountEmail: string; status: string };
+
+/** Top of the agency page: name, client count, Preview as agency, the accounts meter, and a sign-in result. */
+export function AgencyHeader({
+  agency,
+  canPreview = false,
+  reportingLogins,
+}: {
+  agency: AgencyDetail;
+  canPreview?: boolean;
+  reportingLogins: ReportingLogin[];
+}) {
   const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
   const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
   const clientCount = agency._count.clients;
-  const dirty =
-    name !== agency.name ||
-    brandName !== agency.brandName ||
-    reportEmail !== (agency.reportEmail ?? "") ||
-    replyToEmail !== (agency.replyToEmail ?? "") ||
-    accentColor !== (agency.accentColor ?? "");
-
-  function save(e: React.FormEvent) {
-    e.preventDefault();
-    start(async () => {
-      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
-      if (r.ok) {
-        toast.success("Details saved");
-        router.refresh();
-      } else {
-        toast.error(r.error);
-      }
-    });
-  }
 
   // ADMIN only (enforced in the action). On success the action redirects to /portal.
   function preview() {
@@ -617,17 +614,8 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
     });
   }
 
-  function remove() {
-    if (!window.confirm(`Delete ${agency.name}? This can't be undone.`)) return;
-    start(async () => {
-      const r = await deleteAgency(agency.id);
-      if (!r.ok) toast.error(r.error);
-      else router.push("/admin/agencies");
-    });
-  }
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <Link
           href="/admin/agencies"
@@ -650,9 +638,7 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
               {agency.name.trim().charAt(0).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="truncate text-[28px] font-bold leading-tight tracking-tight">{agency.name}</h1>
-              </div>
+              <h1 className="truncate text-[28px] font-bold leading-tight tracking-tight">{agency.name}</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <span className="tabular-nums">
                   {clientCount} {clientCount === 1 ? "client" : "clients"}
@@ -668,7 +654,7 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
                 Preview as agency
               </Button>
             )}
-            <SetupMeter connections={agency.connections} kind={agency.kind} />
+            <SetupMeter connections={agency.connections} kind={agency.kind} reportingLogins={reportingLogins} />
           </div>
         </div>
       </div>
@@ -687,59 +673,196 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
           {googleResult.text}
         </div>
       )}
+    </div>
+  );
+}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 space-y-6">
-          {agency.leadProblems.length > 0 && (
-            <Card className="!gap-0 !py-0 overflow-hidden">
-              <SectionHeader
-                icon={AlertTriangle}
-                iconClass="bg-amber-500/12 text-amber-600 ring-amber-500/25 dark:text-amber-300"
-                title="Call leads that need a look"
-                subtitle="These calls haven't reached the client's WhatsApp group."
-              />
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <tbody>
-                    {agency.leadProblems.map((l) => (
-                      <tr key={l.id} className="border-t border-border/40 first:border-0">
-                        <td className="px-5 py-2.5 font-medium">{l.clientAccount.businessName}</td>
-                        <td className="px-5 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
-                        <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-muted-foreground">
-                          {new Date(l.callStartedAt).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+function reportingState(logins: ReportingLogin[]): ConnectionState {
+  if (logins.some((l) => l.status === "CONNECTED")) return "connected";
+  return logins.length ? "broken" : "off";
+}
+
+/**
+ * The agency's reporting login: the Google login every client's Analytics and
+ * Search Console read through (agency workspace, Add clients step 1). Same
+ * action as Add clients; the sign-in comes back to Add clients to link accounts.
+ */
+function ReportingLoginRow({
+  agencyId,
+  logins,
+  canConnect,
+}: {
+  agencyId: string;
+  logins: ReportingLogin[];
+  canConnect: boolean;
+}) {
+  const [pending, start] = useTransition();
+  const state = reportingState(logins);
+
+  function connect() {
+    start(async () => {
+      try {
+        const { url } = await startReportingLogin(agencyId, "team");
+        window.location.href = url;
+      } catch {
+        toast.error("Couldn't start the Google sign-in. Try again.");
+      }
+    });
+  }
+
+  return (
+    <div className="border-b border-border/40 px-5 py-4 last:border-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors",
+            ICON_BY_STATE[state],
           )}
-
-          <Card className="!gap-0 !py-0 overflow-hidden">
-            <SectionHeader
-              icon={Link2}
-              title="Connected accounts"
-              subtitle="This agency's clients only ever run on these, never on another agency's."
-            />
-            {SERVICES.map((row) => (
-              <ServiceCard
-                key={row.service}
-                agencyId={agency.id}
-                row={row}
-                connection={agency.connections.find((c) => c.service === row.service)}
-                openLink={agency.openLinks.find((l) => l.service === row.service)}
-                onPlatform={agency.onPlatform.includes(row.service)}
-                whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
-                isHouse={isHouse}
-              />
-            ))}
-          </Card>
-
-          {!isHouse && <AgencyFeatures agency={agency} />}
+        >
+          <BarChart3 className="h-4 w-4" />
+        </span>
+        <div className="min-w-[220px] flex-1 basis-0">
+          <p className="text-[13.5px] font-semibold leading-tight">Google Analytics and Search Console</p>
+          <p className="mt-1 text-xs leading-snug text-muted-foreground">
+            Reads every client&apos;s GA4 and Search Console. Sign in with a Google account that can see them.
+          </p>
+          {logins.map((l) => (
+            <p key={l.id} className={cn("mt-1 text-xs font-medium", l.status === "BROKEN" && "text-destructive")}>
+              {l.accountEmail}
+              {l.status === "BROKEN" ? " (sign in again)" : ""}
+            </p>
+          ))}
+          {state === "off" && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              After signing in, you pick which clients&apos; accounts to link.
+            </p>
+          )}
         </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <StatusChip state={state} />
+          <Button
+            type="button"
+            size="sm"
+            variant={state === "broken" ? "default" : "outline"}
+            disabled={pending || !canConnect}
+            title={canConnect ? undefined : "Only admins and managers can connect logins"}
+            onClick={connect}
+          >
+            {state === "off" ? "Connect" : state === "broken" ? "Reconnect" : "Add another login"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-        <div className="min-w-0 space-y-6">
+/** The Accounts tab: call-lead problems, every login the agency's clients run on, and its features. */
+export function AgencyAccounts({
+  agency,
+  reportingLogins,
+  canConnectReporting,
+}: {
+  agency: AgencyDetail;
+  reportingLogins: ReportingLogin[];
+  canConnectReporting: boolean;
+}) {
+  const isHouse = agency.kind === "HOUSE";
+  return (
+    <div className="min-w-0 space-y-6">
+      {agency.leadProblems.length > 0 && (
+        <Card className="!gap-0 !py-0 overflow-hidden">
+          <SectionHeader
+            icon={AlertTriangle}
+            iconClass="bg-amber-500/12 text-amber-600 ring-amber-500/25 dark:text-amber-300"
+            title="Call leads that need a look"
+            subtitle="These calls haven't reached the client's WhatsApp group."
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <tbody>
+                {agency.leadProblems.map((l) => (
+                  <tr key={l.id} className="border-t border-border/40 first:border-0">
+                    <td className="px-5 py-2.5 font-medium">{l.clientAccount.businessName}</td>
+                    <td className="px-5 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
+                    <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-muted-foreground">
+                      {new Date(l.callStartedAt).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      <Card className="!gap-0 !py-0 overflow-hidden">
+        <SectionHeader
+          icon={Link2}
+          title="Connected accounts"
+          subtitle="This agency's clients only ever run on these, never on another agency's."
+        />
+        <ReportingLoginRow agencyId={agency.id} logins={reportingLogins} canConnect={canConnectReporting} />
+        {SERVICES.map((row) => (
+          <ServiceCard
+            key={row.service}
+            agencyId={agency.id}
+            row={row}
+            connection={agency.connections.find((c) => c.service === row.service)}
+            openLink={agency.openLinks.find((l) => l.service === row.service)}
+            onPlatform={agency.onPlatform.includes(row.service)}
+            whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
+            isHouse={isHouse}
+          />
+        ))}
+      </Card>
+
+      {!isHouse && <AgencyFeatures agency={agency} />}
+    </div>
+  );
+}
+
+/** The Settings tab: agency details and delete. The page adds the intake link below. */
+export function AgencySettings({ agency }: { agency: AgencyDetail }) {
+  const router = useRouter();
+  const [name, setName] = useState(agency.name);
+  const [brandName, setBrandName] = useState(agency.brandName);
+  const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
+  const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
+  const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
+  const [pending, start] = useTransition();
+  const isHouse = agency.kind === "HOUSE";
+  const clientCount = agency._count.clients;
+  const dirty =
+    name !== agency.name ||
+    brandName !== agency.brandName ||
+    reportEmail !== (agency.reportEmail ?? "") ||
+    replyToEmail !== (agency.replyToEmail ?? "") ||
+    accentColor !== (agency.accentColor ?? "");
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    start(async () => {
+      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
+      if (r.ok) {
+        toast.success("Details saved");
+        router.refresh();
+      } else {
+        toast.error(r.error);
+      }
+    });
+  }
+
+  function remove() {
+    if (!window.confirm(`Delete ${agency.name}? This can't be undone.`)) return;
+    start(async () => {
+      const r = await deleteAgency(agency.id);
+      if (!r.ok) toast.error(r.error);
+      else router.push("/admin/agencies");
+    });
+  }
+
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card className="!gap-0 !py-0 overflow-hidden">
             <SectionHeader icon={UserRound} title="Agency details" />
             <form onSubmit={save} className="space-y-4 p-5">
@@ -803,6 +926,7 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
             </form>
           </Card>
 
+      <div className="min-w-0 space-y-6">
           {!isHouse && (
             <Card className="!gap-0 !py-0 overflow-hidden">
               <div className="space-y-3 p-5">
@@ -828,7 +952,6 @@ export function AgencyDetailView({ agency, canPreview = false }: { agency: Agenc
               </div>
             </Card>
           )}
-        </div>
       </div>
     </div>
   );

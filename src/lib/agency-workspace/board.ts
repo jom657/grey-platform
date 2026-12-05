@@ -22,6 +22,8 @@ export type BoardRow = {
 };
 export type NeedsYou = {
   clientAccountId: string | null;
+  /** The account the action is about (the client page opens on it); null for whole-agency items. */
+  service: ServiceKey | null;
   text: string;
   action: "connect_login" | "pick_site" | "link" | "review_reports";
 };
@@ -34,13 +36,24 @@ export type AgencyBoard = {
 
 const SERVICES: ServiceKey[] = ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "GOOGLE_ADS"];
 const SETUP_SERVICES: ServiceKey[] = ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA"];
-const SERVICE_LABEL: Record<ServiceKey, string> = {
+export const SERVICE_LABEL: Record<ServiceKey, string> = {
   GOOGLE_GBP: "Business Profile",
   GOOGLE_GSC: "Search Console",
   GOOGLE_GA: "Analytics",
   GOOGLE_ADS: "Ads",
 };
 const MAX_CLIENT_ITEMS = 5;
+
+/** The client's accounts still to link (setup order), for Needs you and the setup checklist. */
+export function unlinkedServices(row: Pick<BoardRow, "cells">): ServiceKey[] {
+  return SERVICES.filter((s) => row.cells[s] === "not_linked");
+}
+
+/** "Search Console", "Search Console and Analytics", "A, B and C". */
+export function joinLabels(services: ServiceKey[]): string {
+  const l = services.map((s) => SERVICE_LABEL[s]);
+  return l.length < 2 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
+}
 const DAY_MS = 86_400_000;
 
 function daysInMonth(year: number, month: number): number {
@@ -157,12 +170,16 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
   for (const r of rows) {
     const broken = SETUP_SERVICES.concat("GOOGLE_ADS").find((s) => r.cells[s] === "connect_login");
     const pick = SERVICES.find((s) => r.cells[s] === "pick_site");
+    const unlinked = unlinkedServices(r);
+    const id = r.clientAccountId;
     if (broken) {
-      items.push({ rank: 0, item: { clientAccountId: r.clientAccountId, action: "connect_login", text: `${r.businessName}: its ${SERVICE_LABEL[broken]} login isn't working.` } });
+      items.push({ rank: 0, item: { clientAccountId: id, service: broken, action: "connect_login", text: `${r.businessName}: its ${SERVICE_LABEL[broken]} login isn't working.` } });
     } else if (pick) {
-      items.push({ rank: 1, item: { clientAccountId: r.clientAccountId, action: "pick_site", text: `${r.businessName}: pick the ${SERVICE_LABEL[pick]} site.` } });
+      items.push({ rank: 1, item: { clientAccountId: id, service: pick, action: "pick_site", text: `${r.businessName}: pick the ${SERVICE_LABEL[pick]} site.` } });
     } else if (r.setup === "none") {
-      items.push({ rank: 2, item: { clientAccountId: r.clientAccountId, action: "link", text: `${r.businessName}: nothing linked yet.` } });
+      items.push({ rank: 2, item: { clientAccountId: id, service: unlinked[0] ?? null, action: "link", text: `${r.businessName}: nothing linked yet.` } });
+    } else if (unlinked.length) {
+      items.push({ rank: 3, item: { clientAccountId: id, service: unlinked[0], action: "link", text: `${r.businessName}: link ${joinLabels(unlinked)}.` } });
     }
   }
   items.sort((a, b) => a.rank - b.rank); // stable: name order within a rank
@@ -170,6 +187,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
   if (reportsDue7d > 0) {
     needsYou.push({
       clientAccountId: null,
+      service: null,
       action: "review_reports",
       text: `${reportsDue7d} monthly ${reportsDue7d === 1 ? "report goes" : "reports go"} out this week.`,
     });

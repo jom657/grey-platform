@@ -89,11 +89,29 @@ describe("getAgencyBoard", () => {
     expect(b.needsYou[5].text).toBe("1 monthly report goes out this week.");
   });
 
+  it("lists a partly linked client with what's left to link and the account to open", async () => {
+    findMany.mockResolvedValue([client("p", { dataSources: [src("GOOGLE_GBP", live), src("GOOGLE_ADS", live)] })]);
+    const b = await getAgencyBoard("agencyA", new Date("2026-12-04"));
+    expect(b.rows[0].setup).toBe("partial");
+    expect(b.needsYou).toEqual([
+      { clientAccountId: "p", service: "GOOGLE_GSC", action: "link", text: "Biz p: link Search Console and Analytics." },
+    ]);
+  });
+
   it("gives null clicks when analytics is unavailable or throws, and never breaks", async () => {
     findMany.mockResolvedValue([client("a")]);
     home.mockResolvedValue({ state: "unavailable" });
     expect((await getAgencyBoard("agencyA")).rows[0].searchClicks30d).toBeNull();
     home.mockRejectedValue(new Error("boom"));
     expect((await getAgencyBoard("agencyA")).rows[0].searchClicks30d).toBeNull();
+  });
+});
+
+describe("joinLabels", () => {
+  it("joins with commas and a final and", () => {
+    const { joinLabels } = jest.requireActual("../board") as typeof import("../board");
+    expect(joinLabels([])).toBe("");
+    expect(joinLabels(["GOOGLE_GSC"])).toBe("Search Console");
+    expect(joinLabels(["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA"])).toBe("Business Profile, Search Console and Analytics");
   });
 });
