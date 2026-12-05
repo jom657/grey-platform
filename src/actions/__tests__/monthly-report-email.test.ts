@@ -31,6 +31,7 @@ jest.mock("@/lib/reports/monthly/snapshot", () => ({ buildSnapshot: jest.fn() })
 const mockSendEmail = jest.fn(async (..._a: unknown[]) => ({ success: true }));
 jest.mock("@/lib/email", () => ({ sendEmail: (o: unknown) => mockSendEmail(o) }));
 jest.mock("@/lib/platform/agency-brand", () => ({ brandForContext: async () => ({ name: "Bright Agency", logoUrl: null }) }));
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: async () => new Set() }));
 jest.mock("@/lib/agencies/client-email-notice", () => ({ NO_REPLY_TO_REASON: "x" }));
 const mockIssue = jest.fn(async (..._a: unknown[]) => ({ id: "newLink", url: "https://app.test/r/t" }));
 jest.mock("@/lib/reports/links", () => ({
@@ -57,7 +58,8 @@ jest.mock("@/lib/reports/monthly/store", () => ({
   publish,
   unpublish: jest.fn(),
   markSent,
-  markSendError: jest.fn(),
+  claimSend: jest.fn(async () => true),
+  releaseSend: jest.fn(),
 }));
 
 import { emailReport, publishAndEmailReport } from "../agency-workspace";

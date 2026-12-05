@@ -88,6 +88,25 @@ run("monthly report store against canary data", () => {
     expect((await s.unpublish(A, r2.id)).status).toBe("DRAFT");
   });
 
+  it("claimSend is atomic: one winner, release gives it back, markSent keeps the claimed sentAt", async () => {
+    const r = await draft();
+    expect(await s.claimSend(A, r.id)).toBe(false); // a draft can't be claimed
+    await s.publish(A, r.id, null);
+    expect(await s.claimSend(A, r.id)).toBe(true);
+    expect(await s.claimSend(A, r.id)).toBe(false);
+    await expect(s.claimSend(B, r.id)).rejects.toThrow("Forbidden");
+    await s.releaseSend(A, r.id, "nope");
+    let cur = (await s.getMonthlyReport(A, aClient, "2026-11"))!;
+    expect(cur.sentAt).toBeNull();
+    expect(cur.sendError).toBe("nope");
+    expect(await s.claimSend(A, r.id)).toBe(true);
+    const claimed = (await s.getMonthlyReport(A, aClient, "2026-11"))!.sentAt;
+    await s.markSent(A, r.id, ["a@x.test"]);
+    cur = (await s.getMonthlyReport(A, aClient, "2026-11"))!;
+    expect(cur.sentAt).toBe(claimed);
+    expect(cur.sentTo).toEqual(["a@x.test"]);
+  });
+
   it("publish is a no-op when published; markSent needs PUBLISHED", async () => {
     const r = await draft();
     await expect(s.markSent(A, r.id, ["a@x.test"])).rejects.toThrow();

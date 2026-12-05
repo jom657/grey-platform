@@ -33,12 +33,16 @@ jest.mock("@/lib/reports/links", () => ({
 
 let report: { id: string; month: string; status: string; sentAt: string | null; content: unknown } | null;
 const mockMarkSent = jest.fn();
-const mockMarkErr = jest.fn();
+const mockRelease = jest.fn();
+const mockClaim = jest.fn();
 jest.mock("../store", () => ({
   getMonthlyReport: async () => report,
+  claimSend: (...a: unknown[]) => mockClaim(...a),
   markSent: (...a: unknown[]) => mockMarkSent(...a),
-  markSendError: (...a: unknown[]) => mockMarkErr(...a),
+  releaseSend: (...a: unknown[]) => mockRelease(...a),
 }));
+const mockBlocked = jest.fn();
+jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: (...a: unknown[]) => mockBlocked(...a) }));
 
 import { refusalReason, sendMonthlyReport } from "../send";
 
@@ -54,6 +58,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   client = { id: "c1", contactEmail: "owner@client.test", ccEmails: ["cc@client.test"] };
   report = { id: "r1", month: "2026-11", status: "PUBLISHED", sentAt: null, content };
+  mockClaim.mockResolvedValue(true);
+  mockBlocked.mockResolvedValue(new Set());
   mockIssue.mockResolvedValue({ id: "newLink", url: "https://app.test/r/tok" });
   mockSendEmail.mockResolvedValue({ success: true });
   delete process.env.OUTBOUND_MODE;
@@ -70,7 +76,7 @@ describe("sendMonthlyReport", () => {
     expect(mockRevoke).toHaveBeenCalledWith("newLink", now);
     expect(mockExpire).not.toHaveBeenCalled();
     expect(mockMarkSent).not.toHaveBeenCalled();
-    expect(mockMarkErr).toHaveBeenCalledWith("A", "r1", "Email is off on this server");
+    expect(mockRelease).toHaveBeenCalledWith("A", "r1", "Email is off on this server");
   });
 
   it("noSender revokes the new link and returns the setup copy", async () => {
@@ -95,6 +101,52 @@ describe("sendMonthlyReport", () => {
     expect(sent.text).toContain("Calls: 22");
     expect(sent.text).not.toContain("Leads");
     expect(sent.text).not.toContain("Hidden thing");
+  });
+
+  it("a second concurrent send is refused and issues no link", async () => {
+    mockClaim.mockResolvedValue(false);
+    expect(await sendMonthlyReport("A", "c1", "r1", "u1", now)).toEqual({ ok: false, reason: "This report was already emailed" });
+    expect(mockIssue).not.toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+    expect(mockRelease).not.toHaveBeenCalled();
+  });
+
+  it("a refusal gives the claim back (sentAt reset) and records the reason", async () => {
+    mockSendEmail.mockResolvedValue({ success: false, error: "Gmail 500" });
+    await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(mockClaim).toHaveBeenCalledWith("A", "r1", now);
+    expect(mockRelease).toHaveBeenCalledWith("A", "r1", "Couldn't send the email");
+  });
+
+  it("sentTo leaves out addresses of another agency's clients, and the email isn't sent to them", async () => {
+    mockBlocked.mockResolvedValue(new Set(["cc@client.test"]));
+    const res = await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(res).toEqual({ ok: true, to: ["owner@client.test"] });
+    expect(mockSendEmail.mock.calls[0][0].cc).toBeUndefined();
+    expect(mockMarkSent).toHaveBeenCalledWith("A", "r1", ["owner@client.test"]);
+  });
+
+  it("a blocked contact address is refused and releases the claim, issuing no link", async () => {
+    mockBlocked.mockResolvedValue(new Set(["owner@client.test"]));
+    const res = await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(res).toEqual({ ok: false, reason: "This email address can't receive this agency's mail" });
+    expect(mockIssue).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalled();
+  });
+
+  it("the email shows at most 4 numbers and 3 work lines", async () => {
+    const many = {
+      ...content,
+      headline: [1, 2, 3, 4, 5].map((i) => ({ key: "calls", label: `Metric${i}`, value: i, prev: null, shown: true })),
+      work: [1, 2, 3, 4].map((i) => ({ kind: "MANUAL", title: `Work${i}`, url: null, doneOn: "2026-11-03", hidden: false })),
+    };
+    report = { ...report!, content: many };
+    await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    const t: string = mockSendEmail.mock.calls[0][0].text;
+    expect(t).toContain("Metric4");
+    expect(t).not.toContain("Metric5");
+    expect(t).toContain("Work3");
+    expect(t).not.toContain("Work4");
   });
 
   it("missing contactEmail sends nothing and issues no link", async () => {
@@ -124,10 +176,11 @@ describe("sendMonthlyReport", () => {
     expect(mockRevoke).toHaveBeenCalled();
   });
 
-  it("a failure recording the send after the email went out still reports success", async () => {
+  it("a failure recording the send after the email went out keeps the claim", async () => {
     mockMarkSent.mockRejectedValueOnce(new Error("db down"));
     jest.spyOn(console, "error").mockImplementationOnce(() => undefined);
     expect((await sendMonthlyReport("A", "c1", "r1", "u1", now)).ok).toBe(true);
+    expect(mockRelease).not.toHaveBeenCalled();
   });
 });
 

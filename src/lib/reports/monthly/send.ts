@@ -1,5 +1,5 @@
 // Emails a published monthly report to the client with a fresh link, in the agency's name.
-// Order: validate → issue a new link → sendEmail (context = the client) → on success the old links
+// Order: validate → claim the report (atomic) → issue a new link → sendEmail (context = the client) → on success the old links
 // stop working in 30 days and the report records who got it; on a refusal the new link is revoked
 // and the reason is stored, so a refused send leaves everything as it was.
 import { sendEmail } from "@/lib/email";
@@ -10,7 +10,8 @@ import { NO_REPLY_TO_REASON } from "@/lib/agencies/client-email-notice";
 import { tenantDb } from "@/lib/tenant/db";
 import { expireOtherLinks, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { monthName } from "@/components/client-report/format";
-import { getMonthlyReport, markSendError, markSent } from "./store";
+import { findBlockedRecipients } from "@/lib/agencies/recipients";
+import { claimSend, getMonthlyReport, markSent, releaseSend } from "./store";
 
 export type SendReportResult = { ok: true; to: string[] } | { ok: false; reason: string };
 
@@ -49,22 +50,46 @@ export async function sendMonthlyReport(
   if (!report) throw new Error("Forbidden");
 
   if (report.status !== "PUBLISHED") return { ok: false, reason: "Publish the report first" };
-  if (report.sentAt) return { ok: false, reason: "This report was already emailed to the client" };
+  if (report.sentAt) return { ok: false, reason: "This report was already emailed" };
   const contact = client.contactEmail?.trim();
   if (!contact) return { ok: false, reason: NO_CONTACT_EMAIL_REASON };
   const cc = (client.ccEmails ?? []).map((e: string) => e.trim()).filter((e: string) => e && e.toLowerCase() !== contact.toLowerCase());
 
   const context = { clientAccountId };
-  const link = await issueReportLink(clientAccountId, agencyId, userId);
+
+  // Claim the report first: a second send (another tab, another staff member) is refused here and
+  // issues no link. Every refusal below gives the claim back.
+  if (!(await claimSend(agencyId, report.id, now))) return { ok: false, reason: "This report was already emailed" };
+  let linkId: string | null = null;
   const fail = async (reason: string): Promise<SendReportResult> => {
     try {
-      await revokeReportLinkById(link.id, now);
-      await markSendError(agencyId, report.id, reason);
+      if (linkId) await revokeReportLinkById(linkId, now);
+      await releaseSend(agencyId, report.id, reason);
     } catch (e) {
       console.error("[monthly-report] could not record a refused send:", e instanceof Error ? e.message : e);
     }
     return { ok: false, reason };
   };
+
+  // Leave out addresses sendEmail would drop (another agency's clients), so sentTo is who really got it.
+  let blocked: Set<string>;
+  try {
+    blocked = await findBlockedRecipients([contact, ...cc], agencyId);
+  } catch (e) {
+    console.error("[monthly-report] recipient check failed:", e instanceof Error ? e.message : e);
+    return fail("Couldn't send the email");
+  }
+  if (blocked.has(contact.toLowerCase())) return fail(refusalReason({ blocked: true }));
+  const ccSent = cc.filter((e: string) => !blocked.has(e.toLowerCase()));
+
+  let link;
+  try {
+    link = await issueReportLink(clientAccountId, agencyId, userId);
+  } catch (e) {
+    console.error("[monthly-report] could not issue a link:", e instanceof Error ? e.message : e);
+    return fail("Couldn't send the email");
+  }
+  linkId = link.id;
 
   let result;
   try {
@@ -73,13 +98,13 @@ export async function sendMonthlyReport(
       brand,
       month: report.month,
       verdict: report.content.verdict,
-      headline: report.content.headline.filter((h) => h.shown).map((h) => ({ label: h.label, value: h.value, prev: h.prev })),
-      work: report.content.work.filter((w) => !w.hidden).slice(0, 5).map((w) => w.title),
+      headline: report.content.headline.filter((h) => h.shown).slice(0, 4).map((h) => ({ label: h.label, value: h.value, prev: h.prev })),
+      work: report.content.work.filter((w) => !w.hidden).slice(0, 3).map((w) => w.title),
       url: link.url,
     };
     result = await sendEmail({
       to: contact,
-      cc: cc.length ? cc : undefined,
+      cc: ccSent.length ? ccSent : undefined,
       subject: `Your ${monthName(report.month)} report from ${brand.name}`,
       react: MonthlyReportEmail(props),
       text: monthlyReportText(props),
@@ -92,7 +117,7 @@ export async function sendMonthlyReport(
   }
   if (!result.success) return fail(refusalReason(result));
 
-  const to = [contact, ...cc];
+  const to = [contact, ...ccSent];
   try {
     await expireOtherLinks(agencyId, clientAccountId, link.id, now);
     await markSent(agencyId, report.id, to);

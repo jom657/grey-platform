@@ -180,13 +180,37 @@ export async function unpublish(agencyId: string, id: string): Promise<MonthlyRe
 async function ownPublished(agencyId: string, id: string) {
   const r = await ownReport(agencyId, id);
   if (r.status !== "PUBLISHED") throw new Error("Publish the report first");
+  return r;
 }
 
-export async function markSent(agencyId: string, id: string, to: string[]): Promise<void> {
-  await ownPublished(agencyId, id);
+/**
+ * Claims a PUBLISHED, unsent report for sending: one atomic update, so two staff or two tabs can't
+ * both email the client. False when someone else already holds it (or it isn't published).
+ */
+export async function claimSend(agencyId: string, id: string, now: Date = new Date()): Promise<boolean> {
+  await ownReport(agencyId, id);
+  const res = await tenantDb(agencyId).clientMonthlyReport.updateMany({
+    where: { id, status: "PUBLISHED", sentAt: null },
+    data: { sentAt: now, sendError: null },
+  });
+  return res.count === 1;
+}
+
+/** A refused send: gives the claim back and records why. */
+export async function releaseSend(agencyId: string, id: string, reason: string): Promise<void> {
+  await ownReport(agencyId, id);
   await tenantDb(agencyId).clientMonthlyReport.updateMany({
     where: { id, status: "PUBLISHED" },
-    data: { sentAt: new Date(), sentTo: to, sendError: null },
+    data: { sentAt: null, sendError: reason.slice(0, 500) },
+  });
+}
+
+/** Records who got the email. Keeps the `sentAt` of a claimed row (sets it when called without a claim). */
+export async function markSent(agencyId: string, id: string, to: string[]): Promise<void> {
+  const row = await ownPublished(agencyId, id);
+  await tenantDb(agencyId).clientMonthlyReport.updateMany({
+    where: { id, status: "PUBLISHED" },
+    data: { sentAt: row.sentAt ?? new Date(), sentTo: to, sendError: null },
   });
 }
 
