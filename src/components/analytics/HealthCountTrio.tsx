@@ -50,7 +50,7 @@ export function HealthCountTrio({ distribution }: { distribution: TierDistributi
               }}
             />
             <span
-              className="text-[10.5px] font-medium uppercase tracking-[0.14em]"
+              className="text-[10.5px] font-medium"
               style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
             >
               {c.label}

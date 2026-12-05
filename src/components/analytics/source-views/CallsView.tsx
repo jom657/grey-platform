@@ -205,7 +205,6 @@ export function CallsView({
                 date: d.date,
                 value: d.count,
               }))}
-              accent="text-emerald-400"
               label="calls-daily"
               height={220}
             />
@@ -278,7 +277,7 @@ export function CallsView({
 
       <div className="analytics-subcard rounded-2xl p-5">
         <div
-          className="mb-4 text-[13px] font-semibold uppercase tracking-[0.06em]"
+          className="mb-4 text-[13px] font-semibold"
           style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
         >
           Call duration mix
@@ -290,7 +289,6 @@ export function CallsView({
               value: b.count,
             }))}
             unit="calls"
-            accent="emerald"
           />
         </div>
       </div>

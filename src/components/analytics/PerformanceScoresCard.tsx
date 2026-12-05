@@ -84,7 +84,7 @@ export function PerformanceScoresCard({
     <AnalyticsCard variant="container" className="!p-0 h-full flex flex-col">
       <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/40">
         <h3
-          className="text-[13px] font-semibold uppercase tracking-[0.06em]"
+          className="text-[13px] font-semibold"
           style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
         >
           Performance scores

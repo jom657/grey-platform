@@ -38,7 +38,7 @@ function StatBlock({
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="text-[11px] font-medium text-muted-foreground">
           {label}
         </span>
         {badge && (
@@ -140,7 +140,7 @@ export function RankTrackerView({
             return (
               // One overview card: donut on the left, stats filling the right.
               <div className="analytics-subcard rounded-2xl p-6">
-                <div className="mb-5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                <div className="mb-5 text-[12px] font-semibold text-muted-foreground">
                   Ranking overview
                 </div>
                 <div className="flex flex-col gap-8 xl:flex-row xl:items-center xl:gap-10">

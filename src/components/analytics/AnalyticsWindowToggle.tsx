@@ -38,12 +38,16 @@ export function AnalyticsWindowToggle({
   customRange,
   onChange,
   disabled,
+  tone = "default",
 }: {
   value: AnalyticsWindow;
   customRange?: CustomRange;
   onChange: (next: AnalyticsWindow, customRange?: CustomRange) => void;
   disabled?: boolean;
+  /** "band": light-on-dark style for the analytics band. */
+  tone?: "default" | "band";
 }) {
+  const band = tone === "band";
   const [open, setOpen] = useState(false);
   const [draftStart, setDraftStart] = useState(customRange?.start ?? isoMinusDays(30));
   const [draftEnd, setDraftEnd] = useState(customRange?.end ?? isoToday());
@@ -76,7 +80,12 @@ export function AnalyticsWindowToggle({
 
   return (
     <div className="flex items-center gap-1.5">
-      <div className="flex items-center gap-0.5 rounded-md p-0.5 bg-muted/50 ring-1 ring-inset ring-border/40">
+      <div
+        className={cn(
+          "flex items-center gap-0.5 p-0.5 ring-1 ring-inset",
+          band ? "rounded-[12px] bg-white/5 ring-white/15" : "rounded-md bg-muted/50 ring-border/40"
+        )}
+      >
         {PRESETS.map((opt) => (
           <button
             key={opt.id}
@@ -84,10 +93,15 @@ export function AnalyticsWindowToggle({
             disabled={disabled}
             onClick={() => onChange(opt.id)}
             className={cn(
-              "px-2.5 py-1 text-[11px] font-medium rounded-sm transition-colors tabular-nums",
+              "font-medium transition-colors tabular-nums",
+              band ? "rounded-[10px] px-3 py-1.5 text-[13px]" : "rounded-sm px-2.5 py-1 text-[11px]",
               value === opt.id
-                ? "bg-card text-foreground shadow-sm ring-1 ring-inset ring-border/60"
-                : "text-muted-foreground hover:text-foreground",
+                ? band
+                  ? "bg-white/15 text-white"
+                  : "bg-card text-foreground shadow-sm ring-1 ring-inset ring-border/60"
+                : band
+                  ? "text-white/65 hover:text-white"
+                  : "text-muted-foreground hover:text-foreground",
               disabled && "opacity-60 cursor-not-allowed"
             )}
           >
@@ -102,10 +116,15 @@ export function AnalyticsWindowToggle({
             type="button"
             disabled={disabled}
             className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 py-[5px] text-[11px] font-medium rounded-md tabular-nums transition-colors ring-1 ring-inset",
-              customActive
-                ? "bg-primary/12 text-primary ring-primary/30"
-                : "bg-muted/50 text-muted-foreground hover:text-foreground ring-border/40",
+              "inline-flex items-center gap-1.5 font-medium tabular-nums transition-colors ring-1 ring-inset",
+              band ? "rounded-[12px] px-3 py-2 text-[13px]" : "rounded-md px-2.5 py-[5px] text-[11px]",
+              band
+                ? customActive
+                  ? "bg-white/15 text-white ring-white/25"
+                  : "bg-white/5 text-white/70 hover:text-white ring-white/15"
+                : customActive
+                  ? "bg-primary/12 text-primary ring-primary/30"
+                  : "bg-muted/50 text-muted-foreground hover:text-foreground ring-border/40",
               disabled && "opacity-60 cursor-not-allowed"
             )}
           >

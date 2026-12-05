@@ -35,6 +35,7 @@ import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { buildRankTracker, type RankTrackerResult, type RankTrackerData } from "@/lib/dataforseo/rank-tracker";
 import { buildBacklinks, type BacklinksResult, type BacklinksData } from "@/lib/dataforseo/backlinks";
 import { readSnapshot, writeSnapshot } from "@/lib/analytics-snapshots";
+import { readClientHighlights, type ClientHighlights } from "@/lib/reports/highlights";
 import type {
   AnalyticsWindow,
   ClientRow,
@@ -47,6 +48,7 @@ import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { ClientHealth, NarrativeBullet, OverallAnalysis } from "@/lib/analytics/analysis-types";
 
 export type { PlatformLinks } from "@/lib/analytics/types";
+export type { ClientHighlights } from "@/lib/reports/highlights";
 
 /** Access scope for the analytics surface.
  *  - `admin`  ADMIN / MANAGER: every client (within the agency switcher's view)
@@ -435,6 +437,12 @@ async function requireOneClientWithAccess(
   return { client, access };
 }
 
+/** One client's Before vs after + Keyword rankings (stored data). Agencies: own clients only, tenant login. */
+export async function getClientHighlights(clientId: string): Promise<ClientHighlights> {
+  const { client, access } = await requireOneClientWithAccess(clientId);
+  return readClientHighlights(client, storeAccessFor([client], { team: access.kind === "admin" }));
+}
+
 /**
  * The client's connected platforms (the source navbar hides the rest; the
  * By-Source grid shows "Not connected"). Geogrid / AdviceLocal embeds came
@@ -521,17 +529,17 @@ export async function getBacklinks(clientId: string, opts?: { refresh?: boolean 
 
 /** Clients for the filter chip (CLIENT users: only their own). */
 export async function listAnalyticsClientsForPicker(): Promise<
-  { id: string; businessName: string; clientName: string | null }[]
+  { id: string; businessName: string; clientName: string | null; website: string | null }[]
 > {
   const access = await requireAnalyticsAccess();
   if (access.kind === "agency") {
     const own = (await loadPortalStoreClients(access.agencyId, { activeOnly: true })) ?? [];
-    return own.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
+    return own.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null, website: c.website }));
   }
   const where: Prisma.ClientAccountWhereInput =
     access.kind === "client" ? { id: { in: access.clientIds } } : clientScopeWhere(await getAgencyScope());
   const clients = await loadStoreClientNames(where);
-  return clients.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null }));
+  return clients.map((c) => ({ id: c.id, businessName: c.businessName, clientName: null, website: c.website ?? null }));
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

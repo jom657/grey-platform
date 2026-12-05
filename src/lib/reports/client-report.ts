@@ -8,10 +8,11 @@ import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
 import { platformLinks, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore } from "@/lib/analytics-store/read";
 import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
-import type { WindowRange } from "@/lib/analytics/types";
+import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, pickMonth, shiftMonth } from "@/lib/reports/months";
+
+export { lastMonths, pickMonth };
 
 export const DEFAULT_ACCENT = "#334155";
-const MAX_LOOKBACK_MONTHS = 18;
 
 export type ClientReport = {
   client: { name: string };
@@ -33,42 +34,6 @@ export type ClientReport = {
 };
 
 // ── Months ───────────────────────────────────────────────────────────────────
-
-const ym = (y: number, m0: number) => {
-  const d = new Date(Date.UTC(y, m0, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-};
-const monthStart = (month: string) => `${month}-01`;
-const shiftMonth = (month: string, n: number) => ym(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + n);
-
-/** The last 12 complete months, newest first (the running month is partial, so it isn't offered). */
-export function lastMonths(now: Date = new Date()): string[] {
-  const latest = ym(now.getUTCFullYear(), now.getUTCMonth() - 1);
-  return Array.from({ length: 12 }, (_, i) => shiftMonth(latest, -i));
-}
-
-/** The requested month when it is one of `months`, else the latest. */
-export function pickMonth(param: unknown, months: string[]): string {
-  return typeof param === "string" && months.includes(param) ? param : months[0];
-}
-
-const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-
-/** One calendar month, compared with the previous calendar month (not "the same number of days before"). */
-function monthWindow(month: string): WindowRange {
-  const currentStart = monthStart(month);
-  const currentEnd = monthStart(shiftMonth(month, 1));
-  return { currentStart, currentEnd, priorStart: monthStart(shiftMonth(month, -1)), priorEnd: currentStart, days: dayDiff(currentStart, currentEnd) };
-}
-
-/** From the first day of `startMonth` to the end of `endMonth` (the prior window is unused here). */
-function historyWindow(startMonth: string, endMonth: string): WindowRange {
-  const currentStart = monthStart(startMonth);
-  const currentEnd = monthStart(shiftMonth(endMonth, 1));
-  const days = dayDiff(currentStart, currentEnd);
-  const priorStart = new Date(Date.parse(currentStart) - days * 86_400_000).toISOString().slice(0, 10);
-  return { currentStart, currentEnd, priorStart, priorEnd: currentStart, days };
-}
 
 // ── Report ───────────────────────────────────────────────────────────────────
 
@@ -202,22 +167,3 @@ async function readMonth(store: Parameters<typeof withoutHighLevel>[0], month: s
   });
 }
 
-/** The earliest month whose data starts on the 1st (a month that began mid-way is partial), with its clicks. */
-function firstFullMonth(daily: { date: string; clicks: number; impressions: number }[]): { month: string; clicks: number } | null {
-  const byMonth = new Map<string, { first: string; clicks: number }>();
-  for (const d of daily) {
-    if (d.clicks <= 0 && d.impressions <= 0) continue;
-    const m = d.date.slice(0, 7);
-    const cur = byMonth.get(m);
-    if (!cur) byMonth.set(m, { first: d.date, clicks: d.clicks });
-    else {
-      if (d.date < cur.first) cur.first = d.date;
-      cur.clicks += d.clicks;
-    }
-  }
-  for (const m of [...byMonth.keys()].sort()) {
-    const v = byMonth.get(m)!;
-    if (v.first === monthStart(m)) return { month: m, clicks: v.clicks };
-  }
-  return null;
-}

@@ -2,7 +2,7 @@
 // source switcher. Each source has:
 //   • `id` — URL slug (`?source=…`) and the active-tab key
 //   • `label` — pill text + page title
-//   • `iconUrl` (or `Icon`) — small platform mark for the tab pill
+//   • `Icon` — line icon for the tab; `iconUrl` — platform logo for the page header
 //   • `color` — CSS color (token or hex) that tints the SourceHeader icon
 //     tile, the by-source tile sparkline, and the "active" pill dot
 //   • `badge` — optional "new" / "paused" marker on the tab pill
@@ -13,7 +13,23 @@
 
 import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import { PLATFORM_LOGOS } from "@/lib/analytics/platform-logos";
-import { Bot, Sparkles, Gauge, Search, Link2, Store, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Bot,
+  Facebook,
+  Gauge,
+  Globe,
+  House,
+  Link2,
+  MapPin,
+  MapPinned,
+  Megaphone,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
 
 export type SourceId =
   | "overview"
@@ -35,15 +51,13 @@ export type SourceId =
 export type SourceMeta = {
   id: SourceId;
   label: string;
-  /** Compact label rendered in the tab pill so the bar fits on one row.
-   *  Hover shows the full `label` via title tooltip. Falls back to label
-   *  when undefined. */
-  short?: string;
   /** Page-header subtitle. Sub-titles below the icon tile in SourceHeader. */
   subtitle: string;
+  /** Platform logo, used by the source page header only. */
   iconUrl?: string;
-  Icon?: LucideIcon;
-  /** Identity hue. Accepts a CSS color value (token or hex). */
+  /** Line icon for the tab (red when active). */
+  Icon: LucideIcon;
+  /** Legacy identity hue; tabs and tiles no longer use it (one red accent). */
   color: string;
   badge?: "new" | "paused" | null;
   /** Maps to `DetailedAnalytics[detailedKey]`. Undefined for `overview`. */
@@ -54,17 +68,16 @@ export type SourceMeta = {
 export const SOURCES: readonly SourceMeta[] = [
   {
     id: "overview",
-    label: "Overview",
-    short: "Overview",
-    subtitle: "Cross-client roll-up",
-    Icon: Sparkles,
+    label: "Overview",
+    subtitle: "Every source in one place",
+    Icon: House,
     color: "var(--accent, #64748B)",
   },
   {
     id: "fb",
-    label: "Facebook Ads",
-    short: "Facebook",
-    subtitle: "Meta paid surface",
+    label: "Facebook Ads",
+    subtitle: "Spend, reach and leads from Meta ads",
+    Icon: Facebook,
     iconUrl: PLATFORM_LOGOS.facebookAds.url,
     color: "#5b8def",
     detailedKey: "fbAds",
@@ -72,9 +85,9 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "google",
-    label: "Google Ads",
-    short: "GADS",
-    subtitle: "Search + display campaigns",
+    label: "Google Ads",
+    subtitle: "Search and display campaigns",
+    Icon: Megaphone,
     iconUrl: PLATFORM_LOGOS.googleAds.url,
     color: "var(--c-spend, #d1b46f)",
     detailedKey: "googleAds",
@@ -82,9 +95,9 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "lsa",
-    label: "Local Service Ads",
-    short: "LSA",
-    subtitle: "Leads & messages from Google LSA",
+    label: "Local Services Ads",
+    subtitle: "Leads and messages from Local Services Ads",
+    Icon: ShieldCheck,
     iconUrl: PLATFORM_LOGOS.lsa.url,
     color: "var(--c-organic, #36d399)",
     detailedKey: "lsa",
@@ -92,9 +105,9 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "gsc",
-    label: "Search Console",
-    short: "GSC",
-    subtitle: "Organic surface — queries, pages, devices",
+    label: "Search Console",
+    subtitle: "How the site shows up in Google search",
+    Icon: Search,
     iconUrl: PLATFORM_LOGOS.gsc.url,
     color: "var(--accent, #64748B)",
     detailedKey: "gsc",
@@ -102,9 +115,9 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "bing",
-    label: "Bing Search",
-    short: "Bing",
-    subtitle: "Microsoft organic — early-stage tracking",
+    label: "Bing Search",
+    subtitle: "How the site shows up in Bing search",
+    Icon: Globe,
     iconUrl: PLATFORM_LOGOS.bing.url,
     color: "#b794f6",
     detailedKey: "bing",
@@ -112,9 +125,9 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "ga",
-    label: "Analytics (GA)",
-    short: "GA",
-    subtitle: "Cross-channel sessions & engagement",
+    label: "Google Analytics",
+    subtitle: "Visits and engagement on the website",
+    Icon: Activity,
     iconUrl: PLATFORM_LOGOS.ga.url,
     color: "#fb7185",
     detailedKey: "ga",
@@ -122,52 +135,48 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "gbp",
-    label: "Google Business Profile",
-    short: "GBP",
-    subtitle: "Views, calls & directions from your Google profile",
-    Icon: Store,
+    label: "Business Profile",
+    subtitle: "Views, calls and directions from the Google profile",
+    Icon: MapPin,
     color: "#4285f4",
     detailedKey: "gbp",
     openInUrl: "https://business.google.com",
   },
   {
     id: "llm",
-    label: "LLM Traffic",
-    short: "LLM",
-    subtitle: "Referrals from AI assistants — emerging surface",
+    label: "AI search traffic",
+    subtitle: "Visits referred by AI assistants",
     Icon: Bot,
     color: "var(--c-llm, #f59e0b)",
     detailedKey: "llm",
   },
   {
     id: "ghl",
-    label: "GoHighLevel",
-    short: "GHL",
-    subtitle: "Forms + call log from GHL",
+    label: "GoHighLevel",
+    subtitle: "Forms and calls from HighLevel",
+    Icon: Workflow,
     iconUrl: PLATFORM_LOGOS.ghl.url,
     color: "#c084fc",
   },
   {
     id: "local",
-    label: "Local Presence",
-    short: "Presence",
-    subtitle: "Geogrid + AdviceLocal citations",
+    label: "Local Presence",
+    subtitle: "Map grids and citations",
+    Icon: MapPinned,
     iconUrl: PLATFORM_LOGOS.geogrid.url,
     color: "var(--c-organic, #36d399)",
   },
   {
     id: "siteHealth",
-    label: "Site Health",
-    short: "Health",
-    subtitle: "Core Web Vitals & PageSpeed (mobile)",
+    label: "Site Health",
+    subtitle: "Core Web Vitals and PageSpeed",
     Icon: Gauge,
     color: "var(--c-llm, #f59e0b)",
     // No detailedKey — single-client-only, fetched on demand (like `local`).
   },
   {
     id: "llmVisibility",
-    label: "AI Visibility",
-    short: "AI",
+    label: "AI Visibility",
     subtitle: "Brand visibility across LLMs",
     Icon: Sparkles,
     color: "var(--c-llm, #f59e0b)",
@@ -175,18 +184,16 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "rankTracker",
-    label: "Rank Tracker",
-    short: "Ranks",
-    subtitle: "Live SERP positions & features",
+    label: "Rank Tracker",
+    subtitle: "Live Google positions",
     Icon: Search,
     color: "var(--accent, #64748B)",
     // No detailedKey — single-client-only, on-demand live SERP.
   },
   {
     id: "backlinks",
-    label: "Backlinks",
-    short: "Links",
-    subtitle: "Off-page authority & referring domains",
+    label: "Backlinks",
+    subtitle: "Sites that link to this one",
     Icon: Link2,
     color: "#5b8def",
     // No detailedKey — single-client-only, on-demand DataForSEO Backlinks.

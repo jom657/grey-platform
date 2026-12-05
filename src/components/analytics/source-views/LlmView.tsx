@@ -94,7 +94,6 @@ export function LlmView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.sessions }))}
-            accent="text-amber-500"
             label="llm-daily"
             height={260}
           />

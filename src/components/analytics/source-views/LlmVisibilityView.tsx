@@ -33,7 +33,7 @@ function Tile({
 }) {
   return (
     <div className="analytics-subcard rounded-xl p-4">
-      <div className="break-words text-[11px] uppercase tracking-wide text-muted-foreground">
+      <div className="break-words text-[11px] text-muted-foreground">
         {label}
       </div>
       <div

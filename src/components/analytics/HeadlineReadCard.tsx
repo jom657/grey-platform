@@ -28,7 +28,7 @@ export function HeadlineReadCard({
       <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/40">
         <div>
           <h3
-            className="text-[13px] font-semibold uppercase tracking-[0.06em]"
+            className="text-[13px] font-semibold"
             style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
           >
             Headline read
@@ -37,7 +37,7 @@ export function HeadlineReadCard({
             className="text-[11.5px] mt-1"
             style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
           >
-            Auto-generated · SEO-weighted period-over-period
+            Compared with the previous period
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-medium border border-border/60 text-muted-foreground">
