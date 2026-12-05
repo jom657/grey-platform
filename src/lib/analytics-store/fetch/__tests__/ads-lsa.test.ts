@@ -73,6 +73,18 @@ describe("ads", () => {
     }
   });
 
+  it("the customer totals query leaves out phone_calls (Google refuses it there); the day total is the campaigns' sum", async () => {
+    expect(totalsQuery(DAY)).not.toContain("phone_calls");
+    expect(campaignQuery(DAY)).toContain("metrics.phone_calls");
+    const customer = { results: [{ segments: { date: DAY }, metrics: { costMicros: "5", clicks: "1" } }] };
+    mockFetch([
+      { match: (_u, b) => q(b).includes("FROM customer"), json: customer },
+      { match: () => true, json: fixture("ads-campaigns") },
+    ]);
+    const res = await adsFetchDay(source("GOOGLE_ADS", CID), DAY, login());
+    expect(res.totals[0]).toMatchObject({ cost_micros: "5", clicks: "1", phone_calls: "9" });
+  });
+
   it("a day with no activity gives explicit zero totals", async () => {
     mockFetch([{ match: () => true, json: { results: [] } }]);
     const res = await adsFetchDay(source("GOOGLE_ADS", CID), DAY, login());

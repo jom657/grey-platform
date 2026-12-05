@@ -99,6 +99,30 @@ export function loadInputsFor(sourceId: number, day: string, result: FetchDayRes
   }));
 }
 
+/**
+ * Google's own reason from an error body, e.g. `queryError=PROHIBITED_FIELD_COMBINATION: ...`
+ * (Ads nests it in `error.details[].errors[]`), or null when the body has none.
+ */
+export function googleErrorReason(detail: string): string | null {
+  try {
+    const body = JSON.parse(detail) as {
+      error?: { details?: Array<{ errors?: Array<{ errorCode?: Record<string, unknown>; message?: string }> }> };
+    };
+    const reasons = (body.error?.details ?? [])
+      .flatMap((d) => d.errors ?? [])
+      .map((e) => {
+        const code = Object.entries(e.errorCode ?? {})
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(",");
+        return [code, e.message].filter(Boolean).join(": ");
+      })
+      .filter(Boolean);
+    return reasons.length ? reasons.join("; ") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A non-2xx answer from a source API. The body excerpt never includes a token. */
 export class FetchHttpError extends Error {
   constructor(
@@ -106,7 +130,9 @@ export class FetchHttpError extends Error {
     public api: string,
     detail: string,
   ) {
-    super(`${api} returned ${status}${detail ? `: ${detail.slice(0, 300)}` : ""}`);
+    const reason = detail ? googleErrorReason(detail) : null;
+    const excerpt = reason ? `${reason.slice(0, 400)} | ${detail.slice(0, 200)}` : detail.slice(0, 300);
+    super(`${api} returned ${status}${excerpt ? `: ${excerpt}` : ""}`);
     this.name = "FetchHttpError";
   }
 }
