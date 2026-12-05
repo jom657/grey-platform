@@ -1,5 +1,14 @@
+// @react-email/components does not resolve in this worktree: plain elements stand in for it.
+/* eslint-disable @typescript-eslint/no-require-imports, react/display-name, @typescript-eslint/no-unused-vars */
+jest.mock("@react-email/components", () => {
+  const R = require("react");
+  const el = (tag: string) => ({ children, href, alt }: { children?: unknown; href?: string; alt?: string }) => R.createElement(tag, { href, alt }, children);
+  return { Body: el("div"), Container: el("div"), Head: el("div"), Hr: el("hr"), Html: el("div"), Img: el("img"), Link: el("a"), Preview: el("div"), Section: el("div"), Text: el("p"), Button: el("a") };
+}, { virtual: true });
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
+import { MonthlyReportEmail, monthlyReportText } from "@/lib/email-templates/monthly-report";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
@@ -208,5 +217,32 @@ describe("client report shows no platform brand", () => {
       const none = html(createElement(ClientReportView, { report: real, view: "analytics", linkFor: reportLink }));
       expect(text(none)).toContain("No data yet");
     });
+  });
+});
+
+describe("monthly report email shows no platform brand", () => {
+  const props = {
+    brand: { name: "Bright Agency", logoUrl: null },
+    month: "2026-11",
+    verdict: "More people called you.",
+    headline: [{ label: "Calls", value: 22, prev: 18 }],
+    work: ["Added a citation"],
+    url: "https://app.test/r/abc123",
+  };
+  it("has the agency brand, the link and the button, and none of the blocked words", () => {
+    const h = html(MonthlyReportEmail(props));
+    expect(h).toContain("Bright Agency");
+    expect(h).toContain('href="https://app.test/r/abc123"');
+    expect(text(h)).toContain("See your report");
+    expect(h).not.toMatch(BANNED);
+    const t = monthlyReportText(props);
+    expect(t).toContain("Bright Agency");
+    expect(t).toContain("https://app.test/r/abc123");
+    expect(t).not.toMatch(BANNED);
+  });
+  it("an empty month still renders", () => {
+    const h = html(MonthlyReportEmail({ ...props, verdict: "", headline: [], work: [] }));
+    expect(h).toContain("See your report");
+    expect(h).not.toMatch(BANNED);
   });
 });

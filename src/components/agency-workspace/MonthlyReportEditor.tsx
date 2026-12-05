@@ -42,7 +42,9 @@ import {
 } from "./report-editor-state";
 
 type Scope = "portal" | "team";
-type EmailAction = (clientAccountId: string, id: string, scope: Scope) => Promise<unknown>;
+type SendResult = { ok: true; to: string[] } | { ok: false; reason: string };
+type EmailAction = (clientAccountId: string, id: string, scope: Scope) => Promise<SendResult>;
+type EmailActions = { publishAndEmail: EmailAction; email: EmailAction };
 
 const PREVIEW_NOTE = "Preview is read-only";
 const AI_FALLBACK = "Written from a template; the AI draft wasn't available";
@@ -71,6 +73,7 @@ export function MonthlyReportEditor({
   readOnly,
   readOnlyNote = PREVIEW_NOTE,
   hasContactEmail,
+  recipients = [],
   emailActions,
 }: {
   scope: Scope;
@@ -80,8 +83,10 @@ export function MonthlyReportEditor({
   readOnlyNote?: string;
   /** The client row has a contact email (the monthly email goes there). */
   hasContactEmail: boolean;
+  /** Who the email goes to: the contact email, then the cc emails. */
+  recipients?: string[];
   /** The email actions (Task 11). Missing: the email buttons are shown disabled. */
-  emailActions?: { publishAndEmail: EmailAction; email: EmailAction };
+  emailActions?: EmailActions;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -131,6 +136,7 @@ export function MonthlyReportEditor({
           readOnly={readOnly}
           readOnlyNote={readOnlyNote}
           hasContactEmail={hasContactEmail}
+          recipients={recipients}
           emailActions={emailActions}
           onDirty={setDirty}
         />
@@ -213,6 +219,7 @@ function ReportEditorBody({
   readOnly,
   readOnlyNote,
   hasContactEmail,
+  recipients,
   emailActions,
   onDirty,
 }: {
@@ -223,7 +230,8 @@ function ReportEditorBody({
   readOnly: boolean;
   readOnlyNote: string;
   hasContactEmail: boolean;
-  emailActions?: { publishAndEmail: EmailAction; email: EmailAction };
+  recipients: string[];
+  emailActions?: EmailActions;
   onDirty: (d: boolean) => void;
 }) {
   const router = useRouter();
@@ -233,6 +241,8 @@ function ReportEditorBody({
   const [conflict, setConflict] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [confirmRedraft, setConfirmRedraft] = useState(false);
+  const [confirmSend, setConfirmSend] = useState<"publishAndEmail" | "email" | null>(null);
+  const [sendReason, setSendReason] = useState<string | null>(null);
   const [line, setLine] = useState({ doneOn: row.periodEnd, title: "", url: "" });
   const { content, dirty } = state;
   const locked = readOnly || pending;
@@ -291,13 +301,35 @@ function ReportEditorBody({
     });
   }
 
+  /** Saves pending edits, then publishes (when asked) and emails. A refusal shows its reason inline. */
+  function send(kind: "publishAndEmail" | "email") {
+    if (!emailActions) return;
+    start(async () => {
+      try {
+        if (dirty && !(await saveNow())) return;
+        const res = await emailActions[kind](clientAccountId, row.id, scope);
+        if (res.ok) {
+          setSendReason(null);
+          toast.success(`Report emailed to ${res.to.join(", ")}`);
+        } else {
+          setSendReason(res.reason);
+        }
+        router.refresh();
+      } catch (e) {
+        const m = errText(e, "Couldn't send the report.");
+        if (m === CONFLICT_MESSAGE) setConflict(true);
+        else toast.error(m);
+      }
+    });
+  }
+
   const run: Record<ReportButtonKey, () => void> = {
     refresh: () => act(() => refreshReportNumbers(clientAccountId, row.id, scope), "Numbers refreshed", "Couldn't refresh the numbers."),
     redraft: () => setConfirmRedraft(true),
     publish: () => act(() => publishReport(clientAccountId, row.id, scope), "Report published", "Couldn't publish the report."),
-    publishAndEmail: () => emailActions && act(() => emailActions.publishAndEmail(clientAccountId, row.id, scope), null, "Couldn't send the report."),
+    publishAndEmail: () => setConfirmSend("publishAndEmail"),
     unpublish: () => act(() => unpublishReport(clientAccountId, row.id, scope), "Report unpublished", "Couldn't unpublish the report."),
-    email: () => emailActions && act(() => emailActions.email(clientAccountId, row.id, scope), null, "Couldn't send the report."),
+    email: () => setConfirmSend("email"),
   };
   const buttons = reportButtons({ status: row.status, sent: !!row.sentAt, readOnly, pending, hasContactEmail, emailReady: !!emailActions });
   const reasons = [...new Set(buttons.map((b) => b.reason).filter((r): r is string => !!r))];
@@ -341,6 +373,11 @@ function ReportEditorBody({
             </span>
           ))}
         </div>
+        {!row.sentAt && (sendReason ?? row.sendError) && (
+          <p role="alert" className="mt-2 text-sm font-medium text-foreground">
+            Not emailed: {sendReason ?? row.sendError}
+          </p>
+        )}
         {readOnly ? (
           <p className="mt-2 text-sm text-muted-foreground">{readOnlyNote}</p>
         ) : (
@@ -471,6 +508,35 @@ function ReportEditorBody({
           </div>
         </div>
       </div>
+
+      <AlertDialog open={confirmSend !== null} onOpenChange={(o) => !o && setConfirmSend(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmSend === "publishAndEmail" ? "Publish and email client?" : "Email client?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmSend === "publishAndEmail" ? "The report is published and " : "The report is "}
+              emailed with a new link. The old link keeps working for 30 days.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="text-sm text-foreground">
+            <p className="mb-1 font-medium">Sending to</p>
+            <ul className="grid gap-0.5">
+              {recipients.map((r, i) => (
+                <li key={r} className="break-all">
+                  {r}
+                  <span className="text-muted-foreground">{i === 0 ? "" : " (cc)"}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px]">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="min-h-[44px]" onClick={() => confirmSend && send(confirmSend)}>
+              Send report
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmRedraft} onOpenChange={setConfirmRedraft}>
         <AlertDialogContent>

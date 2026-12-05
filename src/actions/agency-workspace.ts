@@ -367,3 +367,34 @@ export async function unpublishReport(clientAccountId: string, id: string, scope
   await unpublish(client.agencyId, row.id);
   revalidateClientPages(client.agencyId, client.id);
 }
+
+// Publishes (if needed) and emails the report with a fresh link. A refusal comes back as
+// { ok: false, reason }, never thrown; the report stays published and the reason is stored.
+export async function publishAndEmailReport(
+  clientAccountId: string,
+  id: string,
+  scope: Scope = "portal",
+): Promise<{ ok: true; to: string[] } | { ok: false; reason: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  await publish(client.agencyId, row.id, caller.userId);
+  const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
+  const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+  return res;
+}
+
+export async function emailReport(
+  clientAccountId: string,
+  id: string,
+  scope: Scope = "portal",
+): Promise<{ ok: true; to: string[] } | { ok: false; reason: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const row = await ownedReport(client.agencyId, client.id, id);
+  const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
+  const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+  return res;
+}

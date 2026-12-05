@@ -4,6 +4,7 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { emailReport, publishAndEmailReport } from "@/actions/agency-workspace";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
@@ -44,7 +45,7 @@ export default async function AgencyClientPage({
   const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
-    select: { id: true, businessName: true, website: true, contactEmail: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
+    select: { id: true, businessName: true, website: true, contactEmail: true, ccEmails: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
   const [rawLinks, currentLink, goals, linkedIds] = await Promise.all([
@@ -131,6 +132,8 @@ export default async function AgencyClientPage({
           readOnly={readOnly}
           readOnlyNote={TEAM_READ_ONLY}
           hasContactEmail={!!client.contactEmail}
+          recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []}
+          emailActions={{ publishAndEmail: publishAndEmailReport, email: emailReport }}
         />
       )}
 

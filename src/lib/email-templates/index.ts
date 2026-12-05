@@ -25,3 +25,4 @@ export {
   ApprovalChangesRequestedEmail,
   type ApprovalChangesRequestedEmailProps,
 } from './approval-changes-requested';
+export { MonthlyReportEmail, monthlyReportText, type MonthlyReportEmailProps } from './monthly-report';
