@@ -307,6 +307,9 @@ model ClientAccount {
   dataSources       ClientDataSource[]
   reportLinks       ClientReportLink[]
   reportNotes       ClientReportNote[]
+  workItems         ClientWorkItem[]
+  plan              ClientPlan?
+  workHidden        ClientWorkHidden[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -3768,4 +3771,51 @@ model ClientReportNote {
   createdAt       DateTime      @default(now())
 
   @@index([clientAccountId, month])
+}
+
+enum WorkKind {
+  BLOG_POST
+  SOCIAL_POST
+  GBP_POST
+  REVIEW_REPLY
+  SEO_FIX
+  PHOTO
+}
+
+// A piece of work the agency adds by hand to a client's "This month" page.
+model ClientWorkItem {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  doneOn          DateTime      @db.Date
+  title           String
+  url             String?
+  authorId        String
+  createdAt       DateTime      @default(now())
+
+  @@index([clientAccountId, doneOn])
+}
+
+// The "Coming up" text for a client (one row per client).
+model ClientPlan {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  body            String        @db.Text
+  updatedById     String
+  updatedAt       DateTime      @updatedAt
+}
+
+// An automatic item the agency chose not to show the client.
+model ClientWorkHidden {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  kind            WorkKind
+  refId           String
+  hiddenById      String
+  createdAt       DateTime      @default(now())
+
+  @@unique([kind, refId])
+  @@index([clientAccountId])
 }
