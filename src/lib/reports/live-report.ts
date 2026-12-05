@@ -46,7 +46,7 @@ const CPL_MIN_LEADS = 3;
 /** Weeks read for the ranking movers: the last full week against 4 weeks earlier. */
 const MOVER_WEEKS = 5;
 /** Volume floors (current + prior) before a tile's rise is an improvement; Ad spend never is. */
-const FLOORS: Partial<Record<LiveTile["key"], number>> = { calls: 5, leads: 3, gscClicks: 25, sessions: 50, gbpActions: 10, cpl: 0 };
+export const FLOORS: Partial<Record<LiveTile["key"], number>> = { calls: 5, leads: 3, gscClicks: 25, sessions: 50, gbpActions: 10, cpl: 0 };
 
 const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -58,7 +58,7 @@ export function dayRangeLabel(from: string, to: string): string {
 }
 
 /** Store readers see LSA, and HighLevel forms only once HighLevel is fetched (live mode); never CallRail. */
-function liveReadable(store: StoreClient): StoreClient {
+export function liveReadable(store: StoreClient): StoreClient {
   return highLevelAvailable() ? { ...store, sources: store.sources.filter((s) => s.kind !== "CALLRAIL") } : withoutHighLevel(store);
 }
 
