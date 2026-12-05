@@ -307,7 +307,7 @@ ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platfor
 # (TLS from PGSSLROOTCERT, no Prisma ssl* parameters).
 ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform_<env>"
 # Backfill throttle (Task C5): hours window in server UTC (may wrap midnight; default all day,
-# 00:00-24:00, since history is only 30 days; Jom 2026-12-05) and the database size in GB
+# 00:00-24:00, since history is only 90 days; Jom 2026-12-05) and the database size in GB
 # (pg_database_size) at which backfills pause (default 50).
 ANALYTICS_BACKFILL_HOURS=""
 ANALYTICS_BACKFILL_MAX_DB_GB="50"
@@ -324,7 +324,7 @@ ANALYTICS_TEST_DATABASE_URL=""
 # live. Unset/anything else = off. Prod's first deploy leaves it UNSET: connect the logins, run
 # `npm run analytics:smoke` in the container (one real fetch per kind, loads nothing, exit 0),
 # compare its totals with each source's UI, and only then set ANALYTICS_FETCH=on (final review I-2).
-# backfill = outside live, only the 30-day backfill of newly linked sources (every 10 minutes, and
+# backfill = outside live, only the 90-day backfill of newly linked sources (every 10 minutes, and
 # right after an id is linked): no fetch worker, no nightly plan, no freshness check (Jom, 2026-12-05).
 # One-off instead: `npm run analytics:backfill` in the container (below).
 ANALYTICS_FETCH=""
@@ -338,7 +338,7 @@ ANALYTICS_FETCH=""
 # Vaultwarden). Set = used as is (min 12 characters, not a demo password); never pass it as an argument.
 ADMIN_PASSWORD=""
 # scripts/analytics-backfill.ts (DATABASE_URL="$MIGRATE_DATABASE_URL" DB_POOL_MAX=2 npm run analytics:backfill
-# [-- --client <id>]): loads the last 30 days for every linked source that lacks them, then exits.
+# [-- --client <id>]): loads the last 60 days for every linked source that lacks them, then exits.
 # No env of its own; ignores ANALYTICS_BACKFILL_HOURS, keeps the ANALYTICS_BACKFILL_MAX_DB_GB check.
 ```
 

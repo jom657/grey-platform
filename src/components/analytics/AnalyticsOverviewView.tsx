@@ -2,8 +2,8 @@
 
 // The analytics page (team /analytics and the portal's /portal/analytics), in the agencyseo.ai
 // look: one grey panel holding a dark band (title, client picker, period), then, for one client,
-// the source tabs, then the body. Without a client the page is the all-clients Overview; the
-// team also gets the portfolio analysis and client health below it.
+// the source tabs, then the body. Without a client the page is the all-clients Overview, with the
+// portfolio analysis and client health below it (agencies get their own clients').
 
 import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -77,8 +77,8 @@ export function AnalyticsOverviewView({
   lockedClientIds = null,
   viewer = "team",
 }: {
-  /** "agency" is the agency portal: no Bing, live LSA panel, HighLevel, "Open in" links,
-   *  on-demand paid panels or team-only widgets and links. */
+  /** "agency" is the agency portal: everything about its own clients, except the live LSA panel
+   *  (team only) and links into team projects. */
   viewer?: "team" | "agency";
   initial: AnalyticsOverview;
   initialClientId?: string | null;
@@ -116,7 +116,7 @@ export function AnalyticsOverviewView({
 
   const dataKey = cacheKey(data.window, customRange, clientId);
   const filteringByClient = clientId != null;
-  const portfolio = !filteringByClient && !isAgency;
+  const portfolio = !filteringByClient;
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
 
   useEffect(() => {
@@ -134,7 +134,7 @@ export function AnalyticsOverviewView({
     };
   }, [data.window, customRange, clientId, dataKey]);
 
-  // Overall analysis and client health rank the whole book: team, all clients only.
+  // Overall analysis and client health rank the whole book (an agency's: its own clients), all clients only.
   useEffect(() => {
     if (!portfolio) return;
     let cancelled = false;
@@ -347,6 +347,7 @@ export function AnalyticsOverviewView({
                 highlights={highlights}
                 kpis={data.kpis}
                 detailed={detailedPayload}
+                loading={detailedLoading}
                 windowLabel={data.windowLabel}
                 links={localPresenceForView?.links ?? null}
               />
@@ -355,6 +356,7 @@ export function AnalyticsOverviewView({
                 kpis={data.kpis}
                 clients={data.clients}
                 detailed={detailedPayload}
+                loading={detailedLoading}
                 windowLabel={data.windowLabel}
                 onOpenClient={(id) => handleClientChange(id)}
               />
@@ -465,7 +467,7 @@ function SourceSectionRenderer({
   detailed,
   localPresence,
   clientId,
-  meta: metaIn,
+  meta,
   scopeLabel,
   agency = false,
 }: {
@@ -477,8 +479,7 @@ function SourceSectionRenderer({
   scopeLabel?: string;
   agency?: boolean;
 }) {
-  // Agency portal: no "Open in" links and no live LSA panel (an empty id list hides it).
-  const meta = agency ? { ...metaIn, openInUrl: undefined } : metaIn;
+  // Agency portal: no live LSA panel (an empty id list hides it; getLsaKpis is team only).
   if (agency) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":

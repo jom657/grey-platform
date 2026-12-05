@@ -63,7 +63,7 @@ it("agency B reads its own client on the tenant login", async () => {
   await getClientHighlights("b1");
   const [client] = readClientHighlights.mock.calls[0] as unknown as [C];
   expect(client.id).toBe("b1");
-  expect(client.sources.map((s) => s.kind)).toEqual(["GOOGLE_GSC"]);
+  expect(client.sources.map((s) => s.kind)).toEqual(["GOOGLE_GSC", "GHL"]); // own HighLevel included (Jom, 2026-12-05)
   expect(storeAccessFor).toHaveBeenCalledWith(expect.anything(), { team: false });
 });
 

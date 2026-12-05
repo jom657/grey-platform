@@ -43,7 +43,7 @@ const body = (over: Partial<React.ComponentProps<typeof OneClientBody>> = {}) =>
   );
 
 it("no before/after card without data", () => {
-  expect(body()).not.toContain("Before vs after");
+  expect(body({ highlights: { beforeAfter: null, rankings: null } })).not.toContain("Before vs after");
 });
 
 it("before/after shows months and values", () => {
@@ -61,7 +61,12 @@ it("keyword rankings show top 3 and top 10", () => {
   const html = renderToStaticMarkup(React.createElement(KeywordRankingsCard, { data: { weeks, top3: 17, top10: 42, gained: 0 } }));
   expect(html).toContain(">17<");
   expect(html).toContain(">42<");
-  expect(html.match(/data-bucket=/g)).toHaveLength(16);
+  // Positions 1 to 20 only: 3 buckets a week; below 20 is a count, not a bar.
+  expect(html.match(/data-bucket=/g)).toHaveLength(12);
+  expect(html).not.toContain('data-bucket="rest"');
+  expect(html).toContain(">10<"); // each week's searches in the top 20
+  expect(html).toContain("Below 20 or not shown last week: 10 of 20 tracked");
+  expect(html).toContain("Last week");
 });
 
 it("profile actions table hidden when the profile isn't connected", () => {
@@ -93,6 +98,7 @@ it("the overview takes highlights from its parent, so a tab switch doesn't refet
   expect(html).toContain("Before vs after");
 });
 
+
 describe("ad spend donut with LSA", () => {
   const withSpend = (spend: OverviewKpis["spend"]) => ({ ...KPIS, spend });
   it("renders a Local Services Ads slice next to Google and Facebook", () => {
@@ -106,4 +112,18 @@ describe("ad spend donut with LSA", () => {
     expect(html).toContain("Local Services Ads");
     expect(html).not.toContain("No ad spend in this period");
   });
+});
+
+
+it("while the period's data is loading, charts say so instead of No data", () => {
+  const html = body({ detailed: null, loading: true });
+  expect(html).toContain("Loading…");
+  expect(html).not.toContain("No data.");
+  expect(html).not.toContain("No data in this period");
+});
+
+it("Before vs after and keyword rankings show a loading card until they arrive, then nothing when there are none", () => {
+  expect(body({ highlights: null })).toContain("Before vs after and keyword rankings");
+  expect(body({ highlights: { beforeAfter: null, rankings: null } })).not.toContain("Before vs after and keyword rankings");
+
 });

@@ -8,8 +8,10 @@ it("no client → overview", () => {
   expect(resolveSource("gsc", { clientId: null, agency: false })).toBe("overview");
 });
 
-it("an agency never opens a hidden source", () => {
-  expect(resolveSource("bing", { clientId: "c1", agency: true })).toBe("overview");
+it("an agency opens every source, team panels included (Jom, 2026-12-05)", () => {
+  for (const id of ["bing", "ghl", "local", "siteHealth", "llmVisibility", "rankTracker", "backlinks"] as const) {
+    expect(resolveSource(id, { clientId: "c1", agency: true })).toBe(id);
+  }
 });
 
 it("an agency opens its own sources", () => {
