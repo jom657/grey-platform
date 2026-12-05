@@ -628,11 +628,15 @@ export function ShareDonut({
   data,
   unit = "items",
   accent = "primary",
+  format: valueFormat = "number",
 }: {
   data: { label: string; value: number }[];
   unit?: string;
   accent?: DonutAccent;
+  /** "money" shows dollars in the centre and the legend. */
+  format?: "number" | "money";
 }) {
+  const money = valueFormat === "money";
   const palette = DONUT_LADDERS[accent];
   const total = data.reduce((s, r) => s + r.value, 0);
   if (total === 0)
@@ -707,7 +711,7 @@ export function ShareDonut({
           className="fill-foreground"
           style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
         >
-          {new Intl.NumberFormat("en-US", { notation: "compact" }).format(total)}
+          {(money ? "$" : "") + new Intl.NumberFormat("en-US", { notation: "compact" }).format(total)}
         </text>
         <text
           x="50"
@@ -732,7 +736,7 @@ export function ShareDonut({
                 {a.label}
               </span>
               <span className="tabular-nums font-semibold shrink-0">
-                {new Intl.NumberFormat("en-US").format(a.value)}
+                {(money ? "$" : "") + new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(a.value)}
               </span>
               <span className="tabular-nums text-muted-foreground text-[10.5px] shrink-0 w-9 text-right">
                 {pct.toFixed(0)}%
