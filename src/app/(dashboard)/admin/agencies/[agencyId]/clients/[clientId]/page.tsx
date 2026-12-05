@@ -83,7 +83,7 @@ export default async function AgencyClientPage({
       <ClientWorkPanel
         clientAccountId={client.id}
         month={work.month}
-        items={work.items}
+        items={work.items} more={work.more}
         manual={work.manual}
         plan={work.plan}
         readOnly={readOnly}

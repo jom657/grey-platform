@@ -24,6 +24,7 @@ export function ClientWorkPanel({
   clientAccountId,
   month,
   items,
+  more = 0,
   manual,
   plan,
   readOnly,
@@ -33,6 +34,8 @@ export function ClientWorkPanel({
   clientAccountId: string;
   month: string;
   items: WorkDoneItem[];
+  /** Automatic items past the list's cap. */
+  more?: number;
   manual: ManualWorkRow[];
   plan: { body: string; updatedAt: string } | null;
   readOnly: boolean;
@@ -165,6 +168,7 @@ export function ClientWorkPanel({
             );
           })}
         </ul>
+        {more > 0 && <p className="text-sm text-muted-foreground">{more} more not shown</p>}
       </div>
     </section>
   );

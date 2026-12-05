@@ -104,6 +104,19 @@ test("limit 50 with more, photos module off, tenant scoping", async () => {
   expect((await readWorkDone("B", "c1", "2026-12", { now: NOW })).items).toEqual([]);
 });
 
+test("limit and excludeManual: manual rows don't use slots, more counts what is still cut", async () => {
+  tables.manual = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, doneOn: "2026-12-07", title: `t${i}`, url: null }));
+  let r = await run({ excludeManual: true });
+  expect(r.items.some((i) => i.kind === "MANUAL")).toBe(false);
+  expect(r.more).toBe(0);
+  r = await run({ excludeManual: true, groupReviews: false, limit: 5 });
+  expect(r.items).toHaveLength(5);
+  expect(r.more).toBe(10 - 5); // blog, gbp, 3 replies, 4 fixes, photo
+  r = await run({ limit: 500 });
+  expect(r.items).toHaveLength(68); // 8 automatic (reviews grouped) + 60 by hand
+  expect(r.more).toBe(0);
+});
+
 test("queries only published work inside the month, capped at now", async () => {
   await run();
   expect(wheres.blog).toMatchObject({ clientAccountId: "c1", status: { in: ["PUBLISHED", "PARTIAL"] } });

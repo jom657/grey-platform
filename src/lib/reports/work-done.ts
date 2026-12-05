@@ -47,7 +47,7 @@ export async function readWorkDone(
   agencyId: string,
   clientAccountId: string,
   month: string,
-  opts: { now?: Date; includeHidden?: boolean; groupReviews?: boolean } = {},
+  opts: { now?: Date; includeHidden?: boolean; groupReviews?: boolean; limit?: number; excludeManual?: boolean } = {},
 ): Promise<{ items: WorkDoneItem[]; more: number }> {
   validateMonth(month);
   const now = opts.now ?? new Date();
@@ -186,12 +186,13 @@ export async function readWorkDone(
     });
   }
 
-  for (const w of manual) {
+  for (const w of opts.excludeManual ? [] : manual) {
     const ts = new Date(`${w.doneOn}T00:00:00.000Z`).getTime();
     if (ts > now.getTime()) continue; // nothing dated after today
     entries.push({ ts, item: { day: w.doneOn, kind: "MANUAL", text: w.title, url: w.url, ref: null } });
   }
 
   entries.sort((a, b) => b.ts - a.ts);
-  return { items: entries.slice(0, WORK_DONE_LIMIT).map((e) => e.item), more: Math.max(0, entries.length - WORK_DONE_LIMIT) };
+  const limit = opts.limit ?? WORK_DONE_LIMIT;
+  return { items: entries.slice(0, limit).map((e) => e.item), more: Math.max(0, entries.length - limit) };
 }
