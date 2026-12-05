@@ -84,7 +84,7 @@ describe("getClientLiveAnalytics", () => {
     expect(r?.windowLabel).toBe("Last 7 days");
   });
 
-  it("lists calls only when ghlCalls has rows and ghl only when HighLevel is available", async () => {
+  it("lists calls only when ghlCalls has rows, and only ghl (which holds the calls) once HighLevel is available", async () => {
     loadPortalStoreClients.mockResolvedValue([client(["GOOGLE_GSC", "GOOGLE_GA", "GHL"])]);
 
     let r = await getClientLiveAnalytics("A", "c1", "30d", NOW);
@@ -96,7 +96,7 @@ describe("getClientLiveAnalytics", () => {
 
     highLevelAvailable.mockReturnValue(true);
     r = await getClientLiveAnalytics("A", "c1", "30d", NOW);
-    expect(r?.sources).toEqual(["overview", "gsc", "ga", "calls", "ghl"]);
+    expect(r?.sources).toEqual(["overview", "gsc", "ga", "ghl"]);
 
     readDetailed.mockResolvedValue(detailedWithCalls(0));
     r = await getClientLiveAnalytics("A", "c1", "mtd", NOW);

@@ -236,16 +236,18 @@ export function GscView({
         );
       })()}
 
+      {/* Striking distance, CTR opportunities and cannibalization are the agency's to-do lists, not
+          results: never on the client's report (clientFacing). */}
       {/* Striking distance — placed above Top queries/pages: it's the most
           actionable organic report (fastest ranking wins), so it leads.
           Single-client only: `null` = portfolio view, so the whole section is
           omitted; `[]` = single client with nothing in the 4–20 band, so we
           show an empty state instead of a bare table. */}
-      {data.strikingKeywords !== null && (
+      {!clientFacing && data.strikingKeywords !== null && (
         <>
           <SectionTitle
             title="Striking distance"
-            subtitle={sub("Keywords on positions 4–20 — your fastest ranking wins")}
+            subtitle="Keywords on positions 4–20 — your fastest ranking wins"
           />
 
           {data.strikingKeywords.length === 0 ? (
@@ -469,11 +471,11 @@ export function GscView({
       {/* CTR opportunities — single-client only (`null` = portfolio). Keywords
           that rank well but are under-clicked vs the expected CTR for their
           position — title/meta fixes with estimated click upside. */}
-      {data.ctrOutliers !== null && (
+      {!clientFacing && data.ctrOutliers !== null && (
         <>
           <SectionTitle
             title="CTR opportunities"
-            subtitle={sub("Ranking well but under-clicked — title & meta fixes")}
+            subtitle="Ranking well but under-clicked — title & meta fixes"
           />
           {data.ctrOutliers.length === 0 ? (
             <TableCard title="CTR opportunities">
@@ -484,7 +486,7 @@ export function GscView({
           ) : (
             <TableCard
               title="Under-clicked keywords"
-              subtitle={sub("These keywords rank well but get fewer clicks than normal for their position — usually a weak title tag or meta description. Rewriting the snippet could recover the estimated clicks.")}
+              subtitle="These keywords rank well but get fewer clicks than normal for their position — usually a weak title tag or meta description. Rewriting the snippet could recover the estimated clicks."
             >
               <DataTable>
                 <thead>
@@ -544,11 +546,11 @@ export function GscView({
       {/* Keyword cannibalization — single-client only (`null` = portfolio).
           Queries where multiple pages compete, splitting clicks. Grouped:
           query header + indented competing-page rows. */}
-      {data.cannibalization !== null && (
+      {!clientFacing && data.cannibalization !== null && (
         <>
           <SectionTitle
             title="Keyword cannibalization"
-            subtitle={sub("Multiple pages competing for the same search")}
+            subtitle="Multiple pages competing for the same search"
           />
           {data.cannibalization.length === 0 ? (
             <TableCard title="Cannibalization">
@@ -559,7 +561,7 @@ export function GscView({
           ) : (
             <TableCard
               title="Competing pages"
-              subtitle={sub("When several pages rank for the same query they split clicks and dilute authority. Consolidate or redirect the weaker pages into the strongest one.")}
+              subtitle="When several pages rank for the same query they split clicks and dilute authority. Consolidate or redirect the weaker pages into the strongest one."
             >
               <DataTable>
                 <thead>

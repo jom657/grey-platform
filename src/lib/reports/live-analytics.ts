@@ -25,7 +25,7 @@ export const CLIENT_WINDOW_LABELS: Record<ClientWindow, string> = {
   mtd: "This month",
 };
 
-/** The tabs a client sees: connected sources, Calls when there are calls, HighLevel only once it is fetched. */
+/** The tabs a client sees: connected sources, then HighLevel once it is fetched (forms and calls), else Calls when there are calls. */
 function sourcesOf(links: PlatformLinks, detailed: DetailedAnalytics): ClientSource[] {
   const calls = detailed.ghlCalls;
   const hasCalls = calls.available && (calls.summary.total > 0 || calls.recent.length > 0);
@@ -36,8 +36,9 @@ function sourcesOf(links: PlatformLinks, detailed: DetailedAnalytics): ClientSou
   if (links.googleAds) out.push("google");
   if (links.fb) out.push("fb");
   if (links.lsa) out.push("lsa");
-  if (hasCalls) out.push("calls");
+  // HighLevel's tab already holds its calls; the Calls tab is only for calls without it.
   if (links.ghl && highLevelAvailable()) out.push("ghl");
+  else if (hasCalls) out.push("calls");
   return out;
 }
 

@@ -161,6 +161,7 @@ describe("client report shows no platform brand", () => {
         ...d,
         ghlCalls: { ...d.ghlCalls, available: true, summary: { ...d.ghlCalls.summary, total: 3 } },
         lsa: { ...d.lsa, customerIds: ["123-456-7890"] },
+        gsc: { ...d.gsc, strikingKeywords: [], ctrOutliers: [], cannibalization: [] },
       },
       highlights: { beforeAfter: { fromMonth: "2026-06", from: 200, toMonth: "2026-11", to: 300 }, rankings: null },
       links: { fb: true, googleAds: true, lsa: true, ghl: true, ga: true, gsc: true, gbp: false, geogrid: false, adviceLocal: false },
@@ -176,6 +177,11 @@ describe("client report shows no platform brand", () => {
         expect(text(h)).not.toMatch(NOT_FOR_CLIENTS);
         expect(h).toContain("analytics-stage");
       }
+    });
+    it("the Search Console tab leaves out the agency's fix-it lists", () => {
+      const t = text(html(createElement(ClientAnalyticsView, { data: live, source: "gsc", window: "30d", linkFor: reportLink })));
+      expect(t).toContain("Google search");
+      expect(t).not.toMatch(/Striking distance|CTR opportunities|cannibalization|Competing pages/i);
     });
     it("tabs and period are links, and the overview shows spend", () => {
       const h = html(createElement(ClientAnalyticsView, { data: live, source: "overview", window: "7d", linkFor: reportLink }));
