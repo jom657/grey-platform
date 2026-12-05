@@ -27,6 +27,7 @@ import {
   loadDataSources,
   loadVisibleProperties,
   mirrorLegacyColumn,
+  removeClientLogin,
   saveDataSourceIds,
   type DataSourceView,
   type PickerItem,
@@ -137,6 +138,15 @@ export async function sendClientSignInLink(
   const r = await createClientSignInLink({ clientAccountId, service, createdById: userId });
   if (!r.ok) return r;
   return { ok: true, url: signInLinkUrl(r.token), expiresAt: r.expiresAt.toISOString() };
+}
+
+/** Disconnect the client's own login for this service (team only), so a new sign-in link can replace it. */
+export async function disconnectClientLogin(clientAccountId: string, service: GoogleService): Promise<Result> {
+  await requireAdminOrManager();
+  checkService(service);
+  const r = await removeClientLogin(clientAccountId, service);
+  if (r.ok) revalidate();
+  return r;
 }
 
 /** Invite the client's Ads account to the grey Ads manager and record the id. */

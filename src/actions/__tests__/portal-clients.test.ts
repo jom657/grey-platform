@@ -31,6 +31,7 @@ jest.mock("@/lib/prisma", () => ({
     clientAccount: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => (CLIENTS.some((c) => c.id === where.id) ? { id: where.id } : null)) },
     clientDataSourceId: { findMany: jest.fn(async () => []) },
     clientDataSource: { findMany: jest.fn(async () => []) },
+    clientConnection: { findMany: jest.fn(async () => []) },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
@@ -215,5 +216,15 @@ describe("preview as agency", () => {
     listVisibleFor.mockResolvedValue({ kind: "AGENCY", items: [{ id: "1", label: "L" }] });
     await expect(listPortalVisibleProperties("cb1", "GOOGLE_GA")).resolves.toMatchObject({ ok: true });
     await expect(getPortalDataSources("cb1")).resolves.toMatchObject({ ok: true });
+  });
+
+  it("never shows the client's own login address", async () => {
+    (prisma.clientConnection.findMany as jest.Mock).mockResolvedValueOnce([
+      { service: "GOOGLE_GA", status: "CONNECTED", accountEmail: "owner@client.test", oauthClientId: "x" },
+    ]);
+    const r = await getPortalDataSources("cb1");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.services.every((v) => v.clientLogin === null)).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("owner@client.test");
   });
 });

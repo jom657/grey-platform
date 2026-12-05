@@ -125,7 +125,33 @@ export type GoogleGrant = {
   email: string | null;
   /** The OAuth client the grant was made on. */
   oauthClientId: string;
+  /** What Google says the person granted (its `scope` field); null when it didn't say. */
+  scopes?: string[] | null;
 };
+
+const IDENTITY_SCOPES = new Set(["openid", "email", "profile"]);
+
+/**
+ * The read scopes a grant was asked for but not given. Google's consent screen
+ * lets people untick boxes, and a login without, say, Analytics answers 403 on
+ * every call. Identity scopes don't count; a grant with no `scope` field passes.
+ */
+export function missingScopes(grant: Pick<GoogleGrant, "scopes">, requested: string): string[] {
+  if (!grant.scopes) return [];
+  const granted = new Set(grant.scopes);
+  return requested
+    .split(" ")
+    .filter((s) => s && !IDENTITY_SCOPES.has(s))
+    .filter((s) => !granted.has(s));
+}
+
+/** The scopes each sign-in asks for (the callback checks the grant against them). */
+export function clientScopesFor(service: ClientGoogleService): string {
+  return CLIENT_SCOPES[service];
+}
+export function agencyScopesFor(service: AgencyGoogleService): string {
+  return SCOPES[service];
+}
 
 /** Code → grant, on the service's OAuth client (`oauthClientFor`). */
 export async function exchangeAgencyGoogleCode(service: AgencyGoogleService, code: string): Promise<GoogleGrant> {
@@ -152,13 +178,14 @@ export async function exchangeGoogleCode(code: string, client: OAuthClient | nul
     }),
   });
   if (!res.ok) throw new Error(`Google token exchange failed (${res.status})`);
-  const json = (await res.json()) as { refresh_token?: string; access_token?: string; id_token?: string };
+  const json = (await res.json()) as { refresh_token?: string; access_token?: string; id_token?: string; scope?: string };
   if (!json.refresh_token) throw new Error("Google didn't return a refresh token");
   return {
     refreshToken: json.refresh_token,
     accessToken: json.access_token ?? null,
     email: emailFromIdToken(json.id_token),
     oauthClientId: client.id,
+    scopes: typeof json.scope === "string" ? json.scope.split(" ").filter(Boolean) : null,
   };
 }
 

@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => {
     user: { findUnique: jest.fn() },
     clientAccount: { findUnique: jest.fn(), update: jest.fn() },
     clientDataSource: { findMany: jest.fn(), upsert: jest.fn() },
+    clientConnection: { findMany: jest.fn(async () => []), deleteMany: jest.fn() },
     clientDataSourceId: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -63,6 +64,7 @@ import { sendEmail } from "@/lib/email";
 import { sendEmailViaGmail } from "@/lib/gmail";
 import { emailReplyQueue } from "@/lib/email-replies/queue";
 import {
+  disconnectClientLogin,
   getDataSources,
   getAdsLinkStatusAction,
   listVisibleProperties,
@@ -76,6 +78,7 @@ const db = prisma as unknown as {
   user: { findUnique: jest.Mock };
   clientAccount: { findUnique: jest.Mock; update: jest.Mock };
   clientDataSource: { findMany: jest.Mock; upsert: jest.Mock };
+  clientConnection: { findMany: jest.Mock; deleteMany: jest.Mock };
   clientDataSourceId: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
 };
 const authMock = auth as jest.Mock;
@@ -116,6 +119,7 @@ describe("team roles only", () => {
     ["sendClientSignInLink", () => sendClientSignInLink("B5_client_a", "GOOGLE_GA")],
     ["sendAdsLinkRequestAction", () => sendAdsLinkRequestAction("B5_client_a", "1234567890")],
     ["getAdsLinkStatusAction", () => getAdsLinkStatusAction("B5_client_a", "1234567890")],
+    ["disconnectClientLogin", () => disconnectClientLogin("B5_client_a", "GOOGLE_GA")],
   ];
 
   it.each(calls)("%s refuses an agency user (no team session)", async (_name, call) => {
@@ -157,7 +161,7 @@ describe("listVisibleProperties", () => {
     expect(resolve).toHaveBeenCalledWith("B5_client_a", "GOOGLE_GA");
     expect(fetchMock.mock.calls[0][0]).toContain("analyticsadmin.googleapis.com");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer B5_grey_token");
-    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "987", label: "Acct · Site", takenByOtherClient: false }] });
+    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "987", label: "Acct · Site", takenByOtherClient: false, match: null }] });
   });
 
   it("lists Search Console sites on the agency's own login", async () => {
@@ -173,7 +177,7 @@ describe("listVisibleProperties", () => {
     });
     const r = await listVisibleProperties("B5_client_a", "GOOGLE_GSC");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer B5_agency_token");
-    expect(r).toEqual({ ok: true, kind: "AGENCY", items: [{ id: "sc-domain:b5.example", label: "sc-domain:b5.example", takenByOtherClient: false }] });
+    expect(r).toEqual({ ok: true, kind: "AGENCY", items: [{ id: "sc-domain:b5.example", label: "sc-domain:b5.example", takenByOtherClient: false, match: null }] });
   });
 
   it("lists Ads accounts under the resolved manager", async () => {
@@ -187,7 +191,7 @@ describe("listVisibleProperties", () => {
     expect(url).toContain("/customers/5550001111/googleAds:search");
     expect(init.headers["login-customer-id"]).toBe("5550001111");
     expect(init.headers.Authorization).toBe("Bearer B5_grey_token");
-    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "1112223333", label: "B5 Plumbing", takenByOtherClient: false }] });
+    expect(r).toEqual({ ok: true, kind: "GREY", items: [{ id: "1112223333", label: "B5 Plumbing", takenByOtherClient: false, match: null }] });
   });
 
   it("lists GBP locations for the client (bare location ids)", async () => {
@@ -197,7 +201,7 @@ describe("listVisibleProperties", () => {
     ]);
     const r = await listVisibleProperties("B5_client_a", "GOOGLE_GBP");
     expect(listClientLocations).toHaveBeenCalledWith("B5_client_a");
-    expect(r).toEqual({ ok: true, kind: "CLIENT", items: [{ id: "555", label: "B5 Shop · 1 Main St", takenByOtherClient: false }] });
+    expect(r).toEqual({ ok: true, kind: "CLIENT", items: [{ id: "555", label: "B5 Shop · 1 Main St", takenByOtherClient: false, match: null }] });
   });
 
   it("marks ids another client already has, without naming it", async () => {
@@ -218,8 +222,8 @@ describe("listVisibleProperties", () => {
       ok: true,
       kind: "GREY",
       items: [
-        { id: "1", label: "Mine", takenByOtherClient: false },
-        { id: "2", label: "Theirs", takenByOtherClient: true },
+        { id: "1", label: "Mine", takenByOtherClient: false, match: null },
+        { id: "2", label: "Theirs", takenByOtherClient: true, match: null },
       ],
     });
   });

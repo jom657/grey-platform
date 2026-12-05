@@ -20,9 +20,22 @@ async function getJson<T>(url: string, init: RequestInit, label: string): Promis
   const res = await fetch(url, init);
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(label.startsWith("Google Ads") ? adsErrorMessage(label, res.status, body) : `${label} ${res.status}`);
+    throw new Error(label.startsWith("Google Ads") ? adsErrorMessage(label, res.status, body) : googleApiErrorText(label, res.status, body));
   }
   return (await res.json()) as T;
+}
+
+/** "<label> 403: <Google's own message>", so the card says why (an API off, a scope not granted). */
+export function googleApiErrorText(label: string, status: number, body: string): string {
+  let message = "";
+  try {
+    message = String((JSON.parse(body) as { error?: { message?: unknown } }).error?.message ?? "");
+  } catch {
+    // Not JSON: the status alone.
+  }
+  message = message.replace(/\s+/g, " ").trim();
+  if (message.length > 200) message = `${message.slice(0, 199)}…`;
+  return message ? `${label} ${status}: ${message}` : `${label} ${status}`;
 }
 
 const bearer = (login: ResolvedLogin) => ({ Authorization: `Bearer ${accessTokenOf(login)}` });

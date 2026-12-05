@@ -4,10 +4,12 @@
 // Callers authorize; nothing here does.
 import prisma from "@/lib/prisma";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
+import { googleReconnectNeeded } from "@/lib/agencies/google-oauth";
 import { clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   CLIENT_GOOGLE_SERVICES,
   checkClientLogin,
+  dropClientLoginToken,
   type ClientLoginErrorCode,
   type GoogleService,
   type LoginKind,
@@ -15,6 +17,7 @@ import {
 import { DataSourceIdTakenError, normalizeExternalId, syncClientDataSourceIds } from "@/lib/platform/data-source-ids";
 import { platformAccessEmail } from "@/lib/platform/access-email";
 import { listVisibleProperties as listVisibleFor, type VisibleProperty } from "@/lib/platform/visible-properties";
+import { pickerMatch, sortByMatch, type PickerMatch } from "@/lib/platform/picker-match";
 
 export const KINDS: readonly LoginKind[] = ["CLIENT", "AGENCY", "GREY"];
 
@@ -24,8 +27,11 @@ export type LoginState =
   | { ok: true; kind: LoginKind }
   | { ok: false; code: ClientLoginErrorCode; label: string };
 
-/** A picker entry; `takenByOtherClient` ids can't be chosen (the other client isn't named). */
-export type PickerItem = VisibleProperty & { takenByOtherClient: boolean };
+/**
+ * A picker entry; `takenByOtherClient` ids can't be chosen (the other client isn't named).
+ * `match`: it looks like this client's own (its website or name), listed first.
+ */
+export type PickerItem = VisibleProperty & { takenByOtherClient: boolean; match: PickerMatch };
 
 export type DataSourceView = {
   service: GoogleService;
@@ -33,6 +39,12 @@ export type DataSourceView = {
   pinned: LoginKind | null;
   /** The agency reporting login this service is tied to (it wins over any pin), by its Google address. */
   reportingLogin: { email: string | null } | null;
+  /**
+   * The client's own login for this service, whether or not it's the one in use
+   * (a pin can point elsewhere). Null when there is none. Team only: the portal
+   * gets null.
+   */
+  clientLogin: { email: string | null; working: boolean } | null;
   ids: VisibleProperty[];
   /** Removed (inactive) ids that weren't released: they still belong to this client. */
   removed: VisibleProperty[];
@@ -99,22 +111,49 @@ export async function loadDataSources(
     },
   });
   const byService = new Map(sources.map((s) => [s.service, s]));
+  const own = await prisma.clientConnection.findMany({
+    where: { clientAccountId },
+    select: { service: true, status: true, accountEmail: true, oauthClientId: true },
+  });
+  const ownByService = new Map(own.map((c) => [c.service, c]));
   const services = await Promise.all(
     CLIENT_GOOGLE_SERVICES.map(async (service): Promise<DataSourceView> => {
       const check = await checkClientLogin(clientAccountId, service);
       const src = byService.get(service);
       const pinned = KINDS.includes(src?.pinned as LoginKind) ? (src!.pinned as LoginKind) : null;
+      const mine = ownByService.get(service);
       return {
         service,
         login: check.ok ? { ok: true, kind: check.kind } : { ok: false, code: check.code, label: ERROR_LABEL[check.code] },
         pinned,
         reportingLogin: src?.agencyLoginId ? { email: src.agencyLogin?.accountEmail ?? null } : null,
+        clientLogin: mine
+          ? {
+              email: mine.accountEmail,
+              working: mine.status === "CONNECTED" && !googleReconnectNeeded(service, mine.oauthClientId),
+            }
+          : null,
         ids: (src?.ids ?? []).filter((i) => i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
         removed: (src?.ids ?? []).filter((i) => !i.active).map((i) => ({ id: i.externalId, label: i.label ?? i.externalId })),
       };
     }),
   );
   return { ok: true, services, accessEmail: platformAccessEmail() };
+}
+
+/**
+ * Removes the client's own login for one service (a wrong account, or one
+ * missing a permission), so a new sign-in link can replace it. The service then
+ * resolves as usual (a pin on "Client's own" reads Not connected).
+ */
+export async function removeClientLogin(clientAccountId: string, service: GoogleService): Promise<Result> {
+  if (!(await clientExists(clientAccountId))) return { ok: false, error: "Client not found" };
+  const { count } = await prisma.clientConnection.deleteMany({ where: { clientAccountId, service } });
+  if (count === 0) return { ok: false, error: "The client has no own login for this service" };
+  dropClientLoginToken(clientAccountId, service);
+  clearAgencyGoogleCache();
+  await reconcileAfterFix(clientFixSelectors(clientAccountId));
+  return { ok: true };
 }
 
 /**
@@ -135,7 +174,16 @@ export async function loadVisibleProperties(
       })
     : [];
   const takenIds = new Set(taken.map((t) => t.externalId));
-  return { kind: listed.kind, items: listed.items.map((i) => ({ ...i, takenByOtherClient: takenIds.has(i.id) })) };
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { website: true, businessName: true },
+  });
+  const items = listed.items.map((i) => ({
+    ...i,
+    takenByOtherClient: takenIds.has(i.id),
+    match: client ? pickerMatch(service, i, { website: client.website ?? null, businessName: client.businessName ?? "" }) : null,
+  }));
+  return { kind: listed.kind, items: sortByMatch(items) };
 }
 
 /** Make the client's ids for this service exactly these (others are deactivated, never deleted). */
