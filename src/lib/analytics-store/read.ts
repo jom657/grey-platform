@@ -825,6 +825,57 @@ export async function readChannelTotals(q: Queryable, clients: StoreClient[], wi
   return out;
 }
 
+export type CampaignRow = {
+  key: string; // `${channel}:${sourceId}:${campaignExternalId}`
+  clientId: string;
+  businessName: string;
+  channel: "google-ads" | "facebook-ads";
+  name: string | null;
+  spend: number;
+  results: number;
+  spendPrior: number | null;
+  resultsPrior: number | null; // null when there are no prior-window rows
+};
+
+/**
+ * Top `limit` campaigns by spend in the current window, Google Ads (regular
+ * accounts, not LSA) and Facebook merged and sorted by spend desc. Results:
+ * Google conversions; Facebook leads, or conversions when the campaign's
+ * current and prior leads are both 0.
+ */
+export async function readCampaigns(q: Queryable, clients: StoreClient[], win: WindowRange, limit = 200): Promise<CampaignRow[]> {
+  const ads = googleAdsScope(clients);
+  const fb = scopeOf(clients, ["FACEBOOK_ADS"]);
+  const KEY = "source_id::text || ':' || campaign_external_id";
+  const texts = { name: "max(campaign_name)", source: "max(source_id)", external: "max(campaign_external_id)" };
+  const spend = "cost_micros / 1000000.0";
+  const [adsR, fbR] = await Promise.all([
+    dimTotals(q, "ads_campaign_day", KEY, { spend, conversions: "conversions" }, ads, win, { order: "spend", limit, texts }),
+    dimTotals(q, "fb_campaign_day", KEY, { spend, leads: "leads", conversions: "conversions" }, fb, win, { order: "spend", limit, texts }),
+  ]);
+  const out: CampaignRow[] = [];
+  const add = (channel: CampaignRow["channel"], scope: Scope, r: DimRow, results: (n: Nums, useConv: boolean) => number) => {
+    const hit = scope.bySource.get(num(r.extra.source));
+    if (!hit) return;
+    const sourceId = num(r.extra.source);
+    const useConv = r.cur.leads === 0 && r.pri.leads === 0;
+    out.push({
+      key: `${channel}:${sourceId}:${str(r.extra.external, "")}`,
+      clientId: hit.client.id,
+      businessName: hit.client.businessName,
+      channel,
+      name: r.extra.name == null ? null : String(r.extra.name),
+      spend: r.cur.spend,
+      results: results(r.cur, useConv),
+      spendPrior: r.hasPrior ? r.pri.spend : null,
+      resultsPrior: r.hasPrior ? results(r.pri, useConv) : null,
+    });
+  };
+  for (const r of adsR) add("google-ads", ads, r, (n) => n.conversions);
+  for (const r of fbR) add("facebook-ads", fb, r, (n, useConv) => (useConv ? n.conversions : n.leads));
+  return out.sort((a, b) => b.spend - a.spend).slice(0, Math.max(1, Math.floor(limit)));
+}
+
 // ── Health score inputs ──────────────────────────────────────────────────────
 
 /** Per-client totals for the Health Score, with the sources each client has. */

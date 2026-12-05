@@ -112,6 +112,8 @@ run("analytics store reader (C6a)", () => {
     }
     await addSource("magnetClient", "GOOGLE_GSC", "gscM");
     await addSource("greyClient", "GOOGLE_GSC", "gscG");
+    await addSource("magnetClient", "GOOGLE_ADS", "adsM");
+    await addSource("magnetClient", "FACEBOOK_ADS", "fbM");
     // Every other kind on the grey client, without data: every statement runs.
     for (const kind of ["GOOGLE_GA", "GOOGLE_ADS", "GOOGLE_GBP", "FACEBOOK_ADS", "CALLRAIL", "GHL"]) {
       await addSource("greyClient", kind, kind.toLowerCase());
@@ -216,6 +218,27 @@ run("analytics store reader (C6a)", () => {
     expect(k.gscClicks.prior).toBe(0);
     const d = await read.withStore({ kind: "tenant", agencyKey: agencyKey.grey }, (q) => read.readDetailed(q, [m], win, "x"));
     expect(d.gsc.topQueries).toEqual([]);
+  });
+
+  it("agency B's tenant login reads none of agency A's campaigns", async () => {
+    const adsId = sourceId.adsM;
+    const fbId = sourceId.fbM;
+    const m: ReadModule.StoreClient = {
+      ...storeClient("magnetClient", "magnet", "gscM"),
+      sources: [
+        { sourceId: adsId, kind: "GOOGLE_ADS", externalId: `${tag.toLowerCase()}-adsM`, label: null },
+        { sourceId: fbId, kind: "FACEBOOK_ADS", externalId: `${tag.toLowerCase()}-fbM`, label: null },
+      ],
+    };
+    const adsRow = { day: d2, campaign_external_id: "c1", campaign_name: "Search", campaign_type: "SEARCH", cost_micros: 5_000_000, clicks: 3, impressions: 30, interactions: 3, conversions: 2, conversions_value: 10, phone_calls: 0 };
+    const fbRow = { day: d2, campaign_external_id: "f1", campaign_name: "Leads", objective: "LEADS", cost_micros: 7_000_000, clicks: 3, impressions: 30, leads: 1, conversions: 0, conversions_value: 0, reach_distinct: 20 };
+    await load.loadWindow({ sourceId: adsId, table: "ads_campaign_day", from: d2, to: d2, rows: [adsRow], totals: [{ day: d2, cost_micros: 5_000_000, clicks: 3, impressions: 30, interactions: 3, conversions: 2, conversions_value: 10, phone_calls: 0 }] });
+    await load.loadWindow({ sourceId: fbId, table: "fb_campaign_day", from: d2, to: d2, rows: [fbRow], totals: [{ day: d2, cost_micros: 7_000_000, clicks: 3, impressions: 30, leads: 1, conversions: 0, conversions_value: 0, reach_distinct: 20 }] });
+    const own = await read.withStore({ kind: "tenant", agencyKey: agencyKey.magnet }, (q) => read.readCampaigns(q, [m], win));
+    expect(own.map((r) => r.channel)).toEqual(["facebook-ads", "google-ads"]);
+    expect(own[0]).toMatchObject({ clientId: m.id, spend: 7, results: 1, spendPrior: null });
+    const other = await read.withStore({ kind: "tenant", agencyKey: agencyKey.grey }, (q) => read.readCampaigns(q, [m], win));
+    expect(other).toEqual([]);
   });
 
   it("readCoverage runs on the tenant login and sees only the agency's sources", async () => {
