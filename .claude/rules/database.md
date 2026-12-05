@@ -24,6 +24,9 @@ paths:
 - **AgencyGoogleLogin** - an agency's one reporting Google login (agencyId + accountEmail unique, scopes, secretsEnc, status CONNECTED/BROKEN); reached by `pickLogin` as kind AGENCY (`AGENCY_LOGIN:<id>`). PLATFORM_ONLY.
 - **ClientReportLink** - shared client report link: clientAccountId, agencyId, `tokenHash` (sha256 of the token; the token itself is never stored), expiresAt, revokedAt. PLATFORM_ONLY.
 - **ClientReportNote** - agency note on a client's monthly report: clientAccountId, month (YYYY-MM), body, authorId. TENANT.
+- **ClientWorkItem** - work an agency adds by hand to a client's "This month" page: clientAccountId, doneOn (date), title (≤200), url (http/https only), authorId. TENANT.
+- **ClientPlan** - the "Coming up" text on the client's report (one per client, ≤2000): clientAccountId unique, body, updatedById. TENANT.
+- **ClientWorkHidden** - an automatic work item the agency hides from the client: clientAccountId, kind (`WorkKind`: BLOG_POST SOCIAL_POST GBP_POST REVIEW_REPLY SEO_FIX PHOTO), refId, hiddenById; unique per (client, kind, refId). TENANT.
 
 **AI Agents Module models:**
 - **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, contactEmail, ccEmails, preferredChannel, etc.)

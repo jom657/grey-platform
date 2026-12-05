@@ -1,0 +1,131 @@
+// Auth and ownership for the client page's work items, plan and hide toggles (mocked).
+const clients: Record<string, { id: string; agencyId: string }> = { cA: { id: "cA", agencyId: "A" }, cA2: { id: "cA2", agencyId: "A" } };
+const users: Record<string, { role: string; isActive: boolean }> = { admin: { role: "ADMIN", isActive: true } };
+
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null) },
+    clientAccount: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => clients[where.id] ?? null) },
+    clientWorkItem: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "wA" ? { id: "wA", clientAccountId: "cA", clientAccount: { agencyId: "A" } } : null,
+      ),
+    },
+  },
+}));
+const portalAuth = jest.fn();
+const authFn = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth, auth: authFn, agencyAuth: jest.fn() }));
+jest.mock("@/lib/agencies/google-oauth", () => ({ buildReportingLoginAuthUrl: jest.fn(), signReportingLoginState: jest.fn() }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/agency-workspace/load-add-clients", () => ({ computeRows: jest.fn(), loadAddClientsData: jest.fn() }));
+jest.mock("@/lib/agency-workspace/create-and-link", () => ({ createAndLinkClients: jest.fn() }));
+jest.mock("@/lib/reports/links", () => ({ issueReportLink: jest.fn(), getReportLinkOwner: jest.fn(), revokeReportLinkById: jest.fn() }));
+jest.mock("@/lib/reports/notes", () => ({ addReportNote: jest.fn(), deleteReportNoteFor: jest.fn() }));
+
+const realWork = jest.requireActual("@/lib/reports/work-items") as typeof import("@/lib/reports/work-items");
+const addWork = jest.fn(async () => ({ id: "w1" }));
+const deleteWorkItemFor = jest.fn(async () => true);
+const setPlan = jest.fn(async () => undefined);
+const setHidden = jest.fn(async () => undefined);
+jest.mock("@/lib/reports/work-items", () => ({
+  ...jest.requireActual("@/lib/reports/work-items"),
+  addWorkItem: addWork,
+  deleteWorkItemFor,
+  setPlan,
+  setHidden,
+}));
+
+// Rows each agency-A client owns, per model.
+const owned: Record<string, { id: string; clientAccountId: string }[]> = {
+  blogPost: [{ id: "bp1", clientAccountId: "cA" }],
+  gbpPost: [],
+  gbpReviewRecord: [],
+  seoFix: [],
+  photoCandidate: [],
+};
+const finder = (model: string) =>
+  jest.fn(async ({ where }: { where: { id: string; clientAccountId: string } }) =>
+    (owned[model] ?? []).find((r) => r.id === where.id && r.clientAccountId === where.clientAccountId) ?? null,
+  );
+const socialFind = jest.fn(async () => null);
+jest.mock("@/lib/tenant/db", () => ({
+  tenantDb: () => ({
+    blogPost: { findFirst: finder("blogPost") },
+    gbpPost: { findFirst: finder("gbpPost") },
+    gbpReviewRecord: { findFirst: finder("gbpReviewRecord") },
+    seoFix: { findFirst: finder("seoFix") },
+    photoCandidate: { findFirst: finder("photoCandidate") },
+    socialPost: { findFirst: socialFind },
+  }),
+}));
+
+import { addWorkItem, deleteWorkItem, saveClientPlan, setWorkItemHidden } from "../agency-workspace";
+
+const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
+const item = { doneOn: "2026-12-01", title: "Fixed schema" };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  portalAuth.mockResolvedValue(null);
+  authFn.mockResolvedValue(null);
+});
+
+describe("client page work actions", () => {
+  it("agency staff add, plan and hide for their own client, with the client's agency", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    await expect(addWorkItem("cA", item)).resolves.toEqual({ id: "w1" });
+    expect(addWork).toHaveBeenCalledWith("A", "cA", expect.objectContaining({ title: "Fixed schema" }), "u-A");
+    await saveClientPlan("cA", "Next: blog");
+    expect(setPlan).toHaveBeenCalledWith("A", "cA", "Next: blog", "u-A");
+    await setWorkItemHidden("cA", "BLOG_POST", "bp1", true);
+    expect(setHidden).toHaveBeenCalledWith("A", "cA", "BLOG_POST", "bp1", true, "u-A");
+    await deleteWorkItem("wA");
+    expect(deleteWorkItemFor).toHaveBeenCalledWith("A", "wA");
+  });
+
+  it("another agency's staff are refused and nothing is written", async () => {
+    portalAuth.mockResolvedValue(staff("B"));
+    await expect(addWorkItem("cA", item)).rejects.toThrow("Forbidden");
+    await expect(deleteWorkItem("wA")).rejects.toThrow("Forbidden");
+    await expect(saveClientPlan("cA", "x")).rejects.toThrow("Forbidden");
+    await expect(setWorkItemHidden("cA", "BLOG_POST", "bp1", true)).rejects.toThrow("Forbidden");
+    expect(addWork).not.toHaveBeenCalled();
+    expect(deleteWorkItemFor).not.toHaveBeenCalled();
+    expect(setPlan).not.toHaveBeenCalled();
+    expect(setHidden).not.toHaveBeenCalled();
+  });
+
+  it("a ref that isn't this client's is Forbidden, whatever the kind", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    await expect(setWorkItemHidden("cA2", "BLOG_POST", "bp1", true)).rejects.toThrow("Forbidden");
+    await expect(setWorkItemHidden("cA", "GBP_POST", "bp1", true)).rejects.toThrow("Forbidden");
+    await expect(setWorkItemHidden("cA", "SOCIAL_POST", "bp1", true)).rejects.toThrow("Forbidden");
+    await expect(setWorkItemHidden("cA", "PHOTO", "nope", false)).rejects.toThrow("Forbidden");
+    expect(setHidden).not.toHaveBeenCalled();
+  });
+
+  it("a preview is read-only", async () => {
+    portalAuth.mockResolvedValue({ ...staff("A"), preview: true });
+    await expect(addWorkItem("cA", item)).rejects.toThrow("Preview is read-only");
+    await expect(saveClientPlan("cA", "x")).rejects.toThrow("Preview is read-only");
+    await expect(setWorkItemHidden("cA", "BLOG_POST", "bp1", true)).rejects.toThrow("Preview is read-only");
+    expect(addWork).not.toHaveBeenCalled();
+  });
+
+  it("team scope: an active ADMIN succeeds, agency staff are refused", async () => {
+    authFn.mockResolvedValue({ user: { id: "admin" } });
+    await expect(addWorkItem("cA", item, "team")).resolves.toEqual({ id: "w1" });
+    await expect(setWorkItemHidden("cA", "BLOG_POST", "bp1", true, "team")).resolves.toBeUndefined();
+    authFn.mockResolvedValue(null);
+    portalAuth.mockResolvedValue(staff("A"));
+    await expect(saveClientPlan("cA", "x", "team")).rejects.toThrow("Forbidden");
+  });
+
+  it("a javascript: link is refused with the shared message", async () => {
+    addWork.mockImplementationOnce(((...args: Parameters<typeof realWork.addWorkItem>) => realWork.normalizeWorkUrl(args[2].url) as never) as never);
+    portalAuth.mockResolvedValue(staff("A"));
+    await expect(addWorkItem("cA", { ...item, url: "javascript:alert(1)" })).rejects.toThrow("Links must start with http:// or https://");
+  });
+});

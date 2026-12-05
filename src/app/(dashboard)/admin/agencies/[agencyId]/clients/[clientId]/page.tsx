@@ -5,6 +5,8 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
+import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
@@ -37,7 +39,11 @@ export default async function AgencyClientPage({
     select: { id: true, businessName: true, website: true, reportDay: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
-  const [rawLinks, rawNotes] = await Promise.all([listReportLinks(agencyId, client.id), listAllReportNotes(agencyId, client.id)]);
+  const [rawLinks, rawNotes, work] = await Promise.all([
+    listReportLinks(agencyId, client.id),
+    listAllReportNotes(agencyId, client.id),
+    loadWorkPanelData(agencyId, client.id),
+  ]);
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
@@ -74,6 +80,16 @@ export default async function AgencyClientPage({
 
       <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
       <ReportNotes clientAccountId={client.id} notes={notes} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
+      <ClientWorkPanel
+        clientAccountId={client.id}
+        month={work.month}
+        items={work.items}
+        manual={work.manual}
+        plan={work.plan}
+        readOnly={readOnly}
+        readOnlyNote={TEAM_READ_ONLY}
+        scope="team"
+      />
     </div>
   );
 }

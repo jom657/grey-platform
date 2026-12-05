@@ -14,6 +14,8 @@ import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
+import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
+import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
@@ -33,13 +35,14 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [rawLinks, rawNotes, forms, automations, report, analytics] = await Promise.all([
+  const [rawLinks, rawNotes, forms, automations, report, analytics, work] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
     listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window),
+    loadWorkPanelData(me.agencyId, client.id),
   ]);
 
   const links = toLinkRows(rawLinks);
@@ -108,6 +111,7 @@ export default async function PortalClientPage({
       <div className="mt-10 space-y-6">
         <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
         <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
+        <ClientWorkPanel clientAccountId={client.id} month={work.month} items={work.items} manual={work.manual} plan={work.plan} readOnly={me.preview} />
       </div>
 
       <section className="mt-10">

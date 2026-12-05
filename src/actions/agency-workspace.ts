@@ -15,6 +15,9 @@ import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard"
 import prisma from "@/lib/prisma";
 import { getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
+import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
+import { tenantDb } from "@/lib/tenant/db";
+import type { WorkKind } from "@prisma/client";
 
 // Every action takes the host it is called from. "team" (the team console's agency pages) skips the
 // portal session entirely, so an admin's portal-preview cookie can't refuse team writes; it then
@@ -171,4 +174,84 @@ export async function deleteReportNote(noteId: string, scope: Scope = "portal"):
   await authorizeAddClients(agencyId, portal);
   if (!(await deleteReportNoteFor(agencyId, note.id))) throw new Error("Forbidden");
   revalidateClientPages(agencyId, note.clientAccountId);
+}
+
+// ---- Client page: work added by hand, "Coming up" plan, hidden automatic items --------------------
+async function authorizeForClient(clientAccountId: string, portal: PortalWrite) {
+  const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
+  if (!client) return missingTarget(portal);
+  const caller = await authorizeAddClients(client.agencyId, portal);
+  return { client, caller };
+}
+
+export async function addWorkItem(
+  clientAccountId: string,
+  input: { doneOn: string; title: string; url?: string },
+  scope: Scope = "portal",
+): Promise<{ id: string }> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  const item = await addWork(client.agencyId, client.id, { doneOn: input?.doneOn, title: input?.title, url: input?.url }, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+  return item;
+}
+
+export async function deleteWorkItem(itemId: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const item = await prisma.clientWorkItem.findUnique({ where: { id: String(itemId) }, select: { id: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } } });
+  if (!item) return missingTarget(portal);
+  const agencyId = item.clientAccount.agencyId;
+  await authorizeAddClients(agencyId, portal);
+  if (!(await deleteWorkItemFor(agencyId, item.id))) throw new Error("Forbidden");
+  revalidateClientPages(agencyId, item.clientAccountId);
+}
+
+export async function saveClientPlan(clientAccountId: string, body: string, scope: Scope = "portal"): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  await setPlan(client.agencyId, client.id, body, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
+}
+
+// The ref must be a row of that kind belonging to this client (read through tenantDb).
+async function ownsWorkRef(agencyId: string, clientAccountId: string, kind: WorkKind, refId: string): Promise<boolean> {
+  const db = tenantDb(agencyId);
+  const where = { id: refId, clientAccountId };
+  const select = { id: true };
+  let row: { id: string } | null = null;
+  switch (kind) {
+    case "BLOG_POST":
+      row = await db.blogPost.findFirst({ where, select });
+      break;
+    case "SOCIAL_POST":
+      row = await db.socialPost.findFirst({ where: { id: refId, blogPost: { clientAccountId } }, select });
+      break;
+    case "GBP_POST":
+      row = await db.gbpPost.findFirst({ where, select });
+      break;
+    case "REVIEW_REPLY":
+      row = await db.gbpReviewRecord.findFirst({ where, select });
+      break;
+    case "SEO_FIX":
+      row = await db.seoFix.findFirst({ where, select });
+      break;
+    case "PHOTO":
+      row = await db.photoCandidate.findFirst({ where, select });
+      break;
+  }
+  return !!row;
+}
+
+export async function setWorkItemHidden(
+  clientAccountId: string,
+  kind: WorkKind,
+  refId: string,
+  hidden: boolean,
+  scope: Scope = "portal",
+): Promise<void> {
+  const portal = isTeam(scope) ? null : await requirePortalWrite();
+  const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  if (!(await ownsWorkRef(client.agencyId, client.id, kind, String(refId)))) throw new Error("Forbidden");
+  await setHidden(client.agencyId, client.id, kind, String(refId), !!hidden, caller.userId);
+  revalidateClientPages(client.agencyId, client.id);
 }
