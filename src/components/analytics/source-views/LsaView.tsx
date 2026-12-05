@@ -122,7 +122,6 @@ export function LsaView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.count }))}
-            accent="text-emerald-400"
             label="lsa-daily"
             height={260}
           />

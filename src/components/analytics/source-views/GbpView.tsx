@@ -91,7 +91,6 @@ export function GbpView({
         {header}
         <EmptyStateCard
           icon={Unlink}
-          iconColor={meta.color}
           title="No Google Business Profiles linked"
           description="Add the client's GBP Location ID on the Clients page to start syncing views, calls and directions."
         />
@@ -106,7 +105,6 @@ export function GbpView({
         {staleBanner}
         <EmptyStateCard
           icon={Hourglass}
-          iconColor={meta.color}
           title={
             data.stale.length > 0
               ? "GBP data stopped updating"
@@ -204,8 +202,6 @@ export function GbpView({
             }))}
             aLabel="Views"
             bLabel="Actions"
-            aAccent="text-blue-500"
-            bAccent="text-emerald-500"
             height={260}
           />
         </ChartCard>

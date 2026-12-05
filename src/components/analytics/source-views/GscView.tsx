@@ -2,12 +2,10 @@
 
 import { Fragment } from "react";
 
-// Google Search Console per-source view. Layout:
-//   1. Headline KPIs — 4-col grid
-//   2. Daily Clicks vs Impressions dual-line chart
-//   3. Top Queries + Top Pages — 2-col grid of tables
+// Search Console source page: Impressions and Clicks charts, four KPI cards, top pages and top
+// searches (each figure with its change underneath), then the one-client SEO reports.
 
-import { DualLineChart } from "../charts";
+import { AreaSparkline } from "../charts";
 import { SourceHeader } from "../SourceHeader";
 import {
   ChartCard,
@@ -24,6 +22,43 @@ import {
 import type { SourceMeta } from "../source-registry";
 import type { GscSection as GscData } from "@/lib/analytics/detailed-types";
 
+function Total({ value, current, prior }: { value: string; current: number; prior?: number | null }) {
+  return (
+    <span className="flex items-baseline gap-2">
+      <span className="text-[20px] font-bold tabular-nums">{value}</span>
+      <DeltaPill current={current} prior={prior} />
+    </span>
+  );
+}
+
+function Stacked({ value, current, prior }: { value: string; current: number; prior: number | null }) {
+  return (
+    <span className="inline-flex flex-col items-end gap-0.5">
+      <span className="font-semibold text-foreground">{value}</span>
+      <DeltaPill current={current} prior={prior} />
+    </span>
+  );
+}
+
+function EmptyRow() {
+  return (
+    <tr>
+      <td colSpan={3} className="px-2.5 py-6 text-center text-[13px] text-muted-foreground">
+        No data in this period.
+      </td>
+    </tr>
+  );
+}
+
+/** "https://site.com/roof-repair/" → "/roof-repair/". */
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname || url;
+  } catch {
+    return url;
+  }
+}
+
 export function GscView({
   data,
   meta,
@@ -36,73 +71,110 @@ export function GscView({
   const s = data.summary;
   const p = data.priorSummary;
 
-  // Dual-line: clicks (left axis, primary) + impressions (right axis, amber).
-  const dual = data.daily.map((d) => ({
-    date: d.date,
-    a: d.clicks,
-    b: d.impressions,
-  }));
+  const clicks = data.daily.map((d) => ({ date: d.date, value: d.clicks }));
+  const impressions = data.daily.map((d) => ({ date: d.date, value: d.impressions }));
 
   return (
     <div className="space-y-5">
       <SourceHeader meta={meta} scopeLabel={scopeLabel} />
 
-      <SectionTitle
-        title="Headline metrics"
-        subtitle="vs equal-length prior period"
-      />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Impressions"
+          subtitle="Times the site showed in Google search"
+          right={<Total value={fmtNum(s.impressions)} current={s.impressions} prior={p?.impressions} />}
+        >
+          <AreaSparkline buckets={impressions} label="impressions" height={220} />
+        </ChartCard>
+        <ChartCard
+          title="Clicks"
+          subtitle="Previous period dashed"
+          right={<Total value={fmtNum(s.clicks)} current={s.clicks} prior={p?.clicks} />}
+        >
+          <AreaSparkline buckets={clicks} comparison={data.dailyPriorClicks} label="clicks" height={220} />
+        </ChartCard>
+      </div>
 
-      <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <SourceKpiCard label="Impressions" value={fmtNum(s.impressions)} current={s.impressions} prior={p?.impressions} spark={impressions.map((d) => d.value)} />
+        <SourceKpiCard label="Clicks" value={fmtNum(s.clicks)} current={s.clicks} prior={p?.clicks} spark={clicks.map((d) => d.value)} />
         <SourceKpiCard
-          label="Clicks"
-          value={fmtNum(s.clicks)}
-          context={p ? `vs ${fmtNum(p.clicks)} prior` : undefined}
-          current={s.clicks}
-          prior={p?.clicks}
+          label="Click rate"
+          value={s.impressions > 0 ? fmtPct(s.ctr, 2) : "—"}
+          current={s.impressions > 0 ? s.ctr : null}
+          prior={p && p.impressions > 0 ? p.ctr : null}
+          spark={data.daily.map((d) => d.ctr)}
         />
         <SourceKpiCard
-          label="Impressions"
-          value={fmtNum(s.impressions)}
-          context={p ? `vs ${fmtNum(p.impressions)} prior` : undefined}
-          current={s.impressions}
-          prior={p?.impressions}
-        />
-        <SourceKpiCard
-          label="Avg CTR"
-          value={fmtPct(s.ctr, 2)}
-          context={p ? `vs ${fmtPct(p.ctr, 2)} prior` : undefined}
-          current={s.ctr}
-          prior={p?.ctr}
-        />
-        <SourceKpiCard
-          label="Avg position"
+          label="Average position"
           value={s.avgPosition > 0 ? s.avgPosition.toFixed(1) : "—"}
-          context={
-            p && p.avgPosition > 0
-              ? `vs ${p.avgPosition.toFixed(1)} prior`
-              : undefined
-          }
-          current={s.avgPosition}
-          prior={p?.avgPosition}
+          current={s.avgPosition > 0 ? s.avgPosition : null}
+          prior={p && p.avgPosition > 0 ? p.avgPosition : null}
           invertDelta
+          spark={data.daily.filter((d) => d.position > 0).map((d) => -d.position)}
         />
       </div>
 
-      {dual.length > 0 && (
-        <ChartCard
-          title="Daily clicks vs impressions"
-          subtitle="Organic surface — same window, dual axes"
-        >
-          <DualLineChart
-            data={dual}
-            aLabel="Clicks"
-            bLabel="Impressions"
-            aAccent="text-primary"
-            bAccent="text-amber-400"
-            height={280}
-          />
-        </ChartCard>
-      )}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <TableCard title="Top pages" subtitle="By clicks">
+          <DataTable>
+            <thead>
+              <tr>
+                <Th>Page</Th>
+                <Th align="right">Clicks</Th>
+                <Th align="right">Impressions</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.topPages.length === 0 && <EmptyRow />}
+              {data.topPages.slice(0, 10).map((pg, i) => (
+                <tr key={i}>
+                  <Td>
+                    <span className="block max-w-[320px] truncate text-foreground" title={pg.page}>
+                      {pathOf(pg.page)}
+                    </span>
+                  </Td>
+                  <Td align="right">
+                    <Stacked value={fmtNum(pg.clicks)} current={pg.clicks} prior={pg.clicksPrior} />
+                  </Td>
+                  <Td align="right">
+                    <Stacked value={fmtNum(pg.impressions)} current={pg.impressions} prior={pg.impressionsPrior} />
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </DataTable>
+        </TableCard>
+        <TableCard title="Top searches" subtitle="By clicks">
+          <DataTable>
+            <thead>
+              <tr>
+                <Th>Search</Th>
+                <Th align="right">Clicks</Th>
+                <Th align="right">Impressions</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.topQueries.length === 0 && <EmptyRow />}
+              {data.topQueries.slice(0, 10).map((q, i) => (
+                <tr key={i}>
+                  <Td>
+                    <span className="block max-w-[320px] truncate text-foreground" title={q.query}>
+                      {q.query}
+                    </span>
+                  </Td>
+                  <Td align="right">
+                    <Stacked value={fmtNum(q.clicks)} current={q.clicks} prior={q.clicksPrior} />
+                  </Td>
+                  <Td align="right">
+                    <Stacked value={fmtNum(q.impressions)} current={q.impressions} prior={q.impressionsPrior} />
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </DataTable>
+        </TableCard>
+      </div>
 
       {/* Branded vs non-branded — single-client only (`null` = portfolio or no
           brand terms derivable). Sits just under the trend chart, framing the
@@ -548,92 +620,6 @@ export function GscView({
         </>
       )}
 
-      <SectionTitle
-        title="Top queries & pages"
-        subtitle="What's driving the organic surface"
-      />
-
-      <div className="grid gap-3.5 grid-cols-1 lg:grid-cols-2">
-        <TableCard title="Top queries">
-          <DataTable>
-            <thead>
-              <tr>
-                <Th>Query</Th>
-                <Th align="right">Clicks</Th>
-                <Th align="right">Impr.</Th>
-                <Th align="right">CTR</Th>
-                <Th align="right">Pos.</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.topQueries.slice(0, 10).map((q, i) => (
-                <tr key={i}>
-                  <Td>
-                    <span style={{ color: "var(--text-0, currentColor)" }}>
-                      {q.query}
-                    </span>
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtNum(q.clicks)}
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtNum(q.impressions)}
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtPct(q.ctr, 1)}
-                  </Td>
-                  <Td align="right" mono>
-                    {q.position > 0 ? q.position.toFixed(1) : "—"}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        </TableCard>
-
-        <TableCard title="Top pages">
-          <DataTable>
-            <thead>
-              <tr>
-                <Th>Page</Th>
-                <Th align="right">Clicks</Th>
-                <Th align="right">Impr.</Th>
-                <Th align="right">CTR</Th>
-                <Th align="right">Pos.</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.topPages.slice(0, 10).map((pg, i) => (
-                <tr key={i}>
-                  <Td>
-                    <span
-                      style={{
-                        color: "var(--text-0, currentColor)",
-                        fontFamily: "var(--font-geist-mono, monospace)",
-                        fontSize: 12,
-                      }}
-                    >
-                      {pg.page}
-                    </span>
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtNum(pg.clicks)}
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtNum(pg.impressions)}
-                  </Td>
-                  <Td align="right" mono>
-                    {fmtPct(pg.ctr, 1)}
-                  </Td>
-                  <Td align="right" mono>
-                    {pg.position > 0 ? pg.position.toFixed(1) : "—"}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        </TableCard>
-      </div>
     </div>
   );
 }

@@ -53,7 +53,7 @@ export function KeyFindingsCard({
     <AnalyticsCard variant="container" className="!p-0">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border/40">
         <h3
-          className="text-[13px] font-semibold uppercase tracking-[0.06em]"
+          className="text-[13px] font-semibold"
           style={{ color: "var(--text-2, hsl(220 10% 56%))" }}
         >
           Key findings
@@ -89,7 +89,7 @@ export function KeyFindingsCard({
                 <Icon className="h-3.5 w-3.5" />
               </span>
               <p
-                className="text-[10.5px] font-semibold uppercase tracking-[0.12em] mb-1.5"
+                className="text-[10.5px] font-semibold mb-1.5"
                 style={{ color: "var(--text-3, hsl(220 10% 40%))" }}
               >
                 {b.label}

@@ -121,7 +121,6 @@ export function GaView({
         >
           <AreaSparkline
             buckets={daily}
-            accent="text-rose-400"
             label="ga-daily-users"
             height={280}
           />

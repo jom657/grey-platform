@@ -3,7 +3,7 @@
 // backfill runner with injected dependencies; nothing here touches a database.
 import {
   BACKFILL_CHUNK_DAYS,
-  BACKFILL_MONTHS,
+  BACKFILL_DAYS,
   BackfillRunner,
   DEFAULT_FRESHNESS_MAX_SKIP_SHARE,
   PAUSED_FETCHERS,
@@ -188,11 +188,11 @@ describe("planWindows", () => {
 });
 
 describe("backfill (design §6)", () => {
-  it("covers the spec's history per source and nothing for the others", () => {
-    expect(BACKFILL_MONTHS).toEqual({ gsc: 16, ga4: 13, ads: 13, "fb-ads": 13 });
-    expect(backfillTarget(NIGHT, src(1, "GOOGLE_GSC"), "gsc")).toBe("2025-08-03");
-    expect(backfillTarget(NIGHT, src(2, "GOOGLE_GA", "UTC"), "ga4")).toBe("2025-11-03");
-    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "ads")).toBe("2025-11-03");
+  it("covers the last 30 days per source and nothing for the others", () => {
+    expect(BACKFILL_DAYS).toEqual({ gsc: 30, ga4: 30, ads: 30, "fb-ads": 30 });
+    expect(backfillTarget(NIGHT, src(1, "GOOGLE_GSC"), "gsc")).toBe("2026-11-03");
+    expect(backfillTarget(NIGHT, src(2, "GOOGLE_GA", "UTC"), "ga4")).toBe("2026-11-03");
+    expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "ads")).toBe("2026-11-03");
     expect(backfillTarget(NIGHT, src(3, "GOOGLE_ADS", "UTC"), "lsa")).toBeNull();
     expect(backfillTarget(NIGHT, src(4, "GOOGLE_GBP"), "gbp")).toBeNull();
     expect(backfillTarget(NIGHT, src(6, "CALLRAIL"), "callrail")).toBeNull();

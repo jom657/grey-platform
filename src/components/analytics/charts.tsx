@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
@@ -92,13 +92,42 @@ function smoothPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+// ── Mini area sparkline (under KPI values) ────────────────────────────────────
+
+/** A small red line over a fading red fill. Nothing for fewer than two points or an all-zero series. */
+export function MiniArea({ values, height = 40 }: { values: number[]; height?: number }) {
+  const gid = useId().replace(/:/g, "");
+  if (values.length < 2 || values.every((v) => v === 0)) return null;
+  const W = 200;
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const span = max - min || 1;
+  const pts = values.map((v, i) => ({
+    x: (i / (values.length - 1)) * W,
+    y: max === min ? height / 2 : 3 + (1 - (v - min) / span) * (height - 6),
+  }));
+  const line = smoothPath(pts);
+  return (
+    <svg viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }} aria-hidden>
+      <defs>
+        <linearGradient id={`mini-${gid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--an-series)" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="var(--an-series)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L ${W} ${height} L 0 ${height} Z`} fill={`url(#mini-${gid})`} />
+      <path d={line} fill="none" stroke="var(--an-series)" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 // ── Area chart with proper axes ───────────────────────────────────────────────
 
 export function AreaSparkline({
   buckets,
   comparison,
   format: fmt = "number",
-  accent = "text-primary",
+  accent = "text-[color:var(--an-series)]",
   label = "value",
   height = 380,
 }: {
@@ -181,18 +210,9 @@ export function AreaSparkline({
       >
         <defs>
           <linearGradient id={`area-${label}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
             <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
           </linearGradient>
-          {/* Reference's chart glow — feGaussianBlur stdDeviation="3" merged
-              with source. Gives the line a luminous halo. */}
-          <filter id={`glow-${label}`} x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
         {/* Y-axis gridlines + labels. Baseline (i === 0) is solid; the rest
@@ -207,9 +227,9 @@ export function AreaSparkline({
                 y1={y}
                 y2={y}
                 stroke="currentColor"
-                strokeOpacity={i === 0 ? "0.35" : "0.12"}
+                strokeOpacity={i === 0 ? "0.3" : "0.1"}
                 strokeWidth="1"
-                strokeDasharray={i === 0 ? undefined : "2 4"}
+                
               />
               <text
                 x={PAD_L - 6}
@@ -247,10 +267,10 @@ export function AreaSparkline({
           <path
             d={compLinePath}
             fill="none"
-            stroke="currentColor"
-            strokeWidth="1"
-            strokeOpacity="0.4"
-            strokeDasharray="3 3"
+            stroke="var(--muted-foreground)"
+            strokeWidth="1.6"
+            strokeOpacity="0.7"
+            strokeDasharray="5 5"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -263,23 +283,10 @@ export function AreaSparkline({
           d={linePath}
           fill="none"
           stroke="currentColor"
-          strokeWidth="2.25"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
-          filter={`url(#glow-${label})`}
         />
-
-        {/* Dots on each bucket (subtle) */}
-        {points.map((p) => (
-          <circle
-            key={p.iso}
-            cx={p.x}
-            cy={p.y}
-            r="2"
-            fill="currentColor"
-            fillOpacity="0.7"
-          />
-        ))}
 
         {/* Hover state */}
         {hovered && (
@@ -351,8 +358,8 @@ export function DualLineChart({
   data,
   aLabel,
   bLabel,
-  aAccent = "text-primary",
-  bAccent = "text-amber-500",
+  aAccent = "text-[color:var(--an-series)]",
+  bAccent = "text-muted-foreground",
   height = 280,
 }: {
   data: DualPoint[];
@@ -424,14 +431,6 @@ export function DualLineChart({
         onMouseLeave={() => setHoverIdx(null)}
       >
         <defs>
-          {/* Reference's chart glow — luminous halo on the line. */}
-          <filter id={`dual-glow-${aLabel}`} x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
         {/* Gridlines using A scale — baseline solid, the rest dashed `2 4`
             per the reference recipe for a premium read. */}
@@ -447,7 +446,7 @@ export function DualLineChart({
               stroke="currentColor"
               strokeOpacity={i === 0 ? "0.35" : "0.10"}
               strokeWidth="1"
-              strokeDasharray={i === 0 ? undefined : "2 4"}
+              
               className="text-muted-foreground"
             />
           );
@@ -507,10 +506,10 @@ export function DualLineChart({
 
         {/* Series — B first (background), then A. Both lines get the glow filter. */}
         <g className={bAccent}>
-          <path d={bPath} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" filter={`url(#dual-glow-${aLabel})`} />
+          <path d={bPath} fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="5 5" strokeLinecap="round" />
         </g>
         <g className={aAccent}>
-          <path d={aPath} fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" filter={`url(#dual-glow-${aLabel})`} />
+          <path d={aPath} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
         </g>
 
         {/* Hover guideline + dots on both lines */}
@@ -578,49 +577,48 @@ export function DualLineChart({
 
 // ── Donut chart for categorical share ─────────────────────────────────────────
 
-// Per-section tonal ladders — each section passes its identity hue (`accent`)
-// and the donut uses 6 tones of that one hue instead of a competing rainbow.
-// Tones go from luminous → muted so the largest slice reads brightest.
+// One red ladder for every accent (agencyseo.ai look: red is the only data colour).
+// `accent` is kept for API compatibility.
 const DONUT_LADDERS: Record<DonutAccent, string[]> = {
   primary: [
-    "oklch(0.80 0.14 200)",
-    "oklch(0.70 0.13 200)",
-    "oklch(0.60 0.12 205)",
-    "oklch(0.52 0.10 210)",
-    "oklch(0.44 0.08 215)",
-    "oklch(0.36 0.06 220)",
+    "#E5383B",
+    "#F28B8C",
+    "#F9C7C8",
+    "#B4282B",
+    "#FBDCDD",
+    "var(--an-grey)",
   ],
   emerald: [
-    "oklch(0.78 0.17 160)",
-    "oklch(0.68 0.16 162)",
-    "oklch(0.58 0.14 164)",
-    "oklch(0.50 0.12 166)",
-    "oklch(0.42 0.10 168)",
-    "oklch(0.34 0.08 170)",
+    "#E5383B",
+    "#F28B8C",
+    "#F9C7C8",
+    "#B4282B",
+    "#FBDCDD",
+    "var(--an-grey)",
   ],
   amber: [
-    "oklch(0.82 0.16 80)",
-    "oklch(0.72 0.15 78)",
-    "oklch(0.62 0.14 75)",
-    "oklch(0.54 0.12 72)",
-    "oklch(0.46 0.10 70)",
-    "oklch(0.38 0.08 68)",
+    "#E5383B",
+    "#F28B8C",
+    "#F9C7C8",
+    "#B4282B",
+    "#FBDCDD",
+    "var(--an-grey)",
   ],
   rose: [
-    "oklch(0.72 0.20 20)",
-    "oklch(0.64 0.19 18)",
-    "oklch(0.56 0.17 16)",
-    "oklch(0.48 0.14 15)",
-    "oklch(0.40 0.11 14)",
-    "oklch(0.34 0.09 13)",
+    "#E5383B",
+    "#F28B8C",
+    "#F9C7C8",
+    "#B4282B",
+    "#FBDCDD",
+    "var(--an-grey)",
   ],
   sky: [
-    "oklch(0.80 0.15 235)",
-    "oklch(0.70 0.14 238)",
-    "oklch(0.60 0.13 240)",
-    "oklch(0.52 0.11 242)",
-    "oklch(0.44 0.09 244)",
-    "oklch(0.36 0.07 246)",
+    "#E5383B",
+    "#F28B8C",
+    "#F9C7C8",
+    "#B4282B",
+    "#FBDCDD",
+    "var(--an-grey)",
   ],
 };
 
@@ -630,11 +628,15 @@ export function ShareDonut({
   data,
   unit = "items",
   accent = "primary",
+  format: valueFormat = "number",
 }: {
   data: { label: string; value: number }[];
   unit?: string;
   accent?: DonutAccent;
+  /** "money" shows dollars in the centre and the legend. */
+  format?: "number" | "money";
 }) {
+  const money = valueFormat === "money";
   const palette = DONUT_LADDERS[accent];
   const total = data.reduce((s, r) => s + r.value, 0);
   if (total === 0)
@@ -709,7 +711,7 @@ export function ShareDonut({
           className="fill-foreground"
           style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
         >
-          {new Intl.NumberFormat("en-US", { notation: "compact" }).format(total)}
+          {(money ? "$" : "") + new Intl.NumberFormat("en-US", { notation: "compact" }).format(total)}
         </text>
         <text
           x="50"
@@ -734,7 +736,7 @@ export function ShareDonut({
                 {a.label}
               </span>
               <span className="tabular-nums font-semibold shrink-0">
-                {new Intl.NumberFormat("en-US").format(a.value)}
+                {(money ? "$" : "") + new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(a.value)}
               </span>
               <span className="tabular-nums text-muted-foreground text-[10.5px] shrink-0 w-9 text-right">
                 {pct.toFixed(0)}%
