@@ -176,7 +176,6 @@ export function GoogleAdsView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.cost }))}
-            accent="text-amber-400"
             format="money"
             label="ga-daily-cost"
             height={280}

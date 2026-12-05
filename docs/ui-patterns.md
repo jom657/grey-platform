@@ -31,6 +31,9 @@ Use `bg-[var(--good-soft)]` where no utility exists (`text-good`, `text-warn`, `
 
 Pages restyle through tokens; do not hand-roll colours. Always check both modes.
 
+### Analytics surface (`.analytics-stage`)
+The analytics pages (team `/analytics`, portal Analytics and client pages, billing) use a deeper recipe: grey page → `.an-panel` (24px radius) → `.an-card` (18px radius, hairline `--an-line`, faint shadow), with `--an-sunk` for inner wells, a dark `.an-band` header (red `.an-band-tile.icon` or `.initials`), red `--an-series` as the only data colour, grey dashed comparisons, and `.an-trend.up/.down` for change. Tokens `--an-*` have light and dark values in `globals.css`. Build analytics UI from `source-primitives.tsx` and `charts.tsx`; details in `.claude/rules/analytics-ui.md`.
+
 ### Legacy dark "app canvas" recipe (being phased out)
 The older cyan/glass recipe (`.analytics-card-elevated`, `.analytics-subcard`, atmosphere on `body::before/::after`) still exists in `globals.css` under `.dark .app-canvas`. Its cyan tokens now resolve to the red palette; treat the glass chrome as legacy and don't extend it. The sections below describe it and may mention old colours.
 

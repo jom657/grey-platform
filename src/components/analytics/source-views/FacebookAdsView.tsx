@@ -172,7 +172,6 @@ export function FacebookAdsView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.spend }))}
-            accent="text-sky-400"
             format="money"
             label="fb-daily-spend"
             height={260}

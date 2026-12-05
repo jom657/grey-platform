@@ -107,7 +107,6 @@ export function BingView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.clicks }))}
-            accent="text-violet-400"
             label="bing-daily-clicks"
             height={260}
           />

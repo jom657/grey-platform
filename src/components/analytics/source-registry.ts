@@ -69,14 +69,14 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "overview",
     label: "Overview",
-    subtitle: "Cross-client roll-up",
+    subtitle: "Every source in one place",
     Icon: House,
     color: "var(--accent, #64748B)",
   },
   {
     id: "fb",
     label: "Facebook Ads",
-    subtitle: "Meta paid surface",
+    subtitle: "Spend, reach and leads from Meta ads",
     Icon: Facebook,
     iconUrl: PLATFORM_LOGOS.facebookAds.url,
     color: "#5b8def",
@@ -86,7 +86,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "google",
     label: "Google Ads",
-    subtitle: "Search + display campaigns",
+    subtitle: "Search and display campaigns",
     Icon: Megaphone,
     iconUrl: PLATFORM_LOGOS.googleAds.url,
     color: "var(--c-spend, #d1b46f)",
@@ -96,7 +96,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "lsa",
     label: "Local Services Ads",
-    subtitle: "Leads & messages from Google LSA",
+    subtitle: "Leads and messages from Local Services Ads",
     Icon: ShieldCheck,
     iconUrl: PLATFORM_LOGOS.lsa.url,
     color: "var(--c-organic, #36d399)",
@@ -106,7 +106,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "gsc",
     label: "Search Console",
-    subtitle: "Organic surface — queries, pages, devices",
+    subtitle: "How the site shows up in Google search",
     Icon: Search,
     iconUrl: PLATFORM_LOGOS.gsc.url,
     color: "var(--accent, #64748B)",
@@ -116,7 +116,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "bing",
     label: "Bing Search",
-    subtitle: "Microsoft organic — early-stage tracking",
+    subtitle: "How the site shows up in Bing search",
     Icon: Globe,
     iconUrl: PLATFORM_LOGOS.bing.url,
     color: "#b794f6",
@@ -126,7 +126,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "ga",
     label: "Google Analytics",
-    subtitle: "Cross-channel sessions & engagement",
+    subtitle: "Visits and engagement on the website",
     Icon: Activity,
     iconUrl: PLATFORM_LOGOS.ga.url,
     color: "#fb7185",
@@ -136,7 +136,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "gbp",
     label: "Business Profile",
-    subtitle: "Views, calls & directions from your Google profile",
+    subtitle: "Views, calls and directions from the Google profile",
     Icon: MapPin,
     color: "#4285f4",
     detailedKey: "gbp",
@@ -145,7 +145,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "llm",
     label: "AI search traffic",
-    subtitle: "Referrals from AI assistants — emerging surface",
+    subtitle: "Visits referred by AI assistants",
     Icon: Bot,
     color: "var(--c-llm, #f59e0b)",
     detailedKey: "llm",
@@ -153,7 +153,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "ghl",
     label: "GoHighLevel",
-    subtitle: "Forms + call log from GHL",
+    subtitle: "Forms and calls from HighLevel",
     Icon: Workflow,
     iconUrl: PLATFORM_LOGOS.ghl.url,
     color: "#c084fc",
@@ -161,7 +161,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "local",
     label: "Local Presence",
-    subtitle: "Geogrid + AdviceLocal citations",
+    subtitle: "Map grids and citations",
     Icon: MapPinned,
     iconUrl: PLATFORM_LOGOS.geogrid.url,
     color: "var(--c-organic, #36d399)",
@@ -169,7 +169,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "siteHealth",
     label: "Site Health",
-    subtitle: "Core Web Vitals & PageSpeed (mobile)",
+    subtitle: "Core Web Vitals and PageSpeed",
     Icon: Gauge,
     color: "var(--c-llm, #f59e0b)",
     // No detailedKey — single-client-only, fetched on demand (like `local`).
@@ -185,7 +185,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "rankTracker",
     label: "Rank Tracker",
-    subtitle: "Live SERP positions & features",
+    subtitle: "Live Google positions",
     Icon: Search,
     color: "var(--accent, #64748B)",
     // No detailedKey — single-client-only, on-demand live SERP.
@@ -193,7 +193,7 @@ export const SOURCES: readonly SourceMeta[] = [
   {
     id: "backlinks",
     label: "Backlinks",
-    subtitle: "Off-page authority & referring domains",
+    subtitle: "Sites that link to this one",
     Icon: Link2,
     color: "#5b8def",
     // No detailedKey — single-client-only, on-demand DataForSEO Backlinks.

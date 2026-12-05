@@ -99,7 +99,6 @@ export function FormsView({
         >
           <AreaSparkline
             buckets={data.daily.map((d) => ({ date: d.date, value: d.count }))}
-            accent="text-fuchsia-400"
             label="forms-daily"
             height={240}
           />

@@ -89,7 +89,7 @@ function StatKpi({
   return (
     <div className="analytics-subcard rounded-xl p-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="text-[11px] font-medium text-muted-foreground">
           {label}
         </span>
         <StatusBadge category={category} />
@@ -216,7 +216,7 @@ export function SiteHealthView({
         <>
           {/* Performance overview — big ring + verdict + report link. */}
           <div className="analytics-subcard rounded-2xl p-6">
-            <div className="mb-5 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+            <div className="mb-5 text-[12px] font-semibold text-muted-foreground">
               Performance overview
             </div>
             <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-9">
