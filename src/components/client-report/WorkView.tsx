@@ -14,8 +14,8 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
   const now = today ?? new Date().toISOString().slice(0, 10);
   const goal = goals?.goal ?? null;
   const hasPlan = !!goals && !!(goal || goals.strategy || Object.values(goals.roadmap).some(Boolean));
-  const workTitle = live ? "Work done so far this month" : `Work done in ${monthName(report.month)}`;
-  const doneSubtitle = live ? "So far this month, newest first" : `${monthName(report.month)}, newest first`;
+  const workTitle = thisMonth ? "Work done so far this month" : `Work done in ${monthName(report.month)}`;
+  const doneSubtitle = thisMonth ? "So far this month, newest first" : `${monthName(report.month)}, newest first`;
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
   const sortedNotes = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const hasWork = report.workDone.items.some((i) => !i.hidden);
@@ -44,7 +44,7 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
               )}
             </div>
           )}
-          {hasWork && <WorkDone workDone={report.workDone} subtitle={doneSubtitle} title="Work done" today={live ? now : undefined} />}
+          {hasWork && <WorkDone workDone={report.workDone} subtitle={doneSubtitle} title="Work done" today={thisMonth ? now : undefined} />}
         </div>
       )}
       {plan && <ComingUp plan={plan} />}

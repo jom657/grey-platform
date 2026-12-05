@@ -114,10 +114,10 @@ describe("overview", () => {
     expect(html(base)).toContain(`href="${esc(reportLink({ month: "2026-11", view: "work" }))}"`);
   });
 
-  it("fallback is last month's report: things in the month, never so far", () => {
+  it("fallback items are this month's: things so far", () => {
     const t = text(html({ ...base, liveFallback: { startsOn: "2026-12-04" } }));
-    expect(t).toContain("12 things in November");
-    expect(t).not.toContain("so far");
+    expect(t).toContain("12 things so far");
+    expect(t).not.toContain("things in November");
   });
 
   it("stat numbers are not in the serif face", () => {

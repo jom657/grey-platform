@@ -28,7 +28,7 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
   const workHref = linkFor({ month: thisMonth ? "now" : report.month, view: "work" });
   const visible = report.workDone.items.filter((i) => !i.hidden).length;
   const total = visible + report.workDone.more;
-  const doneSubtitle = `${total} ${total === 1 ? "thing" : "things"} ${live ? "so far" : `in ${monthName(report.month)}`}`;
+  const doneSubtitle = `${total} ${total === 1 ? "thing" : "things"} ${thisMonth ? "so far" : `in ${monthName(report.month)}`}`;
   const note = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
   const improved = live ? live.improved : [];

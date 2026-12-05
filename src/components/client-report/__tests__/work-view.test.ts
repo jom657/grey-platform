@@ -126,7 +126,10 @@ describe("work and goals view", () => {
 
   it("coming up (live and fallback) and every note", () => {
     expect(text(html(liveReport))).toContain("Two more pages.");
-    expect(text(html({ ...base, plan: liveReport.plan, liveFallback: { startsOn: null } }))).toContain("Two more pages.");
+    const fb = html({ ...base, plan: liveReport.plan, workDone: liveReport.workDone, liveFallback: { startsOn: null } });
+    expect(text(fb)).toContain("Two more pages.");
+    expect(fb).toMatch(/<h1[^>]*>Work done so far this month/);
+    expect(text(fb)).toContain("This week");
     expect(text(html({ ...base, plan: liveReport.plan }))).not.toContain("Coming up");
     const h = text(html(base));
     expect(h).toContain("First note.");

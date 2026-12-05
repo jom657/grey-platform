@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { fmtDay, safeHref } from "./format";
 import type { ClientReport } from "@/lib/reports/client-report";
 
-const linkClass = "underline decoration-border underline-offset-2 hover:text-[color:var(--report-accent)]";
+const linkClass = "inline-flex min-h-11 items-center underline decoration-border underline-offset-2 hover:text-[color:var(--report-accent)]";
 
 function MaybeLink({ url, children }: { url: string | null; children: React.ReactNode }) {
   const href = safeHref(url);
