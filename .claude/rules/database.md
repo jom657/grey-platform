@@ -26,6 +26,7 @@ paths:
 - **ClientReportNote** - agency note on a client's monthly report: clientAccountId, month (YYYY-MM), body, authorId. TENANT.
 - **ClientWorkItem** - work an agency adds by hand to a client's "This month" page: clientAccountId, doneOn (date), title (≤200), url (http/https only), authorId. TENANT.
 - **ClientPlan** - the "Coming up" text on the client's report (one per client, ≤2000): clientAccountId unique, body, updatedById. TENANT.
+- **ClientGoals** - the client's goal, strategy and 4-step roadmap (`goal` <=200, `strategy`/`roadmap90`/`roadmap3to6`/`roadmap7to9`/`roadmap12` <=4000, `startedOn` date; default the day the client was added): clientAccountId unique, updatedById. TENANT. Shown on the report's Overview and Work and goals views.
 - **ClientWorkHidden** - an automatic work item the agency hides from the client: clientAccountId, kind (`WorkKind`: BLOG_POST SOCIAL_POST GBP_POST REVIEW_REPLY SEO_FIX PHOTO), refId, hiddenById; unique per (client, kind, refId). TENANT.
 
 **AI Agents Module models:**

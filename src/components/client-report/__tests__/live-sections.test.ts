@@ -90,7 +90,7 @@ describe("client report: this month", () => {
     expect(t).toContain("Dec 2");
     expect(html(live).replace(/<[^>]*>/g, "")).toContain("Shared on Facebook, LinkedIn");
     expect(t).not.toContain("X (Twitter)"); // a hidden share never reaches the client
-    expect(t).toContain("and 3 more");
+    expect(t).toContain("And 3 more");
     expect(t).toContain("Coming up");
     expect(t).toContain("Updated Dec 3");
   });

@@ -1470,6 +1470,7 @@
   .client-report .report-tabs,
   .client-report .report-thumb-bar,
   .client-report details { display: none !important; }
+  .client-report .report-view:empty { display: none; }
   .client-report .report-view { break-before: page; }
   .client-report .report-view:first-of-type { break-before: auto; }
   .client-report .report-rise { animation: none; }

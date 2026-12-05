@@ -1,6 +1,5 @@
+import { PHASES } from "./Roadmap";
 import type { ReportGoals } from "@/lib/reports/client-report";
-
-const PHASES = ["First 90 days", "Months 3 to 6", "Months 7 to 9", "Month 12 and on"] as const;
 
 /** The client's goal and where they are on the four-step plan. Hidden until the agency has written a goal. */
 export function GoalProgress({ goals, planHref }: { goals: ReportGoals | null; planHref: string }) {

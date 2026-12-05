@@ -51,6 +51,7 @@ const goals: ReportGoals = {
   strategy: null,
   roadmap: { d90: null, m3to6: null, m7to9: null, m12: null },
   progress: { phase: 1, month: 5, monthOfPhase: 2, fill: 0.5 },
+  startedOn: "2026-07-20",
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;");

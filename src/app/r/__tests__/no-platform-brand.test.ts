@@ -66,6 +66,31 @@ describe("client report shows no platform brand", () => {
     expect(h).toContain("--report-accent");
     expect(h).not.toMatch(/#F40300|#A80000/i);
   });
+  it("each view, with goals, work, plan and notes", () => {
+    const full: ClientReport = {
+      ...real,
+      verdict: "More people found you on Google in November.",
+      headline: [{ key: "calls", label: "Calls", value: 22, prev: 18 }],
+      goals: {
+        goal: "Be the first plumber in Mesa.",
+        strategy: "Service pages first.",
+        roadmap: { d90: "Fix the site.", m3to6: null, m7to9: "Convert visits.", m12: null },
+        progress: { phase: 1, month: 5, monthOfPhase: 2, fill: 0.4 },
+        startedOn: "2026-07-20",
+      },
+      workDone: { items: [{ day: "2026-11-20", kind: "MANUAL", text: "Added a citation", url: null, ref: null }], more: 1 },
+      plan: { body: "Two more pages.", updatedAt: "2026-11-25T00:00:00.000Z" },
+      liveFallback: { startsOn: null },
+    };
+    for (const view of ["overview", "analytics", "work"] as const) {
+      const h = html(createElement(ClientReportView, { report: full, view, linkFor: reportLink }));
+      expect(h).not.toMatch(BANNED);
+      expect(h).not.toMatch(/#F40300|#A80000/i);
+    }
+    const w = text(html(createElement(ClientReportView, { report: full, view: "work", linkFor: reportLink })));
+    expect(w).toContain("Be the first plumber in Mesa.");
+    expect(w).toContain("Bright Agency, Dec 2, 2026");
+  });
   it("a report with data but no rankings omits the rankings card", () => {
     const h = html(createElement(ClientReportView, { report: { ...real, rankings: null }, view: "all", linkFor: reportLink }));
     expect(text(h)).not.toContain("Where you show up on Google");

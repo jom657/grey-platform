@@ -35,6 +35,8 @@ export type ReportGoals = {
   strategy: string | null;
   roadmap: { d90: string | null; m3to6: string | null; m7to9: string | null; m12: string | null };
   progress: RoadmapProgress;
+  /** YYYY-MM-DD the plan started (the agency's date, else the day the client was added). */
+  startedOn: string;
 };
 
 export const EMPTY_ANALYTICS: ReportAnalytics = { search: null, channels: null, profile: null, history: null };
@@ -162,6 +164,7 @@ export async function readGoals(ctx: ReportContext, now: Date): Promise<ReportGo
     strategy: g.strategy,
     roadmap: { d90: g.roadmap90, m3to6: g.roadmap3to6, m7to9: g.roadmap7to9, m12: g.roadmap12 },
     progress: roadmapProgress(g.startedOn ?? ctx.createdOn, now.toISOString().slice(0, 10)),
+    startedOn: g.startedOn ?? ctx.createdOn,
   };
 }
 
