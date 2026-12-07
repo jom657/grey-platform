@@ -66,7 +66,9 @@ async function readOrCreate(agencyId: string, clientAccountId: string, userId: s
 
   // Board and columns land together or not at all.
   const subprojectId = await db.$transaction(async (tx) => {
-    const sub = await tx.subproject.create({ data: { name: "Tasks", projectId, isAgencyBoard: true, position: 0 }, select: { id: true } });
+    // After the team's own tabs, so they don't reorder.
+    const last = await tx.subproject.aggregate({ where: { projectId }, _max: { position: true } });
+    const sub = await tx.subproject.create({ data: { name: "Tasks", projectId, isAgencyBoard: true, position: (last._max.position ?? -1) + 1 }, select: { id: true } });
     await tx.column.createMany({
       data: DEFAULT_COLUMNS.map((c, position) => ({ name: c.name, isDone: c.isDone, position, projectId, subprojectId: sub.id })),
     });
