@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { ArrowLeft, Eye } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPanel";
+import { getTeamAccessPanel } from "@/actions/client-access";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
@@ -58,6 +60,16 @@ export default async function AgencyClientPage({
   // The team page has no onboarding step and no Results tab.
   const steps = clientSetupSteps({ linkedIds, reportDay: client.reportDay, links, goal: goals?.goal ?? null, onboardingPct: null });
   const tab = pickClientTab(sp?.tab ?? (focus ? "setup" : undefined), steps, TABS);
+  // Access panel (Setup tab): active ADMIN/MANAGER only (the actions refuse a MEMBER). The first
+  // read makes the client's link if it has none. The action answers { ok: false } on failure;
+  // the catch is a last guard so the panel shows its note instead of the page failing.
+  const access =
+    readOnly || tab !== "setup"
+      ? null
+      : await getTeamAccessPanel(agencyId, client.id).catch((err: unknown) => {
+          unstable_rethrow(err);
+          return { ok: false as const, error: "Client access isn't available right now." };
+        });
 
   const [work, reportTab, reportReady, recipients] = await Promise.all([
     loadWorkPanelData(agencyId, client.id, tab === "this-month" ? sp?.workMonth : undefined),
@@ -167,6 +179,16 @@ export default async function AgencyClientPage({
               />
             </section>
             <ReportLinkPanel clientAccountId={client.id} current={currentLink ? { id: currentLink.id, url: currentLink.url } : null} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
+            <ClientAccessPanel
+              clientAccountId={client.id}
+              agencyId={agencyId}
+              panel={access?.ok ? access.panel : null}
+              scope="team"
+              readOnly={readOnly}
+              readOnlyNote={TEAM_READ_ONLY}
+              unavailableNote={readOnly ? "Only admins and managers can see client access." : access && !access.ok ? access.error : undefined}
+              loginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
+            />
           </div>
         </div>
       )}

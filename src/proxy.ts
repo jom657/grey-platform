@@ -35,7 +35,7 @@ const guard = baseAuth((req) => {
   if (decision === "forbid") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 });
 
-// Client surfaces (/r/<token>, /client-login, /my-report): never cached by a shared proxy or the
+// Client surfaces (/r/<token>, /access/<token>, /client-login, /my-report): never cached by a shared proxy or the
 // browser, never indexed, and rendered without the platform brand. Applied on every response for
 // the path, whoever is signed in.
 export default ((...args: Parameters<typeof guard>) => {

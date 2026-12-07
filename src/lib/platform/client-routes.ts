@@ -19,6 +19,7 @@ const ALLOWED = [
   "/api", // includes /api/auth (sign-out); route handlers do their own checks
   "/_next",
   "/r", // public report links
+  "/access", // public access page links
   "/unsubscribe",
   "/privacy",
   "/terms",

@@ -29,6 +29,7 @@ Moved out of CLAUDE.md. Directory map and key components.
   - `whatsapp/` - baileys connection, message handler, SSE broadcaster, AI agent
   - `agents/` - AI Agents core: agent-loop, prompt-builder, providers (anthropic/openai/openrouter), tools (registry, project-tools, self-management, web-search), retrieval (RAG), memory (extractor, summarizer), skills (executor, sandbox), ingestion (chunker, extractors, pipeline), embeddings, queue, workers, cost-calculator, model-constants, security/crypto
   - `magnet/` - Analytics core: read-only Postgres pool (`db.ts`), window math + KPI queries (`queries.ts`), per-platform breakdown queries (`detailed-queries.ts`), SEO-weighted health scoring (`health-score.ts`), winners/losers narrative (`analysis.ts`), project↔client mapping (`mapping.ts`), types. **Read-only — never writes back.**
+  - `client-access/` - Client access page (`/access/[token]`): link tokens, per-client access rows, targets (agency's own logins), verification, WordPress check, public mapper
   - `scheduler.ts` - node-cron jobs (email digests)
 - **src/types/** - TypeScript type definitions (`agents.ts` for the agents module)
 - **prisma/** - Schema, migrations, seed script

@@ -66,6 +66,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientDataSource: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientReportNote: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientAccessItem: ["clientAccount", "clientAccountId", "ClientAccount"],
   MapGrid: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientWorkItem: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientPlan: ["clientAccount", "clientAccountId", "ClientAccount"],
@@ -144,7 +145,7 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
   "Agency", "AgencySignInLink", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",
-  "AgencyPreviewAudit", "PlatformIssue", "AgencyGoogleLogin", "ClientReportLink",
+  "AgencyPreviewAudit", "PlatformIssue", "AgencyGoogleLogin", "ClientReportLink", "ClientAccessLink",
   // Templates and team libraries
   "ProjectTemplate", "TemplateColumn", "TemplateTask", "TemplateSubtask", "TemplateSubtaskLink", "EmailTemplate",
   "VideoPreset", "AutomationRuleVersion",

@@ -33,6 +33,7 @@ const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
   setup: "full",
   searchClicks30d: 100,
   nextReport: null,
+  access: { done: 0, offered: 0, state: "no_link" },
   ...over,
 });
 const board = (rows: BoardRow[], over: Partial<AgencyBoard> = {}): AgencyBoard => ({
@@ -151,5 +152,28 @@ describe("ClientBoard", () => {
     const html = render(board([row("c1", { cells: cells({ GOOGLE_GSC: "not_linked" }), setup: "partial" })]));
     expect(html).toContain("Not linked");
     expect(html).not.toContain("focus=");
+  });
+
+  it("shows the Access column as done/offered linking to the client's Access panel", () => {
+    const html = render(
+      board([
+        row("c1", { access: { done: 2, offered: 5, state: "partial" } }),
+        row("c2"),
+      ]),
+      { host: "team" },
+    );
+    expect(html).toContain(">Access<");
+    expect(html).toContain("2/5");
+    expect(html).toContain('href="/admin/agencies/a1/clients/c1#access"');
+    expect(html).toContain("No link");
+  });
+
+  it("portal: access Needs you items open the Access panel", () => {
+    const html = render(
+      board([row("c1")], {
+        needsYou: [{ clientAccountId: "c1", service: "GOOGLE_GBP", anchor: "access", action: "link", text: "Accept the Business Profile invite for Client c1" }],
+      }),
+    );
+    expect(html).toContain('href="/portal/clients/c1#access"');
   });
 });

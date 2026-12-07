@@ -125,7 +125,7 @@ export async function gscSites(login: ResolvedLogin): Promise<VisibleProperty[]>
     .map((s) => ({ id: normalizeExternalId("GOOGLE_GSC", s.siteUrl!), label: s.siteUrl! }));
 }
 
-export type GbpLocationRow = VisibleProperty & { website: string | null };
+export type GbpLocationRow = VisibleProperty & { website: string | null; title: string };
 
 /** Every Business Profile location this login can see, with each listing's website. */
 export async function gbpLocations(login: ResolvedLogin): Promise<GbpLocationRow[]> {
@@ -134,6 +134,7 @@ export async function gbpLocations(login: ResolvedLogin): Promise<GbpLocationRow
     id: normalizeExternalId("GOOGLE_GBP", l.name),
     label: l.address ? `${l.title} · ${l.address}` : l.title,
     website: l.websiteUri ?? null,
+    title: l.title,
   }));
 }
 

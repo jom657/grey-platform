@@ -307,6 +307,8 @@ model ClientAccount {
   signInLinks       AgencySignInLink[]
   dataSources       ClientDataSource[]
   reportLinks       ClientReportLink[]
+  accessLinks       ClientAccessLink[]
+  accessItems       ClientAccessItem[]
   reportNotes       ClientReportNote[]
   workItems         ClientWorkItem[]
   plan              ClientPlan?
@@ -3815,6 +3817,39 @@ model ClientReportLink {
   revokedAt       DateTime?
 
   @@index([clientAccountId])
+}
+
+// Secret per-client access link (token stored hashed). One live link per client.
+model ClientAccessLink {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  agencyId        String
+  tokenHash       String        @unique
+  tokenEnc        String        @db.Text // encrypted token, so the agency can copy the link again
+  createdById     String
+  createdAt       DateTime      @default(now())
+  revokedAt       DateTime?
+  lastOpenedAt    DateTime?
+
+  @@index([clientAccountId])
+}
+
+// One row per (client, item): GBP | GSC | GA | ADS | WORDPRESS.
+model ClientAccessItem {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  item            String
+  state           String        @default("WAITING") // WAITING | DONE | NEEDS_PICK | INVITE_PENDING | PROBLEM | SKIPPED | OFF
+  detail          String? // short plain reason shown to the agency (never a token or password)
+  adsCustomerId   String? // ADS: the id the client typed
+  doneAt          DateTime?
+  checkedAt       DateTime?
+  skippedByClient Boolean       @default(false)
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([clientAccountId, item])
 }
 
 // A note the agency attaches to a client's monthly report.

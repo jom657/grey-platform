@@ -4,8 +4,14 @@
 // active id), and one analytics home call. checkClientLogins is the one login
 // resolver and does a few queries per batch; it also runs a per-client check
 // for clients with their own login or a pinned source, so the query count is
-// not constant in the number of clients.
+// not constant in the number of clients. Access column: one ClientAccessItem query (tenantDb) for
+// all the clients, one open-link lookup (clientsWithOpenAccessLink, agency-scoped) and one read of
+// the agency's offered items (rows for items no longer offered are left out).
 import { tenantDb } from "@/lib/tenant/db";
+import { clientsWithOpenAccessLink } from "@/lib/client-access/links";
+import { accessSummary } from "@/lib/client-access/items";
+import { offeredAccessItems } from "@/lib/client-access/targets";
+import { ITEM_SERVICE, type AccessItemKey, type AccessState } from "@/lib/client-access/types";
 import { checkClientLogins } from "@/lib/platform/client-login";
 import { getPortalAnalyticsHome } from "@/lib/portal/analytics";
 import { readyDraftClientIds } from "@/lib/reports/monthly/store";
@@ -13,6 +19,8 @@ import { lastMonths } from "@/lib/reports/months";
 
 export type ServiceKey = "GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "GOOGLE_ADS";
 export type CellState = "linked" | "not_linked" | "connect_login" | "pick_site" | "not_used";
+/** The client access page (spec "The agency side"): DONE rows over offered rows (skipped/off excluded). */
+export type BoardAccess = { done: number; offered: number; state: "none" | "partial" | "done" | "no_link" };
 export type BoardRow = {
   clientAccountId: string;
   businessName: string;
@@ -21,6 +29,7 @@ export type BoardRow = {
   setup: "full" | "partial" | "none";
   searchClicks30d: number | null;
   nextReport: string | null; // ISO date
+  access: BoardAccess;
   /** Last month's report is a draft waiting to be published ("Report ready"). */
   reportReady: boolean;
 };
@@ -30,6 +39,8 @@ export type NeedsYou = {
   service: ServiceKey | null;
   text: string;
   action: "connect_login" | "pick_site" | "link" | "review_reports";
+  /** "access": the item is about the client access page; the link opens the client page's Access panel. */
+  anchor?: "access";
 };
 export type AgencyBoard = {
   rows: BoardRow[];
@@ -92,6 +103,14 @@ export function cellState(input: {
   return input.released ? "pick_site" : "not_linked";
 }
 
+/** The board's Access cell. All done wins; otherwise no open link reads "no_link". */
+export function boardAccess(states: AccessState[], hasLink: boolean): BoardAccess {
+  const { done, offered } = accessSummary(states.map((state) => ({ state })));
+  const state: BoardAccess["state"] =
+    offered > 0 && done === offered ? "done" : !hasLink ? "no_link" : done > 0 ? "partial" : "none";
+  return { done, offered, state };
+}
+
 function setupOf(cells: Record<ServiceKey, CellState>): BoardRow["setup"] {
   const states = SETUP_SERVICES.map((s) => cells[s]);
   if (states.every((c) => c === "linked" || c === "not_used")) return "full";
@@ -99,7 +118,8 @@ function setupOf(cells: Record<ServiceKey, CellState>): BoardRow["setup"] {
 }
 
 export async function getAgencyBoard(agencyId: string, today: Date = new Date()): Promise<AgencyBoard> {
-  const clients = await tenantDb(agencyId).clientAccount.findMany({
+  const db = tenantDb(agencyId);
+  const clients = await db.clientAccount.findMany({
     where: { status: "ACTIVE" },
     orderBy: { businessName: "asc" },
     select: {
@@ -123,7 +143,8 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
     for (const s of SERVICES) if (hasActive(sourceOf(c, s))) idsByService.get(s)!.push(c.id);
   }
 
-  const [logins, analytics, ready] = await Promise.all([
+  const clientIds = clients.map((c) => c.id);
+  const [logins, analytics, accessRows, openLinks, offered, ready] = await Promise.all([
     Promise.all(
       SERVICES.map(async (s) => {
         const ids = idsByService.get(s)!;
@@ -131,8 +152,23 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
       }),
     ),
     getPortalAnalyticsHome(agencyId, "30d").catch(() => null),
-    readyDraftClientIds(agencyId, clients.map((c) => c.id), lastMonths(today)[0]).catch(() => new Set<string>()),
+    db.clientAccessItem.findMany({
+      where: { clientAccountId: { in: clientIds } },
+      select: { clientAccountId: true, item: true, state: true },
+    }) as Promise<{ clientAccountId: string; item: string; state: string }[]>,
+    clientsWithOpenAccessLink(agencyId, clientIds),
+    // A failed read leaves the rows unfiltered rather than failing the board.
+    offeredAccessItems(agencyId).catch(() => null),
+    readyDraftClientIds(agencyId, clientIds, lastMonths(today)[0]).catch(() => new Set<string>()),
   ]);
+  const offeredSet = offered ? new Set<string>(offered) : null;
+  const accessByClient = new Map<string, { item: string; state: AccessState }[]>();
+  for (const a of accessRows) {
+    if (offeredSet && !offeredSet.has(a.item)) continue;
+    const list = accessByClient.get(a.clientAccountId) ?? [];
+    list.push({ item: a.item, state: a.state as AccessState });
+    accessByClient.set(a.clientAccountId, list);
+  }
   const loginFor = (s: ServiceKey) => logins[SERVICES.indexOf(s)];
   const headlines = analytics && analytics.state === "ready" ? analytics.headlines : {};
 
@@ -158,6 +194,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
       setup: setupOf(cells),
       searchClicks30d: headlines[c.id]?.gscClicks ?? null,
       nextReport: nextReportDate(c.reportDay, today),
+      access: boardAccess((accessByClient.get(c.id) ?? []).map((a) => a.state), openLinks.has(c.id)),
       reportReady: ready.has(c.id),
     };
   });
@@ -178,14 +215,27 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
     const pick = SERVICES.find((s) => r.cells[s] === "pick_site");
     const unlinked = unlinkedServices(r);
     const id = r.clientAccountId;
+    // At most one entry per (client, state): two rows to pick read as one line.
+    const seen = new Set<AccessState>();
+    for (const a of accessByClient.get(id) ?? []) {
+      if (a.state !== "INVITE_PENDING" && a.state !== "NEEDS_PICK") continue;
+      if (seen.has(a.state)) continue;
+      seen.add(a.state);
+      const service = a.item in ITEM_SERVICE ? ITEM_SERVICE[a.item as Exclude<AccessItemKey, "WORDPRESS">] : null;
+      if (a.state === "INVITE_PENDING") {
+        items.push({ rank: 2, item: { clientAccountId: id, service, anchor: "access", action: "link", text: `Accept the Business Profile invite for ${r.businessName}` } });
+      } else if (a.state === "NEEDS_PICK") {
+        items.push({ rank: 2, item: { clientAccountId: id, service, anchor: "access", action: "link", text: `Pick the property for ${r.businessName}` } });
+      }
+    }
     if (broken) {
       items.push({ rank: 0, item: { clientAccountId: id, service: broken, action: "connect_login", text: `${r.businessName}: its ${SERVICE_LABEL[broken]} login isn't working.` } });
     } else if (pick) {
       items.push({ rank: 1, item: { clientAccountId: id, service: pick, action: "pick_site", text: `${r.businessName}: pick the ${SERVICE_LABEL[pick]} site.` } });
     } else if (r.setup === "none") {
-      items.push({ rank: 2, item: { clientAccountId: id, service: unlinked[0] ?? null, action: "link", text: `${r.businessName}: nothing linked yet.` } });
+      items.push({ rank: 3, item: { clientAccountId: id, service: unlinked[0] ?? null, action: "link", text: `${r.businessName}: nothing linked yet.` } });
     } else if (unlinked.length) {
-      items.push({ rank: 3, item: { clientAccountId: id, service: unlinked[0], action: "link", text: `${r.businessName}: link ${joinLabels(unlinked)}.` } });
+      items.push({ rank: 4, item: { clientAccountId: id, service: unlinked[0], action: "link", text: `${r.businessName}: link ${joinLabels(unlinked)}.` } });
     }
   }
   items.sort((a, b) => a.rank - b.rank); // stable: name order within a rank

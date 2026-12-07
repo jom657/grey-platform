@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { ArrowLeft, ClipboardList, ExternalLink, Eye, FolderOpen, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
@@ -14,6 +14,8 @@ import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analyt
 import { PortalClientSummary } from "@/components/portal/PortalClientSummary";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPanel";
+import { getPortalAccessPanel } from "@/actions/client-access";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
@@ -81,7 +83,7 @@ export default async function PortalClientPage({
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, taskBoard] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients, taskBoard, access] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
@@ -89,6 +91,14 @@ export default async function PortalClientPage({
     reportReadyFor(me.agencyId, client.id),
     tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
     tab === "tasks" ? listPortalBoard(client.id) : null,
+    // Access panel (Setup tab). A preview reads only; the action answers { ok: false } on failure
+    // and the catch is a last guard so the panel's note shows instead of the page failing.
+    tab === "setup"
+      ? getPortalAccessPanel(client.id).catch((err: unknown) => {
+          unstable_rethrow(err);
+          return { ok: false as const, error: "Client access isn't available right now." };
+        })
+      : null,
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const [mapGrids, mapGridLocations] = mapGridsOn
@@ -260,6 +270,15 @@ export default async function PortalClientPage({
           </div>
           <div className="space-y-6">
             <PortalAccountsCard links={accounts.links} />
+            {access && (
+              <ClientAccessPanel
+                clientAccountId={client.id}
+                panel={access.ok ? access.panel : null}
+                scope="portal"
+                readOnly={me.preview}
+                unavailableNote={access.ok ? undefined : access.error}
+              />
+            )}
             <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
             <ReportLinkPanel
               clientAccountId={client.id}

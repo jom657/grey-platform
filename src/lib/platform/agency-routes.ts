@@ -16,6 +16,8 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   if (under(pathname, "/portal") || under(pathname, "/start")) return "allow";
   // Public, secret client report links (/r/<token>) open for everyone, agency staff included.
   if (pathname.startsWith("/r/")) return "allow";
+  // So are the client's access page links (/access/<token>).
+  if (pathname.startsWith("/access/")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
   if (pathname === "/login" || pathname === "/client-login") return "allow";
   if (under(pathname, "/_next")) return "allow";

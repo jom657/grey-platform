@@ -9,6 +9,7 @@ jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     clientAccount: { findUnique: jest.fn() },
     clientDataSourceId: { findMany: jest.fn(async () => []), updateMany: jest.fn(async () => ({ count: 0 })) },
+    clientDataSource: { updateMany: jest.fn(async () => ({ count: 1 })) },
   };
   db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
@@ -24,6 +25,8 @@ jest.mock("@/lib/platform/client-login", () => {
     accessTokenOf: (l: { token: string }) => l.token,
     resolveGreyAdsLogin: jest.fn(),
     checkClientLogins: jest.fn(),
+    resolveLogin: jest.fn(),
+    resolvedLoginFrom: jest.fn(),
   };
 });
 jest.mock("@/lib/platform/data-source-ids", () => {
@@ -37,7 +40,13 @@ jest.mock("@/lib/platform/data-source-ids", () => {
 });
 
 import prisma from "@/lib/prisma";
-import { ClientLoginError, checkClientLogins, resolveGreyAdsLogin } from "@/lib/platform/client-login";
+import {
+  ClientLoginError,
+  checkClientLogins,
+  resolveGreyAdsLogin,
+  resolveLogin,
+  resolvedLoginFrom,
+} from "@/lib/platform/client-login";
 import {
   DataSourceIdTakenError,
   addClientDataSourceId,
@@ -45,7 +54,15 @@ import {
   setAdsLinkStatus,
 } from "@/lib/platform/data-source-ids";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
-import { AdsLinkError, getAdsLinkStatus, refreshPendingAdsLinks, sendAdsLinkRequest } from "../ads-link";
+import {
+  AdsLinkError,
+  agencyManagerLogin,
+  getAdsLinkStatus,
+  readAdsLinkStatusFrom,
+  refreshPendingAdsLinks,
+  sendAdsLinkRequest,
+  sendAdsLinkRequestFrom,
+} from "../ads-link";
 
 const findClient = prisma.clientAccount.findUnique as jest.Mock;
 const grey = resolveGreyAdsLogin as jest.Mock;
@@ -245,6 +262,93 @@ describe("getAdsLinkStatus", () => {
     owner.mockResolvedValue({ clientAccountId: "c_a", agencyId: "agency_a" });
     await expect(getAdsLinkStatus("c_b", "1234567890")).rejects.toBeInstanceOf(DataSourceIdTakenError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("agency manager mode (client access page)", () => {
+  const walkLogin = resolveLogin as jest.Mock;
+  const resolvedFrom = resolvedLoginFrom as jest.Mock;
+  const db = prisma as unknown as {
+    clientDataSource: { updateMany: jest.Mock };
+    clientDataSourceId: { findMany: jest.Mock };
+  };
+
+  beforeEach(() => {
+    walkLogin.mockResolvedValue({ kind: "AGENCY", accessToken: "t", managerCustomerId: "7770002222" });
+    resolvedFrom.mockReturnValue({
+      kind: "AGENCY",
+      token: "agency-token",
+      developerToken: "plat-dev",
+      managerCustomerId: "7770002222",
+      credentialKey: "AGENCY:a1",
+    });
+    db.clientDataSourceId.findMany.mockResolvedValue([]);
+  });
+
+  it("agencyManagerLogin resolves the agency's own Ads login (pinned AGENCY)", async () => {
+    const m = await agencyManagerLogin("agency_b");
+    expect(walkLogin).toHaveBeenCalledWith({ agencyId: "agency_b", service: "GOOGLE_ADS", pinned: "AGENCY" });
+    expect(m).toEqual({
+      managerId: "7770002222",
+      pinned: "AGENCY",
+      headers: {
+        Authorization: "Bearer agency-token",
+        "developer-token": "plat-dev",
+        "login-customer-id": "7770002222",
+        "Content-Type": "application/json",
+      },
+    });
+  });
+
+  it("request goes to customers/<agencyManager>/customerClientLinks:mutate with login-customer-id = agency manager", async () => {
+    const m = await agencyManagerLogin("agency_b");
+    const res = await sendAdsLinkRequestFrom(m, "c_b", "123-456-7890");
+    expect(res.status).toBe("PENDING");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/customers\/7770002222\/customerClientLinks:mutate$/);
+    expect(init.headers).toMatchObject({ "login-customer-id": "7770002222", Authorization: "Bearer agency-token" });
+    expect(addId).toHaveBeenCalledWith(expect.anything(), "c_b", "GOOGLE_ADS", "1234567890");
+    // No other active Ads id on the client: the source runs on the agency login.
+    expect(db.clientDataSource.updateMany).toHaveBeenCalledWith({
+      where: { clientAccountId: "c_b", service: "GOOGLE_ADS" },
+      data: { pinned: "AGENCY" },
+    });
+  });
+
+  it("keeps the pin alone when the client already has another active Ads id", async () => {
+    db.clientDataSourceId.findMany.mockResolvedValue([{ externalId: "9998887777" }]);
+    await sendAdsLinkRequestFrom(await agencyManagerLogin("agency_b"), "c_b", "1234567890");
+    expect(db.clientDataSource.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a grey manager never pins the source", async () => {
+    await sendAdsLinkRequest("c_b", "1234567890");
+    expect(db.clientDataSource.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("OUTBOUND_MODE=off refuses before any fetch", async () => {
+    process.env.OUTBOUND_MODE = "off";
+    const m = await agencyManagerLogin("agency_b");
+    await expect(sendAdsLinkRequestFrom(m, "c_b", "1234567890")).rejects.toBeInstanceOf(OutboundBlockedError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(addId).not.toHaveBeenCalled();
+  });
+
+  it("another client's id is refused", async () => {
+    owner.mockResolvedValue({ clientAccountId: "c_a", agencyId: "agency_a" });
+    const m = await agencyManagerLogin("agency_b");
+    await expect(sendAdsLinkRequestFrom(m, "c_b", "1234567890")).rejects.toBeInstanceOf(DataSourceIdTakenError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("readAdsLinkStatusFrom stores ACTIVE, querying the agency manager", async () => {
+    owner.mockResolvedValue({ clientAccountId: "c_b", agencyId: "agency_b" });
+    fetchMock.mockResolvedValue(ok({ results: [{ customerClientLink: { status: "ACTIVE" } }] }));
+    const m = await agencyManagerLogin("agency_b");
+    expect(await readAdsLinkStatusFrom(m, "c_b", "123-456-7890")).toBe("ACTIVE");
+    expect(setStatus).toHaveBeenCalledWith(expect.anything(), "c_b", "1234567890", "ACTIVE");
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/customers\/7770002222\/googleAds:search$/);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "login-customer-id": "7770002222" });
   });
 });
 
