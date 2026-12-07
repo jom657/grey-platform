@@ -56,7 +56,7 @@ export function ClientWorkPanel({
   plan: { body: string; updatedAt: string } | null;
   /** Open tasks due in the next 30 days (shown to the client under Coming up). */
   upcoming?: { id: string; title: string; dueDate: string }[];
-  /** Where "Open tasks" goes (the portal Tasks tab); no link when unset (the team uses /projects). */
+  /** Where "Open tasks" goes (the client's portal project); no link when unset (the team uses /projects). */
   tasksHref?: string;
   readOnly: boolean;
   readOnlyNote?: string;

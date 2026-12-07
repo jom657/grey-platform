@@ -1,4 +1,4 @@
-import { BarChart3, ListChecks, Users } from "lucide-react";
+import { BarChart3, FolderKanban, Users } from "lucide-react";
 
 export type PortalNavItem = {
   title: string;
@@ -9,7 +9,7 @@ export type PortalNavItem = {
 export function portalNav(opts?: { tasks?: boolean }): PortalNavItem[] {
   return [
     { title: "Clients", href: "/portal", icon: Users },
-    ...(opts?.tasks ? [{ title: "Tasks", href: "/portal/tasks", icon: ListChecks }] : []),
+    ...(opts?.tasks ? [{ title: "Projects", href: "/portal/projects", icon: FolderKanban }] : []),
     { title: "Analytics", href: "/portal/analytics", icon: BarChart3 },
   ];
 }
@@ -20,5 +20,7 @@ export function isPortalNavActive(href: string, pathname: string): boolean {
   if (href === "/portal") {
     return path === "/portal" || path.startsWith("/portal/clients") || path.startsWith("/portal/add-clients");
   }
+  // The all-tasks list sits under Projects in the nav.
+  if (href === "/portal/projects" && (path === "/portal/tasks" || path.startsWith("/portal/tasks/"))) return true;
   return path === href || path.startsWith(`${href}/`);
 }

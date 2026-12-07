@@ -9,7 +9,7 @@ jest.setTimeout(120000);
 
 run("agency task moves against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
-  let prisma: any, t: typeof import("../tasks"), b: typeof import("../board");
+  let prisma: any, t: typeof import("../tasks"), pr: typeof import("../project");
   let A: string, client: string, u: string;
 
   async function cleanup() {
@@ -25,7 +25,7 @@ run("agency task moves against canary data", () => {
     process.env.DATABASE_URL = URL_;
     prisma = (await import("@/lib/prisma")).default;
     t = await import("../tasks");
-    b = await import("../board");
+    pr = await import("../project");
     A = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary A" } })).id;
     u = (await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } })).id;
     client = (await prisma.clientAccount.create({ data: { businessName: `${P}client`, agencyId: A } })).id;
@@ -44,8 +44,8 @@ run("agency task moves against canary data", () => {
     );
 
   it("moves within a column and across columns, positions contiguous and ordered", async () => {
-    const board = await b.ensureAgencyBoard(A, client, u);
-    const [todo, doing] = await prisma.column.findMany({ where: { subprojectId: board.subprojectId }, orderBy: { position: "asc" } });
+    const board = await pr.ensureClientProject(A, client, u);
+    const [todo, doing] = await prisma.column.findMany({ where: { subprojectId: board.firstSubprojectId }, orderBy: { position: "asc" } });
     const ids: Record<string, string> = {};
     for (const n of ["a", "b", "c", "d", "e"]) ids[n] = (await t.createAgencyTask(A, client, todo.id, { title: `${P}${n}` }, u)).id;
     expect(await order(todo.id)).toEqual(["0:a", "1:b", "2:c", "3:d", "4:e"]);

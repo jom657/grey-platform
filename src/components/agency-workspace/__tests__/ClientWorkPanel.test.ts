@@ -90,12 +90,12 @@ it("Coming up lists upcoming tasks above the textarea with an Open tasks link", 
     dateRange: { min: "2026-12-01", max: "2026-12-05" },
     items: [],
     upcoming: [{ id: "t1", title: "Send the audit", dueDate: "2026-12-12" }],
-    tasksHref: "/portal/clients/c1?tab=tasks",
+    tasksHref: "/portal/projects/c1",
   });
   const t = text(h);
   expect(t).toContain("Send the audit");
   expect(t).toContain("Due Dec 12");
   expect(h.indexOf("Send the audit")).toBeLessThan(h.indexOf("<textarea"));
-  expect(h).toMatch(/href="\/portal\/clients\/c1\?tab=tasks"[^>]*>Open tasks</);
+  expect(h).toMatch(/href="\/portal\/projects\/c1"[^>]*>Open tasks</);
   expect(text(render({ month: "2026-12", items: [], upcoming: [{ id: "t1", title: "x", dueDate: "2026-12-12" }] }))).not.toContain("Open tasks");
 });

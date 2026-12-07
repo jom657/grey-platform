@@ -72,7 +72,7 @@ Each agency client has a simple task board in the portal: To do, Doing, Done. It
 
 - "What we did": `readWorkDone` (`src/lib/reports/work-done.ts`) has kind `TASK`: tasks completed in the month, only from the `isAgencyBoard` subproject, title through `sanitizeHouseName(title, brandName)`. Hidden through `ClientWorkHidden` (`kind TASK`, `refId` = task id). `WorkKind.TASK` was added for this.
 - "Coming up": `readComingUpTasks` (`src/lib/reports/coming-up-tasks.ts`) lists tasks on the agency board that are open (`completedAt` null), not hidden, and due from today (UTC date) through today + 30 days inclusive. Title and date only, no assignee, at most 20 (`COMING_UP_LIMIT`), shown above the plan text. Used by the live report (`live-report.ts`), the work panel (`work-panel-data.ts`) and the report components (`ComingUp.tsx`).
-- `workDone` (`src/lib/project-analytics/activity.ts`) still takes `{ agencyBoardOnly, hidden, skipTasks }` (written for the old portal Reports panel, removed on staging); team callers pass no options and are unchanged.
+- `workDone` (`src/lib/project-analytics/activity.ts`) still takes `{ reportGroupsOnly, hidden, skipTasks }` (written for the old portal Reports panel, removed on staging); team callers pass no options and are unchanged.
 - "Show on report" is on by default and writes or removes a `ClientWorkHidden` row.
 
 ## Team side

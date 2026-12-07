@@ -41,6 +41,8 @@ export interface SubprojectType {
   position: number;
   projectId: string;
   departmentId: string | null;
+  /** Done tasks here count on the client's monthly report (shared client projects). */
+  showOnReport?: boolean;
   createdAt: Date;
   updatedAt: Date;
   department?: { id: string; name: string } | null;

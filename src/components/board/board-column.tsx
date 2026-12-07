@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ArrowDownUp, Check, CheckCircle2, GripVertical, MoreVertical, Plus, Trash2 } from "lucide-react";
 import { teamBoardActions, type BoardActions } from "./board-actions";
+import { ColumnEditMenu } from "./column-edit-menu";
 import { toast } from "sonner";
 
 type SortOption =
@@ -107,10 +108,14 @@ interface BoardColumnProps {
   subprojectId: string;
   readOnly?: boolean;
   actions?: BoardActions;
+  /** Column ids in board order (for `actions.columnEdit`'s Move left/right). */
+  columnOrder?: string[];
 }
 
-export function BoardColumn({ column, projectId, subprojectId, readOnly = false, actions = teamBoardActions }: BoardColumnProps) {
+export function BoardColumn({ column, projectId, subprojectId, readOnly = false, actions = teamBoardActions, columnOrder }: BoardColumnProps) {
   const columnActions = actions.columns;
+  // The simple column menu (agency portal) shows only when the team column menu doesn't.
+  const columnEdit = !columnActions && !readOnly ? actions.columnEdit : undefined;
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("default");
@@ -198,7 +203,7 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false,
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {!readOnly && columnActions && (
+          {!readOnly && (columnActions || columnEdit) && (
             <button
               {...attributes}
               {...listeners}
@@ -292,6 +297,13 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false,
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+          {columnEdit && (
+            <ColumnEditMenu
+              column={{ id: column.id, name: column.name, color: column.color, isDone: column.isDone, taskCount: column.tasks.length }}
+              order={columnOrder ?? [column.id]}
+              edit={columnEdit}
+            />
           )}
         </div>
       </div>

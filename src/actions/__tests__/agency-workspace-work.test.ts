@@ -53,9 +53,9 @@ const finder = (model: string) =>
     (owned[model] ?? []).find((r) => r.id === where.id && r.clientAccountId === where.clientAccountId) ?? null,
   );
 const socialFind = jest.fn(async () => null);
-// Agency-board tasks: where.project.clientAccountId is the owner check.
-const taskFind = jest.fn(async ({ where }: { where: { id: string; subproject: { isAgencyBoard: boolean }; project: { clientAccountId: string } } }) =>
-  where.subproject.isAgencyBoard ? (owned.task ?? []).find((r) => r.id === where.id && r.clientAccountId === where.project.clientAccountId) ?? null : null,
+// Client-project tasks: where.project.clientAccountId is the owner check (any sub-project).
+const taskFind = jest.fn(async ({ where }: { where: { id: string; project: { clientAccountId: string } } }) =>
+  (owned.task ?? []).find((r) => r.id === where.id && r.clientAccountId === where.project.clientAccountId) ?? null,
 );
 jest.mock("@/lib/tenant/db", () => ({
   tenantDb: () => ({
@@ -118,7 +118,7 @@ describe("client page work actions", () => {
     expect(setHidden).not.toHaveBeenCalled();
   });
 
-  it("a task ref must be an agency-board task of this client", async () => {
+  it("a task ref must be a task of this client's project (any sub-project)", async () => {
     portalAuth.mockResolvedValue(staff("A"));
     await setWorkItemHidden("cA", "TASK", "t1", true);
     expect(setHidden).toHaveBeenCalledWith("A", "cA", "TASK", "t1", true, "u-A");

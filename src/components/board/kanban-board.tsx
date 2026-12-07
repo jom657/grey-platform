@@ -19,6 +19,7 @@ import { teamBoardActions, type BoardActions } from "./board-actions";
 import { BoardColumn } from "./board-column";
 import { TaskCard } from "./task-card";
 import { AddColumnButton } from "./add-column-button";
+import { AddColumnInline } from "./column-edit-menu";
 import { useState } from "react";
 
 interface KanbanBoardProps {
@@ -113,7 +114,9 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
 
     // Handle column reordering
     if (activeData?.type === "column") {
-      if (activeId === overId || !actions.columns) return;
+      if (activeId === overId) return;
+      const columnEdit = readOnly ? undefined : actions.columnEdit;
+      if (!actions.columns && !columnEdit) return;
 
       const activeColumnIndex = columns.findIndex((col) => col.id === activeId);
       const overColumnIndex = columns.findIndex((col) => col.id === overId);
@@ -124,7 +127,8 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
         setColumns(newColumns);
 
         // Persist to server
-        await actions.columns.reorder(projectId, subprojectId, activeId, overColumnIndex);
+        if (actions.columns) await actions.columns.reorder(projectId, subprojectId, activeId, overColumnIndex);
+        else await columnEdit?.reorder(newColumns.map((col) => col.id));
       }
       return;
     }
@@ -168,9 +172,12 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
         <div className="flex flex-col gap-4 p-3 pb-4 md:flex-row md:h-full md:p-6 md:pb-4">
           {columns.map((column) => (
-            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} readOnly={readOnly} actions={actions} />
+            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} readOnly={readOnly} actions={actions} columnOrder={columnIds} />
           ))}
           {!readOnly && actions.columns && <AddColumnButton projectId={projectId} subprojectId={subprojectId} />}
+          {!readOnly && !actions.columns && actions.columnEdit && (
+            <AddColumnInline onCreate={actions.columnEdit.create} className="w-full shrink-0 self-start md:w-[280px]" />
+          )}
         </div>
       </SortableContext>
 

@@ -105,6 +105,15 @@ function textOf(node: unknown): string {
   const own = typeof el.type === "function" ? (el.type as { name: string }).name : "";
   return `${own} ${textOf(el.props?.children)}`;
 }
+/** Every href in the element tree (JSON.stringify can't walk it: some props are circular). */
+function hrefsOf(node: unknown): string[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(hrefsOf);
+  const props = (node as ReactElement<{ href?: unknown; children?: unknown }>).props;
+  if (!props) return [];
+  const own = typeof props.href === "string" ? [props.href] : [];
+  return [...own, ...hrefsOf(props.children)];
+}
 const renderTree = async (sp: Record<string, string> = {}) =>
   PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve(sp) });
 
@@ -233,11 +242,35 @@ it("a preview is read-only on the Setup cards", async () => {
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
 });
 
-it("the Tasks tab shows only when the agency has the Tasks feature, after Report", async () => {
-  const keys = async () => (propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string }[]).map((t) => t.key);
-  expect(await keys()).not.toContain("tasks");
+it("there is no Tasks tab, with the feature on or off, and an old ?tab=tasks falls back", async () => {
+  const keys = async (sp: Record<string, string> = { tab: "setup" }) =>
+    (propsOf(await renderTree(sp), "ClientPageTabs")[0].tabs as { key: string }[]).map((t) => t.key);
+  expect(await keys()).toEqual(["this-month", "report", "results", "setup"]);
   tasksOn.mockResolvedValue(true);
-  expect(await keys()).toEqual(["this-month", "report", "tasks", "results", "setup"]);
+  expect(await keys()).toEqual(["this-month", "report", "results", "setup"]);
+  const names = await render({ tab: "tasks" });
+  expect(names).not.toContain("PortalTaskBoard");
+  expect(names).toContain("ClientGoalsCard");
+});
+
+it("Open project shows beside See what the client sees only when the feature is on", async () => {
+  expect(textOf(await renderTree({ tab: "setup" }))).not.toContain("Open project");
+  tasksOn.mockResolvedValue(true);
+  const tree = await renderTree({ tab: "setup" });
+  expect(textOf(tree)).toContain("Open project");
+  expect(hrefsOf(tree)).toContain("/portal/projects/a1");
+});
+
+it("the This month panel's tasks link goes to the client's project", async () => {
+  allDone();
+  tasksOn.mockResolvedValue(true);
+  expect(propsOf(await renderTree(), "ClientWorkPanel")[0].tasksHref).toBe("/portal/projects/a1");
+});
+
+it("the This month panel has no tasks link when the feature is off", async () => {
+  allDone();
+  tasksOn.mockResolvedValue(false);
+  expect(propsOf(await renderTree(), "ClientWorkPanel")[0].tasksHref).toBeUndefined();
 });
 
 it("the report link panel gets the current link (none without one)", async () => {

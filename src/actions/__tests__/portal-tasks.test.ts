@@ -7,13 +7,16 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 class AgencyTaskNotFound extends Error {}
 class AgencyTaskInputError extends Error {}
-const assertAgencyBoardTask = jest.fn();
-const loadAgencyBoard = jest.fn();
-jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound, assertAgencyBoardTask, loadAgencyBoard }));
+const assertProjectTask = jest.fn();
+const loadClientProject = jest.fn();
+const loadSubprojectBoard = jest.fn();
+jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound }));
+jest.mock("@/lib/agency-tasks/project", () => ({ assertProjectTask, loadClientProject, loadSubprojectBoard }));
 const t = {
   createAgencyTask: jest.fn(),
   updateAgencyTask: jest.fn(),
   moveAgencyTask: jest.fn(),
+  moveAgencyTaskToSubproject: jest.fn(),
   deleteAgencyTask: jest.fn(),
   addAgencyTaskComment: jest.fn(),
   deleteAgencyTaskComment: jest.fn(),
@@ -35,6 +38,8 @@ const readAgencyTaskDetail = jest.fn();
 jest.mock("@/lib/agency-tasks/detail", () => ({ readAgencyTaskDetail }));
 const setHidden = jest.fn();
 jest.mock("@/lib/reports/work-items", () => ({ setHidden }));
+const getAgencyBrand = jest.fn();
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand }));
 const clientFindMany = jest.fn();
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: () => ({ clientAccount: { findMany: clientFindMany } }) }));
 
@@ -48,6 +53,7 @@ const writes: [string, () => Promise<unknown>][] = [
   ["createPortalTask", () => actions.createPortalTask("c1", "virtual:0", "x")],
   ["updatePortalTask", () => actions.updatePortalTask("t1", { title: "y" })],
   ["movePortalTask", () => actions.movePortalTask("t1", "col", 0)],
+  ["movePortalTaskToSubproject", () => actions.movePortalTaskToSubproject("t1", "s2")],
   ["deletePortalTask", () => actions.deletePortalTask("t1")],
   ["setPortalTaskAssignees", () => actions.setPortalTaskAssignees("t1", ["u2"])],
   ["addPortalTaskComment", () => actions.addPortalTaskComment("t1", "hi")],
@@ -57,7 +63,6 @@ const writes: [string, () => Promise<unknown>][] = [
   ["setPortalTaskOnReport", () => actions.setPortalTaskOnReport("t1", false)],
 ];
 const reads: [string, () => Promise<unknown>][] = [
-  ["listPortalBoard", () => actions.listPortalBoard("c1")],
   ["listPortalTasks", () => actions.listPortalTasks({})],
   ["getPortalTask", () => actions.getPortalTask("t1")],
 ];
@@ -66,8 +71,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   portalAuth.mockResolvedValue(owner);
   agencyHasTasks.mockResolvedValue(true);
-  assertAgencyBoardTask.mockResolvedValue({ taskId: "t1", clientAccountId: "c1" });
-  loadAgencyBoard.mockResolvedValue({ projectId: null, subprojectId: null, columns: [] });
+  getAgencyBrand.mockResolvedValue({ name: "Acme", logoUrl: null });
+  assertProjectTask.mockResolvedValue({ clientAccountId: "c1", projectId: "p1", subprojectId: "s1" });
+  loadClientProject.mockResolvedValue({ projectId: null, subprojects: [{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }] });
+  loadSubprojectBoard.mockResolvedValue({ projectId: null, subprojectId: null, columns: [] });
   people.listAssignableStaff.mockResolvedValue([]);
   people.peopleForTasks.mockResolvedValue({});
   people.commentAuthors.mockResolvedValue({});
@@ -77,12 +84,18 @@ beforeEach(() => {
   t.listAgencyTasks.mockResolvedValue([]);
   clientFindMany.mockResolvedValue([]);
   readAgencyTaskDetail.mockResolvedValue({
-    task: { id: "t1", clientAccountId: "c1" },
+    task: { id: "t1", clientAccountId: "c1", title: "Fix the site" },
     comments: [
       { id: "cm1", body: "a", createdAt: new Date(), authorId: "u1" },
       { id: "cm2", body: "b", createdAt: new Date(), authorId: "u2" },
     ],
     links: [],
+    subproject: { id: "s1", name: "Magnet SEO" },
+    siblings: [
+      { id: "s0", name: "Agency tasks" },
+      { id: "s1", name: "Magnet SEO" },
+    ],
+    extras: { attachments: 2, subtasks: 3 },
   });
 });
 
@@ -96,7 +109,7 @@ describe("portal task actions", () => {
   it.each([...writes, ...reads])("every action refuses when tool:tasks is off: %s", async (_n, call) => {
     agencyHasTasks.mockResolvedValue(false);
     expect(await call()).toEqual({ ok: false, error: "Tasks aren't turned on for your agency." });
-    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadAgencyBoard, readAgencyTaskDetail, clientFindMany, people.listAssignableStaff, people.peopleForTasks, people.commentAuthors]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadClientProject, loadSubprojectBoard, readAgencyTaskDetail, clientFindMany, people.listAssignableStaff, people.peopleForTasks, people.commentAuthors]) expect(fn).not.toHaveBeenCalled();
   });
 
   it.each(reads)("reads work in preview: %s", async (_n, call) => {
@@ -110,7 +123,7 @@ describe("portal task actions", () => {
   });
 
   it("a foreign id returns Not found", async () => {
-    assertAgencyBoardTask.mockRejectedValue(new AgencyTaskNotFound());
+    assertProjectTask.mockRejectedValue(new AgencyTaskNotFound());
     for (const fn of Object.values(t)) fn.mockRejectedValue(new AgencyTaskNotFound());
     readAgencyTaskDetail.mockRejectedValue(new AgencyTaskNotFound());
     for (const [, call] of [...writes, ...reads.filter(([n]) => n === "getPortalTask")]) {
@@ -126,11 +139,6 @@ describe("portal task actions", () => {
     await actions.removePortalTaskLink("l1");
     expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c8");
     expect(revalidatePath).toHaveBeenCalledWith("/portal/tasks");
-  });
-
-  it("listPortalBoard for a client that isn't the agency's returns Not found", async () => {
-    loadAgencyBoard.mockRejectedValue(new AgencyTaskNotFound());
-    expect(await actions.listPortalBoard("someone-elses")).toEqual({ ok: false, error: "Not found" });
   });
 
   it("validation errors show their message, other errors stay generic", async () => {
@@ -171,6 +179,57 @@ describe("portal task actions", () => {
     portalAuth.mockResolvedValue(preview);
     const p = await actions.getPortalTask("t1");
     if (p.ok) expect(p.comments.map((c) => c.mine)).toEqual([false, false]);
+  });
+
+  it("movePortalTaskToSubproject checks the task, moves it and revalidates the project page", async () => {
+    t.moveAgencyTaskToSubproject.mockReset().mockResolvedValue(undefined); // an earlier test leaves a rejection behind
+    expect(await actions.movePortalTaskToSubproject("t1", "s2")).toEqual({ ok: true });
+    expect(assertProjectTask).toHaveBeenCalledWith("agA", "t1");
+    expect(t.moveAgencyTaskToSubproject).toHaveBeenCalledWith("agA", "t1", "s2", "u1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/projects/c1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c1");
+    t.moveAgencyTaskToSubproject.mockRejectedValueOnce(new AgencyTaskInputError("That sub-project has no columns yet"));
+    expect(await actions.movePortalTaskToSubproject("t1", "s3")).toEqual({ ok: false, error: "That sub-project has no columns yet" });
+  });
+
+  it("getPortalTask returns the sub-project, siblings and extras, with Magnet shown as the agency brand", async () => {
+    readAgencyTaskDetail.mockResolvedValueOnce({
+      ...(await readAgencyTaskDetail()),
+      task: { id: "t1", clientAccountId: "c1", title: "Ask Magnet Marketing" },
+    });
+    const r = await actions.getPortalTask("t1");
+    if (!r.ok) throw new Error(r.error);
+    expect(getAgencyBrand).toHaveBeenCalledWith("agA");
+    expect(r.task.title).toBe("Ask Acme");
+    expect(r.subproject).toEqual({ id: "s1", name: "Acme SEO" });
+    expect(r.siblings).toEqual([
+      { id: "s0", name: "Agency tasks" },
+      { id: "s1", name: "Acme SEO" },
+    ]);
+    expect(r.extras).toEqual({ attachments: 2, subtasks: 3 });
+  });
+
+  it("listPortalTasks shows Magnet in titles and names as the agency brand", async () => {
+    t.listAgencyTasks.mockResolvedValueOnce([{ id: "t1", title: "Magnet call", subprojectName: "MagnetOS", columnName: "To do" }]);
+    const r = await actions.listPortalTasks({});
+    if (!r.ok) throw new Error(r.error);
+    expect(r.tasks[0]).toMatchObject({ title: "Acme call", subprojectName: "Acme", columnName: "To do" });
+  });
+
+  it("listPortalTasks applies a known sub-project and drops an unknown one", async () => {
+    loadClientProject.mockResolvedValue({ projectId: "p", subprojects: [{ id: "s1", name: "Magnet SEO", position: 0, showOnReport: true, system: null }] });
+    const ok = await actions.listPortalTasks({ clientAccountId: "c1", subprojectId: "s1" });
+    if (!ok.ok) throw new Error(ok.error);
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ clientAccountId: "c1", subprojectId: "s1" }));
+    expect(ok.subprojects).toEqual([{ id: "s1", name: "Acme SEO" }]);
+    const bad = await actions.listPortalTasks({ clientAccountId: "c1", subprojectId: "zzz" });
+    if (!bad.ok) throw new Error(bad.error);
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ subprojectId: undefined }));
+    // no client: sp ignored, no project read
+    loadClientProject.mockClear();
+    await actions.listPortalTasks({ subprojectId: "s1" });
+    expect(loadClientProject).not.toHaveBeenCalled();
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ subprojectId: undefined }));
   });
 
   it("portal task code never queues email or notifications", () => {

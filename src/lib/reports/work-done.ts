@@ -110,7 +110,7 @@ export async function readWorkDoneRange(
     listHidden(agencyId, clientAccountId),
     tasksOn
       ? db.task.findMany({
-          where: { completedAt: inMonth, subproject: { isAgencyBoard: true }, project: { clientAccountId } },
+          where: { completedAt: inMonth, subproject: { showOnReport: true }, project: { clientAccountId } },
           select: { id: true, title: true, completedAt: true },
         })
       : Promise.resolve([]),

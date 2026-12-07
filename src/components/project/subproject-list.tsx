@@ -15,6 +15,8 @@ interface SubprojectListProps {
   departments: { id: string; name: string }[];
   projectMembers: ProjectMember[];
   canManage: boolean;
+  /** The project is linked to a client: sub-projects get the "Show on client report" switch. */
+  hasClient?: boolean;
 }
 
 export function SubprojectList({
@@ -23,6 +25,7 @@ export function SubprojectList({
   departments,
   projectMembers,
   canManage,
+  hasClient = false,
 }: SubprojectListProps) {
   const [showCreate, setShowCreate] = useState(false);
 
@@ -65,6 +68,7 @@ export function SubprojectList({
               departments={departments}
               projectMembers={projectMembers}
               canManage={canManage}
+              hasClient={hasClient}
             />
           ))}
         </div>

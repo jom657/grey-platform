@@ -36,7 +36,10 @@ export function AddTaskForm({ projectId, subprojectId, columnId, onClose, action
     if (!title.trim()) return;
 
     startTransition(async () => {
-      await submitNewTask(actions, projectId, subprojectId, columnId, title);
+      const result = await submitNewTask(actions, projectId, subprojectId, columnId, title);
+      // A refused add keeps the typed title so it can be retried (the portal's createTask has
+      // already shown the error as a toast).
+      if (result?.error) return;
       setTitle("");
       onClose();
     });
