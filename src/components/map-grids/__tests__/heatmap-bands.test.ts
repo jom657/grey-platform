@@ -1,4 +1,4 @@
-import { rankBand, rankLabel, snapshotChange } from "../bands";
+import { BAND_CELL, rankBand, rankLabel, snapshotChange } from "../bands";
 
 describe("rankBand", () => {
   it.each([
@@ -27,5 +27,14 @@ describe("snapshotChange", () => {
   });
   it("lower rank is better: older − latest, top-3 latest − older", () => {
     expect(snapshotChange({ avgRank: 4.2, top3: 20 }, { avgRank: 9.5, top3: 6 })).toEqual({ avgRank: 5.3, top3: 14 });
+  });
+});
+
+describe("BAND_CELL", () => {
+  it("uses solid fills with a fixed text colour, so numbers read the same in light and dark", () => {
+    for (const cls of Object.values(BAND_CELL)) {
+      expect(cls).toMatch(/^bg-[a-z]+-\d{3} text-(white|[a-z]+-950)$/);
+      expect(cls).not.toMatch(/\/\d+|dark:/);
+    }
   });
 });

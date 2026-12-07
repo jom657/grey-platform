@@ -18,12 +18,15 @@ export function rankLabel(rank: number | null): string {
   return rank == null || rank > 20 ? "20+" : String(rank);
 }
 
-/** Cell colours per band, explicit light/dark pairs. */
+/**
+ * Cell colours per band. Solid fills (no opacity) so the number keeps the same contrast on any page
+ * background, light or dark: white on the 700 shades is at least 5:1, amber-950 on amber-400 about 10:1.
+ */
 export const BAND_CELL: Record<RankBand, string> = {
-  top3: "bg-emerald-500/85 text-white dark:bg-emerald-500/70",
-  top10: "bg-amber-400/90 text-amber-950 dark:bg-amber-400/75",
-  top20: "bg-orange-500/85 text-white dark:bg-orange-500/70",
-  none: "bg-rose-500/80 text-white dark:bg-rose-500/65",
+  top3: "bg-emerald-700 text-white",
+  top10: "bg-amber-400 text-amber-950",
+  top20: "bg-orange-700 text-white",
+  none: "bg-rose-700 text-white",
 };
 
 export const BAND_LEGEND: { band: RankBand; label: string }[] = [
