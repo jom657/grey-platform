@@ -24,6 +24,20 @@ export function pickMonth(param: unknown, months: string[]): string {
   return typeof param === "string" && months.includes(param) ? param : months[0];
 }
 
+/** The 1st to the last day of `month` (YYYY-MM), as YYYY-MM-DD dates. */
+export function wholeMonth(month: string): { start: string; end: string } {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+/** True when start..end is exactly one whole calendar month. */
+export function isWholeMonth(start: string, end: string): boolean {
+  const w = wholeMonth(start.slice(0, 7));
+  return start === w.start && end === w.end;
+}
+
 export const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /** One calendar month, compared with the previous calendar month (not "the same number of days before"). */

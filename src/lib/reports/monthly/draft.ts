@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildVerdict } from "@/lib/reports/verdict";
+import { wholeMonth } from "@/lib/reports/months";
 import { validateMonth } from "@/lib/reports/notes";
 import { buildSnapshot, validPeriod } from "./snapshot";
 import { createDraft, getMonthlyReport, setDraftAi } from "./store";
@@ -103,13 +104,6 @@ export function templateText(s: Snapshot, month: string): AiText {
   };
 }
 
-
-function wholeMonth(month: string): Period {
-  const y = Number(month.slice(0, 4));
-  const m = Number(month.slice(5, 7));
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, "0")}` };
-}
 
 export async function draftMonthlyReport(
   agencyId: string,

@@ -1,6 +1,6 @@
 // Data for the Report tab on the client pages (portal and team): the last 6 complete months with their
 // report state, the chosen month's row and its preview. Reads go through tenantDb (store.ts).
-import { lastMonths } from "@/lib/reports/months";
+import { lastMonths, wholeMonth } from "@/lib/reports/months";
 import { baseReport, loadReportContext, type ClientReport } from "@/lib/reports/report-core";
 import { listMonthlyReports, readyDraftClientIds, type MonthlyReportRow } from "./store";
 import { publishedToReport } from "./to-report";
@@ -18,13 +18,6 @@ export type ReportTabData = {
 
 /** The month whose report is due now: last complete month. */
 export const reportMonthFor = (now: Date = new Date()) => lastMonths(now)[0];
-
-function wholeMonth(month: string): { start: string; end: string } {
-  const y = Number(month.slice(0, 4));
-  const m = Number(month.slice(5, 7));
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, "0")}` };
-}
 
 function stateOf(r: MonthlyReportRow | undefined): { state: ReportMonthState; at: string | null } {
   if (!r) return { state: "none", at: null };
