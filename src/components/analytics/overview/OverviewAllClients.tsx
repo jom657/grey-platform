@@ -20,7 +20,7 @@ import { LoadingBlock } from "./LoadingBlock";
 
 export function KpiRow({ cards }: { cards: ReturnType<typeof kpiCards> }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+    <div className="an-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
       {cards.map((c) => (
         <SourceKpiCard key={c.key} label={c.label} value={c.value} current={c.current} prior={c.prior} invertDelta={c.invert} spark={c.spark} context={c.context} />
       ))}
@@ -93,7 +93,7 @@ export function OverviewAllClients({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="an-stagger space-y-4">
       <KpiRow cards={cards} />
 
       {board ? (

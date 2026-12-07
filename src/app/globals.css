@@ -1425,6 +1425,118 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+/* ────────────────────────────────────────────────────────────────────────
+   Analytics motion (team /analytics, the project Analytics tab, /portal/analytics and the
+   client report). Restrained: one entrance per container when it mounts, charts that draw
+   once, press feedback, and a dim while a new period loads. Transform / opacity / clip-path
+   only. CSS animations play on DOM insertion, never on re-render. Numbers that count are
+   AnimatedNumber (src/components/analytics/AnimatedNumber.tsx).
+   ──────────────────────────────────────────────────────────────────────── */
+:root {
+  --an-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --an-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+@keyframes an-rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes an-fade {
+  from { opacity: 0; }
+}
+@keyframes an-reveal-x {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes an-reveal-y {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes an-pop {
+  from { opacity: 0; transform: scale(0.94); }
+}
+
+/* Staggered entrance: the direct children rise in, a few ms apart (shrinking gaps, so a
+   long page doesn't wait). A child that staggers its own children doesn't also rise. */
+.an-stagger > :not(.an-stagger) {
+  animation: an-rise 320ms var(--an-ease-out) both;
+}
+.an-stagger > :nth-child(2) { animation-delay: 40ms; }
+.an-stagger > :nth-child(3) { animation-delay: 75ms; }
+.an-stagger > :nth-child(4) { animation-delay: 105ms; }
+.an-stagger > :nth-child(5) { animation-delay: 130ms; }
+.an-stagger > :nth-child(6) { animation-delay: 150ms; }
+.an-stagger > :nth-child(n + 7) { animation-delay: 165ms; }
+
+/* A whole view swapped in (a source tab, a client): one quick rise, no stagger. */
+.an-view-in {
+  animation: an-rise 260ms var(--an-ease-out) both;
+}
+
+/* Charts draw once, left to right, just after their card lands. Keyed on the period in the
+   chart, so a new window redraws and a hover never does. */
+.an-draw {
+  animation: an-reveal-x 600ms var(--an-ease-out) 120ms both;
+}
+/* Horizontal bars fill from the left; vertical bars grow from the baseline (--i staggers). */
+.an-bar-x {
+  animation: an-reveal-x 500ms var(--an-ease-out) 120ms both;
+}
+.an-bar-y {
+  animation: an-reveal-y 420ms var(--an-ease-out) both;
+  animation-delay: calc(80ms + var(--i, 0) * 22ms);
+}
+.an-pop {
+  animation: an-pop 320ms var(--an-ease-out) 80ms both;
+}
+
+/* Press feedback on the controls (tabs, period chips, Re-run). Colour changes stay instant-ish. */
+.an-press,
+.analytics-stage .src-tab {
+  transition-property: transform, background-color, color, box-shadow;
+  transition-duration: 160ms, 120ms, 120ms, 120ms;
+  transition-timing-function: var(--an-ease-out), ease, ease, ease;
+}
+.an-press:active:not(:disabled),
+.analytics-stage .src-tab:active {
+  transform: scale(0.97);
+}
+
+/* While a new period / client loads, the old figures dim instead of jumping. */
+.an-swap {
+  transition: opacity 200ms ease;
+}
+.an-swap[data-pending] {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Fewer and gentler: keep the fade, drop the movement, the draws and the press scale. */
+  .an-stagger > :not(.an-stagger),
+  .an-view-in,
+  .an-pop {
+    animation-name: an-fade;
+    animation-delay: 0ms;
+  }
+  .an-draw,
+  .an-bar-x,
+  .an-bar-y {
+    animation: none;
+  }
+  .an-press:active:not(:disabled),
+  .analytics-stage .src-tab:active {
+    transform: none;
+  }
+}
+@media print {
+  .an-stagger > *,
+  .an-view-in,
+  .an-draw,
+  .an-bar-x,
+  .an-bar-y,
+  .an-pop {
+    animation: none !important;
+  }
+}
+
 /* Small red text on the dark canvas needs the lighter red for contrast. */
 .dark .text-primary {
   color: #FF4A47;
@@ -1469,14 +1581,14 @@
 }
 /* One entrance per page load. */
 .client-report .report-rise {
-  animation: report-rise 0.5s ease-out both;
+  animation: an-rise 380ms var(--an-ease-out) both;
 }
-@keyframes report-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
+/* The report's own entrance covers its cards: no second stagger inside it. */
+.client-report .report-rise .an-stagger > * {
+  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .client-report .report-rise { animation: none; }
+  .client-report .report-rise { animation-name: an-fade; }
 }
 /* Keep the phone bottom bar from covering content. */
 @media (max-width: 759px) {

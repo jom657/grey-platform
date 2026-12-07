@@ -42,7 +42,7 @@ export function ClientAnalyticsView({
                   key={s}
                   href={linkFor({ view: "analytics", source: s, window })}
                   aria-current={s === active ? "page" : undefined}
-                  className={`flex min-h-[44px] shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-sm ${s === active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                  className={`an-press flex min-h-[44px] shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-sm ${s === active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
                 >
                   {CLIENT_SOURCE_LABELS[s]}
                 </Link>
@@ -57,7 +57,7 @@ export function ClientAnalyticsView({
                 key={w.window}
                 href={linkFor({ view: "analytics", source: active, window: w.window })}
                 aria-current={w.window === window ? "page" : undefined}
-                className={`flex min-h-[44px] items-center rounded-full px-3 text-sm ${w.window === window ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                className={`an-press flex min-h-[44px] items-center rounded-full px-3 text-sm ${w.window === window ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {w.label}
               </Link>

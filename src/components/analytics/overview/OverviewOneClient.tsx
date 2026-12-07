@@ -6,6 +6,7 @@ import type { ClientHighlights } from "@/actions/analytics";
 import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { OverviewKpis, PlatformLinks } from "@/lib/analytics/types";
 import { AreaSparkline } from "../charts";
+import { AnimatedNumber } from "../AnimatedNumber";
 import { deriveKpiSparklines } from "../kpi-sparklines";
 import { fmtNum } from "../number-format";
 import { BarList, ChartCard, DataTable, DeltaPill, TableCard, Td, Th } from "../source-primitives";
@@ -25,7 +26,7 @@ function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
         <span className="font-semibold tabular-nums">{fmtNum(value)}</span>
       </div>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[var(--an-sunk)]">
-        <div data-period={period} style={{ width: `${max > 0 ? Math.round((value / max) * 100) : 0}%` }} className={`h-full rounded-full ${fill}`} />
+        <div data-period={period} style={{ width: `${max > 0 ? Math.round((value / max) * 100) : 0}%` }} className={`an-bar-x h-full rounded-full ${fill}`} />
       </div>
     </div>
   );
@@ -36,7 +37,7 @@ function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
       ) : (
         <>
           <p className="flex items-baseline gap-2">
-            <span className="text-[30px] font-bold tabular-nums tracking-tight">{fmtNum(current)}</span>
+            <AnimatedNumber value={fmtNum(current)} className="text-[30px] font-bold tracking-tight" />
             <DeltaPill current={current} prior={prior} />
           </p>
           <div className="mt-3 grid gap-3">
@@ -115,7 +116,7 @@ export function OneClientBody({
   const gbp = detailed?.gbp.connected ? detailed.gbp : null;
 
   return (
-    <div className="space-y-4">
+    <div className="an-stagger space-y-4">
       <KpiRow cards={cards} />
       {highlights?.beforeAfter && <BeforeAfterCard data={highlights.beforeAfter} />}
       {highlights === null && !clientFacing && (

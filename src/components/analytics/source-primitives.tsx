@@ -8,6 +8,7 @@
 
 import { TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
 import { AnalyticsCard } from "./AnalyticsCard";
+import { AnimatedNumber } from "./AnimatedNumber";
 import { MiniArea } from "./charts";
 
 // ── Formatters (match reference Dashboard-embed.html) ────────────────────────
@@ -100,7 +101,7 @@ export function SourceKpiCard({
           className="text-[26px] font-bold leading-[1.1] tabular-nums tracking-tight text-foreground"
           style={valueColor ? { color: valueColor } : undefined}
         >
-          {value}
+          <AnimatedNumber value={value} />
         </span>
         {current != null && <DeltaPill current={current} prior={prior} invertDelta={invertDelta} />}
       </div>
@@ -237,7 +238,7 @@ export function BarList({
             {d.label}
           </span>
           <span className="h-1.5 overflow-hidden rounded-full bg-[var(--an-sunk)]">
-            <span className="block h-full rounded-full bg-[var(--an-series)]" style={{ width: `${(d.value / max) * 100}%` }} />
+            <span className="an-bar-x block h-full rounded-full bg-[var(--an-series)]" style={{ width: `${(d.value / max) * 100}%` }} />
           </span>
           <span className="text-right font-semibold tabular-nums text-foreground">{fmt(d.value)}</span>
         </div>
@@ -400,7 +401,7 @@ export function ProgressBar({ value, max = 100 }: { value: number; max?: number;
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-[var(--an-sunk)]">
-      <div className="h-full rounded-full bg-[var(--an-series)] transition-[width] duration-500" style={{ width: `${pct}%` }} />
+      <div className="an-bar-x h-full rounded-full bg-[var(--an-series)]" style={{ width: `${pct}%` }} />
     </div>
   );
 }

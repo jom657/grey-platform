@@ -80,7 +80,7 @@ export function ClientFilterChip({
             size="sm"
             disabled={disabled || lockedSingle}
             className={cn(
-              "h-8 gap-1.5 text-[12px] font-normal max-w-[220px]",
+              "an-press h-8 gap-1.5 text-[12px] font-normal max-w-[220px]",
               tone === "band"
                 ? "h-9 rounded-[12px] border-white/15 bg-white/5 text-[13px] text-white hover:bg-white/10 hover:text-white"
                 : current
