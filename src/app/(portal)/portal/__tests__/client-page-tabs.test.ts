@@ -105,6 +105,14 @@ function textOf(node: unknown): string {
   const own = typeof el.type === "function" ? (el.type as { name: string }).name : "";
   return `${own} ${textOf(el.props?.children)}`;
 }
+/** Every `href` prop in an unrendered tree (no stringifying: the tree can be circular). */
+function hrefsOf(node: unknown): string[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(hrefsOf);
+  const props = (node as ReactElement<{ href?: unknown; children?: unknown }>).props;
+  if (!props) return [];
+  return [...(typeof props.href === "string" ? [props.href] : []), ...hrefsOf(props.children)];
+}
 const renderTree = async (sp: Record<string, string> = {}) =>
   PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve(sp) });
 
@@ -249,7 +257,7 @@ it("Open project shows beside See what the client sees only when the feature is 
   tasksOn.mockResolvedValue(true);
   const tree = await renderTree({ tab: "setup" });
   expect(textOf(tree)).toContain("Open project");
-  expect(JSON.stringify(tree)).toContain("/portal/projects/a1");
+  expect(hrefsOf(tree)).toContain("/portal/projects/a1");
 });
 
 it("the This month panel's tasks link goes to the client's project", async () => {

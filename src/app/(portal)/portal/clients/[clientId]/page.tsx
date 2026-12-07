@@ -82,7 +82,7 @@ export default async function PortalClientPage({
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
-    loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
+    loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined, undefined, { scrub: true }),
     reportReadyFor(me.agencyId, client.id),
     tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
   ]);
@@ -91,7 +91,7 @@ export default async function PortalClientPage({
     ? await Promise.all([getPortalMapGrids(me.agencyId, client.id), getPortalMapGridLocations(me.agencyId, client.id)])
     : [null, []];
   // The badge always counts the current month, whatever workMonth the panel shows.
-  const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined);
+  const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined, undefined, { scrub: true });
 
   const base = `/portal/clients/${client.id}`;
   const keep = { window: sp.window, workMonth: sp.workMonth, reportMonth: sp.reportMonth };

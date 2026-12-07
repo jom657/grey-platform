@@ -1,4 +1,4 @@
-// moveAgencyTask / deleteAgencyTask keep column positions contiguous with a constant number of queries.
+// moveAgencyTask / deleteAgencyTask keep column positions contiguous and ordered.
 // Runs only when TENANT_TEST_DATABASE_URL is set; skipped otherwise.
 import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 

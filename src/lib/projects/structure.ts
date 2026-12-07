@@ -84,6 +84,7 @@ const SYSTEM_DELETE_MESSAGE: Record<Exclude<SystemKind, null>, string> = {
 
 export const SUBPROJECT_NAME_MAX = 80;
 const SUBPROJECT_NAME_MESSAGE = "Give the sub-project a name";
+const SUBPROJECT_NAME_LONG_MESSAGE = "Keep the name to 80 characters or fewer";
 const COLUMN_NAME_MESSAGE = "Give the column a name";
 const KEEP_DONE_MESSAGE = "Keep at least one Done column";
 const NOT_EMPTY_MESSAGE = "Move or delete its tasks first";
@@ -94,7 +95,8 @@ const DEFAULT_COLUMN_COLORS = ["#6366f1", "#f59e0b", "#22c55e"] as const;
 /** A sub-project name, trimmed, 1–80 characters; else StructureError. */
 export function cleanSubprojectName(name: string): string {
   const clean = (name ?? "").trim();
-  if (!clean || clean.length > SUBPROJECT_NAME_MAX) throw new StructureError(SUBPROJECT_NAME_MESSAGE);
+  if (!clean) throw new StructureError(SUBPROJECT_NAME_MESSAGE);
+  if (clean.length > SUBPROJECT_NAME_MAX) throw new StructureError(SUBPROJECT_NAME_LONG_MESSAGE);
   return clean;
 }
 

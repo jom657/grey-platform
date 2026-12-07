@@ -10,6 +10,12 @@ jest.mock("../work-items", () => ({
   getPlan: jest.fn(async () => null),
 }));
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const readComingUpTasks = jest.fn(async (..._a: unknown[]) => [] as { id: string; title: string; dueDate: string }[]);
+jest.mock("../coming-up-tasks", () => ({ readComingUpTasks: (...a: unknown[]) => readComingUpTasks(...a) }));
+const getAgencyBrand = jest.fn(async () => ({ name: "Acme SEO", logoUrl: null }));
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: () => getAgencyBrand() }));
+
 import { loadWorkPanelData, pickWorkMonth } from "../work-panel-data";
 
 const NOW = new Date("2026-12-05T10:00:00Z");
@@ -27,4 +33,23 @@ it("reads last month's automatic and hand-added items, with that month's date ra
   expect(listWorkItems).toHaveBeenCalledWith("A", "c1", "2026-11");
   const cur = await loadWorkPanelData("A", "c1", "2026-01", NOW);
   expect(cur).toMatchObject({ month: "2026-12", dateRange: { min: "2026-12-01", max: "2026-12-05" } });
+});
+
+it("the portal caller sees task titles in the agency's brand; the team page keeps them raw", async () => {
+  readWorkDone.mockResolvedValue({
+    items: [
+      { day: "2026-12-02", kind: "TASK", text: "Magnet audit", url: null, ref: { kind: "TASK", refId: "t1" } },
+      { day: "2026-12-03", kind: "BLOG_POST", text: "Magnet blog", url: null, ref: { kind: "BLOG_POST", refId: "b1" } },
+    ],
+    more: 0,
+  } as never);
+  readComingUpTasks.mockResolvedValue([{ id: "t2", title: "Call with Magnet Marketing", dueDate: "2026-12-10" }]);
+
+  const portal = await loadWorkPanelData("A", "c1", undefined, NOW, { scrub: true });
+  expect(portal.items.map((i) => i.text)).toEqual(["Acme SEO audit", "Magnet blog"]);
+  expect(portal.upcoming[0].title).toBe("Call with Acme SEO");
+
+  const team = await loadWorkPanelData("A", "c1", undefined, NOW);
+  expect(team.items[0].text).toBe("Magnet audit");
+  expect(team.upcoming[0].title).toBe("Call with Magnet Marketing");
 });

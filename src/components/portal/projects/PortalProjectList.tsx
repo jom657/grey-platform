@@ -31,7 +31,7 @@ export function PortalProjectList({ clients }: { clients: PortalProjectListClien
                 <FolderKanban className="h-4 w-4 shrink-0 text-primary" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{c.name}</span>
                 <span className="shrink-0 text-sm text-muted-foreground">
-                  {c.hasProject ? `${c.subprojectCount} sub-project${c.subprojectCount === 1 ? "" : "s"}` : "Start project"}
+                  {c.hasProject && c.subprojectCount > 0 ? `${c.subprojectCount} sub-project${c.subprojectCount === 1 ? "" : "s"}` : "Start project"}
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </Link>

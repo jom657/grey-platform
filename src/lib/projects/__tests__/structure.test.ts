@@ -104,7 +104,8 @@ describe("sub-projects", () => {
     const { db, t } = fakeDb({ subprojects: [sub("a", "p1", 0)] });
     await refused(createSubprojectWithColumns(db, { projectId: "p1", name: "   ", showOnReport: false }), "Give the sub-project a name");
     await refused(renameSubproject(db, "a", ""), "Give the sub-project a name");
-    await refused(renameSubproject(db, "a", "x".repeat(81)), "Give the sub-project a name");
+    await refused(renameSubproject(db, "a", "x".repeat(81)), "Keep the name to 80 characters or fewer");
+    await refused(createSubprojectWithColumns(db, { projectId: "p1", name: "x".repeat(81), showOnReport: false }), "Keep the name to 80 characters or fewer");
     expect(t.subproject.update).not.toHaveBeenCalled();
     await renameSubproject(db, "a", ` ${"y".repeat(80)} `);
     expect(t.subproject.rows[0].name).toBe("y".repeat(80));
