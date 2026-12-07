@@ -28,6 +28,8 @@ jest.mock("@/lib/tenant/db", () => ({
   },
 }));
 jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
+const tasksOn = jest.fn(async () => false);
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: (...a: unknown[]) => (tasksOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }));
 
 const NONE = { fb: false, googleAds: false, lsa: false, ghl: false, ga: false, gsc: false, gbp: false, geogrid: false, adviceLocal: false };
 const linkedAccounts = jest.fn(async () => ({ count: 0, links: NONE as Record<string, boolean> }));
@@ -107,6 +109,7 @@ function allDone() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  tasksOn.mockResolvedValue(false);
   linkedIds.mockResolvedValue(0);
   goalsMock.mockResolvedValue(null);
   linkRows.mockReturnValue([]);
@@ -226,4 +229,11 @@ it("a preview is read-only on the Setup cards", async () => {
   portalAuth.mockResolvedValue({ ...owner, preview: true });
   const tree = await renderTree({ tab: "setup" });
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
+});
+
+it("the Tasks tab shows only when the agency has the Tasks feature", async () => {
+  const keys = async () => (propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string }[]).map((t) => t.key);
+  expect(await keys()).not.toContain("tasks");
+  tasksOn.mockResolvedValue(true);
+  expect(await keys()).toContain("tasks");
 });

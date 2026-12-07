@@ -39,6 +39,7 @@ jest.mock("@/lib/tenant/db", () => ({
 }));
 const prismaTouched = jest.fn();
 jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => prismaTouched }));
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: jest.fn(async () => true) }));
 
 jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: jest.fn(async () => null) }));
 jest.mock("@/lib/portal/automations", () => ({ getPortalAutomations: jest.fn(async () => []) }));
