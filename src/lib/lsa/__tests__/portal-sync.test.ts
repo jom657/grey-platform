@@ -58,7 +58,7 @@ describe("pushLeadStatusToPortal", () => {
     const r = await pushLeadStatusToPortal(params);
     expect(r).toEqual({ ok: true });
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
-    expect(url).toBe("https://sidecar.test/lsa/lead-status");
+    expect(url).toBe("https://sidecar.test/platform/lsa/lead-status");
     expect(init.headers.Authorization).toBe("Bearer tok");
     expect(JSON.parse(init.body)).toEqual(params);
   });

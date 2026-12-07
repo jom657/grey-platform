@@ -1,4 +1,4 @@
-import { getProvider } from '@/lib/agents/providers'
+import { sidecarText } from '@/lib/agents/skills/sidecar-text'
 import { getComposerLLMConfig } from './composer-agent'
 import type { TaskBreakdownEntry, DraftLink } from './types'
 
@@ -103,23 +103,19 @@ per-task explanations in. End the body with a closing thought (no signature).
 No code fences, no commentary outside the JSON.`
 
   try {
+    // The composer agent's system prompt (voice rules) is kept; the text comes from the sidecar.
     const config = await getComposerLLMConfig()
-    const provider = await getProvider(config.provider)
-    const result = await provider.chat({
-      model: config.model,
+    const content = await sidecarText({
+      label: 'client-update-email',
       system: `${config.systemPrompt}\n\nFor this turn: compose ONE client progress email in JSON only.`,
-      messages: [{ role: 'user', content: userPrompt }],
-      maxTokens: config.maxTokens,
-      temperature: config.temperature,
-      enablePromptCaching: false,
-      signal: AbortSignal.timeout(90_000),
+      user: userPrompt,
     })
 
-    const parsed = parseAssemblyResponse(result.content)
+    const parsed = parseAssemblyResponse(content)
     if (parsed) return parsed
     console.warn(
       '[client-update] final-assembly: LLM returned content that did not parse as JSON. Raw output:',
-      result.content?.slice(0, 500),
+      content.slice(0, 500),
     )
   } catch (err) {
     console.warn(
