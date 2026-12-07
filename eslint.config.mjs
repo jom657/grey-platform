@@ -27,6 +27,24 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Agency task code: same ban. people.ts (reads User after a tenant ownership check) and
+  // feature.ts (reads Agency) are the only exceptions; tests set env and import prisma dynamically.
+  {
+    files: ["src/lib/agency-tasks/**", "src/actions/portal-tasks.ts"],
+    ignores: ["src/lib/agency-tasks/people.ts", "src/lib/agency-tasks/feature.ts", "src/lib/agency-tasks/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "@/lib/prisma", message: "Agency task code must use tenantDb(agencyId)." },
+            { name: "@prisma/client", importNames: ["PrismaClient"], message: "Agency task code must use tenantDb(agencyId)." },
+          ],
+          patterns: [{ group: ["**/lib/prisma", "**/generated/prisma/**"], message: "Agency task code must use tenantDb(agencyId)." }],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

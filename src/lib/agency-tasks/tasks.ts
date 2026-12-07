@@ -1,0 +1,226 @@
+// Writes and the cross-client list for agency tasks. Everything goes through tenantDb(agencyId)
+// and the board asserts, so a foreign id is always AgencyTaskNotFound.
+import type { Priority } from "@prisma/client";
+import { tenantDb } from "@/lib/tenant/db";
+import { normalizeWorkUrl } from "@/lib/reports/work-items";
+import { ActivityTypes } from "@/lib/activity";
+import {
+  AgencyTaskNotFound,
+  assertAgencyBoardColumn,
+  assertAgencyBoardTask,
+  ensureAgencyBoard,
+  type AgencyTaskRow,
+} from "./board";
+
+const TITLE_MAX = 200;
+const TEXT_MAX = 5000;
+const VIRTUAL_RE = /^virtual:([0-2])$/;
+
+function cleanTitle(title: string): string {
+  const t = typeof title === "string" ? title.trim() : "";
+  if (!t) throw new Error("Give the task a title");
+  if (t.length > TITLE_MAX) throw new Error("Titles can be at most 200 characters");
+  return t;
+}
+
+async function log(
+  agencyId: string,
+  p: { projectId: string; subprojectId: string; taskId: string | null; userId: string; type: string; metadata: Record<string, unknown> },
+) {
+  try {
+    await tenantDb(agencyId).activityLog.create({ data: { ...p, metadata: JSON.stringify(p.metadata) } });
+  } catch {
+    // Activity logging never breaks the write (same as the team's logActivity).
+  }
+}
+
+export async function createAgencyTask(
+  agencyId: string,
+  clientAccountId: string,
+  columnRef: string,
+  input: { title: string },
+  userId: string,
+): Promise<{ id: string }> {
+  const title = cleanTitle(input.title);
+  const db = tenantDb(agencyId);
+  const board = await ensureAgencyBoard(agencyId, clientAccountId, userId);
+  let columnId = columnRef;
+  const v = VIRTUAL_RE.exec(columnRef);
+  if (v) {
+    const cols = await db.column.findMany({ where: { subprojectId: board.subprojectId }, orderBy: { position: "asc" }, select: { id: true } });
+    const col = cols[Number(v[1])];
+    if (!col) throw new AgencyTaskNotFound();
+    columnId = col.id;
+  }
+  const col = await assertAgencyBoardColumn(agencyId, columnId);
+  if (col.subprojectId !== board.subprojectId) throw new AgencyTaskNotFound();
+  const column = await db.column.findFirst({ where: { id: columnId }, select: { name: true } });
+  const last = await db.task.aggregate({ where: { columnId }, _max: { position: true } });
+  const task = await db.task.create({
+    data: { title, position: (last._max.position ?? -1) + 1, columnId, projectId: col.projectId, subprojectId: col.subprojectId, creatorId: userId },
+    select: { id: true },
+  });
+  await log(agencyId, { projectId: col.projectId, subprojectId: col.subprojectId, taskId: task.id, userId, type: ActivityTypes.TASK_CREATED, metadata: { taskTitle: title, columnName: column?.name ?? "" } });
+  return task;
+}
+
+export async function updateAgencyTask(
+  agencyId: string,
+  taskId: string,
+  patch: { title?: string; description?: string | null; priority?: Priority; dueDate?: Date | null },
+  userId: string,
+): Promise<void> {
+  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const db = tenantDb(agencyId);
+  const data: { title?: string; description?: string | null; priority?: Priority; dueDate?: Date | null } = {};
+  if (patch.title !== undefined) data.title = cleanTitle(patch.title);
+  if (patch.description !== undefined) {
+    const d = patch.description === null ? null : patch.description.trim() || null;
+    if (d && d.length > TEXT_MAX) throw new Error("Descriptions can be at most 5,000 characters");
+    data.description = d;
+  }
+  if (patch.priority !== undefined) data.priority = patch.priority;
+  if (patch.dueDate !== undefined) data.dueDate = patch.dueDate;
+  if (Object.keys(data).length === 0) return;
+  const before = await db.task.findFirst({ where: { id: taskId }, select: { title: true, priority: true, dueDate: true } });
+  await db.task.updateMany({ where: { id: taskId }, data });
+  const base = { projectId: place.projectId, subprojectId: place.subprojectId, taskId, userId };
+  const taskTitle = data.title ?? before?.title ?? "";
+  if (data.title !== undefined) await log(agencyId, { ...base, type: ActivityTypes.TASK_TITLE_UPDATED, metadata: { taskTitle, oldTitle: before?.title } });
+  if (data.priority !== undefined) await log(agencyId, { ...base, type: ActivityTypes.TASK_PRIORITY_UPDATED, metadata: { taskTitle, from: before?.priority, to: data.priority } });
+  if (data.dueDate !== undefined) await log(agencyId, { ...base, type: ActivityTypes.TASK_DUE_DATE_UPDATED, metadata: { taskTitle, from: before?.dueDate?.toISOString() ?? null, to: data.dueDate?.toISOString() ?? null } });
+  if (data.description !== undefined) await log(agencyId, { ...base, type: ActivityTypes.TASK_DESCRIPTION_UPDATED, metadata: { taskTitle } });
+}
+
+export async function moveAgencyTask(agencyId: string, taskId: string, toColumnId: string, toIndex: number, userId: string): Promise<void> {
+  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const target = await assertAgencyBoardColumn(agencyId, toColumnId);
+  if (target.subprojectId !== place.subprojectId) throw new AgencyTaskNotFound();
+  const db = tenantDb(agencyId);
+  const from = place.columnId;
+  await db.$transaction(async (tx) => {
+    const others = await tx.task.findMany({ where: { columnId: toColumnId, id: { not: taskId } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
+    const at = Math.max(0, Math.min(Number.isFinite(toIndex) ? Math.trunc(toIndex) : others.length, others.length));
+    const ordered = [...others.map((t) => t.id)];
+    ordered.splice(at, 0, taskId);
+    for (let i = 0; i < ordered.length; i++) {
+      await tx.task.updateMany({ where: { id: ordered[i] }, data: i === at ? { columnId: toColumnId, position: i } : { position: i } });
+    }
+    if (from !== toColumnId) {
+      const rest = await tx.task.findMany({ where: { columnId: from }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
+      for (let i = 0; i < rest.length; i++) await tx.task.updateMany({ where: { id: rest[i].id }, data: { position: i } });
+    }
+  });
+  if (from !== toColumnId) {
+    const [fromCol, toCol, task] = await Promise.all([
+      db.column.findFirst({ where: { id: from }, select: { name: true } }),
+      db.column.findFirst({ where: { id: toColumnId }, select: { name: true } }),
+      db.task.findFirst({ where: { id: taskId }, select: { title: true } }),
+    ]);
+    await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId, userId, type: ActivityTypes.TASK_MOVED, metadata: { taskTitle: task?.title ?? "", fromColumn: fromCol?.name ?? "", toColumn: toCol?.name ?? "" } });
+  }
+}
+
+export async function deleteAgencyTask(agencyId: string, taskId: string, userId?: string): Promise<void> {
+  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const db = tenantDb(agencyId);
+  const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true, creatorId: true } });
+  await db.$transaction(async (tx) => {
+    await tx.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: taskId } });
+    await tx.task.deleteMany({ where: { id: taskId } });
+  });
+  await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId: null, userId: userId ?? task?.creatorId ?? "", type: ActivityTypes.TASK_DELETED, metadata: { taskTitle: task?.title ?? "" } });
+}
+
+export async function addAgencyTaskComment(agencyId: string, taskId: string, body: string, userId: string): Promise<{ id: string }> {
+  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const content = typeof body === "string" ? body.trim() : "";
+  if (!content) throw new Error("Write a comment first");
+  if (content.length > TEXT_MAX) throw new Error("Comments can be at most 5,000 characters");
+  const row = await tenantDb(agencyId).comment.create({ data: { content, taskId, authorId: userId }, select: { id: true } });
+  await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId, userId, type: ActivityTypes.COMMENT_ADDED, metadata: {} });
+  return row;
+}
+
+export async function deleteAgencyTaskComment(agencyId: string, commentId: string, userId: string): Promise<void> {
+  const db = tenantDb(agencyId);
+  const c = await db.comment.findFirst({ where: { id: commentId, authorId: userId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true } });
+  if (!c) throw new AgencyTaskNotFound();
+  await db.comment.deleteMany({ where: { id: commentId, authorId: userId } });
+}
+
+export async function addAgencyTaskLink(agencyId: string, taskId: string, url: string, title: string | null): Promise<{ id: string }> {
+  await assertAgencyBoardTask(agencyId, taskId);
+  const clean = normalizeWorkUrl(url);
+  if (!clean) throw new Error("Links must start with http:// or https://");
+  const label = title?.trim() || null;
+  if (label && label.length > TITLE_MAX) throw new Error("Link titles can be at most 200 characters");
+  const db = tenantDb(agencyId);
+  const last = await db.taskLink.aggregate({ where: { taskId }, _max: { position: true } });
+  return db.taskLink.create({ data: { taskId, url: clean, title: label, position: (last._max.position ?? -1) + 1 }, select: { id: true } });
+}
+
+export async function removeAgencyTaskLink(agencyId: string, linkId: string): Promise<void> {
+  const db = tenantDb(agencyId);
+  const l = await db.taskLink.findFirst({ where: { id: linkId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true } });
+  if (!l) throw new AgencyTaskNotFound();
+  await db.taskLink.deleteMany({ where: { id: linkId } });
+}
+
+export type AgencyTaskListRow = AgencyTaskRow & { clientAccountId: string; clientName: string; columnName: string; isDone: boolean };
+
+const DAY = 86_400_000;
+
+export async function listAgencyTasks(
+  agencyId: string,
+  filters: { clientAccountId?: string; assigneeId?: string; due?: "overdue" | "week" | "none"; includeDone?: boolean },
+  now: Date = new Date(),
+): Promise<AgencyTaskListRow[]> {
+  const db = tenantDb(agencyId);
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const and: object[] = [];
+  and.push(filters.includeDone ? { OR: [{ completedAt: null }, { completedAt: { gte: new Date(now.getTime() - 30 * DAY) } }] } : { completedAt: null });
+  if (filters.assigneeId) and.push({ assignees: { some: { id: filters.assigneeId } } });
+  if (filters.due === "overdue") and.push({ dueDate: { lt: today } });
+  if (filters.due === "week") and.push({ dueDate: { gte: today, lt: new Date(today.getTime() + 8 * DAY) } });
+  if (filters.due === "none") and.push({ dueDate: null });
+  const rows = await db.task.findMany({
+    where: {
+      subproject: { isAgencyBoard: true },
+      project: { clientAccountId: filters.clientAccountId ?? { not: null } },
+      AND: and,
+    },
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    select: {
+      id: true, title: true, description: true, priority: true, dueDate: true, position: true, columnId: true, completedAt: true,
+      project: { select: { clientAccountId: true } },
+    },
+  });
+  const ids = rows.map((r) => r.id);
+  const [colRows, clientRows] = await Promise.all([
+    db.column.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.columnId))] } }, select: { id: true, name: true, isDone: true } }),
+    db.clientAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.project.clientAccountId).filter((x): x is string => !!x))] } }, select: { id: true, businessName: true } }),
+  ]);
+  const colById = new Map(colRows.map((c) => [c.id, c]));
+  const clientById = new Map(clientRows.map((c) => [c.id, c.businessName]));
+  const [hidden, comments, links] = ids.length
+    ? await Promise.all([
+        db.clientWorkHidden.findMany({ where: { kind: "TASK", refId: { in: ids } }, select: { refId: true } }),
+        db.comment.groupBy({ by: ["taskId"], where: { taskId: { in: ids } }, _count: { _all: true } }),
+        db.taskLink.groupBy({ by: ["taskId"], where: { taskId: { in: ids } }, _count: { _all: true } }),
+      ])
+    : [[], [], []];
+  const commentCount = new Map(comments.map((c) => [c.taskId, c._count._all]));
+  const linkCount = new Map(links.map((c) => [c.taskId, c._count._all]));
+  const hiddenIds = new Set(hidden.map((h) => h.refId));
+  return rows.map((r) => ({
+    id: r.id, title: r.title, description: r.description, priority: r.priority, dueDate: r.dueDate, position: r.position, columnId: r.columnId, completedAt: r.completedAt,
+    commentCount: commentCount.get(r.id) ?? 0,
+    linkCount: linkCount.get(r.id) ?? 0,
+    onReport: !hiddenIds.has(r.id),
+    clientAccountId: r.project.clientAccountId ?? "",
+    clientName: clientById.get(r.project.clientAccountId ?? "") ?? "",
+    columnName: colById.get(r.columnId)?.name ?? "",
+    isDone: colById.get(r.columnId)?.isDone ?? false,
+  }));
+}
