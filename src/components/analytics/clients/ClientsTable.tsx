@@ -21,7 +21,6 @@ import {
   Sparkles,
   Star,
   User,
-  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,7 +36,6 @@ import {
   clientsFeatureVisible,
   type ClientsHost,
 } from "./clients-page-config";
-import { MuseConnectorDialog } from "@/components/project/muse-connector-card";
 import { BILLING_STYLE } from "@/components/analytics/billing/billing-ui";
 import type {
   ClientAccountWithProject,
@@ -162,9 +160,7 @@ function ClientRow({
   const rowHref = clientRowHref(host, c.id, c.agency?.id);
   const projectHref = clientProjectHref(host, c);
   const showBrain = clientsFeatureVisible(host, "brain");
-  const showMuse = clientsFeatureVisible(host, "muse");
   const [expanded, setExpanded] = useState(false);
-  const [museOpen, setMuseOpen] = useState(false);
   const detailId = `client-detail-${c.id}`;
 
   const website = normUrl(c.website);
@@ -314,19 +310,6 @@ function ClientRow({
             )}
             {host === "portal" && (
               <CopyReportLinkButton clientAccountId={c.id} scope="portal" businessName={c.businessName} />
-            )}
-            {showMuse && c.linkedProject && (
-              <IconBtn title="MagBot connector" onClick={() => setMuseOpen(true)}>
-                <Bot className="h-3.5 w-3.5" />
-              </IconBtn>
-            )}
-            {showMuse && c.linkedProject && museOpen && (
-              <MuseConnectorDialog
-                projectId={c.linkedProject.id}
-                title={c.businessName}
-                open={museOpen}
-                onOpenChange={setMuseOpen}
-              />
             )}
             {showBrain && (
               <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
