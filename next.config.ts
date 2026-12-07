@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@whiskeysockets/baileys", "pino", "pino-pretty", "ioredis", "bullmq", "pdf-parse", "mammoth", "xlsx", "tiktoken", "ffmpeg-static"],
+  // The type check inside `next build` ran the Railway build out of memory (JS heap at
+  // 4 GB, 2026-12-07). CI already runs `npx tsc --noEmit` on staging and main and blocks
+  // the merge on a type error, so the build skips its own copy of that check.
+  typescript: { ignoreBuildErrors: true },
 };
 
 // Stable encryption key for server actions. Without this, Next.js

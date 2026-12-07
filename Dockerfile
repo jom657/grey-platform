@@ -40,8 +40,9 @@ ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY
 
-# Generate Prisma client and build
-RUN npx prisma generate && npm run build
+# Generate Prisma client and build. Node's default heap (4 GB) ran out during
+# `next build` (2026-12-07); the larger limit applies to this step only.
+RUN NODE_OPTIONS=--max-old-space-size=6144 npx prisma generate && NODE_OPTIONS=--max-old-space-size=6144 npm run build
 
 # Expose port
 EXPOSE 3000
