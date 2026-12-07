@@ -307,6 +307,26 @@ describe("runDueMapGrids", () => {
   });
 });
 
+describe("runDueMapGrids: one grid's error", () => {
+  it("is counted as failed and the sweep goes on to the next grid", async () => {
+    mockPrisma.mapGrid.findMany.mockResolvedValue([{ id: "g1" }, { id: "g2" }]);
+    // g1: the start itself throws (lost connection); g2 scans fine.
+    mockPrisma.$transaction.mockRejectedValueOnce(new Error("connection lost"));
+    mockPrisma.mapGrid.findUnique.mockResolvedValue(gridRow({ id: "g2" }));
+    mockPrisma.mapGridRun.create.mockResolvedValue({ id: "r2" });
+    (scanGrid as jest.Mock).mockResolvedValue({ points: [], keywords: [], competitors: [], calls: 1 });
+    mockPrisma.mapGridRun.findUnique.mockImplementation(async ({ select }: { select?: unknown }) =>
+      select ? { status: "DONE" } : { id: "r2", status: "RUNNING", ranAt: now, gridSize: 3, gridId: "g2", grid: gridRow({ id: "g2" }) },
+    );
+    mockPrisma.mapGridRun.count.mockResolvedValue(0);
+    mockPrisma.mapGridRun.findFirst.mockResolvedValue(null);
+
+    expect(await runDueMapGrids(now)).toEqual({ scanned: 1, failed: 1 });
+    expect(scanGrid).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith("[map-grids] sweep: grid failed:", "connection lost");
+  });
+});
+
 describe("retention", () => {
   it("never nulls a baseline MapGridRun's points or competitors", () => {
     const rule = RETENTION_RULES.find((r) => r.name === "MapGridRun");

@@ -17,6 +17,8 @@ it("sums this UTC month's platform scans of the agency's clients", async () => {
       source: "PLATFORM",
       grid: { clientAccount: { agencyId: "agency_b" } },
       ranAt: { gte: new Date("2026-12-01T00:00:00Z"), lt: new Date("2027-01-01T00:00:00Z") },
+      // Zero-cost runs (failed before any paid call) aren't scans the agency paid for.
+      costUsd: { gt: 0 },
     },
     _sum: { costUsd: true },
     _count: { _all: true },

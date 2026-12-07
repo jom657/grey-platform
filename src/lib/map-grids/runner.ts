@@ -231,12 +231,18 @@ export async function runDueMapGrids(now: Date = new Date()): Promise<{ scanned:
   let scanned = 0;
   let failed = 0;
   for (const { id } of due) {
-    const started = await startMapGridRun(id, null, { monthly: true, now });
-    if (!started.ok) continue;
-    scanned++;
-    await executeMapGridRun(started.runId);
-    const after = await prisma.mapGridRun.findUnique({ where: { id: started.runId }, select: { status: true } });
-    if (after?.status !== "DONE") failed++;
+    // One grid's error (a failed start, a lost connection) never stops the rest of the sweep.
+    try {
+      const started = await startMapGridRun(id, null, { monthly: true, now });
+      if (!started.ok) continue;
+      scanned++;
+      await executeMapGridRun(started.runId);
+      const after = await prisma.mapGridRun.findUnique({ where: { id: started.runId }, select: { status: true } });
+      if (after?.status !== "DONE") failed++;
+    } catch (e) {
+      failed++;
+      console.error("[map-grids] sweep: grid failed:", e instanceof Error ? e.message : "error");
+    }
   }
   return { scanned, failed };
 }
