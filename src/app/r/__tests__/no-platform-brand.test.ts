@@ -13,6 +13,7 @@ import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { reportLink } from "@/components/client-report/views";
 import { NotActive } from "@/components/client-report/NotActive";
 import type { ClientReport } from "@/lib/reports/client-report";
+import type { MapGridView } from "@/lib/map-grids/types";
 import { ClientAnalyticsView } from "@/components/client-report/ClientAnalyticsView";
 import { emptyDetailedAnalytics } from "@/lib/analytics-store/read";
 import type { ClientLiveAnalytics } from "@/lib/reports/live-analytics";
@@ -103,6 +104,26 @@ describe("client report shows no platform brand", () => {
     const w = text(html(createElement(ClientReportView, { report: full, view: "work", linkFor: reportLink })));
     expect(w).toContain("Be the first plumber in Mesa.");
     expect(w).toContain("Bright Agency, Dec 2, 2026");
+  });
+  it("map grids show on the overview and the PDF, never on Work, with no platform or provider name", () => {
+    const snap = { ranAt: "2026-11-20T00:00:00.000Z", ranks: [1, 4, null, 2, 12, 3, 8, null, 21], avgRank: 6.8, top3: 3, solv: 0.33 };
+    const grid: MapGridView = {
+      gridId: "g1", label: "Main location", businessName: "Smith Plumbing", address: "Mesa, AZ", placeId: null, cid: null,
+      centerLat: 33.4, centerLng: -111.8, gridSize: 3, radiusMiles: 3, keywords: ["plumber near me"], active: true, nextRunAt: null,
+      running: false, lastError: null, canRunNow: false, runNowBlockedReason: null, costPerScanUsd: 0,
+      points: Array.from({ length: 9 }, (_, i) => [33.4 + i * 0.01, -111.8] as [number, number]),
+      keywordsView: [{ keyword: "plumber near me", latest: snap, before: null }], competitors: null,
+    };
+    const withGrid: ClientReport = { ...real, mapGrids: [grid] };
+    for (const view of ["overview", "all"] as const) {
+      const t = text(html(createElement(ClientReportView, { report: withGrid, view, linkFor: reportLink })));
+      expect(t).toContain("Map rankings");
+      expect(t).toContain("plumber near me");
+      expect(t).not.toMatch(BANNED);
+      expect(t).not.toMatch(/SEO Utils|DataForSEO|Run now/i);
+    }
+    expect(text(html(createElement(ClientReportView, { report: withGrid, view: "work", linkFor: reportLink })))).not.toContain("Map rankings");
+    expect(text(html(createElement(ClientReportView, { report: real, view: "overview", linkFor: reportLink })))).not.toContain("Map rankings");
   });
   it("empty report: says so and shows no standalone 0", () => {
     const h = html(createElement(ClientReportView, { report: empty, view: "all", linkFor: reportLink }));

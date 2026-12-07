@@ -12,6 +12,7 @@ import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, st
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
+import type { MapGridView } from "@/lib/map-grids/types";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
@@ -76,6 +77,8 @@ export type ClientReport = {
   published: { summary: string; improved: string[]; comingUp: string; note: string; publishedAt: string; periodLabel: string } | null;
   /** Months (of `months`) that have a published report: marked in the month picker. */
   publishedMonths: string[];
+  /** Platform map grids, client view (no competitors, errors or cost); set by loadClientLinkReport. */
+  mapGrids?: MapGridView[];
 };
 
 export type LiveTile = {

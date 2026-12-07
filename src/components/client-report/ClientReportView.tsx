@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ClientAnalyticsView } from "./ClientAnalyticsView";
+import { MapGridCard } from "./MapGridCard";
 import { OverviewView } from "./OverviewView";
 import { PrintOnLoad } from "./PrintOnLoad";
 import { ReportHeader } from "./ReportHeader";
@@ -50,6 +51,7 @@ export function ClientReportView({
           {(all || view === "overview") && (
             <section className="report-view grid gap-4">
               <OverviewView report={report} linkFor={linkFor} />
+              <MapGridCard grids={report.mapGrids} />
             </section>
           )}
           {analyticsView && <section className="report-view grid gap-4">{analyticsView}</section>}

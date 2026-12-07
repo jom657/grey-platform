@@ -7,6 +7,7 @@ import { readWorkDone } from "@/lib/reports/work-done";
 import { getLiveClientReport } from "@/lib/reports/live-report";
 import { getPublishedContent, latestPublished, listMonthlyReports } from "@/lib/reports/monthly/store";
 import { publishedToReport } from "@/lib/reports/monthly/to-report";
+import { endOfMonthUtc, readReportMapGrids } from "@/lib/map-grids/report";
 import { EMPTY_WORK_DONE, baseReport, loadReportContext, monthlyReport, section, type ClientReport } from "@/lib/reports/report-core";
 
 export { lastMonths, pickMonth };
@@ -70,6 +71,13 @@ export async function loadClientLinkReport(
     return asked ? getClientReport(agencyId, clientAccountId, asked, now) : getLiveClientReport(agencyId, clientAccountId, now);
   };
 
-  const [report, publishedMonths] = await Promise.all([build(), listed]);
-  return { ...report, publishedMonths: publishedMonths ?? [] };
+  const report = await build();
+  // Map grids: a published or finished month shows that month's scan (the newest up to its end);
+  // this month so far (and its fallback) shows the latest scan. Stored scans only, never a live fetch.
+  const until = report.live || report.liveFallback ? undefined : endOfMonthUtc(report.month);
+  const [publishedMonths, mapGrids] = await Promise.all([
+    listed,
+    section("map grids", () => readReportMapGrids(agencyId, clientAccountId, until)),
+  ]);
+  return { ...report, publishedMonths: publishedMonths ?? [], mapGrids: mapGrids ?? [] };
 }

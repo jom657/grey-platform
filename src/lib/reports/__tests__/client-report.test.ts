@@ -170,6 +170,12 @@ jest.mock("@/lib/reports/monthly/store", () => ({
   getPublishedContent: (...a: unknown[]) => (getPublishedContent as (...x: unknown[]) => unknown)(...a),
 }));
 
+const readReportMapGrids = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => []);
+jest.mock("@/lib/map-grids/report", () => ({
+  ...jest.requireActual("@/lib/map-grids/report"),
+  readReportMapGrids: (...a: unknown[]) => readReportMapGrids(...a),
+}));
+
 import { getClientReport, getLiveClientReport, lastMonths, loadClientLinkReport, pickMonth } from "@/lib/reports/client-report";
 
 beforeEach(() => {
@@ -663,6 +669,30 @@ describe("loadClientLinkReport", () => {
     expect(r.live).not.toBeNull();
     expect(r.month).toBe("2026-12");
     expect(r.publishedMonths).toEqual(["2026-11"]);
+  });
+
+  it("map grids: a published or past month reads that month's scan, live reads the latest", async () => {
+    const g = { gridId: "g1" };
+    readReportMapGrids.mockResolvedValue([g]);
+    storedReports = [pub("2026-10")];
+    const published = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(published.mapGrids).toEqual([g]);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", new Date("2026-10-31T23:59:59.999Z"));
+
+    await loadClientLinkReport("A", "c1", "2026-09", DEC10);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", new Date("2026-09-30T23:59:59.999Z"));
+
+    loaded = [{ kind: "gsc", through: "2026-12-08" }];
+    await loadClientLinkReport("A", "c1", "now", DEC10);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", undefined);
+  });
+
+  it("a failed map grid read leaves the rest of the report", async () => {
+    readReportMapGrids.mockRejectedValueOnce(new Error("db down"));
+    storedReports = [pub("2026-10")];
+    const r = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(r.mapGrids).toEqual([]);
+    expect(r.verdict).toBe("Published verdict for 2026-10");
   });
 
   it("with a past month that has a published report opens it", async () => {
