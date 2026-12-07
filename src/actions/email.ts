@@ -746,6 +746,8 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
   const recipients = await prisma.user.findMany({
     where: {
       isActive: true,
+      // Agency staff (portal users) never get team digests.
+      role: { not: "AGENCY" },
       OR: [
         { notificationPreference: { is: null } },
         {
@@ -937,6 +939,8 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
     where: {
       enableEmail: true,
       emailFrequency: "WEEKLY_DIGEST",
+      // Agency staff (portal users) never get team digests.
+      user: { role: { not: "AGENCY" } },
     },
     include: {
       user: { select: { id: true, email: true, name: true } },
