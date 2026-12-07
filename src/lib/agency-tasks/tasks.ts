@@ -150,11 +150,12 @@ export async function addAgencyTaskComment(agencyId: string, taskId: string, bod
   return row;
 }
 
-export async function deleteAgencyTaskComment(agencyId: string, commentId: string, userId: string): Promise<void> {
+export async function deleteAgencyTaskComment(agencyId: string, commentId: string, userId: string): Promise<{ clientAccountId: string | null }> {
   const db = tenantDb(agencyId);
-  const c = await db.comment.findFirst({ where: { id: commentId, authorId: userId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true } });
+  const c = await db.comment.findFirst({ where: { id: commentId, authorId: userId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
   if (!c) throw new AgencyTaskNotFound();
   await db.comment.deleteMany({ where: { id: commentId, authorId: userId } });
+  return { clientAccountId: c.task.project.clientAccountId };
 }
 
 export async function addAgencyTaskLink(agencyId: string, taskId: string, url: string, title: string | null): Promise<{ id: string }> {
@@ -168,11 +169,12 @@ export async function addAgencyTaskLink(agencyId: string, taskId: string, url: s
   return db.taskLink.create({ data: { taskId, url: clean, title: label, position: (last._max.position ?? -1) + 1 }, select: { id: true } });
 }
 
-export async function removeAgencyTaskLink(agencyId: string, linkId: string): Promise<void> {
+export async function removeAgencyTaskLink(agencyId: string, linkId: string): Promise<{ clientAccountId: string | null }> {
   const db = tenantDb(agencyId);
-  const l = await db.taskLink.findFirst({ where: { id: linkId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true } });
+  const l = await db.taskLink.findFirst({ where: { id: linkId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
   if (!l) throw new AgencyTaskNotFound();
   await db.taskLink.deleteMany({ where: { id: linkId } });
+  return { clientAccountId: l.task.project.clientAccountId };
 }
 
 export type AgencyTaskListRow = AgencyTaskRow & { clientAccountId: string; clientName: string; columnName: string; isDone: boolean };

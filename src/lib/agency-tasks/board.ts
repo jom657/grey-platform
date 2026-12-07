@@ -96,6 +96,8 @@ function virtualColumns(): AgencyColumn[] {
 
 /** The board as the portal shows it. With no board yet, three virtual columns and nothing written. */
 export async function loadAgencyBoard(agencyId: string, clientAccountId: string): Promise<AgencyBoard> {
+  const own = await tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!own) throw new AgencyTaskNotFound();
   const found = await findAgencyBoard(agencyId, clientAccountId);
   if (!found) return { projectId: null, subprojectId: null, columns: virtualColumns() };
   const db = tenantDb(agencyId);

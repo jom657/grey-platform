@@ -63,9 +63,8 @@ async function act<T extends object>(fn: () => Promise<T>): Promise<T | Fail> {
   }
 }
 
-function refresh(clientAccountId?: string) {
+function refresh(clientAccountId?: string | null) {
   if (clientAccountId) revalidatePath(`/portal/clients/${clientAccountId}`);
-  else revalidatePath("/portal/clients/[id]", "page");
   revalidatePath("/portal/tasks");
 }
 
@@ -227,8 +226,8 @@ export async function addPortalTaskComment(taskId: string, body: string): Promis
 export async function deletePortalTaskComment(commentId: string): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId, userId } = await writerAgencyId();
-    await deleteAgencyTaskComment(agencyId, commentId, userId);
-    refresh();
+    const { clientAccountId } = await deleteAgencyTaskComment(agencyId, commentId, userId);
+    refresh(clientAccountId);
     return { ok: true as const };
   });
 }
@@ -246,8 +245,8 @@ export async function addPortalTaskLink(taskId: string, url: string, title: stri
 export async function removePortalTaskLink(linkId: string): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId } = await writerAgencyId();
-    await removeAgencyTaskLink(agencyId, linkId);
-    refresh();
+    const { clientAccountId } = await removeAgencyTaskLink(agencyId, linkId);
+    refresh(clientAccountId);
     return { ok: true as const };
   });
 }

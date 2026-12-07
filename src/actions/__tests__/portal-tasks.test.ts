@@ -96,7 +96,7 @@ describe("portal task actions", () => {
   it.each([...writes, ...reads])("every action refuses when tool:tasks is off: %s", async (_n, call) => {
     agencyHasTasks.mockResolvedValue(false);
     expect(await call()).toEqual({ ok: false, error: "Tasks aren't turned on for your agency." });
-    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadAgencyBoard]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadAgencyBoard, readAgencyTaskDetail, clientFindMany, people.listAssignableStaff, people.peopleForTasks, people.commentAuthors]) expect(fn).not.toHaveBeenCalled();
   });
 
   it.each(reads)("reads work in preview: %s", async (_n, call) => {
@@ -116,6 +116,21 @@ describe("portal task actions", () => {
     for (const [, call] of [...writes, ...reads.filter(([n]) => n === "getPortalTask")]) {
       expect(await call()).toEqual({ ok: false, error: "Not found" });
     }
+  });
+
+  it("comment and link removal revalidate the real client page path", async () => {
+    t.deleteAgencyTaskComment.mockResolvedValue({ clientAccountId: "c7" });
+    t.removeAgencyTaskLink.mockResolvedValue({ clientAccountId: "c8" });
+    await actions.deletePortalTaskComment("cm1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c7");
+    await actions.removePortalTaskLink("l1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c8");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/tasks");
+  });
+
+  it("listPortalBoard for a client that isn't the agency's returns Not found", async () => {
+    loadAgencyBoard.mockRejectedValue(new AgencyTaskNotFound());
+    expect(await actions.listPortalBoard("someone-elses")).toEqual({ ok: false, error: "Not found" });
   });
 
   it("validation errors show their message, other errors stay generic", async () => {

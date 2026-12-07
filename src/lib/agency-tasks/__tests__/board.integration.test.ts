@@ -122,6 +122,11 @@ run("agency board core against canary data", () => {
     expect(again.subprojectId).not.toBe(board.subprojectId);
   });
 
+  it("loadAgencyBoard refuses another agency's client and a made-up id", async () => {
+    await expect(b.loadAgencyBoard(B, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(b.loadAgencyBoard(A, "no-such-client")).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+  });
+
   it("loadAgencyBoard shows three virtual columns before any task", async () => {
     await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, projectId: board.projectId } });
     const before = await prisma.subproject.count({ where: { projectId: board.projectId } });
