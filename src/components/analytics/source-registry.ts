@@ -19,6 +19,7 @@ import {
   Facebook,
   Gauge,
   Globe,
+  Grid3x3,
   House,
   Link2,
   MapPin,
@@ -46,7 +47,8 @@ export type SourceId =
   | "siteHealth"
   | "llmVisibility"
   | "rankTracker"
-  | "backlinks";
+  | "backlinks"
+  | "mapTracker";
 
 export type SourceMeta = {
   id: SourceId;
@@ -197,6 +199,14 @@ export const SOURCES: readonly SourceMeta[] = [
     Icon: Link2,
     color: "#5b8def",
     // No detailedKey — single-client-only, on-demand DataForSEO Backlinks.
+  },
+  {
+    id: "mapTracker",
+    label: "Map Tracker",
+    subtitle: "How the business ranks on Google Maps around each location",
+    Icon: Grid3x3,
+    color: "var(--c-organic, #36d399)",
+    // No detailedKey — single-client-only, the client's map grids (getClientMapGrids); hidden without a scan.
   },
 ] as const;
 

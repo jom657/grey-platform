@@ -11,6 +11,7 @@ export const CLIENT_SOURCE_LABELS: Record<ClientSource, string> = {
   lsa: "Local Services Ads",
   calls: "Calls",
   ghl: "Forms and calls",
+  map: "Map Tracker",
 };
 
 /** The window chips, in order. */

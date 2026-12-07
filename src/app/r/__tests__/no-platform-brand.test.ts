@@ -123,6 +123,14 @@ describe("client report shows no platform brand", () => {
       expect(t).not.toMatch(BANNED);
       expect(t).not.toMatch(/SEO Utils|DataForSEO|Run now/i);
     }
+    // On screen the Overview has the summary and links to Analytics → Map Tracker; the PDF keeps the heatmaps.
+    const overview = html(createElement(ClientReportView, { report: withGrid, view: "overview", linkFor: reportLink }));
+    expect(overview).toContain("See Map Tracker");
+    expect(overview).toContain("source=map");
+    expect(overview).not.toContain("Latest map rank grid");
+    const pdf = html(createElement(ClientReportView, { report: withGrid, view: "all", linkFor: reportLink }));
+    expect(pdf).toContain("Latest map rank grid for plumber near me");
+    expect(pdf).not.toContain("See Map Tracker");
     expect(text(html(createElement(ClientReportView, { report: withGrid, view: "work", linkFor: reportLink })))).not.toContain("Map rankings");
     expect(text(html(createElement(ClientReportView, { report: real, view: "overview", linkFor: reportLink })))).not.toContain("Map rankings");
   });
@@ -194,6 +202,7 @@ describe("client report shows no platform brand", () => {
       highlights: { beforeAfter: { fromMonth: "2026-06", from: 200, toMonth: "2026-11", to: 300 }, rankings: null },
       links: { fb: true, googleAds: true, lsa: true, ghl: true, ga: true, gsc: true, gbp: false, geogrid: false, adviceLocal: false },
       sources: ["overview", "gsc", "ga", "gbp", "google", "fb", "lsa", "calls", "ghl"],
+      mapGrids: [],
     };
     const NOT_FOR_CLIENTS = /Open in|Resume|Filter|Export|Re-run|vs equal-length prior period|Not connected|LSA customer ID|#E5383B|#F28B8C/i;
 

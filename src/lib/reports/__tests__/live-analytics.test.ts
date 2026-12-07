@@ -26,6 +26,11 @@ jest.mock("@/lib/reports/highlights", () => ({
   readClientHighlights: (...a: unknown[]) => readClientHighlights(...a),
 }));
 
+const readReportMapGrids = jest.fn();
+jest.mock("@/lib/map-grids/report", () => ({
+  readReportMapGrids: (...a: unknown[]) => readReportMapGrids(...a),
+}));
+
 import { getClientLiveAnalytics } from "@/lib/reports/live-analytics";
 import { emptyDetailedAnalytics, type StoreClient } from "@/lib/analytics-store/read";
 
@@ -53,6 +58,38 @@ beforeEach(() => {
   readDetailed.mockResolvedValue(detailedWithCalls(0));
   readClientHighlights.mockResolvedValue({ beforeAfter: null, rankings: null });
   highLevelAvailable.mockReturnValue(false);
+  readReportMapGrids.mockResolvedValue([]);
+});
+
+const snap = { ranAt: "2026-12-01T00:00:00.000Z", ranks: [1, 2, null], avgRank: 8, top3: 2, solv: 0.5 };
+const grid = (id: string, scanned: boolean) => ({ gridId: id, keywordsView: [{ keyword: "roofer", latest: scanned ? snap : null, before: null }] });
+
+describe("map grids on the Analytics view", () => {
+  it("adds Map Tracker last, with only the grids that have a scan, read for the agency and client (latest scan)", async () => {
+    loadPortalStoreClients.mockResolvedValue([client(["GOOGLE_GSC"])]);
+    readReportMapGrids.mockResolvedValue([grid("g1", true), grid("g2", false)]);
+    const r = await getClientLiveAnalytics("A", "c1", "30d", NOW);
+    expect(readReportMapGrids).toHaveBeenCalledWith("A", "c1");
+    expect(r?.sources).toEqual(["overview", "gsc", "map"]);
+    expect(r?.mapGrids.map((g) => g.gridId)).toEqual(["g1"]);
+  });
+
+  it("no scanned grid: no Map Tracker tab", async () => {
+    loadPortalStoreClients.mockResolvedValue([client(["GOOGLE_GSC"])]);
+    readReportMapGrids.mockResolvedValue([grid("g2", false)]);
+    const r = await getClientLiveAnalytics("A", "c1", "30d", NOW);
+    expect(r?.sources).toEqual(["overview", "gsc"]);
+    expect(r?.mapGrids).toEqual([]);
+  });
+
+  it("a failed grid read leaves the map out, not the analytics", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    loadPortalStoreClients.mockResolvedValue([client(["GOOGLE_GSC"])]);
+    readReportMapGrids.mockRejectedValue(new Error("db down"));
+    const r = await getClientLiveAnalytics("A", "c1", "30d", NOW);
+    expect(r?.sources).toEqual(["overview", "gsc"]);
+    expect(r?.mapGrids).toEqual([]);
+  });
 });
 
 describe("getClientLiveAnalytics", () => {

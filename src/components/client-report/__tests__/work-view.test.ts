@@ -179,6 +179,7 @@ describe("all views", () => {
       highlights: { beforeAfter: null, rankings: null },
       links: { ...NO_LINKS, gsc: true },
       sources: ["overview", "gsc"],
+      mapGrids: [],
     };
     const h = all({ ...base, verdict: "More people found you.", goals }, { data, source: "gsc", window: "7d" });
     const sections = h.match(/<section class="report-view/g) ?? [];
