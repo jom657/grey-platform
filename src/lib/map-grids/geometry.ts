@@ -1,6 +1,6 @@
 /**
- * Grid geometry for Google Maps rank grids. Approach credited to the claude-seo
- * seo-maps skill (MIT). Pure functions, no I/O.
+ * Grid geometry for Google Maps rank grids. Adapted from AgriciDaniel/claude-seo
+ * seo-maps (MIT). Pure functions, no I/O.
  */
 
 const MILES_PER_DEG_LAT = 69.0;
