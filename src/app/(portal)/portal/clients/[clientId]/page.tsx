@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ClipboardList, ExternalLink, Eye, FolderOpen, LineChart, Zap } from "lucide-react";
+import { ArrowLeft, ClipboardList, ExternalLink, Eye, FolderKanban, FolderOpen, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
-import { listPortalBoard } from "@/actions/portal-tasks";
-import { PortalTaskBoard } from "@/components/portal/tasks/PortalTaskBoard";
 import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
 import { getPortalAutomations } from "@/lib/portal/automations";
 import { PortalAutomations } from "@/components/portal/PortalAutomations";
@@ -41,8 +39,7 @@ import {
   setPortalMapGridActive,
 } from "@/actions/portal-map-grids";
 
-const TABS_BASE: ClientTab[] = ["this-month", "report", "results", "setup"];
-const TABS_WITH_TASKS: ClientTab[] = ["this-month", "report", "tasks", "results", "setup"];
+const TABS: ClientTab[] = ["this-month", "report", "results", "setup"];
 
 export default async function PortalClientPage({
   params,
@@ -76,19 +73,18 @@ export default async function PortalClientPage({
     onboardingPct: forms?.completion.pct ?? null,
   });
   const tasksOn = await agencyHasTasks(me.agencyId);
-  const tab = pickClientTab(sp.tab, steps, tasksOn ? TABS_WITH_TASKS : TABS_BASE);
+  const tab = pickClientTab(sp.tab, steps, TABS);
 
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, taskBoard] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
     loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
     reportReadyFor(me.agencyId, client.id),
     tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
-    tab === "tasks" ? listPortalBoard(client.id) : null,
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const [mapGrids, mapGridLocations] = mapGridsOn
@@ -105,7 +101,6 @@ export default async function PortalClientPage({
   const tabRows: { key: ClientTab; label: string; badge?: string }[] = [
     { key: "this-month", label: "This month", badge: doneCount > 0 ? `${doneCount} done` : undefined },
     { key: "report", label: "Report", badge: reportReady ? "Draft ready" : undefined },
-    ...(tasksOn ? [{ key: "tasks" as const, label: "Tasks" }] : []),
     { key: "results", label: "Results" },
     { key: "setup", label: "Setup", badge: todo > 0 ? `${todo} to do` : undefined },
   ];
@@ -141,6 +136,15 @@ export default async function PortalClientPage({
               <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
             </a>
           )}
+          {tasksOn && (
+            <Link
+              href={`/portal/projects/${client.id}`}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border/60 bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <FolderKanban className="h-4 w-4 text-primary" />
+              Open project
+            </Link>
+          )}
           <Link
             href={`${base}/report`}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
@@ -168,7 +172,7 @@ export default async function PortalClientPage({
             manual={work.manual}
             plan={work.plan}
             upcoming={work.upcoming}
-            tasksHref={`${base}?tab=tasks`}
+            tasksHref={`/portal/projects/${client.id}`}
             readOnly={me.preview}
           />
         </div>
@@ -178,14 +182,6 @@ export default async function PortalClientPage({
         <div className="mt-8">
           <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={recipients.length > 0} recipients={recipients} />
         </div>
-      )}
-
-      {tab === "tasks" && taskBoard && (
-        taskBoard.ok ? (
-          <PortalTaskBoard clientId={client.id} board={taskBoard.board} people={taskBoard.people} />
-        ) : (
-          <p className="mt-8 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">{taskBoard.error}</p>
-        )
       )}
 
       {tab === "results" && (

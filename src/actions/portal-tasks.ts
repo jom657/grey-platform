@@ -10,10 +10,10 @@ import { portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
-import { AgencyTaskNotFound, type AgencyBoard, type AgencyTaskRow } from "@/lib/agency-tasks/board";
-import { assertProjectTask, loadClientProject, loadSubprojectBoard } from "@/lib/agency-tasks/project";
+import { AgencyTaskNotFound, type AgencyTaskRow } from "@/lib/agency-tasks/board";
+import { assertProjectTask } from "@/lib/agency-tasks/project";
 import { readAgencyTaskDetail, type AgencyTaskDetail } from "@/lib/agency-tasks/detail";
-import { scrubBoard, scrubName, scrubTitle } from "@/lib/agency-tasks/display";
+import { scrubName, scrubTitle } from "@/lib/agency-tasks/display";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import {
@@ -81,21 +81,6 @@ function parseDue(v: unknown): Date | null {
   const d = v instanceof Date ? v : typeof v === "string" && v ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v) : null;
   if (!d || Number.isNaN(d.getTime())) throw new AgencyTaskInputError("That due date isn't valid");
   return d;
-}
-
-export async function listPortalBoard(
-  clientId: string,
-): Promise<{ ok: true; board: AgencyBoard; people: Assignees; staff: Person[] } | Fail> {
-  return act(async () => {
-    const { agencyId } = await readerAgencyId();
-    // The client's first sub-project (position order), or the virtual one with no project yet.
-    // Kept for the client page's Tasks tab until the Projects page replaces it.
-    const project = await loadClientProject(agencyId, clientId);
-    const [board, brand] = await Promise.all([loadSubprojectBoard(agencyId, project.subprojects[0].id, clientId), getAgencyBrand(agencyId)]);
-    const ids = board.columns.flatMap((c) => c.tasks.map((t) => t.id));
-    const [people, staff] = await Promise.all([peopleForTasks(agencyId, ids), listAssignableStaff(agencyId)]);
-    return { ok: true as const, board: scrubBoard(board, brand.name), people, staff };
-  });
 }
 
 export async function listPortalTasks(filters: {

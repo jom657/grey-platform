@@ -9,12 +9,24 @@ describe("portalNav", () => {
     for (const item of portalNav()) expect(item.icon).toBeTruthy();
   });
 
-  it("adds Tasks between Clients and Analytics only with tasks: true", () => {
-    expect(portalNav({ tasks: true }).map((n) => n.href)).toEqual(["/portal", "/portal/tasks", "/portal/analytics"]);
-    expect(portalNav({ tasks: false }).some((n) => n.title === "Tasks")).toBe(false);
-    expect(portalNav().some((n) => n.title === "Tasks")).toBe(false);
-    expect(isPortalNavActive("/portal/tasks", "/portal/tasks")).toBe(true);
-    expect(isPortalNavActive("/portal", "/portal/tasks")).toBe(false);
+  it("adds Projects between Clients and Analytics only with tasks: true", () => {
+    expect(portalNav({ tasks: true }).map((n) => [n.title, n.href])).toEqual([
+      ["Clients", "/portal"],
+      ["Projects", "/portal/projects"],
+      ["Analytics", "/portal/analytics"],
+    ]);
+    expect(portalNav({ tasks: false }).some((n) => n.title === "Projects")).toBe(false);
+    expect(portalNav().some((n) => n.title === "Projects")).toBe(false);
+    expect(portalNav({ tasks: true }).some((n) => n.title === "Tasks")).toBe(false);
+  });
+
+  it("marks Projects active on its pages and on the Tasks page", () => {
+    for (const p of ["/portal/projects", "/portal/projects/x", "/portal/tasks", "/portal/tasks/abc"]) {
+      expect(isPortalNavActive("/portal/projects", p)).toBe(true);
+    }
+    expect(isPortalNavActive("/portal/projects", "/portal/tasksx")).toBe(false);
+    expect(isPortalNavActive("/portal/projects", "/portal")).toBe(false);
+    expect(isPortalNavActive("/portal", "/portal/projects/x")).toBe(false);
   });
 
   it("marks Clients active for the list, a client page and Add from Google", () => {

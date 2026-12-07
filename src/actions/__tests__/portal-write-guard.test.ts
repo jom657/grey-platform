@@ -61,7 +61,6 @@ const PORTAL_READS = new Set([
   "getPortalDataSources",
   "getPortalDataSourceHistory",
   "listPortalVisibleProperties",
-  "listPortalBoard",
   "listPortalTasks",
   "getPortalTask",
   "listPortalProjects",

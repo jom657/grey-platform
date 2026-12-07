@@ -63,7 +63,6 @@ const writes: [string, () => Promise<unknown>][] = [
   ["setPortalTaskOnReport", () => actions.setPortalTaskOnReport("t1", false)],
 ];
 const reads: [string, () => Promise<unknown>][] = [
-  ["listPortalBoard", () => actions.listPortalBoard("c1")],
   ["listPortalTasks", () => actions.listPortalTasks({})],
   ["getPortalTask", () => actions.getPortalTask("t1")],
 ];
@@ -140,25 +139,6 @@ describe("portal task actions", () => {
     await actions.removePortalTaskLink("l1");
     expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c8");
     expect(revalidatePath).toHaveBeenCalledWith("/portal/tasks");
-  });
-
-  it("listPortalBoard for a client that isn't the agency's returns Not found", async () => {
-    loadClientProject.mockRejectedValue(new AgencyTaskNotFound());
-    expect(await actions.listPortalBoard("someone-elses")).toEqual({ ok: false, error: "Not found" });
-    expect(loadSubprojectBoard).not.toHaveBeenCalled();
-  });
-
-  it("listPortalBoard loads the client's first sub-project", async () => {
-    loadClientProject.mockResolvedValue({
-      projectId: "p1",
-      subprojects: [
-        { id: "s1", name: "Agency tasks", position: 0, showOnReport: true, system: null },
-        { id: "s2", name: "SEO", position: 1, showOnReport: false, system: null },
-      ],
-    });
-    expect(await actions.listPortalBoard("c1")).toMatchObject({ ok: true });
-    expect(loadClientProject).toHaveBeenCalledWith("agA", "c1");
-    expect(loadSubprojectBoard).toHaveBeenCalledWith("agA", "s1", "c1");
   });
 
   it("validation errors show their message, other errors stay generic", async () => {
