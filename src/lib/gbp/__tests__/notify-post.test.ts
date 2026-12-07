@@ -1,6 +1,6 @@
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { project: { findFirst: jest.fn() }, notification: { createMany: jest.fn() } },
+  default: { project: { findFirst: jest.fn() }, notification: { createMany: jest.fn() }, user: { findMany: jest.fn(async () => []) } },
 }));
 jest.mock("@/lib/notifications/discord", () => ({ notifyDiscord: jest.fn() }));
 jest.mock("@/lib/whatsapp/agent-send", () => ({ sendSystemMessageToProject: jest.fn().mockResolvedValue({ ok: true }) }));
@@ -17,7 +17,19 @@ const cfg = (over: Partial<GbpAutomationConfig> = {}): GbpAutomationConfig =>
 const post = (over: Partial<GbpPost> = {}): GbpPost =>
   ({ id: "p1", body: "Hello world", error: null, ...over } as unknown as GbpPost);
 
-beforeEach(() => jest.clearAllMocks());
+const findUsers = (prisma as unknown as { user: { findMany: jest.Mock } }).user.findMany;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  findUsers.mockResolvedValue([]);
+});
+
+it("never notifies an agency staff owner of a lazily created project", async () => {
+  findFirst.mockResolvedValue({ id: "proj1", ownerId: "agencyUser", members: [{ id: "u2" }] });
+  findUsers.mockResolvedValue([{ id: "agencyUser" }]);
+  await notifyGbpPost({ config: cfg(), post: post(), kind: "awaitingApproval" });
+  expect(createMany.mock.calls[0][0].data.map((d: { userId: string }) => d.userId)).toEqual(["u2"]);
+});
 
 it("creates in-app notifications for owner + members", async () => {
   findFirst.mockResolvedValue({ id: "proj1", ownerId: "u1", members: [{ id: "u2" }] });

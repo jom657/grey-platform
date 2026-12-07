@@ -1,6 +1,7 @@
 // In-app (+ Discord for the team) notifications for the client review step.
 // Best-effort: a failed notification never fails the action that triggered it.
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { notifyDiscord } from "@/lib/notifications/discord";
 
 const blogTabUrl = (projectId: string) => `/projects/${projectId}?tab=content`;
@@ -56,7 +57,8 @@ export async function notifyTeamOfClientDecision(input: {
   try {
     const project = await projectFor(input.clientAccountId);
     if (project) {
-      const ids = [...new Set([project.ownerId, ...project.members.map((m) => m.id)])];
+      // The owner of a lazily created project can be agency staff: they get no team notifications.
+      const ids = await withoutAgencyUsers([...new Set([project.ownerId, ...project.members.map((m) => m.id)])]);
       await prisma.notification.createMany({
         data: ids.map((userId) => ({
           userId,
