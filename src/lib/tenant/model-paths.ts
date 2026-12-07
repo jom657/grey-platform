@@ -70,6 +70,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientPlan: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientGoals: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientWorkHidden: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientMonthlyReport: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
   Column: ["project", "projectId", "Project"],

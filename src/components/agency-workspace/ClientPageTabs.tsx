@@ -1,5 +1,6 @@
 // The client page's tab row: an underlined row of links (server-rendered, the tab lives in ?tab=).
-import Link from "next/link";
+// Each link asks before leaving unsaved report edits (GuardedTabLink).
+import { GuardedTabLink } from "./GuardedTabLink";
 import { cn } from "@/lib/utils";
 import type { ClientTab } from "@/lib/agency-workspace/client-setup";
 
@@ -25,8 +26,9 @@ export function ClientPageTabs({
       {tabs.map((t) => {
         const on = t.key === active;
         return (
-          <Link
+          <GuardedTabLink
             key={t.key}
+            current={on}
             href={hrefFor(t.key)}
             aria-current={on ? "page" : undefined}
             className={cn(
@@ -36,7 +38,7 @@ export function ClientPageTabs({
           >
             {t.label}
             {t.badge && <span className="rounded-full border border-border bg-muted px-2 text-xs text-muted-foreground">{t.badge}</span>}
-          </Link>
+          </GuardedTabLink>
         );
       })}
     </nav>

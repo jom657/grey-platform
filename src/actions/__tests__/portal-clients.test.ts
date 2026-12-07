@@ -11,6 +11,11 @@ const CLIENTS = [
   { id: "cb1", agencyId: "B", businessName: "Bravo One" },
   { id: "cb2", agencyId: "B", businessName: "Bravo Two" },
 ];
+// Last month's drafts (the "Report ready" pill); agency A's draft must never mark agency B's list.
+const DRAFTS = [
+  { agencyId: "B", clientAccountId: "cb2" },
+  { agencyId: "A", clientAccountId: "ca1" },
+];
 jest.mock("@/lib/tenant/db", () => ({
   tenantDb: (agencyId: string) => ({
     clientAccount: {
@@ -19,6 +24,10 @@ jest.mock("@/lib/tenant/db", () => ({
         CLIENTS.filter((c) => c.agencyId === agencyId)
           .filter((c) => !where?.id || (typeof where.id === "string" ? c.id === where.id : where.id.in.includes(c.id)))
           .sort((a, b) => a.businessName.localeCompare(b.businessName)),
+    },
+    clientMonthlyReport: {
+      findMany: async ({ where }: { where: { clientAccountId: { in: string[] }; status: string } }) =>
+        DRAFTS.filter((d) => d.agencyId === agencyId && where.clientAccountId.in.includes(d.clientAccountId)).map((d) => ({ clientAccountId: d.clientAccountId })),
     },
   }),
 }));
@@ -88,6 +97,13 @@ describe("listPortalClientAccounts", () => {
   it("needs a session", async () => {
     portalAuth.mockResolvedValue(null);
     await expect(listPortalClientAccounts()).rejects.toThrow("Please sign in again.");
+  });
+  it("marks reportReady from the agency's own drafts only", async () => {
+    const rows = await listPortalClientAccounts();
+    expect(rows.map((r) => [r.id, r.reportReady])).toEqual([
+      ["cb1", false],
+      ["cb2", true],
+    ]);
   });
 });
 

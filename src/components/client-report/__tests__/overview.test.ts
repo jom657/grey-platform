@@ -20,9 +20,6 @@ const base: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
@@ -39,6 +36,8 @@ const base: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
 const live: ClientReport = {
   ...base,

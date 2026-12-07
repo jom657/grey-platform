@@ -7,6 +7,13 @@ import { WorkView } from "../WorkView";
 import { ClientReportView } from "../ClientReportView";
 import { reportLink } from "../views";
 import type { ClientReport, ReportGoals } from "@/lib/reports/client-report";
+import { emptyDetailedAnalytics } from "@/lib/analytics-store/read";
+import { NO_LINKS } from "@/lib/analytics/types";
+import type { ClientLiveAnalytics, ClientReportAnalytics } from "@/lib/reports/live-analytics";
+
+jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: jest.fn() }));
+// The live LSA panel reads through a server action (and next-auth); the client report never renders it.
+jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 
 const item = (day: string, text: string, extra: object = {}) => ({ day, kind: "MANUAL" as const, text, url: null, ref: null, ...extra });
 const base: ClientReport = {
@@ -17,9 +24,6 @@ const base: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [
     { body: "First note.", createdAt: "2026-11-05T00:00:00.000Z" },
     { body: "Second note.", createdAt: "2026-11-20T00:00:00.000Z" },
@@ -37,6 +41,8 @@ const base: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
 const goals: ReportGoals = {
   goal: "Be the first plumber in Mesa.",
@@ -152,18 +158,37 @@ describe("work and goals view", () => {
 });
 
 describe("all views", () => {
-  const all = (r: ClientReport) => renderToStaticMarkup(createElement(ClientReportView, { report: r, view: "all", linkFor: reportLink }));
-  it("renders overview, analytics, work in order", () => {
-    const h = all({ ...base, verdict: "More people found you.", goals, topSearches: [{ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 }] });
+  const all = (r: ClientReport, analytics?: ClientReportAnalytics) =>
+    renderToStaticMarkup(createElement(ClientReportView, { report: r, view: "all", linkFor: reportLink, analytics }));
+  it("renders overview, analytics (live, 30 days), work in order", () => {
+    const z = { current: 0, prior: 0, deltaPct: null };
+    const data: ClientLiveAnalytics = {
+      windowLabel: "Last 30 days",
+      kpis: {
+        spend: { ...z, fb: 0, google: 0, lsa: 0 },
+        leads: { ...z, ghlForms: 0, lsa: 0 },
+        calls: { ...z, available: false },
+        sessions: { ...z },
+        gscClicks: { current: 40, prior: 20, deltaPct: 100 },
+        gscImpressions: { ...z },
+        gbpActions: { ...z, hasData: false },
+        leadsByDay: [],
+      },
+      detailed: emptyDetailedAnalytics("Smith Plumbing"),
+      highlights: { beforeAfter: null, rankings: null },
+      links: { ...NO_LINKS, gsc: true },
+      sources: ["overview", "gsc"],
+    };
+    const h = all({ ...base, verdict: "More people found you.", goals }, { data, source: "gsc", window: "7d" });
     const sections = h.match(/<section class="report-view/g) ?? [];
     expect(sections).toHaveLength(3);
-    expect(h.indexOf("plumber near me")).toBeGreaterThan(h.indexOf("More people found you."));
-    expect(h.indexOf("plumber near me")).toBeLessThan(h.indexOf("The plan"));
+    expect(h.indexOf("Last 30 days")).toBeGreaterThan(h.indexOf("More people found you."));
+    expect(h.indexOf("Last 30 days")).toBeLessThan(h.indexOf("The plan"));
     expect(h.indexOf("More people found you.")).toBeLessThan(h.indexOf("The plan"));
   });
   it("no empty report-view section (it would force a blank printed page)", () => {
     const h = all({ ...base, empty: true, notes: [], workDone: { items: [], more: 0 } });
-    expect(h.match(/<section class="report-view/g)).toHaveLength(2); // analytics renders nothing, so no section
+    expect(h.match(/<section class="report-view/g)).toHaveLength(2); // no analytics data, so no section
     for (const m of h.matchAll(/<section class="report-view[^"]*">([\s\S]*?)<\/section>/g)) expect(m[1].trim()).not.toBe("");
     expect(h).not.toMatch(/<section class="report-view[^"]*"><\/section>/);
   });

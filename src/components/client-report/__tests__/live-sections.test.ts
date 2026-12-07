@@ -7,6 +7,8 @@ import { ClientReportView } from "../ClientReportView";
 import { ReportHeader } from "../ReportHeader";
 import { reportLink } from "../views";
 import type { ClientReport } from "@/lib/reports/client-report";
+// The live LSA panel reads through a server action (and next-auth); the client report never renders it.
+jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 
 const BANNED = /magnet|reporting ceo|team\.marketing/i;
 
@@ -18,9 +20,6 @@ const base: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
@@ -32,6 +31,8 @@ const base: ClientReport = {
   live: null,
   plan: null,
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
 
 const live: ClientReport = {
@@ -141,7 +142,7 @@ describe("client report: this month", () => {
   it("month picker: This month first, selected on a live report, links to now", () => {
     const h = renderToStaticMarkup(createElement(ReportHeader, { report: live, view: "overview", linkFor: reportLink }));
     const items = [...h.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
-    expect(items[0]).toEqual(["?", "This month"]);
+    expect(items[0]).toEqual(["?month=now", "This month"]);
     expect(items[1]).toEqual(["?month=2026-11", "November 2026"]);
     expect(h).toMatch(/font-semibold[^"]*">This month<\/a>/);
     const past = renderToStaticMarkup(createElement(ReportHeader, { report: { ...base, month: "2026-11" }, view: "overview", linkFor: reportLink }));
@@ -156,14 +157,6 @@ describe("client report: this month", () => {
     for (const m of h.matchAll(/<a [^>]*href="(\?[^"]*)"[^>]*class="([^"]*)"/g)) if (!m[1].includes("print")) expect(m[2]).toContain("min-h-[44px]");
     expect(h).toMatch(/<a [^>]*aria-label="Save as PDF"/);
     expect(h).toContain("min-w-[44px]");
-  });
-
-  it("rankings: a rolling window says the last 5 weeks; a monthly report names its month", () => {
-    const rankings = { weeks: [{ top3: 1, top10: 1, top20: 0, rest: 0 }], top3: 1, top10: 2, gained: 1 };
-    const t = text(html({ ...live, rankings: { ...rankings, period: "the last 5 weeks" } }));
-    expect(t).toContain("1 gained in the last 5 weeks. Week by week, last 5 weeks.");
-    expect(t).not.toContain("gained this month");
-    expect(text(html({ ...base, month: "2026-11", rankings }))).toContain("1 gained this month. Week by week in November.");
   });
 
   it("no platform brand in any of the new markup", () => {

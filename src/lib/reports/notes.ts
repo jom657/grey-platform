@@ -29,17 +29,6 @@ export async function listReportNotes(
   });
 }
 
-export async function listAllReportNotes(
-  agencyId: string,
-  clientAccountId: string,
-): Promise<{ id: string; month: string; body: string; createdAt: Date }[]> {
-  return tenantDb(agencyId).clientReportNote.findMany({
-    where: { clientAccountId },
-    orderBy: [{ month: "desc" }, { createdAt: "desc" }],
-    select: { id: true, month: true, body: true, createdAt: true },
-  });
-}
-
 export async function addReportNote(agencyId: string, clientAccountId: string, month: string, body: string, authorId: string): Promise<{ id: string }> {
   validateMonth(month);
   const text = cleanNoteBody(body);

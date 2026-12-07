@@ -68,6 +68,8 @@ export type ClientAccountWithProject = ClientAccount & {
   billing: BillingRollup;
   liveBilling: LiveBillingDetail | null;
   billingStatusCoarse: CoarseBillingStatus | null;
+  /** Portal only: last month's report is a draft waiting to be published ("Report ready"). */
+  reportReady?: boolean;
 };
 
 type ProjectServiceRow = {

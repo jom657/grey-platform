@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { AnalyticsView } from "./AnalyticsView";
+import { ClientAnalyticsView } from "./ClientAnalyticsView";
 import { OverviewView } from "./OverviewView";
 import { PrintOnLoad } from "./PrintOnLoad";
 import { ReportHeader } from "./ReportHeader";
@@ -7,6 +7,7 @@ import { ReportTabs } from "./ReportTabs";
 import { WorkView } from "./WorkView";
 import type { LinkFor, ReportView } from "./views";
 import type { ClientReport } from "@/lib/reports/client-report";
+import type { ClientReportAnalytics } from "@/lib/reports/live-analytics";
 
 /** The whole report. The agency accent is the only colour set here (as --report-accent); the rest are tokens. */
 export function ClientReportView({
@@ -16,6 +17,7 @@ export function ClientReportView({
   footer,
   print,
   embedded,
+  analytics,
 }: {
   report: ClientReport;
   view: ReportView;
@@ -26,11 +28,17 @@ export function ClientReportView({
   print?: boolean;
   /** Inside the app's own scroll container (the preview pages): no <main>, no viewport height, no own scroll, no "Save as PDF" (it would print the app around it; the client's own link makes the PDF). */
   embedded?: boolean;
+  /** Live analytics for the Analytics view (and the PDF). Missing = "No data yet". */
+  analytics?: ClientReportAnalytics;
 }) {
   const month = report.live || report.liveFallback ? "now" : report.month;
   const all = view === "all";
   // A view with nothing to show gets no section: an empty one would still force a printed page break (a blank page).
-  const analytics = all || view === "analytics" ? AnalyticsView({ report, all }) : null;
+  // The PDF (all) leaves Analytics out when there is nothing to show; the Analytics view alone says "No data yet".
+  const showAnalytics = view === "analytics" || (all && !!analytics?.data);
+  const analyticsView = showAnalytics ? (
+    <ClientAnalyticsView data={analytics?.data ?? null} source={all ? "overview" : analytics?.source ?? "overview"} window={all ? "30d" : analytics?.window ?? "30d"} linkFor={linkFor} print={all} />
+  ) : null;
   const Root = embedded ? "div" : "main";
   return (
     <Root className={`client-report bg-background text-foreground${embedded ? "" : " h-screen overflow-auto"}`} style={{ "--report-accent": report.agency.accent } as CSSProperties}>
@@ -44,7 +52,7 @@ export function ClientReportView({
               <OverviewView report={report} linkFor={linkFor} />
             </section>
           )}
-          {analytics && <section className="report-view grid gap-4">{analytics}</section>}
+          {analyticsView && <section className="report-view grid gap-4">{analyticsView}</section>}
           {(all || view === "work") && (
             <section className="report-view grid gap-4">
               <WorkView report={report} />

@@ -18,6 +18,7 @@ import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
+import { draftDueReports } from "@/lib/reports/monthly/schedule";
 import { runNightlyRetention } from "@/lib/retention/nightly";
 import { reconcileIssues } from "@/lib/platform-health/reconcile";
 import { sendHealthDigest } from "@/lib/platform-health/alerts";
@@ -297,6 +298,21 @@ export function startScheduler() {
       console.error("[Scheduler] sendWeeklyDigests failed:", err);
     }
   });
+
+  // Monthly client reports: on each client's report day, draft last month's report (13:00 UTC).
+  // Drafts only; publishing and emailing stay a person's click.
+  cron.schedule(
+    "0 13 * * *",
+    async () => {
+      try {
+        const r = await draftDueReports();
+        console.log(`[Scheduler] monthly report drafts: drafted=${r.drafted} failed=${r.failed}`);
+      } catch (err) {
+        console.error("[Scheduler] draftDueReports failed:", err);
+      }
+    },
+    { timezone: "UTC" },
+  );
 
   // GHL → magnet DB reconcile — 2 AM Manila time. Picks up the last
   // 3 days of form submissions + call logs from every connected
