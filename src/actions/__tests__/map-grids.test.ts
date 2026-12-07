@@ -141,6 +141,16 @@ describe("saveProjectMapGrid", () => {
     expect(gridUpdate.mock.calls[0][0].data).toMatchObject({ geometryVersion: 3, active: true, radiusMiles: 5 });
   });
 
+  it("editing a paused grid clears nextRunAt; editing an active one leaves it", async () => {
+    gridFindFirst.mockResolvedValue({ ...existing, active: false });
+    await saveProjectMapGrid("p", input, "g1");
+    expect(gridUpdate.mock.calls[0][0].data).toMatchObject({ active: true, nextRunAt: null });
+    gridUpdate.mockClear();
+    gridFindFirst.mockResolvedValue({ ...existing, active: true });
+    await saveProjectMapGrid("p", input, "g1");
+    expect(gridUpdate.mock.calls[0][0].data).not.toHaveProperty("nextRunAt");
+  });
+
   it("a keyword-only edit keeps geometryVersion", async () => {
     gridFindFirst.mockResolvedValue(existing);
     await saveProjectMapGrid("p", { ...input, keywords: ["roofer"] }, "g1");
@@ -168,12 +178,21 @@ describe("pause, delete", () => {
 describe("locate", () => {
   it("refuses when DataForSEO isn't configured", async () => {
     isConfigured.mockReturnValue(false);
-    await expect(locateProjectMapGridBusiness("p", { query: "x" })).resolves.toEqual({
+    await expect(locateProjectMapGridBusiness("p", { query: "Acme Austin" })).resolves.toEqual({
       ok: false,
       error: "Map grid scans aren't set up on this server",
     });
     expect(locateBusiness).not.toHaveBeenCalled();
   });
+
+  it.each([[{}], [{ query: "ab" }], [{ query: "   " }], [{ query: "x".repeat(201) }], [{ placeId: "p".repeat(201) }]])(
+    "bad input %j never reaches locateBusiness",
+    async (bad) => {
+      const r = await locateProjectMapGridBusiness("p", bad);
+      expect(r.ok).toBe(false);
+      expect(locateBusiness).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns the business, or 'No business found'", async () => {
     const business = { title: "Acme", address: null, lat: 1, lng: 2, placeId: "p", cid: null };

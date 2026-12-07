@@ -137,10 +137,16 @@ describe("run now", () => {
 describe("locate", () => {
   it("refuses when scans aren't set up", async () => {
     isConfigured.mockReturnValue(false);
-    await expect(locatePortalMapGridBusiness("cB", { query: "x" })).resolves.toEqual({
+    await expect(locatePortalMapGridBusiness("cB", { query: "Acme Austin" })).resolves.toEqual({
       ok: false,
       error: "Map grid scans aren't set up on this server",
     });
+  });
+
+  it.each([[{}], [{ query: "ab" }], [{ query: "x".repeat(201) }]])("bad input %j never reaches locateBusiness", async (bad) => {
+    const r = await locatePortalMapGridBusiness("cB", bad);
+    expect(r.ok).toBe(false);
+    expect(locateBusiness).not.toHaveBeenCalled();
   });
 
   it("finds a business or says none found", async () => {

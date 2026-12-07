@@ -53,6 +53,13 @@ export const mapGridInputSchema = z.object({
     .pipe(z.array(z.string()).min(1, "Add at least one keyword").max(MAX_KEYWORDS, `Use up to ${MAX_KEYWORDS} keywords`)),
 });
 
+export const locateInputSchema = z
+  .object({
+    placeId: z.string().max(200).optional(),
+    query: z.string().trim().min(3, "Type the business name and city").max(200).optional(),
+  })
+  .refine((v) => !!(v.placeId?.trim() || v.query), { message: "Type the business name and city" });
+
 export type MapGridInput = z.infer<typeof mapGridInputSchema>;
 
 const NOT_FOUND = "Grid not found";
@@ -71,7 +78,7 @@ export async function saveMapGrid(
   if (gridId) {
     const existing = await db.mapGrid.findFirst({
       where: { id: gridId, clientAccountId },
-      select: { id: true, centerLat: true, centerLng: true, gridSize: true, radiusMiles: true, geometryVersion: true },
+      select: { id: true, active: true, centerLat: true, centerLng: true, gridSize: true, radiusMiles: true, geometryVersion: true },
     });
     if (!existing) return { ok: false, error: NOT_FOUND };
     const geometryChanged =
@@ -83,8 +90,9 @@ export async function saveMapGrid(
       where: { id: gridId },
       data: {
         ...data,
-        // Editing wakes a paused grid; a new schedule starts from now.
+        // Editing wakes a paused grid; its schedule restarts (due at the next monthly sweep).
         active: true,
+        ...(existing.active ? {} : { nextRunAt: null }),
         ...(geometryChanged ? { geometryVersion: existing.geometryVersion + 1 } : {}),
       },
     });

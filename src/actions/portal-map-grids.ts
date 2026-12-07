@@ -16,6 +16,7 @@ import { locateBusiness, type LocatedBusiness } from "@/lib/dataforseo/maps";
 import { executeMapGridRun, startMapGridRun } from "@/lib/map-grids/runner";
 import {
   deleteMapGrid,
+  locateInputSchema,
   mapGridInputSchema,
   saveMapGrid,
   setMapGridActive,
@@ -64,9 +65,11 @@ export async function locatePortalMapGridBusiness(
 ): Promise<{ ok: true; business: LocatedBusiness } | { ok: false; error: string }> {
   const gate = await ownedClientGate(await requirePortalWrite(), clientId);
   if (!gate.ok) return gate;
+  const parsed = locateInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid search" };
   if (!isDataForSeoConfigured()) return { ok: false, error: NOT_CONFIGURED };
   try {
-    const business = await locateBusiness({ placeId: input.placeId, query: input.query });
+    const business = await locateBusiness({ placeId: parsed.data.placeId, query: parsed.data.query });
     return business ? { ok: true, business } : { ok: false, error: "No business found" };
   } catch {
     return { ok: false, error: "Couldn't look up that business. Try again." };

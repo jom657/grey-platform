@@ -1,7 +1,7 @@
 "use server";
 
 // Team actions for a project's Map rank grids. Access is the project Analytics tab's
-// (requireProjectAnalyticsAccess); CLIENT users can read nothing here and write nothing. Writes
+// (requireProjectAnalyticsAccess); CLIENT users can read grids (never competitors) and write nothing. Writes
 // share src/lib/map-grids/manage.ts with the portal actions.
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -16,6 +16,7 @@ import { listClientMapGrids } from "@/lib/map-grids/read";
 import { executeMapGridRun, startMapGridRun } from "@/lib/map-grids/runner";
 import {
   deleteMapGrid,
+  locateInputSchema,
   mapGridInputSchema,
   saveMapGrid,
   setMapGridActive,
@@ -97,9 +98,11 @@ export async function locateProjectMapGridBusiness(
 ): Promise<{ ok: true; business: LocatedBusiness } | { ok: false; error: string }> {
   const gate = await writeGate(projectId);
   if (!gate.ok) return gate;
+  const parsed = locateInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid search" };
   if (!isDataForSeoConfigured()) return { ok: false, error: NOT_CONFIGURED };
   try {
-    const business = await locateBusiness({ placeId: input.placeId, query: input.query });
+    const business = await locateBusiness({ placeId: parsed.data.placeId, query: parsed.data.query });
     return business ? { ok: true, business } : { ok: false, error: "No business found" };
   } catch {
     return { ok: false, error: "Couldn't look up that business. Try again." };
