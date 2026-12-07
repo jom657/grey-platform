@@ -1,8 +1,5 @@
-// Rankings, map-grid and AI-visibility sections of the client report. Stored or cached data only:
-// nothing here calls an external API, the sidecar or an LLM. Each reader returns null when there is
-// nothing to show; getClientReport also wraps each in a try so one failure leaves the rest intact.
-import { readSnapshot } from "@/lib/analytics-snapshots";
-import { mapLocationsForClient } from "@/lib/seo-utils/grid-summary";
+// Keyword rankings buckets (the agency's Keyword rankings card and the client's Analytics view, via
+// highlights.ts). Pure: built from stored weekly query positions.
 import type { WeeklyQueryRow } from "@/lib/analytics-store/read";
 
 export type Rankings = {
@@ -13,10 +10,6 @@ export type Rankings = {
   /** Set for a rolling window ("the last 5 weeks"); absent means the report's calendar month. */
   period?: string;
 };
-export type MapGrid = { links: { id: string; label: string; url: string | null; keywordCount: number; ranAt: string }[] };
-export type AiVisibility = { fetchedAt: string; engines: { engine: string; mentioned: boolean }[] };
-
-const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
 function bucketOf(pos: number | undefined): "top3" | "top10" | "top20" | "rest" {
   if (pos === undefined) return "rest";
@@ -57,25 +50,4 @@ export function buildRankings(tracked: string[], rows: WeeklyQueryRow[], weekCou
     }
   }
   return { weeks, top3, top10, gained };
-}
-
-/** The client's confirmed SEO Utils grid locations (stored runs; house client data only, so white-label clients get null). */
-export async function readMapGrid(clientAccountId: string): Promise<MapGrid | null> {
-  const locations = await mapLocationsForClient(clientAccountId, { includeCompetitors: false });
-  if (locations.length === 0) return null;
-  // SEO Utils keeps no shareable report URL on the link, so none is shown yet.
-  return { links: locations.map((l) => ({ id: l.linkId, label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })) };
-}
-
-/** The cached LLM visibility result, one row per engine (mentioned for any question). Null when nothing is cached or it is over 90 days old. */
-export async function readAiVisibility(clientKey: number, now: Date = new Date()): Promise<AiVisibility | null> {
-  const snap = await readSnapshot<{ models?: string[]; prompts?: { cells?: { model: string; mentioned: boolean }[] }[] }>(clientKey, "llm-visibility");
-  const data = snap?.payload;
-  if (!snap || !data || !Array.isArray(data.models) || data.models.length === 0) return null;
-  if (now.getTime() - snap.fetchedAt.getTime() > MAX_AGE_MS) return null;
-  const engines = data.models.map((engine) => ({
-    engine,
-    mentioned: (data.prompts ?? []).some((p) => (p.cells ?? []).some((c) => c.model === engine && c.mentioned)),
-  }));
-  return { fetchedAt: snap.fetchedAt.toISOString(), engines };
 }

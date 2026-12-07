@@ -65,7 +65,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | UI / theming (also `docs/ui-patterns.md`) | `.claude/rules/ui.md` |
 | White-label agencies | `.claude/rules/white-label.md` |
 | AI Agents module + Project ↔ AI | `.claude/rules/ai-agents.md` |
-| Analytics module, project Analytics tab, Monthly highlights, GBP performance, SEO Utils map grids | `.claude/rules/analytics.md` |
+| Analytics module, project Analytics tab, Monthly highlights, GBP performance, SEO Utils map grids, platform map grids | `.claude/rules/analytics.md` |
 | Analytics KPIs + Health Score | `.claude/rules/analytics-scoring.md` |
 | Analytics UI (source switcher, files, design) | `.claude/rules/analytics-ui.md` |
 | Blog & Social automation, Tools → Content | `.claude/rules/blog.md` |

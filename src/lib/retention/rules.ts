@@ -58,7 +58,7 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "BlogContentRun", table: "BlogContentRun", action: "null", columns: { message: "NULL" }, olderThan: { column: "startedAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
   { name: "VideoRun", table: "VideoRun", action: "null", columns: { error: "NULL", summary: "NULL" }, olderThan: { column: "createdAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
   { name: "SeoScan", table: "SeoScan", action: "null", columns: { candidates: "NULL", message: "NULL" }, olderThan: { column: "startedAt", days: 180 }, extraWhere: `"status" <> 'RUNNING'`, batch: BATCH },
-  { name: "MapGridRun", table: "MapGridRun", action: "null", columns: { points: "'[]'::jsonb", competitors: "'[]'::jsonb" }, olderThan: { column: "ranAt", days: 180 }, batch: BATCH },
+  { name: "MapGridRun", table: "MapGridRun", action: "null", columns: { points: "'[]'::jsonb", competitors: "'[]'::jsonb" }, olderThan: { column: "ranAt", days: 180 }, extraWhere: `"baseline" = false`, batch: BATCH },
 ];
 
 /** Models whose rows are deleted by an FK cascade from a model that has a rule. */
@@ -86,7 +86,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   PhotoAutomationConfig: CONFIG, VaultCollection: CONFIG, BlogAutomationConfig: CONFIG, YoutubeConnection: CONFIG, Agency: CONFIG,
   AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyConnection: CONFIG, AgencyGoogleLogin: CONFIG, ClientReportLink: CONFIG, ClientReportNote: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
   ClientPlan: CONFIG, ClientGoals: CONFIG, ClientWorkHidden: CONFIG,
-  SocialConnection: CONFIG, MuseKey: CONFIG, VideoPreset: CONFIG, SeoFixConfig: CONFIG, SeoUtilsLink: CONFIG,
+  SocialConnection: CONFIG, MuseKey: CONFIG, VideoPreset: CONFIG, SeoFixConfig: CONFIG, SeoUtilsLink: CONFIG, MapGrid: CONFIG,
   ProjectOnboarding: CONFIG, OnboardingStepState: CONFIG,
   // Client and project records
   Task: OWNED, TaskLink: OWNED, Subtask: OWNED, SubtaskLink: OWNED, Comment: OWNED, EmailReply: OWNED, Attachment: OWNED,
@@ -97,6 +97,6 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
   BlogTopic: OWNED, BlogKeywordResearch: OWNED, BlogPost: OWNED, BlogVideo: OWNED, BlogVideoShare: OWNED, SocialPost: OWNED,
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
-  SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED,
+  SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED, ClientMonthlyReport: OWNED,
   AutomationRuleVersion: VERSIONED,
 };

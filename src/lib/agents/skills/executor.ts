@@ -1,7 +1,5 @@
 import prisma from '@/lib/prisma'
 import { assertSafeUrl, fillTemplate } from '@/lib/agents/security/sandbox'
-import { getProvider } from '@/lib/agents/providers'
-import { getSystemDefaultLLM } from '@/lib/agents/system-defaults'
 import { extractUrl, extractTxt } from '@/lib/agents/ingestion/extractors/url'
 import { extractPdf } from '@/lib/agents/ingestion/extractors/pdf'
 import { extractDocx } from '@/lib/agents/ingestion/extractors/docx'
@@ -36,10 +34,8 @@ export interface ExecuteSkillOptions {
    */
   forceSystemDefault?: boolean
   /**
-   * Automations and Tools pass this: PROMPT_ONLY skills (including chain
-   * steps) run one `claude -p` on the Claude Code sidecar (Max subscription)
-   * instead of the provider API, with no API fallback. AI Agents runs leave it
-   * off and keep using the provider layer.
+   * Kept for callers that still pass it: PROMPT_ONLY skills now always run on
+   * the Claude Code sidecar (Max subscription), with no API fallback.
    */
   viaSidecar?: boolean
 }
@@ -71,7 +67,7 @@ export async function executeSkill(
     let result: unknown
 
     if (run.skill?.skillType === 'PROMPT_ONLY') {
-      result = await executePromptSkill(run, input, options)
+      result = await executePromptSkill(run, input)
     } else if (run.skill?.skillType === 'HTTP') {
       result = await executeHttpSkill(run, input)
     } else if (run.skill?.skillType === 'CHAIN') {
@@ -117,59 +113,23 @@ const PROMPT_SKILL_SYSTEM =
 async function executePromptSkill(
   run: SkillRunWithRelations,
   input: SkillInput,
-  options: ExecuteSkillOptions = {},
 ): Promise<string> {
   const skill = run.skill!
   if (!skill.promptTemplate) throw new Error('PROMPT_ONLY skill has no promptTemplate')
 
   const prompt = fillTemplate(skill.promptTemplate, input)
 
-  if (options.viaSidecar) {
-    const { runSidecarPrompt } = await import('./sidecar')
-    const out = await runSidecarPrompt({
-      runId: run.id,
-      skillName: skill.name,
-      prompt: `${PROMPT_SKILL_SYSTEM}\n\n${prompt}`,
-    })
-    return out.trim()
-  }
+  // Every prompt skill runs one `claude -p` on the Claude Code sidecar (Max subscription),
+  // whoever triggers it (automation, agent chat, Test Run). No API fallback.
+  const { runSidecarPrompt } = await import('./sidecar')
+  const out = await runSidecarPrompt({
+    runId: run.id,
+    skillName: skill.name,
+    prompt: `${PROMPT_SKILL_SYSTEM}
 
-  // Resolve provider + model. Normal precedence: skill-level overrides win,
-  // then the calling agent, then the admin-editable system default. When
-  // `forceSystemDefault` is set (scheduler-triggered runs) we skip the
-  // first two and always use the system default — admins control all
-  // unattended runs from one place that way.
-  const systemDefault = await getSystemDefaultLLM()
-  const providerName = (options.forceSystemDefault
-    ? systemDefault.provider
-    : (skill.providerOverride ??
-        run.agent?.provider ??
-        systemDefault.provider)) as 'ANTHROPIC' | 'OPENAI' | 'OPENROUTER'
-  const model = options.forceSystemDefault
-    ? systemDefault.model
-    : (skill.modelOverride ?? run.agent?.model ?? systemDefault.model)
-
-  const provider = await getProvider(providerName)
-  const result = await provider.chat({
-    model,
-    system: PROMPT_SKILL_SYSTEM,
-    messages: [{ role: 'user', content: prompt }],
-    maxTokens: 2048,
-    temperature: 0.3,
-    enablePromptCaching: false,
-    // Mirrors the HTTP path's timeout (skill.maxExecutionMs ?? 30_000): without
-    // this, a hung upstream LLM call waits the SDK default 10-minute timeout,
-    // which is what was making composer pipelines hang for 5+ minutes in prod.
-    signal: AbortSignal.timeout(skill.maxExecutionMs ?? 60_000),
+${prompt}`,
   })
-
-  // Update token usage
-  await prisma.skillRun.update({
-    where: { id: run.id },
-    data: { tokensUsed: result.inputTokens + result.outputTokens },
-  })
-
-  return result.content
+  return out.trim()
 }
 
 async function executeHttpSkill(

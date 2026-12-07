@@ -3,6 +3,7 @@ import { AgencyConnectionError, getConnectionSecrets } from "@/lib/agencies/conn
 import prisma from "@/lib/prisma";
 import { LsaLeadStatus } from "@prisma/client";
 import { outboundAllowed } from "@/lib/platform/outbound";
+import { sidecarConfigured, sidecarPost } from "@/lib/agents/skills/sidecar-request";
 
 export type PortalAction = "BOOKED" | "ARCHIVE";
 
@@ -43,17 +44,11 @@ export async function pushLeadStatusToPortal(params: {
   if (!outboundAllowed("lsa", params.googleLeadId)) {
     return { ok: false, code: "NOT_CONFIGURED", error: "LSA portal sync is off (OUTBOUND_MODE)" };
   }
-  const base = process.env.CLAUDE_SIDECAR_URL;
-  const token = process.env.CLAUDE_SIDECAR_TOKEN;
-  if (!base || !token) {
-    return { ok: false, code: "NOT_CONFIGURED", error: "Sidecar URL/token not configured" };
+  if (!sidecarConfigured()) {
+    return { ok: false, code: "NOT_CONFIGURED", error: "Sidecar URL/token not configured (the URL must be https)" };
   }
   try {
-    const res = await fetch(`${base.replace(/\/$/, "")}/lsa/lead-status`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
+    const res = await sidecarPost("/lsa/lead-status", params);
     let body: unknown = null;
     try {
       body = await res.json();

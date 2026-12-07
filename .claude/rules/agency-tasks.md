@@ -57,12 +57,12 @@ Each agency client has a simple task board in the portal: To do, Doing, Done. It
 ## Feature key
 
 - `tool:tasks`, label "Tasks", in `TOOL_FEATURES` and `DEFAULT_AGENCY_FEATURES` (`src/lib/agencies/constants.ts`). The migration adds it to existing agencies.
-- Enforced server-side: every portal action, `readWorkDone` (no TASK items when off), `readComingUpTasks` (empty when off) and the older portal Reports panel. The nav item and the client page tab are hidden when off.
+- Enforced server-side: every portal action, `readWorkDone` (no TASK items when off), and `readComingUpTasks` (empty when off). The nav item and the client page tab are hidden when off.
 - HOUSE agencies have every feature (`agencyHasFeature`), so feature-off tests must use a WHITE_LABEL agency.
 
 ## Portal UI
 
-- Client page (`src/app/(portal)/portal/clients/[clientId]/page.tsx`): tabs This month, Tasks, Results, Setup (`?tab=tasks`, `TABS_WITH_TASKS`). The tab is second, not fourth as the spec said.
+- Client page (`src/app/(portal)/portal/clients/[clientId]/page.tsx`): tabs This month, Report, Tasks, Results, Setup (`?tab=tasks`, `TABS_WITH_TASKS`). The tab sits after Report, not fourth as the spec said.
 - `/portal/tasks` (`src/app/(portal)/portal/tasks/page.tsx`, `portalNav({ tasks })`): open tasks across the agency's clients, grouped by client. Filters: client, assignee (including "Mine"), due (overdue, this week, no date). Done tasks show behind a toggle, last 30 days. "This week" means today through today + 7.
 - Components in `src/components/portal/tasks/`: `PortalTaskBoard` (desktop board, phone grouped list), `PortalTaskList`, `PortalTaskSheet` (title, description, column, assignees, due date, priority, links, comments, "Show on report"), `portal-board-actions.ts` (the portal's `BoardActions`), `portal-board-model.ts`.
 - The shared board components (`KanbanBoard`, `BoardColumn`, `TaskCard`, `AddTaskForm`) take an `actions: BoardActions` prop (`src/components/board/board-actions.ts`). No prop means `teamBoardActions`, so the team board behaves as before. Portal mode has no `columns` and `teamExtras: false`: no column menu, no add column, no bulk select, no department chips.
@@ -72,7 +72,7 @@ Each agency client has a simple task board in the portal: To do, Doing, Done. It
 
 - "What we did": `readWorkDone` (`src/lib/reports/work-done.ts`) has kind `TASK`: tasks completed in the month, only from the `isAgencyBoard` subproject, title through `sanitizeHouseName(title, brandName)`. Hidden through `ClientWorkHidden` (`kind TASK`, `refId` = task id). `WorkKind.TASK` was added for this.
 - "Coming up": `readComingUpTasks` (`src/lib/reports/coming-up-tasks.ts`) lists tasks on the agency board that are open (`completedAt` null), not hidden, and due from today (UTC date) through today + 30 days inclusive. Title and date only, no assignee, at most 20 (`COMING_UP_LIMIT`), shown above the plan text. Used by the live report (`live-report.ts`), the work panel (`work-panel-data.ts`) and the report components (`ComingUp.tsx`).
-- Older portal Reports panel: `getPortalReport` calls `workDone(..., { agencyBoardOnly: true, hidden, skipTasks: !tasksOn })`, so it lists only agency-board tasks and skips hidden ones. Team callers of `workDone` pass no options and are unchanged.
+- `workDone` (`src/lib/project-analytics/activity.ts`) still takes `{ agencyBoardOnly, hidden, skipTasks }` (written for the old portal Reports panel, removed on staging); team callers pass no options and are unchanged.
 - "Show on report" is on by default and writes or removes a `ClientWorkHidden` row.
 
 ## Team side

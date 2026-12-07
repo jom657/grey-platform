@@ -27,6 +27,7 @@ PLATFORM_URL=""
 PLATFORM_LOGO_LIGHT_URL=""
 PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
+PLATFORM_DEMO_URL=""              # landing page "Book a demo" link (booking page). Unset = mailto PLATFORM_SUPPORT_EMAIL; neither = "Sign in" becomes the main button
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
 PLATFORM_GBP_CLIENT_ID=""         # optional: OAuth client in the Cloud project with Business Profile API access. Set = every GBP sign-in (agency, client link, platform GBP account card) and refresh uses it; GBP grants on the other client show "reconnect needed". Redirect URIs: /api/integrations/google/oauth/callback and /api/integrations/platform-google/callback
@@ -85,6 +86,16 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 # (transcribe-service/, co-deployed with the Claude Code sidecar).
 TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
 TRANSCRIBE_SERVICE_TOKEN="..."
+
+# Claude Code sidecar: every LLM text call in Automations and Tools runs here (Max subscription).
+# CLAUDE_SIDECAR_URL must be https (plain http only for localhost). CLAUDE_SIDECAR_TOKEN is the
+# platform's OWN caller secret on the sidecar (its SIDECAR_CALLERS "platform=" entry), not MagnetOS's.
+# Every request is signed with it (src/lib/agents/skills/sidecar-request.ts); the sidecar refuses
+# unsigned platform requests, replays and changed bodies, and rate-limits each caller (429).
+# The URL is the sidecar's origin (no path): the platform's calls go to its own endpoint under it,
+# /platform/run (MagnetOS uses /magnetos/run), and the sidecar refuses this key on any other path.
+CLAUDE_SIDECAR_URL="https://api.magnetos.io"
+CLAUDE_SIDECAR_TOKEN="..."
 
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off

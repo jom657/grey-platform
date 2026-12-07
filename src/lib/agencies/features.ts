@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { NO_HOUSE_EXEMPTION } from "@/lib/agencies/constants";
 
 /**
  * What an agency gets. These rules are the real limit: the sidebar only hides
@@ -11,11 +12,13 @@ export function agencyHasFeature(
   agency: { kind: string; features: string[] },
   feature: string,
 ): boolean {
-  return agency.kind === "HOUSE" || agency.features.includes(feature);
+  return (agency.kind === "HOUSE" && !NO_HOUSE_EXEMPTION.includes(feature)) || agency.features.includes(feature);
 }
 
 /** Clients who may use this feature: all house clients, and agencies that have it. */
 export function featureClientWhere(feature: string): Prisma.ClientAccountWhereInput {
+  // Paid features: the house agency needs the stored key too.
+  if (NO_HOUSE_EXEMPTION.includes(feature)) return { agency: { features: { has: feature } } };
   return { OR: [{ agency: { kind: "HOUSE" } }, { agency: { features: { has: feature } } }] };
 }
 
@@ -63,6 +66,12 @@ export async function scopeIsWhiteLabel(scope: string | null): Promise<boolean> 
 }
 
 export async function scopeAllowsFeature(scope: string | null, feature: string): Promise<boolean> {
+  // No-exemption features need the stored key even on the house agency.
+  if (NO_HOUSE_EXEMPTION.includes(feature)) {
+    if (!scope) return true; // all-agencies view: per-client checks decide
+    const agency = await prisma.agency.findUnique({ where: { id: scope }, select: { features: true } });
+    return !!agency && agency.features.includes(feature);
+  }
   const features = await scopedFeatures(scope);
   return features === null || features.includes(feature);
 }

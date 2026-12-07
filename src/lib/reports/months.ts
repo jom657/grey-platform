@@ -24,6 +24,20 @@ export function pickMonth(param: unknown, months: string[]): string {
   return typeof param === "string" && months.includes(param) ? param : months[0];
 }
 
+/** The 1st to the last day of `month` (YYYY-MM), as YYYY-MM-DD dates. */
+export function wholeMonth(month: string): { start: string; end: string } {
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+/** True when start..end is exactly one whole calendar month. */
+export function isWholeMonth(start: string, end: string): boolean {
+  const w = wholeMonth(start.slice(0, 7));
+  return start === w.start && end === w.end;
+}
+
 export const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /** One calendar month, compared with the previous calendar month (not "the same number of days before"). */
@@ -111,4 +125,19 @@ export function liveWindow(now: Date, loaded: LoadedThrough[]): LiveWindow {
     return fallbackFrom(Math.max(0, dayDiff(freshest, today)));
   }
   return { win, through, stale };
+}
+
+const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** "Dec 1–8", or "Nov 28–Dec 2" across months (inclusive days). */
+export function dayRangeLabel(from: string, to: string): string {
+  const a = shortDay(from);
+  const b = shortDay(to);
+  return from.slice(0, 7) === to.slice(0, 7) ? `${a}–${b.split(" ")[1]}` : `${a}–${b}`;
+}
+
+/** A report period with its year: "Nov 1–30, 2026", or "Dec 15, 2026–Jan 14, 2027" across years. */
+export function periodLabel(from: string, to: string): string {
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${dayRangeLabel(from, to)}, ${from.slice(0, 4)}`;
+  return `${shortDay(from)}, ${from.slice(0, 4)}–${shortDay(to)}, ${to.slice(0, 4)}`;
 }

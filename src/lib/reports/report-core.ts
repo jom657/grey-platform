@@ -8,13 +8,13 @@ import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
 import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
-import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, readWeeklyQueryPositions, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
-import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
+import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
-import { agencyBrandName } from "@/lib/platform/report-data";
+import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
+import type { MapGridView } from "@/lib/map-grids/types";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
@@ -55,9 +55,6 @@ export type ClientReport = {
   };
   kpis: { key: "gscClicks" | "sessions" | "gbpActions"; label: string; value: number | null; prev: number | null; reason?: string }[];
   topSearches: { query: string; clicks: number; position: number; positionChange: number | null }[];
-  rankings: Rankings | null;
-  mapGrid: MapGrid | null;
-  aiVisibility: AiVisibility | null;
   notes: { body: string; createdAt: string }[];
   empty: boolean;
   analytics: ReportAnalytics;
@@ -80,6 +77,12 @@ export type ClientReport = {
   /** This month was asked for but too few days are loaded: this is last month's report. */
   /** startsOn: the day it starts showing; null when no source has loaded yet (no date to promise). */
   liveFallback: { startsOn: string | null } | null;
+  /** The agency's published monthly report for `month` (publishedToReport); null for a built or live report. */
+  published: { summary: string; improved: string[]; comingUp: string; note: string; publishedAt: string; periodLabel: string } | null;
+  /** Months (of `months`) that have a published report: marked in the month picker. */
+  publishedMonths: string[];
+  /** Platform map grids, client view (no competitors, errors or cost); set by loadClientLinkReport. */
+  mapGrids?: MapGridView[];
 };
 
 export type LiveTile = {
@@ -116,7 +119,7 @@ export const EMPTY_WORK_DONE: ClientReport["workDone"] = { items: [], more: 0 };
 /** Task titles are typed by agency staff and can name the house agency: show the agency's own brand (as getPortalReport does). */
 export async function sanitizeForBrand(agencyId: string, workDone: ClientReport["workDone"], comingUp: ClientReport["comingUpTasks"]) {
   if (!comingUp.length && !workDone.items.some((i) => i.kind === "TASK")) return { workDone, comingUpTasks: comingUp };
-  const brand = await section("brand name", () => agencyBrandName(agencyId));
+  const brand = await section("brand name", async () => (await getAgencyBrand(agencyId)).name);
   // No brand to swap in: leave the task titles out rather than show an unscrubbed one.
   if (brand === null) return { workDone: { ...workDone, items: workDone.items.filter((i) => i.kind !== "TASK") }, comingUpTasks: [] };
   return {
@@ -228,17 +231,6 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     positionChange: r.positionPrior === null ? null : Math.round((r.positionPrior - r.position) * 10) / 10,
   }));
 
-  const [rankings, mapGrid, aiVisibility] = await Promise.all([
-    section("rankings", async () => {
-      if (!store || !links.gsc) return null;
-      const win = monthWindow(selected);
-      const r = await withStore(storeAccessFor([store], { team: false }), (q) => readWeeklyQueryPositions(q, withoutHighLevel(store), win));
-      return buildRankings(r.tracked, r.rows, Math.floor(win.days / 7));
-    }),
-    section("map grid", () => (store ? readMapGrid(clientAccountId) : Promise.resolve(null))),
-    section("ai visibility", () => (store ? readAiVisibility(store.clientKey, now) : Promise.resolve(null))),
-  ]);
-
   const hero: ClientReport["hero"] = {
     beforeAfter:
       read?.firstFull && gscCell.value !== null && read.firstFull.month !== selected
@@ -257,9 +249,6 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     hero,
     kpis,
     topSearches,
-    rankings,
-    mapGrid,
-    aiVisibility,
     notes,
     empty: kpis.every((k) => k.value === null),
     analytics: {
@@ -277,6 +266,35 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     plan: null,
     comingUpTasks: [],
     liveFallback: null,
+    published: null,
+    publishedMonths: [],
+  };
+}
+
+/** An empty report for `month` with only the client, agency and picker months: the base a published report is laid on. */
+export function baseReport(ctx: ReportContext, month: string, now: Date): ClientReport {
+  return {
+    client: ctx.client,
+    agency: ctx.agency,
+    month,
+    months: lastMonths(now),
+    hero: { beforeAfter: null, calls: null, third: null },
+    kpis: [],
+    topSearches: [],
+    notes: [],
+    empty: false,
+    analytics: EMPTY_ANALYTICS,
+    headline: [],
+    verdict: "",
+    analyticsVerdict: "",
+    goals: null,
+    workDone: EMPTY_WORK_DONE,
+    live: null,
+    plan: null,
+    comingUpTasks: [],
+    liveFallback: null,
+    published: null,
+    publishedMonths: [],
   };
 }
 

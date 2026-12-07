@@ -64,6 +64,7 @@ const PORTAL_READS = new Set([
   "listPortalBoard",
   "listPortalTasks",
   "getPortalTask",
+  "getPortalClientMapGrids",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */

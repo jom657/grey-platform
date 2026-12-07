@@ -182,10 +182,7 @@ export async function polishSkillDescription(input: {
       ? `${implementationContext.slice(0, 2000)}\n…(truncated)`
       : implementationContext
 
-  const { getSystemDefaultLLM } = await import('@/lib/agents/system-defaults')
-  const { getProvider } = await import('@/lib/agents/providers')
-
-  const { provider, model } = await getSystemDefaultLLM()
+  const { sidecarText } = await import('@/lib/agents/skills/sidecar-text')
 
   const systemPrompt = [
     'You refine skill descriptions for an AI agent platform.',
@@ -216,25 +213,9 @@ export async function polishSkillDescription(input: {
   ].join('\n')
 
   try {
-    const llm = await getProvider(provider)
-    const result = await llm.chat({
-      model,
-      system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
-      // Generous budget — reasoning models (Kimi K2.6, DeepSeek R1, o-series)
-      // consume most of their tokens on internal thinking and only emit the
-      // final answer at the end. A tight 300-500 budget leaves them no room
-      // to actually respond. 8k easily covers reasoning + a 280-char polish.
-      maxTokens: 8000,
-      temperature: 0.4,
-      enablePromptCaching: false,
-    })
-
-    const rawContent = result.content ?? ''
+    // Claude on the sidecar (Max subscription), never a paid API provider.
+    const rawContent = await sidecarText({ label: 'polish-skill-description', system: systemPrompt, user: userPrompt })
     console.log('[polishSkillDescription] response:', {
-      provider,
-      model,
-      stopReason: result.stopReason,
       contentLength: rawContent.length,
       contentPreview: rawContent.slice(0, 500),
     })
@@ -269,7 +250,7 @@ export async function polishSkillDescription(input: {
       // model refusing, returning thinking-only blocks, or stop_reason=max_tokens
       // before any text emitted.
       return {
-        error: `AI returned an empty rewrite (stop_reason: ${result.stopReason}, raw length: ${rawContent.length}). Check your System Default LLM at /agents/settings and try again.`,
+        error: `AI returned an empty rewrite (raw length: ${rawContent.length}). Try again.`,
       }
     }
     return { polished }
@@ -316,9 +297,7 @@ export async function polishSkillVariables(input: {
       ? `${implementationContext.slice(0, 2000)}\n…(truncated)`
       : implementationContext
 
-  const { getSystemDefaultLLM } = await import('@/lib/agents/system-defaults')
-  const { getProvider } = await import('@/lib/agents/providers')
-  const { provider, model } = await getSystemDefaultLLM()
+  const { sidecarText } = await import('@/lib/agents/skills/sidecar-text')
 
   const systemPrompt = [
     'You refine the input variables of a callable skill on an AI agent platform.',
@@ -358,23 +337,9 @@ export async function polishSkillVariables(input: {
   ].join('\n')
 
   try {
-    const llm = await getProvider(provider)
-    const result = await llm.chat({
-      model,
-      system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
-      // Generous budget for reasoning models — see polishSkillDescription
-      // comment for context. Variables can be a longer JSON payload, so 16k.
-      maxTokens: 16000,
-      temperature: 0.3,
-      enablePromptCaching: false,
-    })
-
-    const rawContent = result.content ?? ''
+    // Claude on the sidecar (Max subscription), never a paid API provider.
+    const rawContent = await sidecarText({ label: 'polish-skill-variables', system: systemPrompt, user: userPrompt })
     console.log('[polishSkillVariables] response:', {
-      provider,
-      model,
-      stopReason: result.stopReason,
       contentLength: rawContent.length,
       contentPreview: rawContent.slice(0, 800),
     })
@@ -387,7 +352,7 @@ export async function polishSkillVariables(input: {
     const lastBrace = raw.lastIndexOf('}')
     if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
       return {
-        error: `AI returned a malformed response (stop_reason: ${result.stopReason}, length: ${rawContent.length}, preview: ${rawContent.slice(0, 120) || '(empty)'}). Try again.`,
+        error: `AI returned a malformed response (length: ${rawContent.length}, preview: ${rawContent.slice(0, 120) || '(empty)'}). Try again.`,
       }
     }
     raw = raw.slice(firstBrace, lastBrace + 1)

@@ -2,6 +2,7 @@ import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
 import { buildClientContextFromBrain, type ContextProfile } from '@/lib/clients/brain-context'
 import type { Prisma } from '@prisma/client'
+import { sidecarPost, sidecarRefusal } from './sidecar-request'
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
   include: { skill: true; agent: true; clientAccount: true; automation: true }
@@ -65,23 +66,15 @@ export async function runSidecarPrompt(opts: {
   workspace?: string
   projectId?: string
 }): Promise<string> {
-  const url = process.env.CLAUDE_SIDECAR_URL
-  const token = process.env.CLAUDE_SIDECAR_TOKEN
-  if (!url || !token) {
-    throw new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)')
-  }
-  const res = await fetch(`${url.replace(/\/$/, '')}/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      runId: opts.runId,
-      skillName: opts.skillName,
-      prompt: opts.prompt,
-      ...(opts.workspace ? { workspace: opts.workspace, projectId: opts.projectId } : {}),
-    }),
+  // Signed, https-only request (sidecar-request.ts); throws when the sidecar isn't configured.
+  const res = await sidecarPost('/run', {
+    runId: opts.runId,
+    skillName: opts.skillName,
+    prompt: opts.prompt,
+    ...(opts.workspace ? { workspace: opts.workspace, projectId: opts.projectId } : {}),
   })
   if (!res.ok || !res.body) {
-    throw new Error(`Sidecar responded ${res.status} ${res.statusText}`)
+    throw new Error(sidecarRefusal(res))
   }
 
   const reader = res.body.getReader()

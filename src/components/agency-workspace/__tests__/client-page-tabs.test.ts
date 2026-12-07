@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const teamAction = jest.fn();
 const portalAction = jest.fn();
 jest.mock("@/actions/client-report-day", () => ({ setTeamClientReportDay: (...a: unknown[]) => teamAction(...a), setPortalClientReportDay: (...a: unknown[]) => portalAction(...a) }));
-jest.mock("@/actions/agency-workspace", () => ({ createReportLink: jest.fn(), revokeReportLink: jest.fn() }));
+jest.mock("@/actions/agency-workspace", () => ({ getReportLinkUrl: jest.fn(), rotateReportLink: jest.fn(), revokeReportLink: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }));
 
@@ -65,18 +65,39 @@ const link = (id: string, o: Partial<{ revokedAt: string | null; expired: boolea
   expired: false,
   ...o,
 });
-const panel = (links: ReturnType<typeof link>[]) => renderToStaticMarkup(React.createElement(ReportLinkPanel, { clientAccountId: "c1", links, readOnly: false }));
+const panel = (links: ReturnType<typeof link>[]) => renderToStaticMarkup(React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: null, links, readOnly: false }));
 
 it("link panel folds old links into details", () => {
-  const h = panel([link("a"), link("b"), link("c", { revokedAt: "2026-11-02T00:00:00Z" }), link("d", { expired: true, expiresAt: "2026-11-03T00:00:00Z" })]);
+  const h = panel([link("a"), link("b"), link("c", { revokedAt: "2026-11-02T00:00:00Z" }), link("d", { expired: true, expiresAt: "2026-11-03T00:00:00Z" }), link("e", { expiresAt: "2026-12-30T00:00:00Z" })]);
   expect(h).toContain("<details");
-  expect(text(h)).toContain("Show 2 old links");
+  expect(text(h)).toContain("Make report link");
   const [before, inside] = h.split("<details");
-  expect(before).not.toContain("Revoked");
-  expect(before).not.toContain("Expired");
-  expect(inside).toContain("Revoked");
+  expect(before).not.toContain("Turned off");
+  expect(inside).toContain("Turned off");
   expect(inside).toContain("Expired");
-  expect(panel([link("a")])).not.toContain("<details");
+  expect(inside).toContain("Works until");
+  expect(panel([])).not.toContain("<details");
+});
+
+it("link panel shows the current link with copy, open and new link", () => {
+  const h = renderToStaticMarkup(
+    React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: { id: "a", url: "https://x/r/tok" }, links: [link("a")], readOnly: false }),
+  );
+  expect(h).toContain('value="https://x/r/tok"');
+  expect(h).toContain('rel="noopener noreferrer"');
+  expect(text(h)).toContain("New link");
+  expect(text(h)).toContain("Turn off");
+  expect(h).not.toContain("<details");
+});
+
+it("link panel finds the current row by id, not by its creation time", () => {
+  // Two live rows made at the same moment: only the current one (by id) is left out of the old links.
+  const h = renderToStaticMarkup(
+    React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: { id: "b", url: "https://x/r/tok" }, links: [link("a"), link("b")], readOnly: false }),
+  );
+  expect(h).toContain("<details");
+  expect(h.split("<details")[1].match(/Created/g)).toHaveLength(1);
+  expect(h).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Turn off/);
 });
 
 it("report day save picks the action by scope", async () => {

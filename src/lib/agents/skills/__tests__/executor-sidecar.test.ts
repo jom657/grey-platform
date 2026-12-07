@@ -54,9 +54,10 @@ it('viaSidecar: a sidecar failure fails the run, with no API fallback', async ()
   expect(chat).not.toHaveBeenCalled()
 })
 
-it('without viaSidecar (AI Agents), PROMPT_ONLY still uses the provider layer', async () => {
-  chat.mockResolvedValue({ content: 'ok', inputTokens: 1, outputTokens: 1 })
-  const out = await executeSkill('run1', { forceSystemDefault: true })
+it('without viaSidecar (agent chat, Test Run), PROMPT_ONLY still runs on the sidecar, never the provider API', async () => {
+  runSidecarPrompt.mockResolvedValue('ok')
+  const out = await executeSkill('run1', {})
   expect(out).toMatchObject({ success: true, result: 'ok' })
-  expect(runSidecarPrompt).not.toHaveBeenCalled()
+  expect(runSidecarPrompt).toHaveBeenCalledTimes(1)
+  expect(chat).not.toHaveBeenCalled()
 })

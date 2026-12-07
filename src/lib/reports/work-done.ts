@@ -48,18 +48,36 @@ const SEO_TEXT = {
   CHECK_INDEXING: (p: string) => `Asked Google to index ${p}`,
 } as const;
 
+type WorkDoneOpts = { now?: Date; includeHidden?: boolean; groupReviews?: boolean; limit?: number; excludeManual?: boolean };
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
 export async function readWorkDone(
   agencyId: string,
   clientAccountId: string,
   month: string,
-  opts: { now?: Date; includeHidden?: boolean; groupReviews?: boolean; limit?: number; excludeManual?: boolean } = {},
+  opts: WorkDoneOpts = {},
 ): Promise<{ items: WorkDoneItem[]; more: number }> {
   validateMonth(month);
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return readWorkDoneRange(agencyId, clientAccountId, `${month}-01`, last, opts);
+}
+
+/** The same feed for the days from..to (YYYY-MM-DD, inclusive); nothing dated after today. */
+export async function readWorkDoneRange(
+  agencyId: string,
+  clientAccountId: string,
+  from: string,
+  to: string,
+  opts: WorkDoneOpts = {},
+): Promise<{ items: WorkDoneItem[]; more: number }> {
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) throw new Error("Dates must look like 2026-11-01, start first");
   const now = opts.now ?? new Date();
   const groupReviews = opts.groupReviews ?? true;
-  const [y, m] = month.split("-").map(Number);
-  const start = new Date(Date.UTC(y, m - 1, 1));
-  const end = new Date(Math.min(Date.UTC(y, m, 1), now.getTime() + 1));
+  const start = new Date(`${from}T00:00:00.000Z`);
+  const end = new Date(Math.min(Date.parse(`${nextDay(to)}T00:00:00.000Z`), now.getTime() + 1));
   const inMonth = { gte: start, lt: end };
   const db = tenantDb(agencyId);
   const photos = isModuleEnabled("photos");
@@ -88,7 +106,7 @@ export async function readWorkDone(
           select: { id: true, caption: true, wpUrl: true, publishedAt: true },
         })
       : Promise.resolve([]),
-    listWorkItems(agencyId, clientAccountId, month),
+    opts.excludeManual ? Promise.resolve([]) : listManual(agencyId, clientAccountId, from, to),
     listHidden(agencyId, clientAccountId),
     tasksOn
       ? db.task.findMany({
@@ -216,4 +234,16 @@ export async function readWorkDone(
   entries.sort((a, b) => b.ts - a.ts);
   const limit = opts.limit ?? WORK_DONE_LIMIT;
   return { items: entries.slice(0, limit).map((e) => e.item), more: Math.max(0, entries.length - limit) };
+}
+
+/** Hand-added items dated from..to: one month read per month the range touches. */
+async function listManual(agencyId: string, clientAccountId: string, from: string, to: string) {
+  const months: string[] = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7); ) {
+    months.push(m);
+    const [y, mo] = m.split("-").map(Number);
+    m = new Date(Date.UTC(y, mo, 1)).toISOString().slice(0, 7);
+  }
+  const lists = await Promise.all(months.map((m) => listWorkItems(agencyId, clientAccountId, m)));
+  return lists.flat().filter((w) => w.doneOn >= from && w.doneOn <= to);
 }

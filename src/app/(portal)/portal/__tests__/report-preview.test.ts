@@ -37,9 +37,6 @@ const report: ClientReport = {
   hero: { beforeAfter: null, calls: null, third: null },
   kpis: [],
   topSearches: [],
-  rankings: null,
-  mapGrid: null,
-  aiVisibility: null,
   notes: [],
   empty: false,
   analytics: { search: null, channels: null, profile: null, history: null },
@@ -52,13 +49,13 @@ const report: ClientReport = {
   plan: null,
   comingUpTasks: [],
   liveFallback: null,
+  published: null,
+  publishedMonths: [],
 };
-const getLive = jest.fn(async () => report);
-const getMonth = jest.fn(async () => report);
+const loadLink = jest.fn(async () => report);
 jest.mock("@/lib/reports/client-report", () => ({
   ...jest.requireActual("@/lib/reports/client-report"),
-  getLiveClientReport: (...a: unknown[]) => (getLive as unknown as (...x: unknown[]) => unknown)(...a),
-  getClientReport: (...a: unknown[]) => (getMonth as unknown as (...x: unknown[]) => unknown)(...a),
+  loadClientLinkReport: (...a: unknown[]) => (loadLink as unknown as (...x: unknown[]) => unknown)(...a),
 }));
 
 import Page from "../clients/[clientId]/report/page";
@@ -75,7 +72,7 @@ it("renders the client name, back link and the overview verdict", async () => {
   expect(html).toContain("Smith Plumbing");
   expect(html).toContain("Back to Smith Plumbing");
   expect(html).toMatch(/<h1[^>]*>[^<]*More people found you this month\./);
-  expect(getLive).toHaveBeenCalledWith("agA", "c1");
+  expect(loadLink).toHaveBeenCalledWith("agA", "c1", undefined);
 });
 
 it("another agency's client is a 404", async () => {
@@ -95,7 +92,7 @@ it("keeps the preview base path in report links", async () => {
 
 it("a past month reads that month's report", async () => {
   await render("c1", { month: "2026-11" });
-  expect(getMonth).toHaveBeenCalled();
+  expect(loadLink).toHaveBeenCalledWith("agA", "c1", "2026-11");
 });
 
 it("shows no platform brand", async () => {

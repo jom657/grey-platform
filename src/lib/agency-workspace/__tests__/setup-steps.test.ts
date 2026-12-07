@@ -9,6 +9,7 @@ const cells = (o: Partial<Record<keyof BoardRow["cells"], CellState>> = {}): Boa
   ...o,
 });
 const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
+  reportReady: false,
   clientAccountId: id,
   businessName: `Client ${id}`,
   website: null,

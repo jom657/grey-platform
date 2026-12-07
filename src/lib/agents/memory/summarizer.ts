@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { sidecarText } from '@/lib/agents/skills/sidecar-text'
 import prisma from '@/lib/prisma'
 
 const SUMMARIZE_PROMPT = `You are a conversation summarizer. Condense the conversation history below into a concise summary that preserves:
@@ -43,28 +43,14 @@ export async function summarizeConversationIfNeeded(conversationId: string): Pro
   const toSummarize = messages.slice(startIndex, unsummarizedEnd)
   if (toSummarize.length < 10) return
 
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) return
-
   const excerpt = toSummarize
     .map((m) => `${m.role}: ${m.content}`)
     .join('\n\n')
 
-  const client = new Anthropic({ apiKey })
-
+  // Claude on the sidecar (subscription), never the API; a failure just skips this pass.
   let newSummaryPart: string
   try {
-    const response = await client.messages.create({
-      model: conversation.agent.utilityModel ?? 'claude-haiku-4-5-20251001',
-      max_tokens: 512,
-      messages: [
-        {
-          role: 'user',
-          content: `${SUMMARIZE_PROMPT}\n\n<conversation>\n${excerpt}\n</conversation>`,
-        },
-      ],
-    })
-    newSummaryPart = response.content.find((b) => b.type === 'text')?.text ?? ''
+    newSummaryPart = await sidecarText({ label: 'agent-summary', system: SUMMARIZE_PROMPT, user: `<conversation>\n${excerpt}\n</conversation>` })
   } catch {
     return
   }

@@ -21,9 +21,11 @@ import {
   type AgencyService,
   type AgencySummary,
   type WhatsappMode,
+  NO_HOUSE_EXEMPTION,
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
+import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
   googleClientFor,
   googleReconnectNeeded,
@@ -197,10 +199,19 @@ export async function updateAgency(
 /** Choose an agency's tools and automations. Unknown keys are dropped. */
 export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
   await requireAgencyManager();
-  const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true } });
+  const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true, features: true } });
   if (!agency) return { ok: false, error: "Agency not found" };
-  // The house agency has every feature (agencyHasFeature); there's nothing to choose.
-  if (agency.kind === "HOUSE") return { ok: false, error: "The house agency has every feature" };
+  if (agency.kind === "HOUSE") {
+    // The house agency has every feature (agencyHasFeature) except the no-exemption ones,
+    // which it switches on and off like any agency. Everything else stays as stored.
+    const keep = agency.features.filter((f) => !NO_HOUSE_EXEMPTION.includes(f));
+    const chosen = [...new Set(features)].filter((f) => NO_HOUSE_EXEMPTION.includes(f));
+    await prisma.agency.update({ where: { id }, data: { features: [...keep, ...chosen] } });
+    revalidatePath(PATH);
+    revalidatePath(`${PATH}/${id}`);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  }
   const automations = await prisma.automation.findMany({ select: { key: true } });
   const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
   const saved = [...new Set(features)].filter((f) => known.has(f));
@@ -311,6 +322,8 @@ export async function getAgencyDetail(id: string) {
     // No login of its own for these, so they run on the platform grey account (if connected).
     onPlatform: await greyServices(id, connections.map((c) => c.service)),
     whatsappMode: connections.some((c) => c.service === "WHATSAPP") ? await whatsappModeFor(id) : null,
+    // Team only (this page); the agency portal doesn't show it.
+    mapGridSpend: await agencyMapGridSpend(id),
   };
 }
 

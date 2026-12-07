@@ -141,7 +141,7 @@ describe("findServicesWithAi via the sidecar", () => {
   });
 });
 
-describe("findServicesWithAi without a sidecar (System Default LLM fallback)", () => {
+describe("findServicesWithAi without a sidecar (no API fallback)", () => {
   it("uses the onboarding form first, with no AI call", async () => {
     (getProjectFormsData as jest.Mock).mockResolvedValue(forms({ webServices: "Repiping\nLeak Repair" }));
     const r = await findServicesWithAi("cla");
@@ -149,28 +149,18 @@ describe("findServicesWithAi without a sidecar (System Default LLM fallback)", (
     expect(chat).not.toHaveBeenCalled();
   });
 
-  it("then reads the website", async () => {
+  it("otherwise refuses and asks for manual entry, never calling a paid API provider", async () => {
     (getProjectFormsData as jest.Mock).mockResolvedValue(forms({}));
-    (extractUrl as jest.Mock).mockResolvedValue("Whole house water filters. Water heater repair.");
-    chat.mockResolvedValueOnce({ content: '["Whole House Water Filter Installation", "Water Heater Repair"]' });
-    const r = await findServicesWithAi("cla");
-    expect(extractUrl).toHaveBeenCalledWith("https://believeplumbing.com");
-    expect(r).toEqual({ services: ["Whole House Water Filter Installation", "Water Heater Repair"], source: "website" });
+    await expect(findServicesWithAi("cla")).rejects.toThrow(/Enter services manually/);
+    expect(chat).not.toHaveBeenCalled();
+    expect(extractUrl).not.toHaveBeenCalled();
   });
 
-  it("falls back to AI from the business details", async () => {
+  it("treats a plain-http remote sidecar URL as not set up", async () => {
+    process.env.CLAUDE_SIDECAR_URL = "http://sidecar.example.com";
+    process.env.CLAUDE_SIDECAR_TOKEN = "t";
     (getProjectFormsData as jest.Mock).mockResolvedValue(forms({}));
-    (extractUrl as jest.Mock).mockRejectedValue(new Error("down"));
-    chat.mockResolvedValueOnce({ content: '```json\n["Drain Cleaning"]\n```' });
-    const r = await findServicesWithAi("cla");
-    expect(r).toEqual({ services: ["Drain Cleaning"], source: "ai" });
-    expect(chat.mock.calls[0][0].messages[0].content).toContain("Plumber in north Idaho");
-  });
-
-  it("throws when nothing usable comes back", async () => {
-    (getProjectFormsData as jest.Mock).mockResolvedValue(forms({}));
-    (extractUrl as jest.Mock).mockResolvedValue("");
-    chat.mockResolvedValue({ content: "sorry" });
-    await expect(findServicesWithAi("cla")).rejects.toThrow(/Enter them manually/);
+    await expect(findServicesWithAi("cla")).rejects.toThrow(/Enter services manually/);
+    expect(chat).not.toHaveBeenCalled();
   });
 });

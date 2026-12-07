@@ -819,7 +819,7 @@ export function AgencyAccounts({
         ))}
       </Card>
 
-      {!isHouse && <AgencyFeatures agency={agency} />}
+      <AgencyFeatures agency={agency} />
     </div>
   );
 }

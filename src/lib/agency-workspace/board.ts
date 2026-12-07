@@ -8,6 +8,8 @@
 import { tenantDb } from "@/lib/tenant/db";
 import { checkClientLogins } from "@/lib/platform/client-login";
 import { getPortalAnalyticsHome } from "@/lib/portal/analytics";
+import { readyDraftClientIds } from "@/lib/reports/monthly/store";
+import { lastMonths } from "@/lib/reports/months";
 
 export type ServiceKey = "GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "GOOGLE_ADS";
 export type CellState = "linked" | "not_linked" | "connect_login" | "pick_site" | "not_used";
@@ -19,6 +21,8 @@ export type BoardRow = {
   setup: "full" | "partial" | "none";
   searchClicks30d: number | null;
   nextReport: string | null; // ISO date
+  /** Last month's report is a draft waiting to be published ("Report ready"). */
+  reportReady: boolean;
 };
 export type NeedsYou = {
   clientAccountId: string | null;
@@ -119,7 +123,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
     for (const s of SERVICES) if (hasActive(sourceOf(c, s))) idsByService.get(s)!.push(c.id);
   }
 
-  const [logins, analytics] = await Promise.all([
+  const [logins, analytics, ready] = await Promise.all([
     Promise.all(
       SERVICES.map(async (s) => {
         const ids = idsByService.get(s)!;
@@ -127,6 +131,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
       }),
     ),
     getPortalAnalyticsHome(agencyId, "30d").catch(() => null),
+    readyDraftClientIds(agencyId, clients.map((c) => c.id), lastMonths(today)[0]).catch(() => new Set<string>()),
   ]);
   const loginFor = (s: ServiceKey) => logins[SERVICES.indexOf(s)];
   const headlines = analytics && analytics.state === "ready" ? analytics.headlines : {};
@@ -153,6 +158,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
       setup: setupOf(cells),
       searchClicks30d: headlines[c.id]?.gscClicks ?? null,
       nextReport: nextReportDate(c.reportDay, today),
+      reportReady: ready.has(c.id),
     };
   });
 

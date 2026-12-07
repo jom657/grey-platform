@@ -142,7 +142,41 @@ jest.mock("@/lib/analytics-store/read", () => ({
   readDashboardSources: (...a: unknown[]) => (readDashboardSources as (...x: unknown[]) => unknown)(...a),
 }));
 
-import { getClientReport, getLiveClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+type StoredReport = { month: string; status: "DRAFT" | "PUBLISHED"; content: unknown; publishedAt: Date | null };
+let storedReports: StoredReport[] = [];
+const publishedContent = (month: string) => ({
+  v: 1,
+  headline: [{ key: "calls", label: "Calls", value: 31, prev: 25, shown: true }],
+  verdict: `Published verdict for ${month}`,
+  summary: "A good month.",
+  improved: [],
+  work: [],
+  comingUp: "",
+  note: "",
+  goals: null,
+});
+const listMonthlyReports = jest.fn(async (_a: string, _c: string, months: string[]) => storedReports.filter((r) => months.includes(r.month)));
+const latestPublished = jest.fn(async () => {
+  const p = storedReports.filter((r) => r.status === "PUBLISHED").sort((a, b) => b.month.localeCompare(a.month))[0];
+  return p ? { month: p.month } : null;
+});
+const getPublishedContent = jest.fn(async (_a: string, _c: string, month: string) => {
+  const r = storedReports.find((x) => x.month === month && x.status === "PUBLISHED");
+  return r ? { content: r.content, publishedAt: r.publishedAt!, periodStart: `${month}-01`, periodEnd: `${month}-30` } : null;
+});
+jest.mock("@/lib/reports/monthly/store", () => ({
+  listMonthlyReports: (...a: unknown[]) => (listMonthlyReports as (...x: unknown[]) => unknown)(...a),
+  latestPublished: (...a: unknown[]) => (latestPublished as (...x: unknown[]) => unknown)(...a),
+  getPublishedContent: (...a: unknown[]) => (getPublishedContent as (...x: unknown[]) => unknown)(...a),
+}));
+
+const readReportMapGrids = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => []);
+jest.mock("@/lib/map-grids/report", () => ({
+  ...jest.requireActual("@/lib/map-grids/report"),
+  readReportMapGrids: (...a: unknown[]) => readReportMapGrids(...a),
+}));
+
+import { getClientReport, getLiveClientReport, lastMonths, loadClientLinkReport, pickMonth } from "@/lib/reports/client-report";
 
 beforeEach(() => {
   linked = { gsc: true, ga: true, gbp: true };
@@ -157,6 +191,7 @@ beforeEach(() => {
   workFails = false;
   loaded = [];
   coverage = {};
+  storedReports = [];
 });
 
 describe("months", () => {
@@ -321,73 +356,18 @@ describe("dashboard analytics", () => {
   });
 });
 
-describe("rankings, map grid and ai visibility", () => {
-  it("are null with no stored data", async () => {
+describe("sections no view renders", () => {
+  it("the built report reads no rankings, map grid or AI visibility", async () => {
+    readWeekly.mockClear();
+    mapLocationsForClient.mockClear();
+    readSnapshot.mockClear();
     const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.rankings).toBeNull();
-    expect(r.mapGrid).toBeNull();
-    expect(r.aiVisibility).toBeNull();
-  });
-
-  it("buckets full weeks; a tracked query missing from a week is rest, and every week sums to the tracked count", async () => {
-    weekly = {
-      tracked: ["a", "b", "c", "d"],
-      rows: [
-        wrow(0, "a", 2), wrow(0, "b", 8), wrow(0, "c", 15), wrow(0, "d", 40),
-        wrow(1, "a", 2), wrow(1, "b", 3), wrow(1, "d", 40), // c missing
-        wrow(2, "a", 2), wrow(2, "b", 3), wrow(2, "c", 9), wrow(2, "d", 40),
-        wrow(3, "a", 2), wrow(3, "b", 3), wrow(3, "c", 9), wrow(3, "d", 40),
-        wrow(4, "a", 1), wrow(4, "b", 1), // trailing part-week, dropped
-      ],
-    };
-    const r = await getClientReport("A", "c1", "2026-11", NOW); // November: 30 days -> 4 full weeks
-    expect(r.rankings!.weeks).toHaveLength(4);
-    expect(r.rankings!.weeks[1]).toEqual({ top3: 2, top10: 0, top20: 0, rest: 2 });
-    for (const w of r.rankings!.weeks) expect(w.top3 + w.top10 + w.top20 + w.rest).toBe(4);
-    expect(readWeekly).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "c1", clientKey: 7 }), expect.objectContaining({ currentStart: "2026-11-01" }));
-  });
-
-  it("gained: top 10 in the last full week, not in the first; absence in the first week counts as gained", async () => {
-    weekly = {
-      tracked: ["a", "b", "c", "d"],
-      rows: [
-        wrow(0, "a", 2), wrow(0, "b", 30), wrow(0, "d", 50), // c absent
-        wrow(3, "a", 2), wrow(3, "b", 5), wrow(3, "c", 9), wrow(3, "d", 50),
-      ],
-    };
-    const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.rankings).toMatchObject({ top3: 1, top10: 3, gained: 2 });
-  });
-
-  it("map grid is shown for the house client's confirmed locations and null otherwise", async () => {
-    gridLinks = [{ linkId: "l1", label: "Main street", ranAt: "2026-11-20T00:00:00.000Z", keywords: [{}, {}] }];
-    const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.mapGrid).toEqual({ links: [{ id: "l1", label: "Main street", url: null, keywordCount: 2, ranAt: "2026-11-20T00:00:00.000Z" }] });
-    expect(mapLocationsForClient).toHaveBeenCalledWith("c1", expect.objectContaining({ includeCompetitors: false }));
-    gridLinks = []; // another agency's client: the reader returns nothing
-    expect((await getClientReport("A", "c1", "2026-11", NOW)).mapGrid).toBeNull();
-  });
-
-  it("keeps the rest of the report when the rankings read throws", async () => {
-    weeklyThrows = true;
-    const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.rankings).toBeNull();
-    expect(r.kpis.find((k) => k.key === "gscClicks")!.value).toBe(300);
-  });
-
-  it("reads the cached llm visibility per engine", async () => {
-    snapshot = {
-      fetchedAt: NOW,
-      payload: { models: ["Claude Haiku", "GPT-4.1 mini"], prompts: [{ cells: [{ model: "Claude Haiku", mentioned: true }, { model: "GPT-4.1 mini", mentioned: false }] }] },
-    };
-    const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.aiVisibility).toEqual({ fetchedAt: NOW.toISOString(), engines: [{ engine: "Claude Haiku", mentioned: true }, { engine: "GPT-4.1 mini", mentioned: false }] });
-    expect(readSnapshot).toHaveBeenCalledWith(7, "llm-visibility");
-  });
-
-  it("drops a cached llm visibility result older than 90 days", async () => {
-    snapshot = { fetchedAt: new Date("2026-08-01T00:00:00Z"), payload: { models: ["Claude Haiku"], prompts: [] } };
-    expect((await getClientReport("A", "c1", "2026-11", NOW)).aiVisibility).toBeNull();
+    expect(r).not.toHaveProperty("rankings");
+    expect(r).not.toHaveProperty("mapGrid");
+    expect(r).not.toHaveProperty("aiVisibility");
+    expect(readWeekly).not.toHaveBeenCalled();
+    expect(mapLocationsForClient).not.toHaveBeenCalled();
+    expect(readSnapshot).not.toHaveBeenCalled();
   });
 });
 
@@ -630,16 +610,17 @@ describe("getLiveClientReport", () => {
     expect(byKey.cpl).toMatchObject({ value: 100, reason: "Not updated since Dec 2" });
   });
 
-  it("rankings cover the last 5 weeks, and are left out when the final week has no data", async () => {
+  it("reads ranking movers for What improved but no map grid or AI visibility", async () => {
     loaded = loadAll("2026-12-08");
     coverage = coverAll();
-    weekly = { tracked: ["emergency plumber", "drain cleaning"], rows: [wrow(0, "emergency plumber", 15), wrow(4, "emergency plumber", 3)] };
-    let r = await getLiveClientReport("A", "c1", DEC10);
-    expect(r.rankings).toMatchObject({ period: "the last 5 weeks", top3: 1, top10: 1, gained: 1 });
-    expect(r.rankings!.weeks).toHaveLength(5);
-    weekly = { tracked: ["emergency plumber"], rows: [wrow(0, "emergency plumber", 8), wrow(3, "emergency plumber", 3)] };
-    r = await getLiveClientReport("A", "c1", DEC10);
-    expect(r.rankings).toBeNull();
+    mapLocationsForClient.mockClear();
+    readSnapshot.mockClear();
+    weekly = { tracked: ["emergency plumber"], rows: [wrow(0, "emergency plumber", 15), wrow(4, "emergency plumber", 3)] };
+    const r = await getLiveClientReport("A", "c1", DEC10);
+    expect(r).not.toHaveProperty("rankings");
+    expect(r.live!.improved.some((t) => t.includes("emergency plumber"))).toBe(true);
+    expect(mapLocationsForClient).not.toHaveBeenCalled();
+    expect(readSnapshot).not.toHaveBeenCalled();
   });
 
   it("a search averaging 3.4 is not called a top-3 entry", async () => {
@@ -652,5 +633,107 @@ describe("getLiveClientReport", () => {
 
   it("another agency's client is not found", async () => {
     await expect(getLiveClientReport("B", "c1", DEC10)).rejects.toThrow("Report not found");
+  });
+});
+
+describe("loadClientLinkReport", () => {
+  const DEC10 = new Date("2026-12-10T09:00:00Z");
+  const pub = (month: string): StoredReport => ({ month, status: "PUBLISHED", content: publishedContent(month), publishedAt: new Date(`${month}-28T12:00:00Z`) });
+
+  it("with no month opens the latest published report", async () => {
+    storedReports = [pub("2026-10"), pub("2026-09"), { month: "2026-11", status: "DRAFT", content: publishedContent("2026-11"), publishedAt: null }];
+    const r = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(r.month).toBe("2026-10");
+    expect(r.verdict).toBe("Published verdict for 2026-10");
+    expect(r.published).toMatchObject({ summary: "A good month.", periodLabel: "Oct 1–30, 2026" });
+    expect(r.live).toBeNull();
+    expect(r.notes).toEqual([]);
+    expect(r.publishedMonths).toEqual(["2026-10", "2026-09"]);
+    expect(r.client.name).toBe("Smith Plumbing");
+    expect(r.months).toEqual(lastMonths(DEC10));
+  });
+
+  it("with no month and nothing published opens live", async () => {
+    loaded = [{ kind: "gsc", through: "2026-12-08" }];
+    const r = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(r.published).toBeNull();
+    expect(r.live).not.toBeNull();
+    expect(r.publishedMonths).toEqual([]);
+  });
+
+  it("with month=now opens live", async () => {
+    storedReports = [pub("2026-11")];
+    loaded = [{ kind: "gsc", through: "2026-12-08" }];
+    const r = await loadClientLinkReport("A", "c1", "now", DEC10);
+    expect(r.published).toBeNull();
+    expect(r.live).not.toBeNull();
+    expect(r.month).toBe("2026-12");
+    expect(r.publishedMonths).toEqual(["2026-11"]);
+  });
+
+  it("map grids: a published or past month reads that month's scan, live reads the latest", async () => {
+    const g = { gridId: "g1" };
+    readReportMapGrids.mockResolvedValue([g]);
+    storedReports = [pub("2026-10")];
+    const published = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(published.mapGrids).toEqual([g]);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", new Date("2026-10-31T23:59:59.999Z"));
+
+    await loadClientLinkReport("A", "c1", "2026-09", DEC10);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", new Date("2026-09-30T23:59:59.999Z"));
+
+    loaded = [{ kind: "gsc", through: "2026-12-08" }];
+    await loadClientLinkReport("A", "c1", "now", DEC10);
+    expect(readReportMapGrids).toHaveBeenLastCalledWith("A", "c1", undefined);
+  });
+
+  it("a failed map grid read leaves the rest of the report", async () => {
+    readReportMapGrids.mockRejectedValueOnce(new Error("db down"));
+    storedReports = [pub("2026-10")];
+    const r = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    expect(r.mapGrids).toEqual([]);
+    expect(r.verdict).toBe("Published verdict for 2026-10");
+  });
+
+  it("with a past month that has a published report opens it", async () => {
+    storedReports = [pub("2026-11"), pub("2026-09")];
+    const r = await loadClientLinkReport("A", "c1", "2026-09", DEC10);
+    expect(r.month).toBe("2026-09");
+    expect(r.verdict).toBe("Published verdict for 2026-09");
+  });
+
+  it("with a past month without a published report uses getClientReport", async () => {
+    storedReports = [pub("2026-11"), { month: "2026-10", status: "DRAFT", content: publishedContent("2026-10"), publishedAt: null }];
+    const r = await loadClientLinkReport("A", "c1", "2026-10", DEC10);
+    expect(r.month).toBe("2026-10");
+    expect(r.published).toBeNull();
+    expect(r.live).toBeNull();
+    expect(r.kpis.find((k) => k.key === "gscClicks")!.value).toBe(300);
+    expect(r.publishedMonths).toEqual(["2026-11"]);
+  });
+
+  it("with junk month behaves like no month", async () => {
+    storedReports = [pub("2026-10")];
+    for (const junk of ["junk", "2020-01", "2026-12", "<script>"]) {
+      const r = await loadClientLinkReport("A", "c1", junk, DEC10);
+      expect(r.month).toBe("2026-10");
+      expect(r.published).not.toBeNull();
+    }
+  });
+
+  it("a failing monthly-report read falls back to live, never a thrown page", async () => {
+    latestPublished.mockRejectedValueOnce(new Error("boom"));
+    listMonthlyReports.mockRejectedValueOnce(new Error("boom"));
+    loaded = [{ kind: "gsc", through: "2026-12-08" }];
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const r = await loadClientLinkReport("A", "c1", undefined, DEC10);
+    spy.mockRestore();
+    expect(r.live).not.toBeNull();
+    expect(r.publishedMonths).toEqual([]);
+  });
+
+  it("another agency's client is not found, even with a published report", async () => {
+    storedReports = [pub("2026-10")];
+    await expect(loadClientLinkReport("B", "c1", undefined, DEC10)).rejects.toThrow("Report not found");
   });
 });

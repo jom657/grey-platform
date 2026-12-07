@@ -22,7 +22,7 @@ jest.mock("@/lib/reports/work-items", () => ({
   listHidden: jest.fn(async () => hidden),
 }));
 
-import { readWorkDone } from "../work-done";
+import { readWorkDone, readWorkDoneRange } from "../work-done";
 
 beforeEach(() => {
   spies.length = 0;
@@ -169,4 +169,13 @@ test("includeHidden with grouping: hidden reply is its own flagged row, group co
   const single = rows.find((i) => i.hidden);
   expect(single).toMatchObject({ ref: { kind: "REVIEW_REPLY", refId: "r2" }, hidden: true });
   expect(rows.find((i) => !i.hidden)).toMatchObject({ text: "Replied to 2 reviews", refs: ["r1", "r3"] });
+});
+
+test("readWorkDoneRange returns only items between from and to", async () => {
+  const { items } = await readWorkDoneRange("A", "c1", "2026-12-04", "2026-12-06", { now: NOW });
+  // The mocked tables don't filter by date: the query window is what limits the automatic items.
+  expect(wheres.blog.publishedAt).toEqual({ gte: d("2026-12-04T00:00:00Z"), lt: d("2026-12-07T00:00:00Z") });
+  expect(items.length).toBeGreaterThan(0);
+  expect(items.some((i) => i.text === "Called the client")).toBe(false);
+  await expect(readWorkDoneRange("A", "c1", "2026-12-06", "2026-12-04")).rejects.toThrow();
 });

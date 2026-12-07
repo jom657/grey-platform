@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { sidecarText } from '@/lib/agents/skills/sidecar-text'
 import prisma from '@/lib/prisma'
 
 interface ExtractedMemory {
@@ -40,29 +40,15 @@ export async function extractMemoriesFromConversation(conversationId: string): P
 
   if (!conversation || conversation.messages.length < 2) return
 
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) return
-
   // Format conversation for extraction
   const excerpt = conversation.messages
     .map((m) => `${m.role}: ${m.content}`)
     .join('\n\n')
 
-  const client = new Anthropic({ apiKey })
-
+  // Claude on the sidecar (subscription), never the API; a failure just skips this pass.
   let raw: string
   try {
-    const response = await client.messages.create({
-      model: conversation.agent.utilityModel ?? 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
-      messages: [
-        {
-          role: 'user',
-          content: `${EXTRACTION_PROMPT}\n\n<conversation>\n${excerpt}\n</conversation>`,
-        },
-      ],
-    })
-    raw = response.content.find((b) => b.type === 'text')?.text ?? '[]'
+    raw = (await sidecarText({ label: 'agent-memory', system: EXTRACTION_PROMPT, user: `<conversation>\n${excerpt}\n</conversation>` })) || '[]'
   } catch {
     return
   }

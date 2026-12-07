@@ -5,7 +5,7 @@ import { NO_LINKS, type PlatformLinks } from "@/lib/analytics/types";
 
 export type SetupStepKey = "accounts" | "report-day" | "report-link" | "goal" | "onboarding";
 export type SetupStep = { key: SetupStepKey; label: string; done: boolean };
-export type ClientTab = "this-month" | "tasks" | "results" | "setup";
+export type ClientTab = "this-month" | "report" | "tasks" | "results" | "setup";
 
 /** The client's setup checklist. `onboardingPct: null` means there is no form, so that step is left out. */
 export function clientSetupSteps(input: {

@@ -11,6 +11,7 @@ export function SourceHeader({
   meta,
   subtitle: subtitleOverride,
   right: rightOverride,
+  clientFacing = false,
 }: {
   meta: SourceMeta;
   /** Kept for API compatibility; the band names the client. */
@@ -19,8 +20,10 @@ export function SourceHeader({
   subtitle?: string;
   /** Replaces the default "Open in …" link. */
   right?: React.ReactNode;
+  /** The client's report link: name only, no subtitle, no "Open in" link or CTA. */
+  clientFacing?: boolean;
 }) {
-  const subtitle = subtitleOverride ?? meta.subtitle;
+  const subtitle = clientFacing ? null : subtitleOverride ?? meta.subtitle;
   const defaultRight = meta.openInUrl ? (
     <a
       href={meta.openInUrl}
@@ -32,7 +35,7 @@ export function SourceHeader({
       Open in {meta.label}
     </a>
   ) : null;
-  const right = rightOverride ?? defaultRight;
+  const right = clientFacing ? null : rightOverride ?? defaultRight;
 
   return (
     <div className="flex flex-wrap items-center gap-3">
