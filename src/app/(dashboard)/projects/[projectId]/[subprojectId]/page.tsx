@@ -4,7 +4,6 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubproject } from "@/actions/subprojects";
 import { getSubprojectActivity } from "@/actions/activity";
-import { getProjectOverview } from "@/actions/overview";
 import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
 import { SubprojectBoardTabs } from "@/components/board/subproject-board-tabs";
 import { Button } from "@/components/ui/button";
@@ -25,10 +24,9 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
     return null;
   }
 
-  const [subproject, activityEntries, overview, initialMessages, chatUnreadCount] = await Promise.all([
+  const [subproject, activityEntries, initialMessages, chatUnreadCount] = await Promise.all([
     getSubproject(subprojectId),
     getSubprojectActivity(projectId, subprojectId),
-    getProjectOverview(projectId),
     getProjectMessages(projectId),
     getChatUnreadCount(projectId),
   ]);
@@ -53,7 +51,6 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   const isManager = currentUser?.role === "MANAGER";
   const isClient = currentUser?.role === "CLIENT";
   const isOwner = project.ownerId === session.user.id;
-  const canManage = isAdmin || isManager || isOwner;
   // CLIENT users never mutate the board. UI hides edit affordances; server
   // actions already reject CLIENT mutations.
   const readOnly = isClient;
@@ -107,8 +104,6 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
         projectMembers={allMembers}
         projectDepartments={project.departments}
         activityEntries={activityEntries}
-        overview={overview}
-        canManage={canManage}
         readOnly={readOnly}
         currentUserRole={currentUser?.role}
       />

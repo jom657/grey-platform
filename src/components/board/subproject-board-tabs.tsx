@@ -2,18 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Kanban, Activity, Info } from "lucide-react";
+import { Kanban, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProjectBoardView } from "./project-board-view";
 import { TaskModal } from "@/components/task/task-modal";
 import { ActivityFeed } from "@/components/activity/activity-feed";
-import { ProjectOverview } from "@/components/project/project-overview";
 import { useBoardStore } from "@/stores/board-store";
 import type { ColumnWithTasks } from "@/types";
 import type { ActivityEntry } from "@/actions/activity";
-import type { FullOverview } from "@/actions/overview";
 
-type Tab = "board" | "overview" | "activity";
+// Jom, 2026-12-08: Board and Activity only (client details and credentials live on the client page).
+type Tab = "board" | "activity";
 
 interface SubprojectBoardTabsProps {
   initialColumns: ColumnWithTasks[];
@@ -27,8 +26,6 @@ interface SubprojectBoardTabsProps {
   }[];
   projectDepartments: { id: string; name: string }[];
   activityEntries: ActivityEntry[];
-  overview: FullOverview | null;
-  canManage?: boolean;
   readOnly?: boolean;
   currentUserRole?: string | null;
 }
@@ -40,8 +37,6 @@ export function SubprojectBoardTabs({
   projectMembers,
   projectDepartments,
   activityEntries,
-  overview,
-  canManage,
   readOnly = false,
   currentUserRole,
 }: SubprojectBoardTabsProps) {
@@ -70,7 +65,6 @@ export function SubprojectBoardTabs({
         {(
           [
             { id: "board",    label: "Board",    Icon: Kanban   },
-            { id: "overview", label: "Overview", Icon: Info     },
             { id: "activity", label: "Activity", Icon: Activity },
           ] as { id: Tab; label: string; Icon: React.ElementType }[]
         ).map(({ id, label, Icon }) => (
@@ -110,11 +104,6 @@ export function SubprojectBoardTabs({
             currentUserRole={currentUserRole}
           />
         </>
-      )}
-      {tab === "overview" && (
-        <div className="flex-1 overflow-y-auto">
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="subprojectOverview" canManage={canManage} />
-        </div>
       )}
       {tab === "activity" && (
         <div className="flex-1 overflow-y-auto">
