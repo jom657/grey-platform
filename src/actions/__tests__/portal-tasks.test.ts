@@ -7,9 +7,11 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 class AgencyTaskNotFound extends Error {}
 class AgencyTaskInputError extends Error {}
-const assertAgencyBoardTask = jest.fn();
-const loadAgencyBoard = jest.fn();
-jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound, assertAgencyBoardTask, loadAgencyBoard }));
+const assertProjectTask = jest.fn();
+const loadClientProject = jest.fn();
+const loadSubprojectBoard = jest.fn();
+jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound }));
+jest.mock("@/lib/agency-tasks/project", () => ({ assertProjectTask, loadClientProject, loadSubprojectBoard }));
 const t = {
   createAgencyTask: jest.fn(),
   updateAgencyTask: jest.fn(),
@@ -66,8 +68,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   portalAuth.mockResolvedValue(owner);
   agencyHasTasks.mockResolvedValue(true);
-  assertAgencyBoardTask.mockResolvedValue({ taskId: "t1", clientAccountId: "c1" });
-  loadAgencyBoard.mockResolvedValue({ projectId: null, subprojectId: null, columns: [] });
+  assertProjectTask.mockResolvedValue({ clientAccountId: "c1", projectId: "p1", subprojectId: "s1" });
+  loadClientProject.mockResolvedValue({ projectId: null, subprojects: [{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }] });
+  loadSubprojectBoard.mockResolvedValue({ projectId: null, subprojectId: null, columns: [] });
   people.listAssignableStaff.mockResolvedValue([]);
   people.peopleForTasks.mockResolvedValue({});
   people.commentAuthors.mockResolvedValue({});
@@ -96,7 +99,7 @@ describe("portal task actions", () => {
   it.each([...writes, ...reads])("every action refuses when tool:tasks is off: %s", async (_n, call) => {
     agencyHasTasks.mockResolvedValue(false);
     expect(await call()).toEqual({ ok: false, error: "Tasks aren't turned on for your agency." });
-    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadAgencyBoard, readAgencyTaskDetail, clientFindMany, people.listAssignableStaff, people.peopleForTasks, people.commentAuthors]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadClientProject, loadSubprojectBoard, readAgencyTaskDetail, clientFindMany, people.listAssignableStaff, people.peopleForTasks, people.commentAuthors]) expect(fn).not.toHaveBeenCalled();
   });
 
   it.each(reads)("reads work in preview: %s", async (_n, call) => {
@@ -110,7 +113,7 @@ describe("portal task actions", () => {
   });
 
   it("a foreign id returns Not found", async () => {
-    assertAgencyBoardTask.mockRejectedValue(new AgencyTaskNotFound());
+    assertProjectTask.mockRejectedValue(new AgencyTaskNotFound());
     for (const fn of Object.values(t)) fn.mockRejectedValue(new AgencyTaskNotFound());
     readAgencyTaskDetail.mockRejectedValue(new AgencyTaskNotFound());
     for (const [, call] of [...writes, ...reads.filter(([n]) => n === "getPortalTask")]) {
@@ -129,8 +132,22 @@ describe("portal task actions", () => {
   });
 
   it("listPortalBoard for a client that isn't the agency's returns Not found", async () => {
-    loadAgencyBoard.mockRejectedValue(new AgencyTaskNotFound());
+    loadClientProject.mockRejectedValue(new AgencyTaskNotFound());
     expect(await actions.listPortalBoard("someone-elses")).toEqual({ ok: false, error: "Not found" });
+    expect(loadSubprojectBoard).not.toHaveBeenCalled();
+  });
+
+  it("listPortalBoard loads the client's first sub-project", async () => {
+    loadClientProject.mockResolvedValue({
+      projectId: "p1",
+      subprojects: [
+        { id: "s1", name: "Agency tasks", position: 0, showOnReport: true, system: null },
+        { id: "s2", name: "SEO", position: 1, showOnReport: false, system: null },
+      ],
+    });
+    expect(await actions.listPortalBoard("c1")).toMatchObject({ ok: true });
+    expect(loadClientProject).toHaveBeenCalledWith("agA", "c1");
+    expect(loadSubprojectBoard).toHaveBeenCalledWith("agA", "s1", "c1");
   });
 
   it("validation errors show their message, other errors stay generic", async () => {

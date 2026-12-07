@@ -9,7 +9,7 @@ jest.setTimeout(120000);
 
 run("agency task writes against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
-  let prisma: any, t: typeof import("../tasks"), b: typeof import("../board");
+  let prisma: any, t: typeof import("../tasks"), b: typeof import("../board"), pr: typeof import("../project");
   let A: string, B: string, aClient: string, bClient: string, u: string, other: string;
   const NOW = new Date("2026-12-10T12:00:00Z");
 
@@ -28,6 +28,7 @@ run("agency task writes against canary data", () => {
     prisma = (await import("@/lib/prisma")).default;
     t = await import("../tasks");
     b = await import("../board");
+    pr = await import("../project");
     A = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary A" } })).id;
     B = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary B" } })).id;
     u = (await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } })).id;
@@ -45,12 +46,15 @@ run("agency task writes against canary data", () => {
     await prisma.$disconnect();
   });
 
-  const track = (agency: string, client: string) => b.ensureAgencyBoard(agency, client, u);
+  const track = async (agency: string, client: string) => {
+    const e = await pr.ensureClientProject(agency, client, u);
+    return { projectId: e.projectId, subprojectId: e.firstSubprojectId };
+  };
   const cols = async (sub: string) => prisma.column.findMany({ where: { subprojectId: sub }, orderBy: { position: "asc" } });
   const positions = async (colId: string) => (await prisma.task.findMany({ where: { columnId: colId }, orderBy: { position: "asc" }, select: { title: true, position: true } }));
 
   it("creates on a virtual column, making the board", async () => {
-    expect(await b.findAgencyBoard(A, aClient)).toBeNull();
+    expect((await pr.loadClientProject(A, aClient)).projectId).toBeNull();
     const { id } = await t.createAgencyTask(A, aClient, "virtual:0", { title: `  ${P}one  ` }, u);
     const board = await track(A, aClient);
     const c = await cols(board.subprojectId);
@@ -85,14 +89,14 @@ run("agency task writes against canary data", () => {
     expect(await positions(done.id)).toEqual([]);
   });
 
-  it("refuses a move to another board's column", async () => {
+  it("refuses a move to another client's column", async () => {
     const aBoard = await track(A, aClient);
     const bBoard = await track(B, bClient);
     const [aTodo] = await cols(aBoard.subprojectId);
     const [bTodo] = await cols(bBoard.subprojectId);
     const task = await t.createAgencyTask(A, aClient, aTodo.id, { title: `${P}mv` }, u);
     await expect(t.moveAgencyTask(A, task.id, bTodo.id, 0, u)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    // Another client's board of the same agency is refused too.
+    // Another client's project of the same agency is refused too.
     const oBoard = await track(A, other);
     const [oTodo] = await cols(oBoard.subprojectId);
     await expect(t.moveAgencyTask(A, task.id, oTodo.id, 0, u)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);

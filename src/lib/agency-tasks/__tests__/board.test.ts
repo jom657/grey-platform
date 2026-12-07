@@ -18,16 +18,16 @@ const db = {
   },
   $transaction: async () => {
     state.boardCalls++;
-    state.boardExists = true; // X's board commits meanwhile
+    state.boardExists = true; // X's sub-project commits meanwhile
     throw clash();
   },
 };
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: () => db }));
 
-import { ensureAgencyBoard } from "../board";
+import { ensureClientProject } from "../project";
 
-it("returns the existing ids when the project and then the board create both clash", async () => {
-  // First pass: project create clashes, board not visible yet. Second pass: no board, board create clashes, now visible.
+it("returns the existing ids when the project and then the first sub-project create both clash", async () => {
+  // First pass: project create clashes, sub-project not visible yet. Second pass: no sub-project, its create clashes, now visible.
   const origFind = db.subproject.findFirst;
   let reads = 0;
   db.subproject.findFirst = async (args) => {
@@ -35,7 +35,7 @@ it("returns the existing ids when the project and then the board create both cla
     return reads >= 3 ? { id: "s", projectId: "p" } : origFind(args);
   };
   state.boardExists = false;
-  await expect(ensureAgencyBoard("a", "c", "u")).resolves.toEqual({ projectId: "p", subprojectId: "s" });
+  await expect(ensureClientProject("a", "c", "u")).resolves.toEqual({ projectId: "p", firstSubprojectId: "s" });
   expect(state.projectCalls).toBe(1);
   expect(state.boardCalls).toBe(1);
 });

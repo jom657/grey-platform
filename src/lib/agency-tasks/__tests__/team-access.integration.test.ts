@@ -31,8 +31,8 @@ run("team access to an agency-owned project", () => {
       data: { email: `${PREFIX}staff@example.test`, name: `${PREFIX}staff`, role: "AGENCY", agencyId: A, agencyRole: "STAFF" },
     })).id;
     clientId = (await prisma.clientAccount.create({ data: { businessName: `${PREFIX}client`, agencyId: A } })).id;
-    const { ensureAgencyBoard } = await import("../board");
-    projectId = (await ensureAgencyBoard(A, clientId, agencyUserId)).projectId;
+    const { ensureClientProject } = await import("../project");
+    projectId = (await ensureClientProject(A, clientId, agencyUserId)).projectId;
   });
 
   afterAll(async () => {

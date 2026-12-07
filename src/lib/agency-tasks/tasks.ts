@@ -1,16 +1,14 @@
 // Writes and the cross-client list for agency tasks. Everything goes through tenantDb(agencyId)
-// and the board asserts, so a foreign id is always AgencyTaskNotFound.
+// and the client-project asserts, so a foreign id (or a house project's) is always AgencyTaskNotFound.
 import type { Priority } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
 import { normalizeWorkUrl } from "@/lib/reports/work-items";
 import { ActivityTypes } from "@/lib/activity-types";
-import {
-  AgencyTaskNotFound,
-  assertAgencyBoardColumn,
-  assertAgencyBoardTask,
-  ensureAgencyBoard,
-  type AgencyTaskRow,
-} from "./board";
+import { AgencyTaskNotFound, type AgencyTaskRow } from "./board";
+import { assertProjectColumn, assertProjectSubproject, assertProjectTask, ensureClientProject } from "./project";
+
+/** Only tasks in projects linked to a client are the agency's (never a house project). */
+const CLIENT_PROJECT = { clientAccountId: { not: null } } as const;
 
 /** A user-readable validation failure: safe to show as-is. Anything else is an internal error. */
 export class AgencyTaskInputError extends Error {
@@ -51,17 +49,18 @@ export async function createAgencyTask(
 ): Promise<{ id: string }> {
   const title = cleanTitle(input.title);
   const db = tenantDb(agencyId);
-  const board = await ensureAgencyBoard(agencyId, clientAccountId, userId);
   let columnId = columnRef;
   const v = VIRTUAL_RE.exec(columnRef);
   if (v) {
-    const cols = await db.column.findMany({ where: { subprojectId: board.subprojectId }, orderBy: { position: "asc" }, select: { id: true } });
+    // A virtual column: the client has no project (or no sub-project) yet, so make it on this first write.
+    const { firstSubprojectId } = await ensureClientProject(agencyId, clientAccountId, userId);
+    const cols = await db.column.findMany({ where: { subprojectId: firstSubprojectId }, orderBy: { position: "asc" }, select: { id: true } });
     const col = cols[Number(v[1])];
     if (!col) throw new AgencyTaskNotFound();
     columnId = col.id;
   }
-  const col = await assertAgencyBoardColumn(agencyId, columnId);
-  if (col.subprojectId !== board.subprojectId) throw new AgencyTaskNotFound();
+  const col = await assertProjectColumn(agencyId, columnId);
+  if (col.clientAccountId !== clientAccountId) throw new AgencyTaskNotFound();
   const column = await db.column.findFirst({ where: { id: columnId }, select: { name: true } });
   const last = await db.task.aggregate({ where: { columnId }, _max: { position: true } });
   const task = await db.task.create({
@@ -78,7 +77,7 @@ export async function updateAgencyTask(
   patch: { title?: string; description?: string | null; priority?: Priority; dueDate?: Date | null },
   userId: string,
 ): Promise<void> {
-  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const place = await assertProjectTask(agencyId, taskId);
   const db = tenantDb(agencyId);
   const data: { title?: string; description?: string | null; priority?: Priority; dueDate?: Date | null } = {};
   if (patch.title !== undefined) data.title = cleanTitle(patch.title);
@@ -101,16 +100,16 @@ export async function updateAgencyTask(
 }
 
 export async function moveAgencyTask(agencyId: string, taskId: string, toColumnId: string, toIndex: number, userId: string): Promise<void> {
-  const place = await assertAgencyBoardTask(agencyId, taskId);
-  const target = await assertAgencyBoardColumn(agencyId, toColumnId);
+  const place = await assertProjectTask(agencyId, taskId);
+  const target = await assertProjectColumn(agencyId, toColumnId);
   if (target.subprojectId !== place.subprojectId) throw new AgencyTaskNotFound();
   const db = tenantDb(agencyId);
-  const from = place.columnId;
   // Constant number of queries (like the team's moveTask): shift position ranges, then set the moved task.
   // Positions in a column are kept contiguous from 0 (create appends, delete closes the gap).
   const sp = place.subprojectId;
-  const cur = await db.task.findFirst({ where: { id: taskId, subprojectId: sp }, select: { position: true } });
+  const cur = await db.task.findFirst({ where: { id: taskId, subprojectId: sp }, select: { position: true, columnId: true } });
   if (!cur) throw new AgencyTaskNotFound();
+  const from = cur.columnId;
   const oldPosition = cur.position;
   const inTarget = await db.task.count({ where: { columnId: toColumnId, subprojectId: sp } });
   const max = from === toColumnId ? inTarget - 1 : inTarget;
@@ -138,8 +137,39 @@ export async function moveAgencyTask(agencyId: string, taskId: string, toColumnI
   }
 }
 
+/**
+ * Moves a task to another sub-project of the same client project: it lands at the end of the
+ * target's first column, and the gap it leaves in its old column is closed. completedAt follows
+ * the target column through the database triggers.
+ */
+export async function moveAgencyTaskToSubproject(agencyId: string, taskId: string, toSubprojectId: string, userId: string): Promise<void> {
+  const place = await assertProjectTask(agencyId, taskId);
+  const target = await assertProjectSubproject(agencyId, toSubprojectId);
+  if (target.projectId !== place.projectId) throw new AgencyTaskNotFound();
+  if (toSubprojectId === place.subprojectId) return;
+  const db = tenantDb(agencyId);
+  const firstCol = await db.column.findFirst({ where: { subprojectId: toSubprojectId }, orderBy: { position: "asc" }, select: { id: true, name: true } });
+  if (!firstCol) throw new AgencyTaskInputError("That sub-project has no columns yet");
+  const moved = await db.$transaction(async (tx) => {
+    const cur = await tx.task.findFirst({ where: { id: taskId, subprojectId: place.subprojectId }, select: { title: true, position: true, columnId: true } });
+    if (!cur) throw new AgencyTaskNotFound();
+    await tx.task.updateMany({ where: { columnId: cur.columnId, subprojectId: place.subprojectId, position: { gt: cur.position } }, data: { position: { decrement: 1 } } });
+    const at = await tx.task.count({ where: { columnId: firstCol.id, subprojectId: toSubprojectId } });
+    await tx.task.updateMany({ where: { id: taskId, subprojectId: place.subprojectId }, data: { columnId: firstCol.id, subprojectId: toSubprojectId, position: at } });
+    return cur;
+  });
+  const [fromSub, toSub] = await Promise.all([
+    db.subproject.findFirst({ where: { id: place.subprojectId }, select: { name: true } }),
+    db.subproject.findFirst({ where: { id: toSubprojectId }, select: { name: true } }),
+  ]);
+  const metadata = { taskTitle: moved.title, moveKind: "cross-subproject", fromSubproject: fromSub?.name ?? "", toSubproject: toSub?.name ?? "", toColumn: firstCol.name };
+  // Log on both sub-projects so each one's activity feed shows the move (as the team's cross-project move does).
+  await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId, userId, type: ActivityTypes.TASK_MOVED, metadata: { ...metadata, direction: "out" } });
+  await log(agencyId, { projectId: place.projectId, subprojectId: toSubprojectId, taskId, userId, type: ActivityTypes.TASK_MOVED, metadata: { ...metadata, direction: "in" } });
+}
+
 export async function deleteAgencyTask(agencyId: string, taskId: string, userId: string): Promise<void> {
-  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const place = await assertProjectTask(agencyId, taskId);
   const db = tenantDb(agencyId);
   const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true, position: true, columnId: true } });
   await db.$transaction(async (tx) => {
@@ -152,7 +182,7 @@ export async function deleteAgencyTask(agencyId: string, taskId: string, userId:
 }
 
 export async function addAgencyTaskComment(agencyId: string, taskId: string, body: string, userId: string): Promise<{ id: string }> {
-  const place = await assertAgencyBoardTask(agencyId, taskId);
+  const place = await assertProjectTask(agencyId, taskId);
   const content = typeof body === "string" ? body.trim() : "";
   if (!content) throw new AgencyTaskInputError("Write a comment first");
   if (content.length > TEXT_MAX) throw new AgencyTaskInputError("Comments can be at most 5,000 characters");
@@ -163,14 +193,14 @@ export async function addAgencyTaskComment(agencyId: string, taskId: string, bod
 
 export async function deleteAgencyTaskComment(agencyId: string, commentId: string, userId: string): Promise<{ clientAccountId: string | null }> {
   const db = tenantDb(agencyId);
-  const c = await db.comment.findFirst({ where: { id: commentId, authorId: userId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
+  const c = await db.comment.findFirst({ where: { id: commentId, authorId: userId, task: { project: CLIENT_PROJECT } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
   if (!c) throw new AgencyTaskNotFound();
   await db.comment.deleteMany({ where: { id: commentId, authorId: userId } });
   return { clientAccountId: c.task.project.clientAccountId };
 }
 
 export async function addAgencyTaskLink(agencyId: string, taskId: string, url: string, title: string | null): Promise<{ id: string }> {
-  await assertAgencyBoardTask(agencyId, taskId);
+  await assertProjectTask(agencyId, taskId);
   const clean = normalizeWorkUrl(url);
   if (!clean) throw new AgencyTaskInputError("Links must start with http:// or https://");
   const label = title?.trim() || null;
@@ -182,48 +212,57 @@ export async function addAgencyTaskLink(agencyId: string, taskId: string, url: s
 
 export async function removeAgencyTaskLink(agencyId: string, linkId: string): Promise<{ clientAccountId: string | null }> {
   const db = tenantDb(agencyId);
-  const l = await db.taskLink.findFirst({ where: { id: linkId, task: { subproject: { isAgencyBoard: true } } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
+  const l = await db.taskLink.findFirst({ where: { id: linkId, task: { project: CLIENT_PROJECT } }, select: { id: true, task: { select: { project: { select: { clientAccountId: true } } } } } });
   if (!l) throw new AgencyTaskNotFound();
   await db.taskLink.deleteMany({ where: { id: linkId } });
   return { clientAccountId: l.task.project.clientAccountId };
 }
 
-export type AgencyTaskListRow = AgencyTaskRow & { clientAccountId: string; clientName: string; columnName: string; isDone: boolean };
+export type AgencyTaskListRow = AgencyTaskRow & {
+  clientAccountId: string;
+  clientName: string;
+  subprojectId: string;
+  subprojectName: string;
+  columnName: string;
+  isDone: boolean;
+};
 
 const DAY = 86_400_000;
 
 export async function listAgencyTasks(
   agencyId: string,
-  filters: { clientAccountId?: string; assigneeId?: string; due?: "overdue" | "week" | "none"; includeDone?: boolean },
+  filters: { clientAccountId?: string; subprojectId?: string; assigneeId?: string; due?: "overdue" | "week" | "none"; includeDone?: boolean },
   now: Date = new Date(),
 ): Promise<AgencyTaskListRow[]> {
   const db = tenantDb(agencyId);
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const and: object[] = [];
   and.push(filters.includeDone ? { OR: [{ completedAt: null }, { completedAt: { gte: new Date(now.getTime() - 30 * DAY) } }] } : { completedAt: null });
+  if (filters.subprojectId) and.push({ subprojectId: filters.subprojectId });
   if (filters.assigneeId) and.push({ assignees: { some: { id: filters.assigneeId } } });
   if (filters.due === "overdue") and.push({ dueDate: { lt: today } });
   if (filters.due === "week") and.push({ dueDate: { gte: today, lt: new Date(today.getTime() + 8 * DAY) } });
   if (filters.due === "none") and.push({ dueDate: null });
   const rows = await db.task.findMany({
     where: {
-      subproject: { isAgencyBoard: true },
       project: { clientAccountId: filters.clientAccountId ?? { not: null } },
       AND: and,
     },
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
     select: {
-      id: true, title: true, description: true, priority: true, dueDate: true, position: true, columnId: true, completedAt: true,
+      id: true, title: true, description: true, priority: true, dueDate: true, position: true, columnId: true, completedAt: true, subprojectId: true,
       project: { select: { clientAccountId: true } },
     },
   });
   const ids = rows.map((r) => r.id);
-  const [colRows, clientRows] = await Promise.all([
+  const [colRows, subRows, clientRows] = await Promise.all([
     db.column.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.columnId))] } }, select: { id: true, name: true, isDone: true } }),
+    db.subproject.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.subprojectId))] } }, select: { id: true, name: true } }),
     db.clientAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.project.clientAccountId).filter((x): x is string => !!x))] } }, select: { id: true, businessName: true } }),
   ]);
   const colById = new Map(colRows.map((c) => [c.id, c]));
   const clientById = new Map(clientRows.map((c) => [c.id, c.businessName]));
+  const subById = new Map(subRows.map((x) => [x.id, x.name]));
   const [hidden, comments, links] = ids.length
     ? await Promise.all([
         db.clientWorkHidden.findMany({ where: { kind: "TASK", refId: { in: ids } }, select: { refId: true } }),
@@ -241,6 +280,8 @@ export async function listAgencyTasks(
     onReport: !hiddenIds.has(r.id),
     clientAccountId: r.project.clientAccountId ?? "",
     clientName: clientById.get(r.project.clientAccountId ?? "") ?? "",
+    subprojectId: r.subprojectId,
+    subprojectName: subById.get(r.subprojectId) ?? "",
     columnName: colById.get(r.columnId)?.name ?? "",
     isDone: colById.get(r.columnId)?.isDone ?? false,
   }));
