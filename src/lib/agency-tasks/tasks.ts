@@ -106,18 +106,27 @@ export async function moveAgencyTask(agencyId: string, taskId: string, toColumnI
   if (target.subprojectId !== place.subprojectId) throw new AgencyTaskNotFound();
   const db = tenantDb(agencyId);
   const from = place.columnId;
+  // Constant number of queries (like the team's moveTask): shift position ranges, then set the moved task.
+  // Positions in a column are kept contiguous from 0 (create appends, delete closes the gap).
+  const sp = place.subprojectId;
+  const cur = await db.task.findFirst({ where: { id: taskId, subprojectId: sp }, select: { position: true } });
+  if (!cur) throw new AgencyTaskNotFound();
+  const oldPosition = cur.position;
+  const inTarget = await db.task.count({ where: { columnId: toColumnId, subprojectId: sp } });
+  const max = from === toColumnId ? inTarget - 1 : inTarget;
+  const at = Math.max(0, Math.min(Number.isFinite(toIndex) ? Math.trunc(toIndex) : max, max));
   await db.$transaction(async (tx) => {
-    const others = await tx.task.findMany({ where: { columnId: toColumnId, id: { not: taskId } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
-    const at = Math.max(0, Math.min(Number.isFinite(toIndex) ? Math.trunc(toIndex) : others.length, others.length));
-    const ordered = [...others.map((t) => t.id)];
-    ordered.splice(at, 0, taskId);
-    for (let i = 0; i < ordered.length; i++) {
-      await tx.task.updateMany({ where: { id: ordered[i] }, data: i === at ? { columnId: toColumnId, position: i } : { position: i } });
+    if (from === toColumnId) {
+      if (oldPosition < at) {
+        await tx.task.updateMany({ where: { columnId: from, subprojectId: sp, position: { gt: oldPosition, lte: at } }, data: { position: { decrement: 1 } } });
+      } else if (oldPosition > at) {
+        await tx.task.updateMany({ where: { columnId: from, subprojectId: sp, position: { gte: at, lt: oldPosition } }, data: { position: { increment: 1 } } });
+      }
+    } else {
+      await tx.task.updateMany({ where: { columnId: from, subprojectId: sp, position: { gt: oldPosition } }, data: { position: { decrement: 1 } } });
+      await tx.task.updateMany({ where: { columnId: toColumnId, subprojectId: sp, position: { gte: at } }, data: { position: { increment: 1 } } });
     }
-    if (from !== toColumnId) {
-      const rest = await tx.task.findMany({ where: { columnId: from }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
-      for (let i = 0; i < rest.length; i++) await tx.task.updateMany({ where: { id: rest[i].id }, data: { position: i } });
-    }
+    await tx.task.updateMany({ where: { id: taskId, subprojectId: sp }, data: { columnId: toColumnId, position: at } });
   });
   if (from !== toColumnId) {
     const [fromCol, toCol, task] = await Promise.all([
@@ -132,10 +141,12 @@ export async function moveAgencyTask(agencyId: string, taskId: string, toColumnI
 export async function deleteAgencyTask(agencyId: string, taskId: string, userId: string): Promise<void> {
   const place = await assertAgencyBoardTask(agencyId, taskId);
   const db = tenantDb(agencyId);
-  const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true } });
+  const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true, position: true, columnId: true } });
   await db.$transaction(async (tx) => {
     await tx.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: taskId } });
     await tx.task.deleteMany({ where: { id: taskId } });
+    // Close the gap so column positions stay contiguous (moveAgencyTask relies on it).
+    if (task) await tx.task.updateMany({ where: { columnId: task.columnId, subprojectId: place.subprojectId, position: { gt: task.position } }, data: { position: { decrement: 1 } } });
   });
   await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId: null, userId, type: ActivityTypes.TASK_DELETED, metadata: { taskTitle: task?.title ?? "" } });
 }
