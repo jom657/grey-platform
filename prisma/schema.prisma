@@ -340,6 +340,8 @@ model Subproject {
   // Gemini" emails → one task per meeting + checkable subtasks for
   // action items).
   isMeetingNotes   Boolean  @default(false)
+  // The one board per client project that the agency portal sees (agency tasks).
+  isAgencyBoard    Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -3781,6 +3783,7 @@ enum WorkKind {
   REVIEW_REPLY
   SEO_FIX
   PHOTO
+  TASK
 }
 
 // A piece of work the agency adds by hand to a client's "This month" page.

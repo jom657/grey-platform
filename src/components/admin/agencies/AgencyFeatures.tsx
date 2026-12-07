@@ -26,6 +26,7 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:video": "Edits videos from Drive files",
   "tool:vault": "Client logins, kept in Vaultwarden",
   "tool:analytics": "Search Console, GA4, Ads, GBP, Facebook, CallRail and HighLevel reporting",
+  "tool:tasks": "A task board per client in the agency portal",
 };
 
 function FeatureRow({
