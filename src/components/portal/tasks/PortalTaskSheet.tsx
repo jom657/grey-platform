@@ -28,13 +28,14 @@ import {
   deletePortalTask,
   deletePortalTaskComment,
   getPortalTask,
+  movePortalTaskToSubproject,
   removePortalTaskLink,
   setPortalTaskAssignees,
   setPortalTaskOnReport,
   updatePortalTask,
 } from "@/actions/portal-tasks";
 import { reportResult } from "./portal-board-actions";
-import { agencyAssigneeIds, toggleAgencyAssignee } from "./portal-board-model";
+import { agencyAssigneeIds, editedText, extrasLine, toggleAgencyAssignee } from "./portal-board-model";
 
 type Detail = Extract<Awaited<ReturnType<typeof getPortalTask>>, { ok: true }>;
 type DetailData = Omit<Detail, "ok">;
@@ -42,6 +43,11 @@ type DetailData = Omit<Detail, "ok">;
 /** Switch "Show on report". Resolves true when saved; a failure shows its toast. */
 export async function changeOnReport(taskId: string, onReport: boolean): Promise<boolean> {
   return reportResult(await setPortalTaskOnReport(taskId, onReport));
+}
+
+/** Moves the task to another sub-project of the same project. Resolves true when saved; a failure shows its toast. */
+export async function changeSubproject(taskId: string, subprojectId: string): Promise<boolean> {
+  return reportResult(await movePortalTaskToSubproject(taskId, subprojectId));
 }
 
 /**
@@ -63,9 +69,24 @@ function dateInput(d: Date | string | null): string {
   return d ? new Date(d).toISOString().slice(0, 10) : "";
 }
 
-export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: DetailData; onChanged: () => void; onClose: () => void }) {
+export function PortalTaskSheetBody({
+  detail,
+  onChanged,
+  onClose,
+  readOnly = false,
+}: {
+  detail: DetailData;
+  onChanged: () => void;
+  onClose: () => void;
+  /** Preview: every control is disabled (the server refuses writes anyway). */
+  readOnly?: boolean;
+}) {
   const { task } = detail;
   const [title, setTitle] = useState(task.title);
+  // The title is shown through sanitizeHouseName; it is only sent once the user has typed in it.
+  const titleEdited = useRef(false);
+  const [subprojectId, setSubprojectId] = useState(detail.subproject.id);
+  const extras = extrasLine(detail.extras);
   const [description, setDescription] = useState(task.description ?? "");
   const [priority, setPriority] = useState<string>(task.priority);
   const [due, setDue] = useState(dateInput(task.dueDate));
@@ -84,14 +105,20 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
     description: task.description ?? "",
     priority: task.priority as string,
     due: dateInput(task.dueDate),
+    subproject: detail.subproject.id,
   });
 
-  const seq = useRef({ title: 0, description: 0, priority: 0, due: 0 });
+  const seq = useRef({ title: 0, description: 0, priority: 0, due: 0, subproject: 0 });
   type Field = keyof typeof savedRef.current;
   // Runs a save for one field and settles the screen and last-saved value by settleSave.
-  const saveField = async (field: Field, attempted: string, patch: Parameters<typeof updatePortalTask>[1], set: (v: string) => void) => {
+  const saveField = async (
+    field: Field,
+    attempted: string,
+    patch: Parameters<typeof updatePortalTask>[1] | (() => Promise<boolean>),
+    set: (v: string) => void,
+  ) => {
     const mine = ++seq.current[field];
-    const ok = await save(patch);
+    const ok = typeof patch === "function" ? await patch() : await save(patch);
     const r = settleSave({ ok, isLatest: mine === seq.current[field], attempted, lastSaved: savedRef.current[field] });
     savedRef.current[field] = r.saved;
     if (r.show !== undefined) set(r.show);
@@ -113,16 +140,46 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
   };
 
   return (
-    <div className="flex-1 space-y-5 overflow-y-auto px-4 pb-6">
+    <div className="flex-1 overflow-y-auto px-4 pb-6">
+      <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-5 border-0 p-0">
+      {readOnly && <p className="rounded-xl border border-border/60 bg-muted/50 px-3 py-2 text-sm text-muted-foreground">Preview is read-only.</p>}
       <label className="block space-y-1.5 text-sm font-medium text-foreground">
         Title
-        <Input className="min-h-[44px]" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={async () => {
+        <Input
+          className="min-h-[44px]"
+          value={title}
+          onChange={(e) => {
+            titleEdited.current = true;
+            setTitle(e.target.value);
+          }}
+          onBlur={async () => {
             if (!title.trim()) return setTitle(savedRef.current.title);
-            if (title === savedRef.current.title) return;
-            await saveField("title", title, { title }, setTitle);
+            const next = editedText({ value: title, saved: savedRef.current.title, edited: titleEdited.current });
+            if (next === null) return;
+            await saveField("title", next, { title: next }, setTitle);
           }}
         />
       </label>
+      {detail.siblings.length > 1 && (
+        <label className="block space-y-1.5 text-sm font-medium text-foreground">
+          Sub-project
+          <select
+            className={FIELD}
+            value={subprojectId}
+            onChange={async (e) => {
+              const next = e.target.value;
+              setSubprojectId(next);
+              await saveField("subproject", next, () => changeSubproject(task.id, next), setSubprojectId);
+            }}
+          >
+            {detail.siblings.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="block space-y-1.5 text-sm font-medium text-foreground">
         Description
         <Textarea
@@ -204,6 +261,8 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
           {detail.staff.length === 0 && teamAssignees.length === 0 && <p className="text-sm text-muted-foreground">No one to assign yet.</p>}
         </div>
       </div>
+
+      {extras && <p className="text-sm text-muted-foreground">{extras}</p>}
 
       <label className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/60 bg-card px-3 text-sm font-medium text-foreground">
         <span>
@@ -330,12 +389,13 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </fieldset>
     </div>
   );
 }
 
 /** The task sheet: opens on the board store's selected task, loads that task's detail. */
-export function PortalTaskSheet({ onChanged }: { onChanged: () => void }) {
+export function PortalTaskSheet({ onChanged, readOnly = false }: { onChanged: () => void; readOnly?: boolean }) {
   const selectedTaskId = useBoardStore((s) => s.selectedTaskId);
   const isOpen = useBoardStore((s) => s.isTaskModalOpen);
   const close = useBoardStore((s) => s.closeTaskModal);
@@ -367,7 +427,7 @@ export function PortalTaskSheet({ onChanged }: { onChanged: () => void }) {
           <SheetDescription className="sr-only">Edit this task</SheetDescription>
         </SheetHeader>
         {detail && detail.task.id === selectedTaskId ? (
-          <PortalTaskSheetBody key={detail.task.id} detail={detail} onChanged={onChanged} onClose={close} />
+          <PortalTaskSheetBody key={detail.task.id} detail={detail} onChanged={onChanged} onClose={close} readOnly={readOnly} />
         ) : (
           <p className="px-4 text-sm text-muted-foreground">Loading...</p>
         )}

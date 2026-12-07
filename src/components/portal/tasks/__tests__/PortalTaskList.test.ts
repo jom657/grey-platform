@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }));
+// The sheet's board actions import the column actions; the list never calls them.
+jest.mock("@/actions/portal-projects", () => ({}));
 jest.mock("@/actions/portal-tasks", () => ({
   getPortalTask: jest.fn(),
   updatePortalTask: jest.fn(),

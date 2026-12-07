@@ -53,3 +53,26 @@ export function agencyAssigneeIds(assignees: PortalPerson[]): string[] {
 export function toggleAgencyAssignee(current: string[], id: string): string[] {
   return current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
 }
+
+/**
+ * The text to save for a title or name the server showed through sanitizeHouseName: only what the
+ * user actually typed. Untouched, blank or unchanged from the last saved value gives null (send nothing),
+ * so a scrubbed title is never written back.
+ */
+export function editedText(input: { value: string; saved: string; edited: boolean }): string | null {
+  const { value, saved, edited } = input;
+  if (!edited || !value.trim() || value === saved) return null;
+  return value;
+}
+
+function countOf(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** "Has 2 attachments and 3 subtasks" for team-side extras; null when the task has neither. */
+export function extrasLine(extras: { attachments: number; subtasks: number }): string | null {
+  const parts: string[] = [];
+  if (extras.attachments > 0) parts.push(countOf(extras.attachments, "attachment"));
+  if (extras.subtasks > 0) parts.push(countOf(extras.subtasks, "subtask"));
+  return parts.length ? `Has ${parts.join(" and ")}` : null;
+}

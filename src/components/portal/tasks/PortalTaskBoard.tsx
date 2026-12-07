@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { Calendar, Link2, MessageSquare, Plus } from "lucide-react";
 import { KanbanBoard } from "@/components/board/kanban-board";
 import { AddTaskForm } from "@/components/board/add-task-form";
+import { AddColumnInline, ColumnEditMenu } from "@/components/board/column-edit-menu";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
 import type { AgencyBoard } from "@/lib/agency-tasks/board";
@@ -19,11 +20,13 @@ function PhoneColumn({
   columns,
   actions,
   onMove,
+  readOnly,
 }: {
   column: ReturnType<typeof toColumnsWithTasks>[number];
   columns: ReturnType<typeof toColumnsWithTasks>;
   actions: ReturnType<typeof portalBoardActions>;
   onMove: (taskId: string, columnId: string) => void;
+  readOnly: boolean;
 }) {
   const open = useBoardStore((s) => s.openTaskModal);
   const [adding, setAdding] = useState(false);
@@ -33,14 +36,25 @@ function PhoneColumn({
         <h3 className="text-sm font-semibold text-foreground">
           {column.name} <span className="font-normal text-muted-foreground">{column.tasks.length}</span>
         </h3>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-muted"
-        >
-          <Plus className="h-4 w-4" />
-          Add task
-        </button>
+        <div className="flex items-center">
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-muted"
+            >
+              <Plus className="h-4 w-4" />
+              Add task
+            </button>
+          )}
+          {actions.columnEdit && (
+            <ColumnEditMenu
+              column={{ id: column.id, name: column.name, isDone: column.isDone, taskCount: column.tasks.length }}
+              order={columns.map((c) => c.id)}
+              edit={actions.columnEdit}
+            />
+          )}
+        </div>
       </div>
       {adding && <AddTaskForm projectId={column.projectId} subprojectId={column.subprojectId} columnId={column.id} onClose={() => setAdding(false)} actions={actions} />}
       <ul className="space-y-2">
@@ -74,7 +88,7 @@ function PhoneColumn({
                 </span>
               </span>
             </button>
-            <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            {!readOnly && <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
               Move to
               <select
                 aria-label={`Move ${t.title} to`}
@@ -88,7 +102,7 @@ function PhoneColumn({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
           </li>
         ))}
         {column.tasks.length === 0 && !adding && <li className="px-1 py-2 text-sm text-muted-foreground">Nothing here yet.</li>}
@@ -97,11 +111,33 @@ function PhoneColumn({
   );
 }
 
-export function PortalTaskBoard({ clientId, board, people }: { clientId: string; board: AgencyBoard; people: PortalPeople }) {
+export function PortalTaskBoard({
+  clientId,
+  board,
+  people,
+  subprojectId = null,
+  editColumns = false,
+  readOnly = false,
+  className = "mt-8",
+}: {
+  clientId: string;
+  board: AgencyBoard;
+  people: PortalPeople;
+  /** The sub-project on show; null for the virtual one (today's three virtual columns, no column editing). */
+  subprojectId?: string | null;
+  /** Column add, rename, Done, reorder and delete. */
+  editColumns?: boolean;
+  /** Preview: no edit controls (the server refuses writes anyway). */
+  readOnly?: boolean;
+  className?: string;
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const refresh = () => startTransition(() => router.refresh());
-  const actions = useMemo(() => portalBoardActions(clientId, () => router.refresh()), [clientId, router]);
+  const actions = useMemo(
+    () => portalBoardActions(clientId, () => router.refresh(), { subprojectId, editColumns: editColumns && !readOnly }),
+    [clientId, router, subprojectId, editColumns, readOnly],
+  );
   const columns = useMemo(() => toColumnsWithTasks(board, people), [board, people]);
 
   const onMove = async (taskId: string, columnId: string) => {
@@ -112,20 +148,27 @@ export function PortalTaskBoard({ clientId, board, people }: { clientId: string;
   };
 
   return (
-    <div className="mt-8">
+    <div className={className}>
       {/* Desktop: the board scrolls sideways inside itself, never the page. */}
       <div className="hidden md:block">
         <div className="h-[calc(100vh-20rem)] min-h-[26rem] overflow-x-auto overflow-y-hidden rounded-2xl border border-border/60 bg-card/40">
-          <KanbanBoard initialColumns={columns} projectId={board.projectId ?? ""} subprojectId={board.subprojectId ?? ""} actions={actions} />
+          <KanbanBoard
+            initialColumns={columns}
+            projectId={board.projectId ?? ""}
+            subprojectId={board.subprojectId ?? ""}
+            actions={actions}
+            readOnly={readOnly}
+          />
         </div>
       </div>
       {/* Phone: a list grouped by column. */}
       <div className="space-y-4 md:hidden">
         {columns.map((c) => (
-          <PhoneColumn key={c.id} column={c} columns={columns} actions={actions} onMove={onMove} />
+          <PhoneColumn key={c.id} column={c} columns={columns} actions={actions} onMove={onMove} readOnly={readOnly} />
         ))}
+        {actions.columnEdit && <AddColumnInline onCreate={actions.columnEdit.create} className="w-full" />}
       </div>
-      <PortalTaskSheet onChanged={refresh} />
+      <PortalTaskSheet onChanged={refresh} readOnly={readOnly} />
     </div>
   );
 }
