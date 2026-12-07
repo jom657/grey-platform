@@ -11,35 +11,7 @@ import type { AgencyTaskListRow } from "@/lib/agency-tasks/tasks";
 import type { Person } from "@/lib/agency-tasks/people";
 import { PortalTaskSheet } from "./PortalTaskSheet";
 import type { PortalPeople } from "./portal-board-model";
-
-export type TaskFilters = { client?: string; assignee?: string; due?: "overdue" | "week" | "none"; done: boolean };
-type Params = Record<string, string | string[] | undefined>;
-
-function first(v: string | string[] | undefined): string | undefined {
-  const s = Array.isArray(v) ? v[0] : v;
-  return typeof s === "string" && s ? s : undefined;
-}
-
-/** URL search params to filters; anything invalid counts as unset. */
-export function parseTaskFilters(params: Params): TaskFilters {
-  const due = first(params.due);
-  return {
-    client: first(params.client),
-    assignee: first(params.assignee),
-    due: due === "overdue" || due === "week" || due === "none" ? due : undefined,
-    done: first(params.done) === "1",
-  };
-}
-
-export function filtersToQuery(f: TaskFilters): string {
-  const q = new URLSearchParams();
-  if (f.client) q.set("client", f.client);
-  if (f.assignee) q.set("assignee", f.assignee);
-  if (f.due) q.set("due", f.due);
-  if (f.done) q.set("done", "1");
-  const s = q.toString();
-  return s ? `?${s}` : "";
-}
+import { filtersToQuery, type TaskFilters } from "./portal-task-filters";
 
 export function groupTasksByClient(tasks: AgencyTaskListRow[]): { clientId: string; clientName: string; tasks: AgencyTaskListRow[] }[] {
   const map = new Map<string, { clientId: string; clientName: string; tasks: AgencyTaskListRow[] }>();

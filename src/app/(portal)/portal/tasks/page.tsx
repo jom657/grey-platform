@@ -2,7 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { portalAuth } from "@/lib/auth";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { listPortalTasks } from "@/actions/portal-tasks";
-import { PortalTaskList, parseTaskFilters } from "@/components/portal/tasks/PortalTaskList";
+import { PortalTaskList } from "@/components/portal/tasks/PortalTaskList";
+import { parseTaskFilters } from "@/components/portal/tasks/portal-task-filters";
 
 export const metadata = { title: "Tasks" };
 

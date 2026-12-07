@@ -15,7 +15,8 @@ jest.mock("@/actions/portal-tasks", () => ({
   setPortalTaskOnReport: jest.fn(),
 }));
 
-import { PortalTaskList, filtersToQuery, groupTasksByClient, parseTaskFilters } from "../PortalTaskList";
+import { PortalTaskList, groupTasksByClient } from "../PortalTaskList";
+import { filtersToQuery, parseTaskFilters } from "../portal-task-filters";
 import type { AgencyTaskListRow } from "@/lib/agency-tasks/tasks";
 
 function row(over: Partial<AgencyTaskListRow>): AgencyTaskListRow {
