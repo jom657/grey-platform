@@ -17,6 +17,13 @@ import { isClientGoogleService, type ClientGoogleService } from "./constants";
 import { googleReconnectNeeded, oauthClientFor, type AgencyGoogleService } from "./google-oauth";
 
 export const SIGN_IN_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * An agency link for the reporting login (AgencyGoogleLogin: GA, Search Console and
+ * the other read scopes in one grant). Not an AgencyConnection service: the callback
+ * saves it with saveReportingLogin. It adds a login (one per address), so it never
+ * needs a "won't replace a working login" check.
+ */
+export const REPORTING_LINK_SERVICE = "REPORTING" as const;
 /** Marks an OAuth state that came from a link rather than a signed-in team member. */
 export const LINK_USER_PREFIX = "link:";
 
@@ -56,12 +63,39 @@ export async function createSignInLink(input: {
   return { token, expiresAt };
 }
 
+/** A new reporting link for an agency; any open reporting link for that agency stops working. */
+export async function createReportingSignInLink(input: {
+  agencyId: string;
+  createdById: string;
+  now?: number;
+}): Promise<{ token: string; expiresAt: Date }> {
+  const now = input.now ?? Date.now();
+  const token = randomBytes(24).toString("base64url");
+  const expiresAt = new Date(now + SIGN_IN_LINK_TTL_MS);
+  await prisma.$transaction([
+    prisma.agencySignInLink.updateMany({
+      where: { agencyId: input.agencyId, clientAccountId: null, service: REPORTING_LINK_SERVICE, usedAt: null, cancelledAt: null },
+      data: { cancelledAt: new Date(now) },
+    }),
+    prisma.agencySignInLink.create({
+      data: {
+        agencyId: input.agencyId,
+        service: REPORTING_LINK_SERVICE,
+        tokenHash: hashSignInToken(token),
+        createdById: input.createdById,
+        expiresAt,
+      },
+    }),
+  ]);
+  return { token, expiresAt };
+}
+
 export type OpenSignInLink =
   | {
       kind: "agency";
       id: string;
       agencyId: string;
-      service: "GOOGLE_GBP" | "GOOGLE_ADS";
+      service: "GOOGLE_GBP" | "GOOGLE_ADS" | typeof REPORTING_LINK_SERVICE;
       managerCustomerId: string | null;
       agencyName: string;
       clientAccountId: null;
@@ -133,7 +167,9 @@ function toOpen(
       clientName: link.clientAccount.businessName,
     };
   }
-  if (link.service !== "GOOGLE_GBP" && link.service !== "GOOGLE_ADS") return null;
+  if (link.service !== "GOOGLE_GBP" && link.service !== "GOOGLE_ADS" && link.service !== REPORTING_LINK_SERVICE) {
+    return null;
+  }
   return {
     kind: "agency",
     id: link.id,

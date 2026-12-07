@@ -22,6 +22,10 @@ const AGENCY_WHAT: Record<string, { account: string; why: string }> = {
     account: "Google Ads manager account",
     why: "so we can handle your clients' Local Services Ads leads and replies.",
   },
+  REPORTING: {
+    account: "Google Analytics and Search Console",
+    why: "so your clients' website visits and search results can be included in their reports. Access is read only.",
+  },
 };
 
 const CLIENT_WHAT: Record<string, { account: string; why: string }> = {
@@ -57,10 +61,13 @@ export default async function ConnectGooglePage({ params }: { params: Promise<{ 
   const owner = link.kind === "client" ? link.clientName : link.agencyName;
   const what = (link.kind === "client" ? CLIENT_WHAT : AGENCY_WHAT)[link.service];
   if (!what) return EXPIRED;
+  // A reporting link adds a login (one per Google address), so it is never "already connected".
   const connected =
     link.kind === "client"
       ? await hasWorkingClientConnection(link.clientAccountId, link.service)
-      : await hasWorkingConnection(link.agencyId, link.service);
+      : link.service === "REPORTING"
+        ? false
+        : await hasWorkingConnection(link.agencyId, link.service);
   if (connected) {
     return (
       <ConnectShell tone="done" title="Already connected">

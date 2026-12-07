@@ -35,6 +35,7 @@ import {
 import {
   cancelClientSignInLink as cancelClientLink,
   cancelSignInLink,
+  createReportingSignInLink,
   createSignInLink,
   hasWorkingConnection,
   hasWorkingGoogle,
@@ -43,6 +44,8 @@ import {
   signInLinkUrl,
 } from "@/lib/agencies/sign-in-links";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
+import { platformGoogleClient } from "@/lib/platform/google";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -410,6 +413,27 @@ export async function saveCallrailConnection(agencyId: string, apiKey: string): 
   await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
   revalidatePath(`${PATH}/${agencyId}`);
   return { ok: true };
+}
+
+/**
+ * A link the agency opens to connect its reporting login (Google Analytics and Search
+ * Console) itself, without a platform login. Active ADMIN or MANAGER only, the same
+ * rule as starting the reporting login here. Shown once; only its hash is kept.
+ */
+export async function createAgencyReportingSignInLink(
+  agencyId: string,
+): Promise<{ ok: true; url: string; expiresAt: string } | { ok: false; error: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || !(await teamMayConnectReportingLogin(userId))) {
+    return { ok: false, error: "Only admins and managers can make this link" };
+  }
+  const refused = await refuseMissing(agencyId);
+  if (refused && !refused.ok) return refused;
+  if (!platformGoogleClient()) return { ok: false, error: "Google sign-in isn't set up in this environment" };
+  const { token, expiresAt } = await createReportingSignInLink({ agencyId, createdById: userId });
+  // Nothing on the agency page lists reporting links, so no revalidate (it only re-rendered the page).
+  return { ok: true, url: signInLinkUrl(token), expiresAt: expiresAt.toISOString() };
 }
 
 /** A link the agency opens to sign in to Google itself. Shown once; only its hash is kept. */

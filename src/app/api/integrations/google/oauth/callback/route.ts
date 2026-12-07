@@ -28,6 +28,7 @@ import {
 import { pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   LINK_USER_PREFIX,
+  REPORTING_LINK_SERVICE,
   claimSignInLink,
   findOpenSignInLinkById,
   hasWorkingClientConnection,
@@ -171,6 +172,7 @@ async function fromClientLink(state: ClientGoogleState, code: string | null) {
  * saves nothing and the code is never exchanged.
  */
 async function fromReportingLogin(state: ReportingLoginState, code: string | null) {
+  if (state.host === "link") return fromReportingLink(state, code);
   const back = (result: "ok" | "error" | "missing_scope") =>
     NextResponse.redirect(
       appUrl(
@@ -198,6 +200,30 @@ async function fromReportingLogin(state: ReportingLoginState, code: string | nul
     return back("error");
   }
   return back("ok");
+}
+
+/**
+ * The agency signed in through a reporting sign-in link: no platform session. The
+ * state names the link; it must still be open and be this agency's reporting link.
+ * Claimed before saving, so two tabs racing on one link save at most once.
+ */
+async function fromReportingLink(state: ReportingLoginState, code: string | null) {
+  const link = await findOpenSignInLinkById(state.userId.slice(LINK_USER_PREFIX.length));
+  if (!link || link.kind !== "agency" || link.service !== REPORTING_LINK_SERVICE || link.agencyId !== state.agencyId) {
+    return done("expired");
+  }
+  if (!code) return done("error");
+  try {
+    const grant = await exchangeGoogleCode(code);
+    // A box unticked on Google's screen: nothing saved, the link stays open for another try.
+    if (missingScopes(grant, REPORTING_SCOPES).length) return done("missing_scope");
+    if (!(await claimSignInLink(link.id))) return done("expired");
+    await saveReportingLogin(link.agencyId, grant);
+  } catch (err) {
+    console.error("[reporting-login] link connect failed:", err instanceof Error ? err.message : "error");
+    return done("error");
+  }
+  return done("connected");
 }
 
 export async function GET(req: NextRequest) {
