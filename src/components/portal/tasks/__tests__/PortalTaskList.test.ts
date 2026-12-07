@@ -154,7 +154,7 @@ describe("PortalTaskList", () => {
     const html = renderToStaticMarkup(h(PortalTaskList, { ...base, tasks: [row({ id: "1", subprojectName: "Local SEO" })] }));
     expect(html).toContain("Acme");
     expect(html).toContain("Local SEO");
-    expect(html).toContain("Acme · Local SEO");
+    expect(html).toContain("Acme \u00b7 Local SEO");
   });
 
   it("names no platform", () => {

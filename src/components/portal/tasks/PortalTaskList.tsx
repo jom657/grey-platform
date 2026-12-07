@@ -123,7 +123,7 @@ export function PortalTaskList({
                         <span className="min-w-0 flex-1">
                           <span className={`block truncate text-sm ${t.isDone ? "text-muted-foreground line-through" : "text-foreground"}`}>{t.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">
-                            {t.clientName} · {t.subprojectName}
+                            {t.clientName} &middot; {t.subprojectName}
                           </span>
                         </span>
                         <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{t.columnName}</span>

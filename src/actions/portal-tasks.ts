@@ -107,12 +107,12 @@ export async function listPortalTasks(filters: {
     const { agencyId } = await readerAgencyId();
     const f = filters ?? {};
     const clientAccountId = typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined;
-    const brandForSubs = clientAccountId ? await getAgencyBrand(agencyId) : null;
+    const brand = await getAgencyBrand(agencyId);
     const subprojects =
-      clientAccountId && brandForSubs
+      clientAccountId
         ? (await loadClientProject(agencyId, clientAccountId)).subprojects
             .filter((s) => s.id !== "virtual")
-            .map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brandForSubs.name) }))
+            .map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brand.name) }))
         : [];
     const subprojectId = typeof f.subprojectId === "string" && subprojects.some((s) => s.id === f.subprojectId) ? f.subprojectId : undefined;
     const clean = {
@@ -122,7 +122,7 @@ export async function listPortalTasks(filters: {
       due: f.due === "overdue" || f.due === "week" || f.due === "none" ? f.due : undefined,
       includeDone: f.includeDone === true,
     };
-    const [tasks, brand] = await Promise.all([listAgencyTasks(agencyId, clean), getAgencyBrand(agencyId)]);
+    const tasks = await listAgencyTasks(agencyId, clean);
     const [people, staff, clientRows] = await Promise.all([
       peopleForTasks(agencyId, tasks.map((t) => t.id)),
       listAssignableStaff(agencyId),
