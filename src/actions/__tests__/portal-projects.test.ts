@@ -220,7 +220,7 @@ describe("portal project actions", () => {
     pr.loadSubprojectBoard.mockResolvedValue({
       projectId: "p1",
       subprojectId: "s2",
-      columns: [{ id: "col1", name: "Magnet review", position: 0, isDone: false, tasks: [{ id: "t1", title: "Call Magnet Marketing", columnId: "col1" }] }],
+      columns: [{ id: "col1", name: "Magnet review", position: 0, isDone: false, color: "#6366f1", tasks: [{ id: "t1", title: "Call Magnet Marketing", columnId: "col1" }] }],
     });
     const r = await actions.getPortalProject("c1", "s2");
     expect(getAgencyBrand).toHaveBeenCalledWith("agA");

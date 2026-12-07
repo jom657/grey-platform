@@ -3,6 +3,8 @@ import type { AgencyBoard } from "@/lib/agency-tasks/board";
 import type { Person } from "@/lib/agency-tasks/people";
 import type { ColumnWithTasks, TaskWithDetails } from "@/types";
 
+export { editedText } from "@/components/board/board-model";
+
 export type PortalPerson = Person & { fromAgency: boolean };
 export type PortalPeople = Record<string, PortalPerson[]>;
 
@@ -15,7 +17,7 @@ export function toColumnsWithTasks(board: AgencyBoard, people: PortalPeople): Co
     id: col.id,
     name: col.name,
     position: col.position,
-    color: "var(--muted-foreground)",
+    color: col.color,
     isDone: col.isDone,
     projectId,
     subprojectId,
@@ -52,17 +54,6 @@ export function agencyAssigneeIds(assignees: PortalPerson[]): string[] {
 
 export function toggleAgencyAssignee(current: string[], id: string): string[] {
   return current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
-}
-
-/**
- * The text to save for a title or name the server showed through sanitizeHouseName: only what the
- * user actually typed. Untouched, blank or unchanged from the last saved value gives null (send nothing),
- * so a scrubbed title is never written back.
- */
-export function editedText(input: { value: string; saved: string; edited: boolean }): string | null {
-  const { value, saved, edited } = input;
-  if (!edited || !value.trim() || value === saved) return null;
-  return value;
 }
 
 function countOf(n: number, word: string): string {

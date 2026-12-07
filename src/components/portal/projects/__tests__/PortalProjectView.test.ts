@@ -36,6 +36,7 @@ jest.mock("@/actions/columns", () => ({ reorderColumns: jest.fn(), deleteColumn:
 import { PortalProjectView } from "../PortalProjectView";
 import { SubprojectMenuPanel } from "../SubprojectMenu";
 import { ColumnMenuPanel } from "@/components/board/column-edit-menu";
+import { COLUMN_SWATCHES } from "@/components/board/board-model";
 import {
   boardTaskCount,
   canDeleteSubproject,
@@ -63,6 +64,7 @@ const board: AgencyBoard = {
       name: "Backlog",
       position: 0,
       isDone: false,
+      color: "#ef4444",
       tasks: [
         {
           id: "t1",
@@ -79,8 +81,8 @@ const board: AgencyBoard = {
         },
       ],
     },
-    { id: "c2", name: "In review", position: 1, isDone: false, tasks: [] },
-    { id: "c3", name: "Shipped", position: 2, isDone: true, tasks: [] },
+    { id: "c2", name: "In review", position: 1, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "c3", name: "Shipped", position: 2, isDone: true, color: "#6366f1", tasks: [] },
   ],
 };
 
@@ -88,9 +90,9 @@ const virtualBoard: AgencyBoard = {
   projectId: null,
   subprojectId: null,
   columns: [
-    { id: "virtual:0", name: "To do", position: 0, isDone: false, tasks: [] },
-    { id: "virtual:1", name: "Doing", position: 1, isDone: false, tasks: [] },
-    { id: "virtual:2", name: "Done", position: 2, isDone: true, tasks: [] },
+    { id: "virtual:0", name: "To do", position: 0, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "virtual:1", name: "Doing", position: 1, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "virtual:2", name: "Done", position: 2, isDone: true, color: "#6366f1", tasks: [] },
   ],
 };
 
@@ -174,6 +176,10 @@ describe("PortalProjectView", () => {
     expect(html).toContain("Add column");
   });
 
+  it("shows each column's colour on the board", () => {
+    expect(view()).toContain("background-color:#ef4444");
+  });
+
   it("virtual sub-project: no sub-project or column menus, but Add task and + Sub-project stay", () => {
     const html = view({ project: { projectId: null, subprojects: [{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }] }, selected: "virtual", board: virtualBoard });
     expect(html).not.toContain("Options for");
@@ -224,21 +230,33 @@ function buttonTag(html: string, label: string): string {
 }
 
 describe("ColumnMenuPanel", () => {
-  const noop = { onRename: jest.fn(), onToggleDone: jest.fn(), onMove: jest.fn(), onDelete: jest.fn() };
+  const noop = { onRename: jest.fn(), onRecolor: jest.fn(), onToggleDone: jest.fn(), onMove: jest.fn(), onDelete: jest.fn() };
   it("offers Rename, Mark as Done and Delete for an empty column", () => {
-    const html = renderToStaticMarkup(h(ColumnMenuPanel, { name: "In review", isDone: false, taskCount: 0, index: 1, count: 3, ...noop }));
+    const html = renderToStaticMarkup(h(ColumnMenuPanel, { color: "#6366f1", name: "In review", isDone: false, taskCount: 0, index: 1, count: 3, ...noop }));
     expect(html).toContain("Rename");
     expect(html).toContain("Mark as Done");
     expect(html).toContain("Delete");
     expect(html).not.toContain("Move or delete its tasks first");
     expect(buttonTag(html, "Delete")).not.toContain(`disabled=""`);
   });
+  it("offers a Colour choice of named 44px swatches with the current one marked", () => {
+    const html = renderToStaticMarkup(h(ColumnMenuPanel, { ...noop, color: "#EF4444", name: "Backlog", isDone: false, taskCount: 0, index: 0, count: 3 }));
+    expect(html).toContain("Colour");
+    const swatches = html.split("<button").filter((b) => b.includes("aria-pressed"));
+    expect(swatches).toHaveLength(COLUMN_SWATCHES.length);
+    expect(COLUMN_SWATCHES.map((c) => c.value)).toContain("#6366f1");
+    for (const sw of COLUMN_SWATCHES) expect(html).toContain(`aria-label="${sw.name}"`);
+    for (const b of swatches) expect(b).toContain("h-11 w-11");
+    const pressed = swatches.filter((b) => b.includes('aria-pressed="true"'));
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toContain('aria-label="Red"');
+  });
   it("a Done column offers Mark as not done", () => {
-    const html = renderToStaticMarkup(h(ColumnMenuPanel, { name: "Shipped", isDone: true, taskCount: 0, index: 2, count: 3, ...noop }));
+    const html = renderToStaticMarkup(h(ColumnMenuPanel, { color: "#6366f1", name: "Shipped", isDone: true, taskCount: 0, index: 2, count: 3, ...noop }));
     expect(html).toContain("Mark as not done");
   });
   it("Delete is disabled with the reason when the column has tasks", () => {
-    const html = renderToStaticMarkup(h(ColumnMenuPanel, { name: "Backlog", isDone: false, taskCount: 1, index: 0, count: 3, ...noop }));
+    const html = renderToStaticMarkup(h(ColumnMenuPanel, { color: "#6366f1", name: "Backlog", isDone: false, taskCount: 1, index: 0, count: 3, ...noop }));
     expect(html).toContain("Move or delete its tasks first");
     expect(buttonTag(html, "Delete")).toContain('disabled=""');
   });

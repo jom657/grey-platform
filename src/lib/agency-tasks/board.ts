@@ -28,5 +28,9 @@ export type AgencyTaskRow = {
   linkCount: number;
   onReport: boolean;
 };
-export type AgencyColumn = { id: string; name: string; position: number; isDone: boolean; tasks: AgencyTaskRow[] };
+/** The colour every new column gets (the `Column.color` default). */
+export const DEFAULT_COLUMN_COLOR = "#6366f1";
+
+/** `color` is the column's `#rrggbb` colour (virtual columns use DEFAULT_COLUMN_COLOR). */
+export type AgencyColumn = { id: string; name: string; position: number; isDone: boolean; color: string; tasks: AgencyTaskRow[] };
 export type AgencyBoard = { projectId: string | null; subprojectId: string | null; columns: AgencyColumn[] };

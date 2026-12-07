@@ -84,6 +84,7 @@ run("client project scope against canary data", () => {
       ["virtual:1", "Doing", false],
       ["virtual:2", "Done", true],
     ]);
+    expect(board.columns.map((c) => c.color)).toEqual([b.DEFAULT_COLUMN_COLOR, b.DEFAULT_COLUMN_COLOR, b.DEFAULT_COLUMN_COLOR]);
     expect(await prisma.project.count({ where: { clientAccountId: aClient } })).toBe(0);
     await expect(pr.loadClientProject(B, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
     await expect(pr.loadSubprojectBoard(B, "virtual", aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
@@ -121,6 +122,9 @@ run("client project scope against canary data", () => {
     const board = await pr.loadSubprojectBoard(A, sub.id, aClient);
     expect(board).toMatchObject({ projectId, subprojectId: sub.id });
     expect(board.columns.flatMap((c) => c.tasks.map((x) => x.id))).toEqual([task.id]);
+    // Each column carries its stored colour.
+    await prisma.column.update({ where: { id: col.id }, data: { color: "#ef4444" } });
+    expect((await pr.loadSubprojectBoard(A, sub.id, aClient)).columns.find((c) => c.id === col.id)?.color).toBe("#ef4444");
     // The same sub-project through another client of the same agency is refused.
     await expect(pr.loadSubprojectBoard(A, sub.id, aOther)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
   });

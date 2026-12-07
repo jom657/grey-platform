@@ -33,7 +33,8 @@ function PhoneColumn({
   return (
     <section className="rounded-2xl border border-border/60 bg-card p-3">
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: column.color }} />
           {column.name} <span className="font-normal text-muted-foreground">{column.tasks.length}</span>
         </h3>
         <div className="flex items-center">
@@ -49,7 +50,7 @@ function PhoneColumn({
           )}
           {actions.columnEdit && (
             <ColumnEditMenu
-              column={{ id: column.id, name: column.name, isDone: column.isDone, taskCount: column.tasks.length }}
+              column={{ id: column.id, name: column.name, color: column.color, isDone: column.isDone, taskCount: column.tasks.length }}
               order={columns.map((c) => c.id)}
               edit={actions.columnEdit}
             />

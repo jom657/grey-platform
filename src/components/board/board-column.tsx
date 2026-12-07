@@ -300,7 +300,7 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false,
           )}
           {columnEdit && (
             <ColumnEditMenu
-              column={{ id: column.id, name: column.name, isDone: column.isDone, taskCount: column.tasks.length }}
+              column={{ id: column.id, name: column.name, color: column.color, isDone: column.isDone, taskCount: column.tasks.length }}
               order={columnOrder ?? [column.id]}
               edit={columnEdit}
             />

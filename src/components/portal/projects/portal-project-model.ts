@@ -1,6 +1,8 @@
 // Pure helpers for the portal project page (no React, no server actions).
 import type { AgencyBoard } from "@/lib/agency-tasks/board";
 
+export { moveId } from "@/components/board/board-model";
+
 export type SubprojectKind = "client-requests" | "email-tasks" | "meeting-notes" | null;
 export type ProjectTab = { id: string; name: string; position: number; showOnReport: boolean; system: SubprojectKind };
 
@@ -49,16 +51,6 @@ export function subprojectMenuItems(system: SubprojectKind, index: number, count
   ];
   if (canDeleteSubproject(system)) items.push({ key: "delete", label: "Delete", disabled: false });
   return items;
-}
-
-/** The ids with `id` moved one place left or right; null when it can't move that way. */
-export function moveId(ids: string[], id: string, dir: "left" | "right"): string[] | null {
-  const i = ids.indexOf(id);
-  const j = dir === "left" ? i - 1 : i + 1;
-  if (i < 0 || j < 0 || j >= ids.length) return null;
-  const next = [...ids];
-  [next[i], next[j]] = [next[j], next[i]];
-  return next;
 }
 
 /** Number of tasks on a loaded board. */

@@ -169,7 +169,16 @@ export function PortalTaskSheetBody({
             onChange={async (e) => {
               const next = e.target.value;
               setSubprojectId(next);
-              await saveField("subproject", next, () => changeSubproject(task.id, next), setSubprojectId);
+              await saveField(
+                "subproject",
+                next,
+                async () => {
+                  const ok = await changeSubproject(task.id, next);
+                  if (ok) onChanged();
+                  return ok;
+                },
+                setSubprojectId,
+              );
             }}
           >
             {detail.siblings.map((s) => (

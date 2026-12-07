@@ -4,7 +4,7 @@
 // reachable from the portal.
 import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
-import { AgencyTaskNotFound, DEFAULT_COLUMNS, type AgencyBoard, type AgencyColumn } from "./board";
+import { AgencyTaskNotFound, DEFAULT_COLUMNS, DEFAULT_COLUMN_COLOR, type AgencyBoard, type AgencyColumn } from "./board";
 import { systemKindOf as systemOf, type SystemKind } from "@/lib/projects/structure";
 
 export type { SystemKind };
@@ -120,7 +120,7 @@ export async function ensureClientProject(agencyId: string, clientAccountId: str
 }
 
 function virtualColumns(): AgencyColumn[] {
-  return DEFAULT_COLUMNS.map((c, i) => ({ id: `virtual:${i}`, name: c.name, position: i, isDone: c.isDone, tasks: [] }));
+  return DEFAULT_COLUMNS.map((c, i) => ({ id: `virtual:${i}`, name: c.name, position: i, isDone: c.isDone, color: DEFAULT_COLUMN_COLOR, tasks: [] }));
 }
 
 /** One sub-project's board as the portal shows it. "virtual" gives three virtual columns and writes nothing. */
@@ -134,7 +134,7 @@ export async function loadSubprojectBoard(agencyId: string, subprojectId: string
   });
   if (!sub) throw new AgencyTaskNotFound();
   const [columns, tasks] = await Promise.all([
-    db.column.findMany({ where: { subprojectId: sub.id }, orderBy: { position: "asc" }, select: { id: true, name: true, position: true, isDone: true } }),
+    db.column.findMany({ where: { subprojectId: sub.id }, orderBy: { position: "asc" }, select: { id: true, name: true, position: true, isDone: true, color: true } }),
     db.task.findMany({
       where: { subprojectId: sub.id },
       orderBy: { position: "asc" },

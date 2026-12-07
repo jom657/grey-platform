@@ -33,6 +33,7 @@ function columnEditFor(subprojectId: string, refresh?: () => void): NonNullable<
   return {
     create: (name) => run(createPortalColumn(subprojectId, name)),
     rename: (columnId, name) => run(updatePortalColumn(columnId, { name })),
+    recolor: (columnId, color) => run(updatePortalColumn(columnId, { color })),
     setDone: (columnId, isDone) => run(setPortalColumnDone(columnId, isDone)),
     remove: (columnId) => run(deletePortalColumn(columnId)),
     reorder: (orderedIds) => run(reorderPortalColumns(subprojectId, orderedIds), true),

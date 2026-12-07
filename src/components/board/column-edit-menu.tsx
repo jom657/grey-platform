@@ -17,8 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { editedText } from "@/components/portal/tasks/portal-board-model";
-import { moveId } from "@/components/portal/projects/portal-project-model";
+import { COLUMN_SWATCHES, editedText, moveId, sameColor } from "./board-model";
 import type { BoardActions } from "./board-actions";
 
 const ITEM =
@@ -67,18 +66,48 @@ export function RenameField({ value, onSave, onCancel, label }: { value: string;
 
 export type ColumnMenuPanelProps = {
   name: string;
+  /** The column's `#rrggbb` colour. */
+  color: string;
   isDone: boolean;
   taskCount: number;
   index: number;
   count: number;
   onRename: (name: string) => void;
+  onRecolor: (color: string) => void;
   onToggleDone: () => void;
   onMove: (dir: "left" | "right") => void;
   onDelete: () => void;
 };
 
-/** The column menu's contents: Rename, Mark as Done / not done, Move left/right, Delete (only when empty). */
-export function ColumnMenuPanel({ name, isDone, taskCount, index, count, onRename, onToggleDone, onMove, onDelete }: ColumnMenuPanelProps) {
+/** Preset colour swatches; the current one is marked (aria-pressed and a ring). */
+export function ColorSwatches({ current, onPick }: { current: string; onPick: (color: string) => void }) {
+  return (
+    <div role="group" aria-label="Colour" className="grid grid-cols-4 gap-0.5">
+      {COLUMN_SWATCHES.map((s) => {
+        const on = sameColor(current, s.value);
+        return (
+          <button
+            key={s.value}
+            type="button"
+            aria-label={s.name}
+            aria-pressed={on}
+            title={s.name}
+            onClick={() => !on && onPick(s.value)}
+            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-muted"
+          >
+            <span
+              className={`h-6 w-6 rounded-full ${on ? "ring-2 ring-foreground ring-offset-2 ring-offset-popover" : ""}`}
+              style={{ backgroundColor: s.value }}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The column menu's contents: Rename, Colour, Mark as Done / not done, Move left/right, Delete (only when empty). */
+export function ColumnMenuPanel({ name, color, isDone, taskCount, index, count, onRename, onRecolor, onToggleDone, onMove, onDelete }: ColumnMenuPanelProps) {
   const [renaming, setRenaming] = useState(false);
   if (renaming) return <RenameField value={name} label="Column name" onSave={onRename} onCancel={() => setRenaming(false)} />;
   const hasTasks = taskCount > 0;
@@ -88,6 +117,10 @@ export function ColumnMenuPanel({ name, isDone, taskCount, index, count, onRenam
         <Pencil className="h-4 w-4 text-muted-foreground" />
         Rename
       </button>
+      <div className="px-1 py-1">
+        <p className="px-1.5 pb-0.5 text-xs font-medium text-muted-foreground">Colour</p>
+        <ColorSwatches current={color} onPick={onRecolor} />
+      </div>
       <button type="button" className={ITEM} onClick={onToggleDone}>
         <CheckCircle2 className={`h-4 w-4 ${isDone ? "text-primary" : "text-muted-foreground"}`} />
         {isDone ? "Mark as not done" : "Mark as Done"}
@@ -116,7 +149,7 @@ export function ColumnEditMenu({
   order,
   edit,
 }: {
-  column: { id: string; name: string; isDone: boolean; taskCount: number };
+  column: { id: string; name: string; color: string; isDone: boolean; taskCount: number };
   /** Column ids in board order. */
   order: string[];
   edit: NonNullable<BoardActions["columnEdit"]>;
@@ -139,12 +172,16 @@ export function ColumnEditMenu({
         <PopoverContent align="end" className="w-60 p-1.5">
           <ColumnMenuPanel
             name={column.name}
+            color={column.color}
             isDone={column.isDone}
             taskCount={column.taskCount}
             index={index}
             count={order.length}
             onRename={async (name) => {
               if (await edit.rename(column.id, name)) setOpen(false);
+            }}
+            onRecolor={async (color) => {
+              if (await edit.recolor(column.id, color)) setOpen(false);
             }}
             onToggleDone={async () => {
               if (await edit.setDone(column.id, !column.isDone)) setOpen(false);

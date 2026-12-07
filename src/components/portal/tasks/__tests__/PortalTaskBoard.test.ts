@@ -41,9 +41,9 @@ const virtualBoard: AgencyBoard = {
   projectId: null,
   subprojectId: null,
   columns: [
-    { id: "virtual:0", name: "To do", position: 0, isDone: false, tasks: [] },
-    { id: "virtual:1", name: "Doing", position: 1, isDone: false, tasks: [] },
-    { id: "virtual:2", name: "Done", position: 2, isDone: true, tasks: [] },
+    { id: "virtual:0", name: "To do", position: 0, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "virtual:1", name: "Doing", position: 1, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "virtual:2", name: "Done", position: 2, isDone: true, color: "#6366f1", tasks: [] },
   ],
 };
 
@@ -56,6 +56,7 @@ const realBoard: AgencyBoard = {
       name: "To do",
       position: 0,
       isDone: false,
+      color: "#22c55e",
       tasks: [
         {
           id: "t1",
@@ -72,8 +73,8 @@ const realBoard: AgencyBoard = {
         },
       ],
     },
-    { id: "c2", name: "Doing", position: 1, isDone: false, tasks: [] },
-    { id: "c3", name: "Done", position: 2, isDone: true, tasks: [] },
+    { id: "c2", name: "Doing", position: 1, isDone: false, color: "#6366f1", tasks: [] },
+    { id: "c3", name: "Done", position: 2, isDone: true, color: "#6366f1", tasks: [] },
   ],
 };
 const people = {
@@ -91,6 +92,11 @@ describe("toColumnsWithTasks", () => {
     expect(cols.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
     expect(cols.map((c) => c.id)).toEqual(["virtual:0", "virtual:1", "virtual:2"]);
     expect(cols[2].isDone).toBe(true);
+  });
+
+  it("carries each column's colour (virtual columns get the default)", () => {
+    expect(toColumnsWithTasks(realBoard, {})[0].color).toBe("#22c55e");
+    expect(toColumnsWithTasks(virtualBoard, {}).map((c) => c.color)).toEqual(["#6366f1", "#6366f1", "#6366f1"]);
   });
 
   it("maps a task with counts, assignees (email blank) and no departments", () => {
@@ -302,13 +308,15 @@ describe("portal column editing actions", () => {
     expect(projectActions.createPortalColumn).toHaveBeenCalledWith("s1", "Review");
     await edit.rename("c1", "Backlog");
     expect(projectActions.updatePortalColumn).toHaveBeenCalledWith("c1", { name: "Backlog" });
+    await edit.recolor("c1", "#22c55e");
+    expect(projectActions.updatePortalColumn).toHaveBeenCalledWith("c1", { color: "#22c55e" });
     await edit.setDone("c2", true);
     expect(projectActions.setPortalColumnDone).toHaveBeenCalledWith("c2", true);
     await edit.remove("c2");
     expect(projectActions.deletePortalColumn).toHaveBeenCalledWith("c2");
     await edit.reorder(["c2", "c1"]);
     expect(projectActions.reorderPortalColumns).toHaveBeenCalledWith("s1", ["c2", "c1"]);
-    expect(refresh).toHaveBeenCalledTimes(5);
+    expect(refresh).toHaveBeenCalledTimes(6);
   });
   it("a refusal toasts and returns false", async () => {
     (projectActions.deletePortalColumn as jest.Mock).mockResolvedValue({ ok: false, error: "Keep at least one Done column" });
