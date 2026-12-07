@@ -11,9 +11,11 @@ import { useTaskSelectionStore } from "@/stores/task-selection-store";
 import { Building2, Calendar, Check, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
 import { format } from "date-fns";
 import { getDepartmentColor } from "@/lib/department-colors";
+import { teamBoardActions, type BoardActions } from "./board-actions";
 
 interface TaskCardProps {
   task: TaskWithDetails;
+  actions?: BoardActions;
 }
 
 const priorityColors = {
@@ -30,7 +32,8 @@ const priorityBorderColors = {
   URGENT: "border-l-red-500",
 };
 
-export function TaskCard({ task }: TaskCardProps) {
+export function TaskCard({ task, actions = teamBoardActions }: TaskCardProps) {
+  const teamExtras = actions.teamExtras;
   const openTaskModal = useBoardStore((state) => state.openTaskModal);
   const isSelected = useTaskSelectionStore((s) => s.selectedIds.has(task.id));
   const toggleSelection = useTaskSelectionStore((s) => s.toggle);
@@ -65,7 +68,7 @@ export function TaskCard({ task }: TaskCardProps) {
   // (anySelected), the click toggles selection instead of opening the
   // modal. Plain clicks always open the modal.
   const handleCardClick = (e: React.MouseEvent) => {
-    if (e.shiftKey || anySelected) {
+    if (teamExtras && (e.shiftKey || anySelected)) {
       e.preventDefault();
       e.stopPropagation();
       toggleSelection(task.id);
@@ -91,7 +94,7 @@ export function TaskCard({ task }: TaskCardProps) {
     >
       {/* Selection checkbox — top-left corner. Visible on hover, or
           always visible when 1+ tasks are selected (multi-select mode). */}
-      <button
+      {teamExtras && <button
         type="button"
         aria-label={isSelected ? "Deselect task" : "Select task"}
         onClick={handleCheckboxClick}
@@ -105,7 +108,7 @@ export function TaskCard({ task }: TaskCardProps) {
         }`}
       >
         {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
-      </button>
+      </button>}
 
       <div className="space-y-2 min-w-0 overflow-hidden">
         <div className="flex items-start justify-between gap-2">
@@ -124,7 +127,7 @@ export function TaskCard({ task }: TaskCardProps) {
           </p>
         )}
 
-        {task.departments && task.departments.length > 0 && (
+        {teamExtras && task.departments && task.departments.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {task.departments.map((dept) => {
               const color = getDepartmentColor(dept.id);

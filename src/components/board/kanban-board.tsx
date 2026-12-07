@@ -15,8 +15,7 @@ import {
 import { arrayMove, SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import { ColumnWithTasks, TaskWithDetails } from "@/types";
 import { useBoardStore } from "@/stores/board-store";
-import { moveTask } from "@/actions/tasks";
-import { reorderColumns } from "@/actions/columns";
+import { teamBoardActions, type BoardActions } from "./board-actions";
 import { BoardColumn } from "./board-column";
 import { TaskCard } from "./task-card";
 import { AddColumnButton } from "./add-column-button";
@@ -27,9 +26,10 @@ interface KanbanBoardProps {
   projectId: string;
   subprojectId: string;
   readOnly?: boolean;
+  actions?: BoardActions;
 }
 
-export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly = false }: KanbanBoardProps) {
+export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly = false, actions = teamBoardActions }: KanbanBoardProps) {
   const { columns, setColumns, moveTaskOptimistic } = useBoardStore();
   const [activeTask, setActiveTask] = useState<TaskWithDetails | null>(null);
   const [activeColumn, setActiveColumn] = useState<ColumnWithTasks | null>(null);
@@ -113,7 +113,7 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
 
     // Handle column reordering
     if (activeData?.type === "column") {
-      if (activeId === overId) return;
+      if (activeId === overId || !actions.columns) return;
 
       const activeColumnIndex = columns.findIndex((col) => col.id === activeId);
       const overColumnIndex = columns.findIndex((col) => col.id === overId);
@@ -124,7 +124,7 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
         setColumns(newColumns);
 
         // Persist to server
-        await reorderColumns(projectId, subprojectId, activeId, overColumnIndex);
+        await actions.columns.reorder(projectId, subprojectId, activeId, overColumnIndex);
       }
       return;
     }
@@ -151,7 +151,7 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
       newPosition = overTaskIndex === -1 ? overColumn.tasks.length - 1 : overTaskIndex;
     }
 
-    await moveTask(activeId, overColumn.id, newPosition);
+    await actions.moveTask(activeId, overColumn.id, newPosition);
   };
 
   const columnIds = columns.map((col) => col.id);
@@ -168,14 +168,14 @@ export function KanbanBoard({ initialColumns, projectId, subprojectId, readOnly 
       <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
         <div className="flex flex-col gap-4 p-3 pb-4 md:flex-row md:h-full md:p-6 md:pb-4">
           {columns.map((column) => (
-            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} readOnly={readOnly} />
+            <BoardColumn key={column.id} column={column} projectId={projectId} subprojectId={subprojectId} readOnly={readOnly} actions={actions} />
           ))}
-          {!readOnly && <AddColumnButton projectId={projectId} subprojectId={subprojectId} />}
+          {!readOnly && actions.columns && <AddColumnButton projectId={projectId} subprojectId={subprojectId} />}
         </div>
       </SortableContext>
 
       <DragOverlay>
-        {activeTask && <TaskCard task={activeTask} />}
+        {activeTask && <TaskCard task={activeTask} actions={actions} />}
         {activeColumn && (
           <div className="kanban-column opacity-50">
             <div className="mb-3 flex items-center justify-between">
