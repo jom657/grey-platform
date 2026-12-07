@@ -93,7 +93,7 @@ export function AnalyticsWindowToggle({
             disabled={disabled}
             onClick={() => onChange(opt.id)}
             className={cn(
-              "font-medium transition-colors tabular-nums",
+              "an-press font-medium tabular-nums",
               band ? "rounded-[10px] px-3 py-1.5 text-[13px]" : "rounded-sm px-2.5 py-1 text-[11px]",
               value === opt.id
                 ? band
@@ -116,7 +116,7 @@ export function AnalyticsWindowToggle({
             type="button"
             disabled={disabled}
             className={cn(
-              "inline-flex items-center gap-1.5 font-medium tabular-nums transition-colors ring-1 ring-inset",
+              "an-press inline-flex items-center gap-1.5 font-medium tabular-nums ring-1 ring-inset",
               band ? "rounded-[12px] px-3 py-2 text-[13px]" : "rounded-md px-2.5 py-[5px] text-[11px]",
               band
                 ? customActive
