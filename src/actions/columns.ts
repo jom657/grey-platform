@@ -3,10 +3,25 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import {
+  StructureError,
+  createColumnIn,
+  deleteColumnChecked,
+  reorderColumnsIn,
+  setColumnDoneIn,
+  updateColumnIn,
+} from "@/lib/projects/structure";
 
 export interface ColumnState {
   error?: string;
   success?: boolean;
+}
+
+// The structural writes live in src/lib/projects/structure.ts (shared with the portal). The team
+// keeps today's rules: any Done column may go (keepOneDone false), a column is added last, and a
+// column with tasks is refused with the team's own message (checked here first).
+function structureError(e: unknown, fallback: string): ColumnState {
+  return { error: e instanceof StructureError ? e.message : fallback };
 }
 
 export async function createColumn(
@@ -51,29 +66,16 @@ export async function createColumn(
       return { error: "Project not found or access denied" };
     }
 
-    // Get the next position within this subproject
-    const lastColumn = await prisma.column.findFirst({
-      where: { subprojectId },
-      orderBy: { position: "desc" },
-      select: { position: true },
-    });
-    const nextPosition = lastColumn ? lastColumn.position + 1 : 0;
-
-    await prisma.column.create({
-      data: {
-        name: name.trim(),
-        color: color || "#6366f1",
-        position: nextPosition,
-        projectId,
-        subprojectId,
-      },
+    await createColumnIn(prisma, subprojectId, name, {
+      color: color || "#6366f1",
+      placement: "end",
     });
 
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to create column" };
+  } catch (e) {
+    return structureError(e, "Failed to create column");
   }
 }
 
@@ -122,15 +124,13 @@ export async function deleteColumn(columnId: string): Promise<ColumnState> {
       return { error: "Cannot delete column with tasks. Move tasks first." };
     }
 
-    await prisma.column.delete({
-      where: { id: columnId },
-    });
+    await deleteColumnChecked(prisma, columnId, { keepOneDone: false });
 
     revalidatePath(`/projects/${column.project.id}`);
     revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to delete column" };
+  } catch (e) {
+    return structureError(e, "Failed to delete column");
   }
 }
 
@@ -181,19 +181,13 @@ export async function updateColumn(
       return { error: "Access denied" };
     }
 
-    await prisma.column.update({
-      where: { id: columnId },
-      data: {
-        name: name.trim(),
-        color: color || column.color,
-      },
-    });
+    await updateColumnIn(prisma, columnId, { name, color: color || column.color });
 
     revalidatePath(`/projects/${column.project.id}`);
     revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to update column" };
+  } catch (e) {
+    return structureError(e, "Failed to update column");
   }
 }
 
@@ -238,16 +232,13 @@ export async function setColumnDone(
       return { error: "Access denied" };
     }
 
-    await prisma.column.update({
-      where: { id: columnId },
-      data: { isDone },
-    });
+    await setColumnDoneIn(prisma, columnId, isDone, { keepOneDone: false });
 
     revalidatePath(`/projects/${column.project.id}`);
     revalidatePath(`/projects/${column.project.id}/${column.subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to update column" };
+  } catch (e) {
+    return structureError(e, "Failed to update column");
   }
 }
 
@@ -294,20 +285,12 @@ export async function reorderColumns(
     const [movedColumn] = reordered.splice(columnIndex, 1);
     reordered.splice(newPosition, 0, movedColumn);
 
-    // Update positions in database
-    await Promise.all(
-      reordered.map((col, index) =>
-        prisma.column.update({
-          where: { id: col.id },
-          data: { position: index },
-        })
-      )
-    );
+    await reorderColumnsIn(prisma, subprojectId, reordered.map((col) => col.id));
 
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/${subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to reorder columns" };
+  } catch (e) {
+    return structureError(e, "Failed to reorder columns");
   }
 }

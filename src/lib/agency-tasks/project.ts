@@ -5,8 +5,9 @@
 import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
 import { AgencyTaskNotFound, DEFAULT_COLUMNS, type AgencyBoard, type AgencyColumn } from "./board";
+import { systemKindOf as systemOf, type SystemKind } from "@/lib/projects/structure";
 
-export type SystemKind = "client-requests" | "email-tasks" | "meeting-notes" | null;
+export type { SystemKind };
 export type PortalSubproject = { id: string; name: string; position: number; showOnReport: boolean; system: SystemKind };
 export type ClientProject = { projectId: string | null; subprojects: PortalSubproject[] };
 
@@ -16,15 +17,6 @@ const VIRTUAL_SUBPROJECT: PortalSubproject = { id: "virtual", name: FIRST_SUBPRO
 /** Only projects linked to a client are the agency's to see (never a house project). */
 const CLIENT_PROJECT = { clientAccountId: { not: null } } as const;
 const SUB_SELECT = { id: true, name: true, position: true, showOnReport: true, isClientRequests: true, isEmailTasks: true, isMeetingNotes: true } as const;
-
-type SystemFlags = { isClientRequests: boolean; isEmailTasks: boolean; isMeetingNotes: boolean };
-
-function systemOf(s: SystemFlags): SystemKind {
-  if (s.isClientRequests) return "client-requests";
-  if (s.isEmailTasks) return "email-tasks";
-  if (s.isMeetingNotes) return "meeting-notes";
-  return null;
-}
 
 function isUniqueClash(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";

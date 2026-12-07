@@ -22,8 +22,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Columns3, MoreVertical, Pencil, Trash2 } from "lucide-react";
-import { deleteSubproject } from "@/actions/subprojects";
+import { Switch } from "@/components/ui/switch";
+import { Columns3, FileText, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { deleteSubproject, setSubprojectShowOnReport } from "@/actions/subprojects";
 import { SubprojectForm } from "./subproject-form";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { toast } from "sonner";
@@ -36,6 +37,7 @@ interface SubprojectCardProps {
     name: string;
     description: string | null;
     departmentId: string | null;
+    showOnReport?: boolean;
     department?: { id: string; name: string } | null;
     members?: ProjectMember[];
     _count?: { tasks: number; columns: number };
@@ -45,6 +47,8 @@ interface SubprojectCardProps {
   departments: { id: string; name: string }[];
   projectMembers: ProjectMember[];
   canManage: boolean;
+  /** The project is linked to a client: shows the "Show on client report" switch. */
+  hasClient?: boolean;
 }
 
 export function SubprojectCard({
@@ -53,10 +57,25 @@ export function SubprojectCard({
   departments,
   projectMembers,
   canManage,
+  hasClient = false,
 }: SubprojectCardProps) {
   const [showEdit, setShowEdit] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [showOnReport, setShowOnReport] = useState(subproject.showOnReport ?? false);
+  const [isSavingReport, startReportTransition] = useTransition();
+
+  const handleShowOnReport = (on: boolean) => {
+    const previous = showOnReport;
+    setShowOnReport(on);
+    startReportTransition(async () => {
+      const result = await setSubprojectShowOnReport(subproject.id, on);
+      if (result.error) {
+        setShowOnReport(previous);
+        toast.error(result.error);
+      }
+    });
+  };
 
   const handleDelete = () => {
     startTransition(async () => {
@@ -125,6 +144,31 @@ export function SubprojectCard({
                     <Pencil className="mr-2 h-4 w-4" />
                     Edit
                   </DropdownMenuItem>
+                  {hasClient && (
+                    <DropdownMenuItem
+                      // Keep the menu open: the switch is the control, not a command.
+                      onSelect={(e) => {
+                        e.preventDefault();
+                        if (!isSavingReport) handleShowOnReport(!showOnReport);
+                      }}
+                      role="menuitemcheckbox"
+                      aria-checked={showOnReport}
+                      className="justify-between gap-3"
+                    >
+                      <span className="flex items-center">
+                        <FileText className="mr-2 h-4 w-4" />
+                        Show on client report
+                      </span>
+                      <Switch
+                        size="sm"
+                        checked={showOnReport}
+                        disabled={isSavingReport}
+                        aria-hidden
+                        tabIndex={-1}
+                        className="pointer-events-none"
+                      />
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"

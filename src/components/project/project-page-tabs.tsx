@@ -406,6 +406,7 @@ export function ProjectPageTabs({
             departments={departments}
             projectMembers={projectMembers}
             canManage={canManage}
+            hasClient={!!analyticsClientId}
           />
         )}
         {tab === "forms" && (
