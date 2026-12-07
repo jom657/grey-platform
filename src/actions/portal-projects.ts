@@ -20,11 +20,13 @@ import {
   ensureClientProject,
   loadClientProject,
   loadSubprojectBoard,
+  loadSubprojectSummaries,
   type ClientProject,
 } from "@/lib/agency-tasks/project";
 import { listAssignableStaff, peopleForTasks, type Person } from "@/lib/agency-tasks/people";
 import { scrubBoard, scrubName } from "@/lib/agency-tasks/display";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
+import type { SubprojectSummary } from "@/lib/projects/subproject-summary";
 import {
   StructureError,
   cleanSubprojectName,
@@ -112,6 +114,28 @@ export async function listPortalProjects(): Promise<
     // Those with a project first, each group by name (the query already sorted by name).
     rows.sort((a, b) => Number(b.hasProject) - Number(a.hasProject));
     return { ok: true as const, clients: rows };
+  });
+}
+
+/** The project's overview: every sub-project with its task figures (no board is loaded). */
+export async function getPortalProjectOverview(
+  clientId: string,
+): Promise<{ ok: true; client: { id: string; name: string }; project: ClientProject; summaries: SubprojectSummary[] } | Fail> {
+  return act(async () => {
+    const { agencyId } = await readerAgencyId();
+    const project = await loadClientProject(agencyId, clientId);
+    const [client, summaries, brand] = await Promise.all([
+      tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientId }, select: { id: true, businessName: true } }),
+      loadSubprojectSummaries(agencyId, project),
+      getAgencyBrand(agencyId),
+    ]);
+    if (!client) throw new AgencyTaskNotFound();
+    return {
+      ok: true as const,
+      client: { id: client.id, name: client.businessName },
+      project: { ...project, subprojects: project.subprojects.map((s) => scrubName(s, brand.name)) },
+      summaries: summaries.map((s) => ({ ...scrubName(s, brand.name), columns: s.columns.map((c) => scrubName(c, brand.name)) })),
+    };
   });
 }
 

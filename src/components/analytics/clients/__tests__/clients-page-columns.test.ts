@@ -11,7 +11,7 @@ const dir = join(__dirname, "..");
 const src = (f: string) => readFileSync(join(dir, f), "utf8");
 
 describe("Clients page content", () => {
-  it("has no Billing or Project column", () => {
+  it("has no Billing or Project column (Project is an action, not a column)", () => {
     const labels = CLIENTS_COLUMNS.map((c) => c.label.toLowerCase());
     expect(labels).not.toContain("billing");
     expect(labels).not.toContain("project");

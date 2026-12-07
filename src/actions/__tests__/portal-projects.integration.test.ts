@@ -83,8 +83,8 @@ run("portal project actions against canary data", () => {
     firstSub = subs[0].id;
     expect(subs[1].id).toBe(newSub);
     expect((await cols(newSub)).map((c) => [c.name, c.isDone])).toEqual([
-      ["To do", false],
-      ["Doing", false],
+      ["To Do", false],
+      ["In Progress", false],
       ["Done", true],
     ]);
     const list = await a.listPortalProjects();
@@ -105,7 +105,11 @@ run("portal project actions against canary data", () => {
       [newSub, "Maps", false],
       [firstSub, "Agency tasks", true],
     ]);
-    expect(r.board.columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
+    expect(r.board.columns.map((c) => c.name)).toEqual(["To Do", "In Progress", "Done"]);
+    const o = await a.getPortalProjectOverview(aClient);
+    if (!o.ok) throw new Error(o.error);
+    expect(o.summaries.map((x) => x.id)).toEqual([newSub, firstSub]);
+    expect(o.summaries[0].columns.map((c) => c.name)).toEqual(["To Do", "In Progress", "Done"]);
   });
 
   it("column create, edit, Done switch, reorder and delete round trip", async () => {
@@ -113,8 +117,8 @@ run("portal project actions against canary data", () => {
     const made = await a.createPortalColumn(newSub, "Review");
     if (!made.ok) throw new Error(made.error);
     expect((await cols(newSub)).map((c) => [c.name, c.position])).toEqual([
-      ["To do", 0],
-      ["Doing", 1],
+      ["To Do", 0],
+      ["In Progress", 1],
       ["Review", 2],
       ["Done", 3],
     ]);
@@ -134,10 +138,10 @@ run("portal project actions against canary data", () => {
     expect((await cols(newSub)).map((c) => c.id)).toEqual(order);
 
     expect(await a.deletePortalColumn(made.id)).toEqual({ ok: true });
-    expect((await cols(newSub)).map((c) => c.name)).toEqual(["Done", "Doing", "To do"]);
+    expect((await cols(newSub)).map((c) => c.name)).toEqual(["Done", "In Progress", "To Do"]);
 
     // A column with a task can't go.
-    const todo = (await cols(newSub)).find((c) => c.name === "To do")!;
+    const todo = (await cols(newSub)).find((c) => c.name === "To Do")!;
     await prisma.task.create({ data: { title: `${P}task`, position: 0, columnId: todo.id, projectId, subprojectId: newSub, creatorId: u } });
     expect(await a.deletePortalColumn(todo.id)).toEqual({ ok: false, error: "Move or delete its tasks first" });
   });
@@ -148,6 +152,7 @@ run("portal project actions against canary data", () => {
     as(B);
     const NF = { ok: false, error: "Not found" };
     expect(await a.getPortalProject(aClient)).toEqual(NF);
+    expect(await a.getPortalProjectOverview(aClient)).toEqual(NF);
     expect(await a.createPortalSubproject(aClient, "Sneaky")).toEqual(NF);
     expect(await a.renamePortalSubproject(newSub, "Sneaky")).toEqual(NF);
     expect(await a.deletePortalSubproject(newSub)).toEqual(NF);

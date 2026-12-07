@@ -5,6 +5,17 @@ import type { ColumnWithTasks, TaskWithDetails } from "@/types";
 
 export { editedText } from "@/components/board/board-model";
 
+/**
+ * The description patch to send on blur, or null to send nothing. The description is shown through
+ * sanitizeHouseName, so it is only sent once the user has typed in it (and it differs from the last
+ * saved value); clearing it sends null.
+ */
+export function descriptionPatch(input: { value: string; saved: string; edited: boolean }): { description: string | null } | null {
+  const { value, saved, edited } = input;
+  if (!edited || value === saved) return null;
+  return { description: value.trim() ? value : null };
+}
+
 export type PortalPerson = Person & { fromAgency: boolean };
 export type PortalPeople = Record<string, PortalPerson[]>;
 

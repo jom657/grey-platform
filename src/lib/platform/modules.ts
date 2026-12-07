@@ -31,6 +31,8 @@ export const PLATFORM_MODULES: readonly PlatformModule[] = [
   { key: "crm", label: "GHL integration", prefixes: ["/admin/integrations/crm"], nav: ["/admin/integrations/crm"] },
   { key: "api-keys", label: "API keys", prefixes: ["/admin/api-keys"], nav: ["/admin/api-keys"] },
   { key: "api-docs", label: "API docs", prefixes: ["/admin/api-docs"], nav: ["/admin/api-docs"] },
+  // Jom, 2026-12-08: task templates hidden for now (the page, and the pickers on new projects and boards).
+  { key: "templates", label: "Templates", prefixes: ["/templates"], nav: ["/templates"] },
 ];
 
 /** Keys switched back on by PLATFORM_ENABLED_MODULES. Unknown keys are ignored. */

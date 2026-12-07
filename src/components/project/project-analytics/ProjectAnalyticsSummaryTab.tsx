@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, BarChart3, ExternalLink, RotateCw } from "lucide-react";
+import { AnimatedNumber } from "@/components/analytics/AnimatedNumber";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -163,7 +164,7 @@ export function ProjectAnalyticsSummaryTab({
       : null;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-3 py-5 md:px-6 md:py-6">
+    <div className="an-stagger mx-auto w-full max-w-6xl space-y-5 px-3 py-5 md:px-6 md:py-6">
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -181,7 +182,7 @@ export function ProjectAnalyticsSummaryTab({
             href={fullHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/60 bg-card/40 px-3 text-[13px] font-medium text-foreground transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            className="an-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/60 bg-card/40 px-3 text-[13px] font-medium text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
           >
             Open full analytics
             <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
@@ -272,7 +273,7 @@ function Segmented({
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cn(
-            "rounded-md px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+            "an-press rounded-md px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
             value === o.id
               ? "bg-background text-foreground shadow-sm dark:bg-primary/15 dark:text-primary"
               : "text-muted-foreground hover:text-foreground"
@@ -568,9 +569,10 @@ function VerdictPanel({ data, days }: { data: Ready; days: number }) {
                 className="tabular-nums"
                 title="50 means no change from the previous period"
               >
-                <span className={cn("text-[28px] font-semibold leading-none", TONE_TEXT[v.tone])}>
-                  {Math.round(score)}
-                </span>
+                <AnimatedNumber
+                  value={String(Math.round(score))}
+                  className={cn("text-[28px] font-semibold leading-none", TONE_TEXT[v.tone])}
+                />
                 <span className="ml-1 text-[13px] text-muted-foreground">/ 100</span>
               </span>
             </div>
@@ -744,7 +746,9 @@ function TrendCard({ data, metric }: { data: Ready; metric: SummaryMetric }) {
               </span>
             </div>
           )}
+          {/* Keyed on the metric and period: picking another metric grows its bars in. */}
           <div
+            key={`${metric.key}:${data.period}`}
             className="flex h-44 items-end gap-1.5 border-b border-border sm:gap-2"
             onMouseLeave={() => setHover(null)}
           >
@@ -780,10 +784,10 @@ function TrendCard({ data, metric }: { data: Ready; metric: SummaryMetric }) {
                   ) : (
                     <span
                       className={cn(
-                        "w-full rounded-t-[3px] transition-colors group-focus-visible:ring-2 group-focus-visible:ring-primary/50",
+                        "an-bar-y w-full rounded-t-[3px] transition-colors group-focus-visible:ring-2 group-focus-visible:ring-primary/50",
                         i === last ? "bg-primary" : isActive ? "bg-primary/55" : "bg-primary/25"
                       )}
-                      style={{ height: `${Math.max(2, v * 100)}%` }}
+                      style={{ height: `${Math.max(2, v * 100)}%`, "--i": i } as React.CSSProperties}
                     />
                   )}
                 </button>

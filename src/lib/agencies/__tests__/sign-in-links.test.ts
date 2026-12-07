@@ -21,8 +21,8 @@ import { GET as callback } from "@/app/api/integrations/google/oauth/callback/ro
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { saveConnection } from "@/lib/agencies/connections";
-import { signAgencyGoogleState, verifyAgencyGoogleState } from "../google-oauth";
-import { createSignInLink, hashSignInToken } from "../sign-in-links";
+import { signAgencyGoogleState, verifyAgencyGoogleState, verifyReportingLoginState } from "../google-oauth";
+import { createReportingSignInLink, createSignInLink, findOpenSignInLink, hashSignInToken } from "../sign-in-links";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const save = saveConnection as jest.Mock;
@@ -88,6 +88,28 @@ describe("createSignInLink", () => {
   });
 });
 
+describe("createReportingSignInLink", () => {
+  it("stores only the hash, as an agency link for the reporting login, and cancels the agency's older one", async () => {
+    const { token } = await createReportingSignInLink({ agencyId: "a1", createdById: "u1" });
+    const data = db.agencySignInLink.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ agencyId: "a1", service: "REPORTING", tokenHash: hashSignInToken(token) });
+    expect(data.clientAccountId).toBeUndefined();
+    expect(JSON.stringify(data)).not.toContain(token);
+    expect(db.agencySignInLink.updateMany.mock.calls[0][0].where).toEqual({
+      agencyId: "a1",
+      clientAccountId: null,
+      service: "REPORTING",
+      usedAt: null,
+      cancelledAt: null,
+    });
+  });
+
+  it("an open reporting link reads back as the agency's", async () => {
+    db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ service: "REPORTING" }));
+    expect(await findOpenSignInLink("tok")).toMatchObject({ kind: "agency", service: "REPORTING", agencyId: "a1" });
+  });
+});
+
 describe("link start route", () => {
   const go = (t: string) => start(new Request(`https://app.test/api/integrations/google/link?t=${t}`) as never);
 
@@ -111,6 +133,14 @@ describe("link start route", () => {
   it("opens a link for the house agency like any agency's (Magnet is a regular agency)", async () => {
     db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ agency: { name: "Magnet", kind: "HOUSE" } }));
     expect(new URL((await go("tok")).headers.get("location")!).host).toBe("accounts.google.com");
+  });
+
+  it("sends a reporting link to Google with a reporting state that names the link", async () => {
+    db.agencySignInLink.findUnique.mockResolvedValue(linkRow({ service: "REPORTING" }));
+    const url = new URL((await go("tok")).headers.get("location")!);
+    expect(url.host).toBe("accounts.google.com");
+    expect(url.searchParams.get("scope")).toContain("analytics.readonly");
+    expect(verifyReportingLoginState(url.searchParams.get("state")!)).toEqual({ agencyId: "a1", userId: "link:l1", host: "link" });
   });
 
   it("won't replace a working login", async () => {

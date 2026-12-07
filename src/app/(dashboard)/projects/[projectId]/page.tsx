@@ -2,18 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubprojectsForProject } from "@/actions/subprojects";
-import { getProjectOverview } from "@/actions/overview";
 import { getProjectActivity } from "@/actions/activity";
-import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
-import {
-  getProjectAiTabData,
-  getProjectUsageStats,
-  listProjectConversations,
-} from "@/actions/agents/project-invocation";
 import { getOnboardingSummary, getClientPlan } from "@/actions/onboarding";
-import { projectShowsLsaTab } from "@/lib/lsa/project-tab";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
-import { FloatingChat } from "@/components/chat/floating-chat";
 
 interface ProjectPageProps {
   params: Promise<{ projectId: string }>;
@@ -57,10 +48,6 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
       departments: {
         select: { id: true, name: true },
       },
-      // CRM link — drives whether the Messages + Calendar tabs appear.
-      // Selecting just the locationId + name keeps the encrypted token
-      // fields server-side.
-      ghlLocation: { select: { locationId: true, name: true } },
       // Cancelled-client lockdown: a linked client that's ARCHIVED pauses the
       // project (client access blocked, team warning banner).
       clientAccount: { select: { status: true, businessName: true } },
@@ -112,28 +99,10 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
 
   const canManage = isAdmin || isManager || isOwner;
 
-  const [subprojects, overview, initialActivity, initialMessages, chatUnreadCount] = await Promise.all([
+  const [subprojects, initialActivity] = await Promise.all([
     getSubprojectsForProject(projectId),
-    getProjectOverview(projectId),
     getProjectActivity(projectId),
-    getProjectMessages(projectId),
-    getChatUnreadCount(projectId),
   ]);
-
-  // AI tab data — best-effort. If no client is linked, or the user lacks
-  // access, we pass null and the AI tab renders an empty state.
-  let aiTabData: Awaited<ReturnType<typeof getProjectAiTabData>> | null = null;
-  let aiUsage: Awaited<ReturnType<typeof getProjectUsageStats>> | null = null;
-  let aiConversations: Awaited<ReturnType<typeof listProjectConversations>> = [];
-  try {
-    [aiTabData, aiUsage, aiConversations] = await Promise.all([
-      getProjectAiTabData(projectId),
-      getProjectUsageStats(projectId),
-      listProjectConversations(projectId),
-    ]);
-  } catch {
-    // No linked client or auth error — AI tab will show empty state.
-  }
 
   // Combine owner + members + linked CLIENT users as selectable assignees (deduplicated).
   const allMemberMap = new Map<string, { id: string; name: string | null; email: string; image: string | null }>();
@@ -146,10 +115,6 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   const setup = isLinkedClient ? await getOnboardingSummary(projectId) : null;
   // Purchased services — rendered as colour-coded pills beside the project name.
   const services = (await getClientPlan(projectId)) ?? [];
-
-  // LSA tab visibility: the project's client has LSA ids in ClientDataSourceId
-  // (the same lookup the LSA inbox uses). Never blocks the page.
-  const lsaLinked = await projectShowsLsaTab(project);
 
   return (
     // The tab content below is the page's only scroll area; overflow-hidden
@@ -166,30 +131,12 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         projectMembers={projectMembers}
         canManage={canManage}
         analyticsClientId={project.clientAccountId}
-        lsaLinked={lsaLinked}
-        overview={overview}
         initialActivity={initialActivity}
-        aiTabData={aiTabData}
-        aiUsage={aiUsage}
-        aiConversations={aiConversations}
-        currentUserRole={currentUser?.role ?? null}
-        ghlLocationId={project.ghlLocation?.locationId ?? null}
-        ghlLocationName={project.ghlLocation?.name ?? null}
         isClientUser={isLinkedClient}
-        blogEnabled={!!project.clientAccountId}
         setup={setup}
         services={services}
         clientCancelled={clientCancelled}
         clientName={project.clientAccount?.businessName ?? null}
-      />
-      <FloatingChat
-        projectId={projectId}
-        projectMembers={projectMembers}
-        initialMessages={initialMessages}
-        initialUnreadCount={chatUnreadCount}
-        currentUserId={session.user.id}
-        currentUserRole={currentUser?.role}
-        hasDriveFolder={!!project.googleDriveFolderId}
       />
     </div>
   );

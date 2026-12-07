@@ -28,6 +28,4 @@ export const RAW_OBJECTS: readonly RawObject[] = [
   { name: "trg_client_data_source_guard", kind: "trigger", table: "ClientDataSource" },
   { name: "trg_client_data_source_no_truncate", kind: "trigger", table: "ClientDataSource" },
   { name: "client_data_source_guard", kind: "function", table: "ClientDataSource" },
-  // Agency tasks: at most one agency board per project (partial unique index).
-  { name: "Subproject_one_agency_board_per_project", kind: "index", table: "Subproject" },
 ];

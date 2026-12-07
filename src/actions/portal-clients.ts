@@ -33,6 +33,7 @@ import {
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { readyDraftClientIds } from "@/lib/reports/monthly/store";
 import { lastMonths } from "@/lib/reports/months";
+import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -85,11 +86,31 @@ export async function listPortalClientAccounts(): Promise<(ClientAccountWithProj
   const rows = await tenantDb(agencyId).clientAccount.findMany({ select: { id: true } });
   const ids = rows.map((r) => r.id);
   // A failed report read only leaves the pills off; the list still loads.
-  const [shaped, ready] = await Promise.all([
+  const [shaped, ready, projects] = await Promise.all([
     shapeOf(agencyId, ids),
     readyDraftClientIds(agencyId, ids, lastMonths()[0]).catch(() => new Set<string>()),
+    clientProjects(agencyId, ids),
   ]);
-  return shaped.map((c) => ({ ...c, reportReady: ready.has(c.id) }));
+  return shaped.map((c) => ({ ...c, linkedProject: projects.get(c.id) ?? null, reportReady: ready.has(c.id) }));
+}
+
+// Each client's project, for the row's Project link. Only when the agency has tasks (the portal
+// project page needs tool:tasks); a failed read only leaves the links off.
+async function clientProjects(agencyId: string, ids: string[]): Promise<Map<string, { id: string; name: string }>> {
+  const out = new Map<string, { id: string; name: string }>();
+  if (!ids.length) return out;
+  try {
+    if (!(await agencyHasTasks(agencyId))) return out;
+    const rows = await tenantDb(agencyId).project.findMany({
+      where: { clientAccountId: { in: ids } },
+      select: { id: true, name: true, clientAccountId: true },
+      orderBy: { createdAt: "asc" },
+    });
+    for (const r of rows) if (r.clientAccountId && !out.has(r.clientAccountId)) out.set(r.clientAccountId, { id: r.id, name: r.name });
+  } catch {
+    // Leave the links off.
+  }
+  return out;
 }
 
 export async function createPortalClient(input: unknown): Promise<ClientAccountWithProject> {

@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { portalAuth } from "@/lib/auth";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
-import { getPortalProject } from "@/actions/portal-projects";
+import { getPortalProject, getPortalProjectOverview } from "@/actions/portal-projects";
 import { PortalProjectView } from "@/components/portal/projects/PortalProjectView";
+import { PortalProjectOverview } from "@/components/portal/projects/PortalProjectOverview";
 
 export const metadata = { title: "Project" };
 
@@ -18,8 +19,22 @@ export default async function PortalProjectPage({
   if (!(await agencyHasTasks(me.agencyId))) notFound();
   const { clientId } = await params;
   const { sp } = await searchParams;
-  const res = await getPortalProject(clientId, typeof sp === "string" ? sp : undefined);
-  // Another agency's client, or an unknown id, is a 404.
+  // No ?sp= opens the overview of the client's sub-projects; ?sp= opens that sub-project's board.
+  if (typeof sp !== "string") {
+    const res = await getPortalProjectOverview(clientId);
+    // Another agency's client, or an unknown id, is a 404.
+    if (!res.ok) {
+      if (res.error === "Not found") notFound();
+      throw new Error(res.error);
+    }
+    return (
+      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
+        <PortalProjectOverview client={res.client} project={res.project} summaries={res.summaries} readOnly={me.preview} />
+      </div>
+    );
+  }
+
+  const res = await getPortalProject(clientId, sp);
   if (!res.ok) {
     if (res.error === "Not found") notFound();
     throw new Error(res.error);

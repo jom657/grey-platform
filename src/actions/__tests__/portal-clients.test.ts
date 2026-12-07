@@ -16,8 +16,19 @@ const DRAFTS = [
   { agencyId: "B", clientAccountId: "cb2" },
   { agencyId: "A", clientAccountId: "ca1" },
 ];
+// Client projects; agency A's project must never link from agency B's list.
+const PROJECTS = [
+  { id: "pa1", agencyId: "A", clientAccountId: "ca1", name: "Alpha project" },
+  { id: "pb1", agencyId: "B", clientAccountId: "cb1", name: "Bravo project" },
+];
+const agencyHasTasks = jest.fn();
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks }));
 jest.mock("@/lib/tenant/db", () => ({
   tenantDb: (agencyId: string) => ({
+    project: {
+      findMany: async ({ where }: { where: { clientAccountId: { in: string[] } } }) =>
+        PROJECTS.filter((p) => p.agencyId === agencyId && where.clientAccountId.in.includes(p.clientAccountId)),
+    },
     clientAccount: {
       findFirst: async ({ where }: { where: { id: string } }) => CLIENTS.find((c) => c.agencyId === agencyId && c.id === where.id) ?? null,
       findMany: async ({ where }: { where?: { id?: string | { in: string[] } } } = {}) =>
@@ -82,6 +93,7 @@ const preview = { agencyId: "B", agencyRole: "OWNER", preview: true, actorUserId
 beforeEach(() => {
   jest.clearAllMocks();
   portalAuth.mockResolvedValue(asB);
+  agencyHasTasks.mockResolvedValue(false);
   createClientRecord.mockImplementation(async (d: { agencyId: string }) => ({ id: "cb1", ...d }));
   applyClientAccountPatch.mockResolvedValue({});
   syncClientDataSourceIds.mockResolvedValue(undefined);
@@ -93,6 +105,19 @@ describe("listPortalClientAccounts", () => {
     const rows = await listPortalClientAccounts();
     expect(rows.map((r) => r.id)).toEqual(["cb1", "cb2"]);
     expect(rows[0]).toMatchObject({ agency: { id: "B" }, linkedProject: null, servicePlans: [], billing: null, liveBilling: null });
+  });
+  it("links each client's own project when the agency has tasks", async () => {
+    agencyHasTasks.mockResolvedValue(true);
+    const rows = await listPortalClientAccounts();
+    expect(rows.map((r) => [r.id, r.linkedProject?.id ?? null])).toEqual([
+      ["cb1", "pb1"],
+      ["cb2", null],
+    ]);
+    expect(agencyHasTasks).toHaveBeenCalledWith("B");
+  });
+  it("links no projects when tasks are off", async () => {
+    const rows = await listPortalClientAccounts();
+    expect(rows.every((r) => r.linkedProject === null)).toBe(true);
   });
   it("needs a session", async () => {
     portalAuth.mockResolvedValue(null);

@@ -84,17 +84,18 @@ const SYSTEM_DELETE_MESSAGE: Record<Exclude<SystemKind, null>, string> = {
 
 export const SUBPROJECT_NAME_MAX = 80;
 const SUBPROJECT_NAME_MESSAGE = "Give the sub-project a name";
+const SUBPROJECT_NAME_LONG_MESSAGE = "Keep the name to 80 characters or fewer";
 const COLUMN_NAME_MESSAGE = "Give the column a name";
 const KEEP_DONE_MESSAGE = "Keep at least one Done column";
 const NOT_EMPTY_MESSAGE = "Move or delete its tasks first";
 const LIST_CHANGED_MESSAGE = "The list has changed. Refresh and try again";
 const DEFAULT_COLUMN_COLOR = "#6366f1";
-const DEFAULT_COLUMN_COLORS = ["#6366f1", "#f59e0b", "#22c55e"] as const;
 
 /** A sub-project name, trimmed, 1–80 characters; else StructureError. */
 export function cleanSubprojectName(name: string): string {
   const clean = (name ?? "").trim();
-  if (!clean || clean.length > SUBPROJECT_NAME_MAX) throw new StructureError(SUBPROJECT_NAME_MESSAGE);
+  if (!clean) throw new StructureError(SUBPROJECT_NAME_MESSAGE);
+  if (clean.length > SUBPROJECT_NAME_MAX) throw new StructureError(SUBPROJECT_NAME_LONG_MESSAGE);
   return clean;
 }
 
@@ -136,7 +137,7 @@ function sameSet(ids: string[], orderedIds: string[]): boolean {
 
 // ── Sub-projects ──────────────────────────────────────────────────────────
 
-/** A new sub-project at the end of the project, with To do / Doing / Done, in one transaction. */
+/** A new sub-project at the end of the project, with To Do / In Progress / Done, in one transaction. */
 export async function createSubprojectWithColumns(
   db: StructureDb,
   input: { projectId: string; name: string; showOnReport: boolean },
@@ -156,7 +157,7 @@ export async function createSubprojectWithColumns(
           name: col.name,
           isDone: col.isDone,
           position: i,
-          color: DEFAULT_COLUMN_COLORS[i] ?? DEFAULT_COLUMN_COLOR,
+          color: col.color,
           projectId,
           subprojectId: sub.id,
         },

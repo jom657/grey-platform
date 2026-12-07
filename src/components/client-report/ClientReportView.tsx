@@ -48,7 +48,8 @@ export function ClientReportView({
       <div className="mx-auto max-w-[1180px]">
         <ReportHeader report={report} view={view} linkFor={linkFor} pdf={!embedded} />
         {!all && <ReportTabs view={view} month={month} linkFor={linkFor} />}
-        <div className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
+        {/* Keyed on what's shown: a new tab, source or period lands with one entrance. */}
+        <div key={`${view}:${analytics?.source ?? ""}:${analytics?.window ?? ""}`} className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
           {(all || view === "overview") && (
             <section className="report-view grid gap-4">
               <OverviewView report={report} linkFor={linkFor} />

@@ -1,6 +1,7 @@
-// "Coming up" tasks on the client report: open tasks on the client's agency board that are due from
-// today (UTC) through today + 30 days, both ends inclusive, minus the ones the agency hid. Empty when
-// the agency doesn't have the Tasks feature. Always through tenantDb(agencyId).
+// "Coming up" tasks on the client report: open tasks in the client's project, on sub-projects switched
+// to "Show on client report", due from today (UTC) through today + 30 days, both ends inclusive, minus
+// the ones the agency hid. Raw titles (callers scrub). Empty when the agency doesn't have the Tasks
+// feature. Always through tenantDb(agencyId).
 import { tenantDb } from "@/lib/tenant/db";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { listHidden } from "./work-items";

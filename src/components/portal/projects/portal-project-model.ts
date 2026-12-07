@@ -22,6 +22,11 @@ export function tabHref(clientId: string, subprojectId: string): string {
   return `/portal/projects/${encodeURIComponent(clientId)}?sp=${encodeURIComponent(subprojectId)}`;
 }
 
+/** The project's overview (all sub-projects). */
+export function overviewHref(clientId: string): string {
+  return `/portal/projects/${encodeURIComponent(clientId)}`;
+}
+
 /** Built-in sub-projects (client requests, email tasks, meeting notes) can't be deleted. */
 export function canDeleteSubproject(system: SubprojectKind): boolean {
   return !system;
@@ -41,14 +46,21 @@ export function systemReason(system: SubprojectKind): string | null {
 export type SubprojectMenuKey = "rename" | "report" | "left" | "right" | "delete";
 export type SubprojectMenuItem = { key: SubprojectMenuKey; label: string; disabled: boolean };
 
-/** The sub-project menu, in order. Delete is left out for a built-in sub-project. */
-export function subprojectMenuItems(system: SubprojectKind, index: number, count: number): SubprojectMenuItem[] {
+/**
+ * The sub-project menu, in order. Delete is left out for a built-in sub-project. Move up / down
+ * only where the list is in view (the overview), so `moves: false` drops them on the board.
+ */
+export function subprojectMenuItems(system: SubprojectKind, index: number, count: number, moves = true): SubprojectMenuItem[] {
   const items: SubprojectMenuItem[] = [
     { key: "rename", label: "Rename", disabled: false },
     { key: "report", label: "Show on client report", disabled: false },
-    { key: "left", label: "Move left", disabled: index <= 0 },
-    { key: "right", label: "Move right", disabled: index >= count - 1 },
   ];
+  if (moves) {
+    items.push(
+      { key: "left", label: "Move up", disabled: index <= 0 },
+      { key: "right", label: "Move down", disabled: index >= count - 1 },
+    );
+  }
   if (canDeleteSubproject(system)) items.push({ key: "delete", label: "Delete", disabled: false });
   return items;
 }

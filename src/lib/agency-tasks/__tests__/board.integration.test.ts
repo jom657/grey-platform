@@ -68,13 +68,13 @@ run("agency board core against canary data", () => {
     return { projectId: e.projectId, subprojectId: e.firstSubprojectId };
   };
 
-  it("creates project and Agency tasks sub-project with To do, Doing, Done once", async () => {
+  it("creates project and Agency tasks sub-project with To Do, In Progress, Done once", async () => {
     const [x, y] = await Promise.all([ensure(A, aClient), ensure(A, aClient)]);
     expect(x).toEqual(y);
     board = x;
     if (!preexistingProjectIds.has(x.projectId)) createdProjects.push(x.projectId);
     const cols = await prisma.column.findMany({ where: { subprojectId: x.subprojectId }, orderBy: { position: "asc" } });
-    expect(cols.map((c: { name: string; isDone: boolean }) => [c.name, c.isDone])).toEqual([["To do", false], ["Doing", false], ["Done", true]]);
+    expect(cols.map((c: { name: string; isDone: boolean }) => [c.name, c.isDone])).toEqual([["To Do", false], ["In Progress", false], ["Done", true]]);
     const project = await prisma.project.findUniqueOrThrow({ where: { id: x.projectId } });
     expect(project).toMatchObject({ status: "IN_PROGRESS", kind: "CLIENT", agencyId: A });
     expect(await prisma.subproject.count({ where: { projectId: x.projectId } })).toBe(1);
@@ -104,7 +104,7 @@ run("agency board core against canary data", () => {
     await prisma.clientWorkHidden.create({ data: { clientAccountId: aClient, kind: "TASK", refId: t1.id, hiddenById: userId } });
     const loaded = await pr.loadSubprojectBoard(A, board.subprojectId, aClient);
     expect(loaded.projectId).toBe(board.projectId);
-    expect(loaded.columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
+    expect(loaded.columns.map((c) => c.name)).toEqual(["To Do", "In Progress", "Done"]);
     const row = loaded.columns[0].tasks.find((t) => t.id === t1.id)!;
     expect(row).toMatchObject({ commentCount: 1, linkCount: 2, onReport: false, columnId: cols[0].id });
   });
@@ -150,8 +150,8 @@ run("agency board core against canary data", () => {
     expect(loaded.projectId).toBeNull();
     expect(loaded.subprojectId).toBeNull();
     expect(loaded.columns.map((c) => [c.id, c.name, c.isDone, c.tasks.length])).toEqual([
-      ["virtual:0", "To do", false, 0],
-      ["virtual:1", "Doing", false, 0],
+      ["virtual:0", "To Do", false, 0],
+      ["virtual:1", "In Progress", false, 0],
       ["virtual:2", "Done", true, 0],
     ]);
     expect(await prisma.subproject.count({ where: { projectId: board.projectId } })).toBe(before);

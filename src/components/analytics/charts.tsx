@@ -95,6 +95,11 @@ function smoothPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+/** Identity of a series' period: a new window redraws the chart, a re-render doesn't. */
+function drawKey(points: { date: string }[]): string {
+  return `${points.length}:${points[0]?.date ?? ""}:${points[points.length - 1]?.date ?? ""}`;
+}
+
 // ── Mini area sparkline (under KPI values) ────────────────────────────────────
 
 /** A small red line over a fading red fill. Nothing for fewer than two points or an all-zero series. */
@@ -118,8 +123,10 @@ export function MiniArea({ values, height = 40 }: { values: number[]; height?: n
           <stop offset="100%" stopColor="var(--an-series)" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d={`${line} L ${W} ${height} L 0 ${height} Z`} fill={`url(#mini-${gid})`} />
-      <path d={line} fill="none" stroke="var(--an-series)" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+      <g className="an-draw">
+        <path d={`${line} L ${W} ${height} L 0 ${height} Z`} fill={`url(#mini-${gid})`} />
+        <path d={line} fill="none" stroke="var(--an-series)" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+      </g>
     </svg>
   );
 }
@@ -265,6 +272,8 @@ export function AreaSparkline({
           );
         })}
 
+        {/* Series draw in once per period (keyed on its dates), never on hover. */}
+        <g key={drawKey(buckets)} className="an-draw">
         {/* Prior-period overlay */}
         {compLinePath && (
           <path
@@ -290,6 +299,7 @@ export function AreaSparkline({
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        </g>
 
         {/* Hover state */}
         {hovered && (
@@ -508,11 +518,13 @@ export function DualLineChart({
         })}
 
         {/* Series — B first (background), then A. Both lines get the glow filter. */}
+        <g key={drawKey(data)} className="an-draw">
         <g className={bAccent}>
           <path d={bPath} fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="5 5" strokeLinecap="round" />
         </g>
         <g className={aAccent}>
           <path d={aPath} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+        </g>
         </g>
 
         {/* Hover guideline + dots on both lines */}
@@ -670,7 +682,7 @@ export function ShareDonut({
 
   return (
     <div className="flex items-center gap-4">
-      <svg viewBox="0 0 100 100" className="h-[120px] w-[120px] shrink-0">
+      <svg viewBox="0 0 100 100" className="an-pop h-[120px] w-[120px] shrink-0">
         {arcs.map((a, i) => (
           <path
             key={i}
@@ -788,7 +800,7 @@ export function ScoreGauge({
           strokeDashoffset={offset}
           className="motion-reduce:!transition-none"
           style={{
-            transition: "stroke-dashoffset 950ms cubic-bezier(0.22, 1, 0.36, 1)",
+            transition: "stroke-dashoffset 800ms var(--an-ease-out)",
             filter: `drop-shadow(0 0 4px ${color}55)`,
           }}
         />

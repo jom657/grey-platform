@@ -9,6 +9,7 @@ import { Pool } from "pg";
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
+import { DEFAULT_COLUMNS } from "../src/lib/agency-tasks/board";
 
 assertPlatformDatabase(process.env.DATABASE_URL);
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -34,7 +35,12 @@ async function seedClients(agencyId: string, marker: string, ownerId: string) {
     data: { name: `${marker} Project`, ownerId, clientAccountId: clients[0].id, agencyId },
   });
   const sub = await prisma.subproject.create({ data: { name: `${marker} Board`, projectId: project.id } });
-  const column = await prisma.column.create({ data: { name: "To do", position: 0, projectId: project.id, subprojectId: sub.id } });
+  // The same three columns a real new board gets; the tasks start in To Do.
+  const [column] = await Promise.all(
+    DEFAULT_COLUMNS.map((c, position) =>
+      prisma.column.create({ data: { name: c.name, color: c.color, isDone: c.isDone, position, projectId: project.id, subprojectId: sub.id } })
+    )
+  );
   const tasks = [];
   for (const n of [1, 2, 3]) {
     tasks.push(

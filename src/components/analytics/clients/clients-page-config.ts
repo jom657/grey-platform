@@ -1,6 +1,7 @@
 /**
  * What the Clients page shows. Pure data so a test can pin it down: Billing and
- * Project are not part of this page (Jom, 2026-12-05).
+ * Project are not columns on this page (Jom, 2026-12-05); a row's Actions link to its project
+ * (Jom, 2026-12-08).
  */
 
 export type ClientsColumn = {
@@ -36,8 +37,8 @@ export const CLIENTS_STATUS_OPTIONS = [
 
 // ---- Host: the team's Clients page or the agency portal's ---------------------------------
 // The same components serve both. Portal mode (an agency's own staff) hides everything that is
-// the team's: moving a client between agencies, delete, the brain, CallRail, the Muse connector,
-// the login pin, the grey Ads link request, the sign-in link and releasing an id.
+// the team's: moving a client between agencies, delete, the brain, CallRail, the login pin,
+// the grey Ads link request, the sign-in link and releasing an id.
 
 export type ClientsHost = "team" | "portal";
 
@@ -46,7 +47,6 @@ export const PORTAL_HIDDEN_FEATURES = [
   "delete",
   "brain",
   "callrail",
-  "muse",
   "loginPin",
   "adsLinkRequest",
   "signInLink",
@@ -60,9 +60,28 @@ export function clientsFeatureVisible(host: ClientsHost, feature: ClientsFeature
   return host === "team" || !PORTAL_HIDDEN_FEATURES.includes(feature);
 }
 
-/** What a portal row opens: the existing client report page. The team's table has no row link. */
-export function clientRowHref(host: ClientsHost, clientId: string): string | null {
-  return host === "portal" ? `/portal/clients/${encodeURIComponent(clientId)}` : null;
+/**
+ * What a row's client name opens. Portal: the agency's client page. Team: the client's page inside
+ * its agency (the same client page the agency page links to).
+ */
+export function clientRowHref(host: ClientsHost, clientId: string, agencyId?: string | null): string | null {
+  if (host === "portal") return `/portal/clients/${encodeURIComponent(clientId)}`;
+  if (!agencyId) return null;
+  return `/admin/agencies/${encodeURIComponent(agencyId)}/clients/${encodeURIComponent(clientId)}`;
+}
+
+/**
+ * Where a row's Project action goes, or null when the client has no project yet (the list never
+ * creates one). Team: the project board. Portal: the agency's project page for that client.
+ */
+export function clientProjectHref(
+  host: ClientsHost,
+  client: { id: string; linkedProject: { id: string } | null },
+): string | null {
+  if (!client.linkedProject) return null;
+  return host === "portal"
+    ? `/portal/projects/${encodeURIComponent(client.id)}`
+    : `/projects/${encodeURIComponent(client.linkedProject.id)}`;
 }
 
 export const PORTAL_ADD_FROM_GOOGLE_HREF = "/portal/add-clients";

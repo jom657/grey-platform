@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import { startOfTodayUtc } from "@/lib/projects/subproject-summary";
 import {
   StructureError,
   deleteSubprojectChecked,
@@ -64,19 +65,32 @@ export async function getSubprojectsForProject(projectId: string) {
   const { hasAccess } = await getProjectAccess(projectId, session.user.id);
   if (!hasAccess) return [];
 
-  return prisma.subproject.findMany({
-    where: { projectId },
-    include: {
-      department: { select: { id: true, name: true } },
-      members: { select: { id: true, name: true, email: true, image: true } },
-      _count: { select: { tasks: true, columns: true } },
-      columns: {
-        select: { id: true, name: true, position: true, isDone: true, _count: { select: { tasks: true } } },
-        orderBy: { position: "asc" },
+  const [subs, overdue] = await Promise.all([
+    prisma.subproject.findMany({
+      where: { projectId },
+      include: {
+        department: { select: { id: true, name: true } },
+        members: { select: { id: true, name: true, email: true, image: true } },
+        _count: { select: { tasks: true, columns: true } },
+        columns: {
+          select: { id: true, name: true, position: true, isDone: true, color: true, _count: { select: { tasks: true } } },
+          orderBy: { position: "asc" },
+        },
       },
-    },
-    orderBy: { position: "asc" },
-  });
+      orderBy: { position: "asc" },
+    }),
+    // Open tasks due before today, per column (the overview's "Overdue").
+    prisma.task.groupBy({
+      by: ["columnId"],
+      where: { projectId, completedAt: null, dueDate: { lt: startOfTodayUtc() } },
+      _count: { _all: true },
+    }),
+  ]);
+  const overdueByColumn = new Map(overdue.map((o) => [o.columnId, o._count._all]));
+  return subs.map((s) => ({
+    ...s,
+    overdue: s.columns.reduce((n, c) => n + (c.isDone ? 0 : (overdueByColumn.get(c.id) ?? 0)), 0),
+  }));
 }
 
 export async function getSubproject(subprojectId: string) {

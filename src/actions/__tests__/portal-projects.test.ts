@@ -10,6 +10,7 @@ jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound }));
 const pr = {
   loadClientProject: jest.fn(),
   loadSubprojectBoard: jest.fn(),
+  loadSubprojectSummaries: jest.fn(),
   ensureClientProject: jest.fn(),
   assertProjectSubproject: jest.fn(),
   assertProjectColumn: jest.fn(),
@@ -77,6 +78,7 @@ const writes: [string, () => Promise<unknown>][] = [
 const reads: [string, () => Promise<unknown>][] = [
   ["listPortalProjects", () => actions.listPortalProjects()],
   ["getPortalProject", () => actions.getPortalProject("c1")],
+  ["getPortalProjectOverview", () => actions.getPortalProjectOverview("c1")],
 ];
 const allLib = () => [...Object.values(st), ...Object.values(pr)];
 
@@ -95,6 +97,7 @@ beforeEach(() => {
   getAgencyBrand.mockResolvedValue({ name: "Acme", logoUrl: null });
   pr.loadClientProject.mockResolvedValue(realProject);
   pr.loadSubprojectBoard.mockResolvedValue({ projectId: "p1", subprojectId: "s1", columns: [] });
+  pr.loadSubprojectSummaries.mockResolvedValue([]);
   pr.ensureClientProject.mockResolvedValue({ projectId: "p1", firstSubprojectId: "s1" });
   pr.assertProjectSubproject.mockResolvedValue({ clientAccountId: "c1", projectId: "p1", system: null });
   pr.assertProjectColumn.mockResolvedValue({ clientAccountId: "c1", projectId: "p1", subprojectId: "s1" });
@@ -136,7 +139,7 @@ describe("portal project actions", () => {
     pr.ensureClientProject.mockRejectedValue(new AgencyTaskNotFound());
     pr.assertProjectSubproject.mockRejectedValue(new AgencyTaskNotFound());
     pr.assertProjectColumn.mockRejectedValue(new AgencyTaskNotFound());
-    for (const [n, call] of [...writes, ...reads.filter(([n]) => n === "getPortalProject")]) {
+    for (const [n, call] of [...writes, ...reads.filter(([n]) => n.startsWith("getPortalProject"))]) {
       expect([n, await call()]).toEqual([n, { ok: false, error: "Not found" }]);
     }
     for (const fn of Object.values(st)) expect(fn).not.toHaveBeenCalled();
@@ -228,6 +231,20 @@ describe("portal project actions", () => {
     expect(r.project.subprojects.map((s) => s.name)).toEqual(["Agency tasks", "Acme SEO"]);
     expect(r.board.columns[0].name).toBe("Acme review");
     expect(r.board.columns[0].tasks[0].title).toBe("Call Acme");
+  });
+
+  it("getPortalProjectOverview loads every sub-project's figures and no board, with the agency's brand", async () => {
+    pr.loadSubprojectSummaries.mockResolvedValue([
+      { id: "s1", name: "Agency tasks", overdue: 0, columns: [] },
+      { id: "s2", name: "Magnet SEO", overdue: 1, columns: [{ id: "col1", name: "Magnet review", color: "#6366f1", isDone: false, count: 2 }] },
+    ]);
+    const r = await actions.getPortalProjectOverview("c1");
+    if (!r.ok) throw new Error(r.error);
+    expect(pr.loadSubprojectSummaries).toHaveBeenCalledWith("agA", realProject);
+    expect(pr.loadSubprojectBoard).not.toHaveBeenCalled();
+    expect(r.client).toEqual({ id: "c1", name: "Bob's Plumbing" });
+    expect(r.project.subprojects.map((s) => s.name)).toEqual(["Agency tasks", "Acme SEO"]);
+    expect(r.summaries[1]).toMatchObject({ name: "Acme SEO", overdue: 1, columns: [{ name: "Acme review", count: 2 }] });
   });
 
   it("listPortalProjects lists active clients, those with a project first, then by name", async () => {

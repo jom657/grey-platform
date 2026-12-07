@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   cancelAgencySignInLink,
+  createAgencyReportingSignInLink,
   createAgencySignInLink,
   deleteAgency,
   disconnectAgencyService,
@@ -700,7 +701,21 @@ function ReportingLoginRow({
   canConnect: boolean;
 }) {
   const [pending, start] = useTransition();
+  const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const state = reportingState(logins);
+
+  function makeLink() {
+    setLinkError(null);
+    start(async () => {
+      const r = await createAgencyReportingSignInLink(agencyId);
+      if (!r.ok) {
+        setLinkError(r.error);
+        return;
+      }
+      setNewLink({ url: r.url, expiresAt: r.expiresAt });
+    });
+  }
 
   function connect() {
     start(async () => {
@@ -753,8 +768,30 @@ function ReportingLoginRow({
           >
             {state === "off" ? "Connect" : state === "broken" ? "Reconnect" : "Add another login"}
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={pending || !canConnect}
+            title={canConnect ? undefined : "Only admins and managers can make this link"}
+            onClick={makeLink}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            {pending ? "Making link..." : "Get sign-in link"}
+          </Button>
         </div>
       </div>
+      {linkError && <p className="mt-2 text-xs text-destructive sm:ml-12">{linkError}</p>}
+      {newLink && (
+        <div className="mt-3 sm:ml-12">
+          <p className="text-xs text-muted-foreground">
+            Send this to the agency. They sign in with the Google account that can see their clients&apos; Analytics and
+            Search Console. It works once and expires {shortDate(newLink.expiresAt)}. It&apos;s only shown now, so copy it
+            before closing.
+          </p>
+          <CopyUrl url={newLink.url} label="Sign-in link" />
+        </div>
+      )}
     </div>
   );
 }

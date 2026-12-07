@@ -98,6 +98,8 @@ export async function listPortalTasks(filters: {
       clients: { id: string; name: string }[];
       /** The chosen client's sub-projects (scrubbed); empty with no client or no project yet. */
       subprojects: { id: string; name: string }[];
+      /** The client filter that was applied (a stale or foreign client is dropped). */
+      clientAccountId: string | null;
       /** The sub-project filter that was applied (unknown ids are dropped). */
       subprojectId: string | null;
     }
@@ -106,14 +108,19 @@ export async function listPortalTasks(filters: {
   return act(async () => {
     const { agencyId } = await readerAgencyId();
     const f = filters ?? {};
-    const clientAccountId = typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined;
+    let clientAccountId = typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined;
     const brand = await getAgencyBrand(agencyId);
-    const subprojects =
-      clientAccountId
-        ? (await loadClientProject(agencyId, clientAccountId)).subprojects
-            .filter((s) => s.id !== "virtual")
-            .map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brand.name) }))
-        : [];
+    // A stale or foreign ?client= (not one of this agency's clients) is treated as no client filter.
+    const project = clientAccountId
+      ? await loadClientProject(agencyId, clientAccountId).catch((e) => {
+          if (e instanceof AgencyTaskNotFound) return null;
+          throw e;
+        })
+      : null;
+    if (!project) clientAccountId = undefined;
+    const subprojects = project
+      ? project.subprojects.filter((s) => s.id !== "virtual").map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brand.name) }))
+      : [];
     const subprojectId = typeof f.subprojectId === "string" && subprojects.some((s) => s.id === f.subprojectId) ? f.subprojectId : undefined;
     const clean = {
       clientAccountId,
@@ -133,7 +140,7 @@ export async function listPortalTasks(filters: {
       subprojectName: sanitizeHouseName(t.subprojectName, brand.name),
       columnName: sanitizeHouseName(t.columnName, brand.name),
     }));
-    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })), subprojects, subprojectId: subprojectId ?? null };
+    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })), subprojects, clientAccountId: clientAccountId ?? null, subprojectId: subprojectId ?? null };
   });
 }
 
@@ -162,7 +169,11 @@ export async function getPortalTask(taskId: string): Promise<
     ]);
     return {
       ok: true as const,
-      task: scrubTitle(detail.task, brand.name),
+      // Title, description and link titles are scrubbed for display; comments stay as written.
+      task: {
+        ...scrubTitle(detail.task, brand.name),
+        description: detail.task.description ? sanitizeHouseName(detail.task.description, brand.name) : detail.task.description,
+      },
       comments: detail.comments.map((c) => ({
         id: c.id,
         body: c.body,
@@ -170,7 +181,7 @@ export async function getPortalTask(taskId: string): Promise<
         author: authors[c.id] ?? { id: c.authorId, name: null, image: null },
         mine: userId !== null && c.authorId === userId,
       })),
-      links: detail.links,
+      links: detail.links.map((l) => ({ ...l, title: l.title ? sanitizeHouseName(l.title, brand.name) : l.title })),
       assignees: people[taskId] ?? [],
       staff,
       subproject: scrubName(detail.subproject, brand.name),

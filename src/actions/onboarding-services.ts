@@ -30,6 +30,6 @@ export async function setServiceUnused(
     where: { id: clientAccountId },
     data: { unusedServices: unused ? [...rest, service] : rest },
   });
-  revalidatePath("/health/onboarding");
+  revalidatePath("/admin/agencies");
   return { ok: true };
 }

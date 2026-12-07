@@ -34,15 +34,19 @@ type Row = {
   gaLogin?: string;
   gbpLogin?: string;
   gbpLink?: string;
+  gaId?: string;
+  gbpId?: string;
   blogs?: string;
   backendUrl?: string;
 };
 
 function notesFor(r: Row, dayInNotes: number | null): string {
   const lines = [
-    "Imported from agency batch (Agency Designs sheet).",
+    "Imported from an agency batch sheet.",
     dayInNotes !== null && `Reporting day: ${dayInNotes}`,
     r.blogs && `Blogs: ${r.blogs}`,
+    r.gaId && `Google Analytics ID (sheet): ${r.gaId}`,
+    r.gbpId && `GBP ID (sheet): ${r.gbpId}`,
     r.gaLogin && `GA/GSC Google login (sheet): ${r.gaLogin}`,
     r.gbpLogin && `GBP Google login (sheet): ${r.gbpLogin}`,
     r.gbpLink && `GBP link: ${r.gbpLink}`,

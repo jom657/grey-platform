@@ -35,7 +35,7 @@ import {
   updatePortalTask,
 } from "@/actions/portal-tasks";
 import { reportResult } from "./portal-board-actions";
-import { agencyAssigneeIds, editedText, extrasLine, toggleAgencyAssignee } from "./portal-board-model";
+import { agencyAssigneeIds, descriptionPatch, editedText, extrasLine, toggleAgencyAssignee } from "./portal-board-model";
 
 type Detail = Extract<Awaited<ReturnType<typeof getPortalTask>>, { ok: true }>;
 type DetailData = Omit<Detail, "ok">;
@@ -88,6 +88,8 @@ export function PortalTaskSheetBody({
   const [subprojectId, setSubprojectId] = useState(detail.subproject.id);
   const extras = extrasLine(detail.extras);
   const [description, setDescription] = useState(task.description ?? "");
+  // Shown scrubbed too: only sent once the user has typed in it.
+  const descriptionEdited = useRef(false);
   const [priority, setPriority] = useState<string>(task.priority);
   const [due, setDue] = useState(dateInput(task.dueDate));
   const [onReport, setOnReport] = useState(task.onReport);
@@ -194,10 +196,14 @@ export function PortalTaskSheetBody({
         <Textarea
           rows={4}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => {
+            descriptionEdited.current = true;
+            setDescription(e.target.value);
+          }}
           onBlur={async () => {
-            if (description === savedRef.current.description) return;
-            await saveField("description", description, { description: description.trim() ? description : null }, setDescription);
+            const patch = descriptionPatch({ value: description, saved: savedRef.current.description, edited: descriptionEdited.current });
+            if (!patch) return;
+            await saveField("description", description, patch, setDescription);
           }}
         />
       </label>

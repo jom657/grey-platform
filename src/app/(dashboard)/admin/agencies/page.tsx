@@ -5,6 +5,8 @@ import { PlatformAccountCard } from "@/components/admin/agencies/PlatformAccount
 import { PlatformGbpAccountCard } from "@/components/admin/agencies/PlatformGbpAccountCard";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { agencyChecklists, onboardingMatrix } from "@/lib/platform-health/onboarding";
+import type { AgencyOnboardingData } from "@/components/health/AgencyOnboarding";
 
 export default async function AgenciesPage({ searchParams }: { searchParams: Promise<{ platform?: string }> }) {
   const [agencies, session, { platform }] = await Promise.all([listAgencies(), auth(), searchParams]);
@@ -13,9 +15,16 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
     : null;
   // The platform account is ADMIN only; the rest of the agency page is for the whole team.
   const account = user?.role === "ADMIN" ? await getPlatformAccount() : null;
+  // Onboarding for every agency, shown when its row is expanded (was /health/onboarding).
+  const [matrix, checklists] = await Promise.all([onboardingMatrix({ agencyId: null }), agencyChecklists({ agencyId: null })]);
+  const checklistById = new Map(checklists.map((c) => [c.agencyId, c.items]));
+  const onboarding: Record<string, AgencyOnboardingData> = Object.fromEntries(
+    matrix.map((a) => [a.agencyId, { ...a, checklist: checklistById.get(a.agencyId) ?? [] }]),
+  );
+  const canEditOnboarding = user?.role === "ADMIN" || user?.role === "MANAGER";
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">
-      <AgenciesList agencies={agencies} />
+      <AgenciesList agencies={agencies} onboarding={onboarding} canEditOnboarding={canEditOnboarding} />
       {account && <PlatformAccountCard account={account} result={platform?.startsWith("gbp_") ? null : (platform ?? null)} />}
       {account && <PlatformGbpAccountCard gbp={account.gbp} result={platform?.startsWith("gbp_") ? platform : null} />}
     </div>

@@ -84,7 +84,7 @@ async function refused(p: Promise<unknown>, message: string) {
 }
 
 describe("sub-projects", () => {
-  it("creates at the end with To do / Doing / Done as separate creates in one transaction", async () => {
+  it("creates at the end with To Do / In Progress / Done as separate creates in one transaction", async () => {
     const { db, t, raw } = fakeDb({ subprojects: [sub("a", "p1", 0), sub("b", "p1", 4), sub("x", "p2", 9)] });
     const { id } = await createSubprojectWithColumns(db, { projectId: "p1", name: "  Launch  ", showOnReport: true });
     expect(raw.$transaction).toHaveBeenCalledTimes(1);
@@ -92,8 +92,8 @@ describe("sub-projects", () => {
     expect(created).toMatchObject({ name: "Launch", position: 5, projectId: "p1", showOnReport: true });
     const cols = t.column.rows.filter((c) => c.subprojectId === id);
     expect(cols.map((c) => [c.name, c.position, c.isDone])).toEqual([
-      ["To do", 0, false],
-      ["Doing", 1, false],
+      ["To Do", 0, false],
+      ["In Progress", 1, false],
       ["Done", 2, true],
     ]);
     // Never a nested relation write: tenantDb refuses them.
@@ -104,7 +104,8 @@ describe("sub-projects", () => {
     const { db, t } = fakeDb({ subprojects: [sub("a", "p1", 0)] });
     await refused(createSubprojectWithColumns(db, { projectId: "p1", name: "   ", showOnReport: false }), "Give the sub-project a name");
     await refused(renameSubproject(db, "a", ""), "Give the sub-project a name");
-    await refused(renameSubproject(db, "a", "x".repeat(81)), "Give the sub-project a name");
+    await refused(renameSubproject(db, "a", "x".repeat(81)), "Keep the name to 80 characters or fewer");
+    await refused(createSubprojectWithColumns(db, { projectId: "p1", name: "x".repeat(81), showOnReport: false }), "Keep the name to 80 characters or fewer");
     expect(t.subproject.update).not.toHaveBeenCalled();
     await renameSubproject(db, "a", ` ${"y".repeat(80)} `);
     expect(t.subproject.rows[0].name).toBe("y".repeat(80));

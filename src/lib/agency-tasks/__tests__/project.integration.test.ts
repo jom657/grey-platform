@@ -80,11 +80,11 @@ run("client project scope against canary data", () => {
     const board = await pr.loadSubprojectBoard(A, "virtual", aClient);
     expect(board.projectId).toBeNull();
     expect(board.columns.map((c) => [c.id, c.name, c.isDone])).toEqual([
-      ["virtual:0", "To do", false],
-      ["virtual:1", "Doing", false],
+      ["virtual:0", "To Do", false],
+      ["virtual:1", "In Progress", false],
       ["virtual:2", "Done", true],
     ]);
-    expect(board.columns.map((c) => c.color)).toEqual([b.DEFAULT_COLUMN_COLOR, b.DEFAULT_COLUMN_COLOR, b.DEFAULT_COLUMN_COLOR]);
+    expect(board.columns.map((c) => c.color)).toEqual(b.DEFAULT_COLUMNS.map((c) => c.color));
     expect(await prisma.project.count({ where: { clientAccountId: aClient } })).toBe(0);
     await expect(pr.loadClientProject(B, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
     await expect(pr.loadSubprojectBoard(B, "virtual", aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
@@ -98,8 +98,8 @@ run("client project scope against canary data", () => {
     expect(subs).toHaveLength(1);
     expect(subs[0]).toMatchObject({ id: x.firstSubprojectId, name: "Agency tasks", showOnReport: true });
     expect((await cols(x.firstSubprojectId)).map((c: { name: string; isDone: boolean }) => [c.name, c.isDone])).toEqual([
-      ["To do", false],
-      ["Doing", false],
+      ["To Do", false],
+      ["In Progress", false],
       ["Done", true],
     ]);
     expect(await prisma.project.findUniqueOrThrow({ where: { id: x.projectId } })).toMatchObject({ kind: "CLIENT", status: "IN_PROGRESS", agencyId: A });
@@ -133,7 +133,7 @@ run("client project scope against canary data", () => {
     const project = await prisma.project.create({ data: { name: `${P}house`, ownerId: u, kind: "CLIENT", status: "IN_PROGRESS", agencyId: MAGNET, clientAccountId: null } });
     houseProjectId = project.id;
     const sub = await prisma.subproject.create({ data: { name: `${P}house-sub`, projectId: project.id, position: 0 } });
-    const col = await prisma.column.create({ data: { name: "To do", position: 0, projectId: project.id, subprojectId: sub.id } });
+    const col = await prisma.column.create({ data: { name: "To Do", position: 0, projectId: project.id, subprojectId: sub.id } });
     const task = await prisma.task.create({ data: { title: `${P}house-task`, position: 0, columnId: col.id, projectId: project.id, subprojectId: sub.id, creatorId: u } });
     const nf = b.AgencyTaskNotFound;
     await expect(pr.assertProjectTask(MAGNET, task.id)).rejects.toBeInstanceOf(nf);

@@ -380,7 +380,9 @@ export function AnalyticsOverviewView({
         )}
 
         {ready && activeSource === "overview" && (
-          <div className="space-y-6">
+          // Keyed on the client: a new client lands with a fresh entrance and counts; a new
+          // period keeps the cards and tweens the figures (dimmed while it loads).
+          <div key={clientId ?? "all"} className="an-stagger an-swap space-y-6" data-pending={pending || undefined}>
             {clientId != null ? (
               <>
                 <OverviewOneClient
@@ -429,7 +431,7 @@ export function AnalyticsOverviewView({
                       type="button"
                       onClick={rerun}
                       disabled={pending}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[12px] border border-border bg-card px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                      className="an-press inline-flex h-9 items-center gap-1.5 rounded-[12px] border border-border bg-card px-3 text-[13px] font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       Re-run
@@ -451,7 +453,7 @@ export function AnalyticsOverviewView({
         )}
 
         {ready && activeSource === "mapTracker" && (
-          <div className="source-view space-y-5">
+          <div key={clientId} className="source-view an-view-in space-y-5">
             <SourceHeader meta={sourceMeta} scopeLabel={scopeLabel} />
             {mapGridsForView.length > 0 ? (
               <div className="an-card">
@@ -466,7 +468,7 @@ export function AnalyticsOverviewView({
         )}
 
         {ready && activeSource !== "overview" && activeSource !== "mapTracker" && (
-          <div className="source-view space-y-5">
+          <div key={`${activeSource}:${clientId ?? "all"}`} className="source-view an-view-in an-swap space-y-5" data-pending={pending || undefined}>
             {detailedPayload ? (
               <SourceSectionRenderer
                 sourceId={activeSource}

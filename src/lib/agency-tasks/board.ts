@@ -2,10 +2,11 @@
 // The client project scope (loading, ensuring and asserting) lives in ./project.
 import type { Priority } from "@prisma/client";
 
-export const DEFAULT_COLUMNS: readonly { name: "To do" | "Doing" | "Done"; isDone: boolean }[] = [
-  { name: "To do", isDone: false },
-  { name: "Doing", isDone: false },
-  { name: "Done", isDone: true },
+/** A new board's columns: the same names and colours as the team's (`src/actions/subprojects.ts`). */
+export const DEFAULT_COLUMNS: readonly { name: "To Do" | "In Progress" | "Done"; color: string; isDone: boolean }[] = [
+  { name: "To Do", color: "#6366f1", isDone: false },
+  { name: "In Progress", color: "#f59e0b", isDone: false },
+  { name: "Done", color: "#22c55e", isDone: true },
 ];
 
 export class AgencyTaskNotFound extends Error {

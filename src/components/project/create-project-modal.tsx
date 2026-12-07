@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { getTemplatesForSelect } from "@/actions/templates";
+import { useIsHidden } from "@/components/shared/modules-context";
 import {
   getPackages,
   formatServicePrice,
@@ -122,6 +123,7 @@ export function CreateProjectModal({
   const open = openProp ?? openState;
   const setOpen = onOpenChange ?? setOpenState;
   const [state, formAction, isPending] = useActionState(createProject, initialState);
+  const templatesOn = !useIsHidden()("/templates");
 
   const [name, setName] = useState("");
 
@@ -169,7 +171,7 @@ export function CreateProjectModal({
       Promise.all([
         getAssignableUsers(),
         getDepartmentsWithUsers(),
-        getTemplatesForSelect(),
+        templatesOn ? getTemplatesForSelect() : Promise.resolve([]),
         listUnlinkedClientAccounts().catch(() => [] as ClientOption[]),
         listAgencies().catch(() => [] as AgencyOption[]),
       ])
@@ -206,7 +208,7 @@ export function CreateProjectModal({
       setOfferings(new Set());
       setStepIdx(0);
     }
-  }, [open, presetClient]);
+  }, [open, presetClient, templatesOn]);
 
   // Close dialog on success
   useEffect(() => {

@@ -247,7 +247,9 @@ export function verifyClientGoogleState(state: string): ClientGoogleState | null
 // page to return to; the callback re-checks the signed-in user against it.
 const REPORTING_PURPOSE = "agency-reporting-login";
 
-export type ReportingLoginState = { agencyId: string; userId: string; host: "portal" | "admin" };
+// host "link": started from a reporting sign-in link (no platform login); userId is then
+// `link:<AgencySignInLink id>` and the callback checks that link instead of a session.
+export type ReportingLoginState = { agencyId: string; userId: string; host: "portal" | "admin" | "link" };
 
 export function signReportingLoginState(s: ReportingLoginState, now = Date.now()): string {
   return signOAuthState(REPORTING_PURPOSE, { clientAccountId: s.agencyId, userId: s.userId, extra: { host: s.host } }, now);
@@ -256,6 +258,8 @@ export function signReportingLoginState(s: ReportingLoginState, now = Date.now()
 export function verifyReportingLoginState(state: string): ReportingLoginState | null {
   const v = verifyOAuthState(REPORTING_PURPOSE, state);
   const host = v?.extra?.host;
-  if (!v || (host !== "portal" && host !== "admin")) return null;
+  if (!v || (host !== "portal" && host !== "admin" && host !== "link")) return null;
+  // A link state always names its link; a session state never does.
+  if ((host === "link") !== v.userId.startsWith("link:")) return null;
   return { agencyId: v.clientAccountId, userId: v.userId, host };
 }
