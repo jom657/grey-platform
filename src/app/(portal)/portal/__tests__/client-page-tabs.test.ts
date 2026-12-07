@@ -258,6 +258,12 @@ it("the This month panel's tasks link goes to the client's project", async () =>
   expect(propsOf(await renderTree(), "ClientWorkPanel")[0].tasksHref).toBe("/portal/projects/a1");
 });
 
+it("the This month panel has no tasks link when the feature is off", async () => {
+  allDone();
+  tasksOn.mockResolvedValue(false);
+  expect(propsOf(await renderTree(), "ClientWorkPanel")[0].tasksHref).toBeUndefined();
+});
+
 it("the report link panel gets the current link (none without one)", async () => {
   const none = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
   expect(none[0].current).toBeNull();

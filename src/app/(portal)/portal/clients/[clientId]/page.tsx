@@ -172,7 +172,7 @@ export default async function PortalClientPage({
             manual={work.manual}
             plan={work.plan}
             upcoming={work.upcoming}
-            tasksHref={`/portal/projects/${client.id}`}
+            tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
             readOnly={me.preview}
           />
         </div>

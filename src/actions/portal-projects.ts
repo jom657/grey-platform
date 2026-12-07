@@ -80,7 +80,7 @@ async function act<T extends object>(fn: () => Promise<T>): Promise<T | Fail> {
 function refresh(clientAccountId: string) {
   revalidatePath(`/portal/projects/${clientAccountId}`);
   revalidatePath("/portal/tasks");
-  // The client page's Tasks tab, until the Projects page replaces it.
+  // The client page's This month panel lists the client's tasks.
   revalidatePath(`/portal/clients/${clientAccountId}`);
 }
 
