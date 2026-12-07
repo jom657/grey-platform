@@ -3,7 +3,7 @@ jest.mock("@/lib/auth", () => ({ portalAuth }));
 const clientFindFirst = jest.fn();
 const gridFindFirst = jest.fn();
 const tenant = { clientAccount: { findFirst: clientFindFirst }, mapGrid: { findFirst: gridFindFirst } };
-const tenantDb = jest.fn((id: string) => (id, tenant));
+const tenantDb = jest.fn<typeof tenant, [string]>(() => tenant);
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
 const agencyHasMapGrids = jest.fn();
 jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids }));
