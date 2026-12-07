@@ -36,7 +36,7 @@ jest.mock("@/lib/agencies/client-email-notice", () => ({ NO_REPLY_TO_REASON: "x"
 const mockIssue = jest.fn(async (..._a: unknown[]) => ({ id: "newLink", url: "https://app.test/r/t" }));
 jest.mock("@/lib/reports/links", () => ({
   issueReportLink: (...a: unknown[]) => mockIssue(...a),
-  expireOtherLinks: jest.fn(),
+  expireOtherLinksLocked: jest.fn(),
   revokeReportLinkById: jest.fn(),
   getReportLinkOwner: jest.fn(),
   currentReportLink: jest.fn(),

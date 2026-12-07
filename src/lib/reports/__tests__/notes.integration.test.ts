@@ -14,6 +14,8 @@ run("report notes and links against canary data", () => {
   beforeAll(async () => {
     assertPlatformDatabase(URL_);
     process.env.DATABASE_URL = URL_;
+    // Links keep their token encrypted; a test key when the shell has none (rows are deleted after).
+    if (!process.env.AGENT_ENCRYPTION_KEY && !process.env.AGENT_ENCRYPTION_KEYS) process.env.AGENT_ENCRYPTION_KEY = "ab".repeat(32);
     prisma = (await import("@/lib/prisma")).default;
     notes = await import("../notes");
     links = await import("../links");
@@ -28,6 +30,7 @@ run("report notes and links against canary data", () => {
     if (!prisma) return;
     await prisma.clientReportNote.deleteMany({ where: { body: { startsWith: PREFIX }, clientAccount: { agencyId: { in: [A, B] } } } });
     await prisma.clientReportLink.deleteMany({ where: { createdById: PREFIX, agencyId: { in: [A, B] } } });
+    await prisma.clientAccount.deleteMany({ where: { businessName: { startsWith: PREFIX }, agencyId: { in: [A, B] } } });
     await prisma.$disconnect();
   });
 
@@ -65,5 +68,25 @@ run("report notes and links against canary data", () => {
     expect(stored.tokenHash).not.toBe(token);
     await links.revokeReportLinkById(id);
     expect(await links.resolveReportLink(token)).toBeNull();
+  });
+
+  it("two staff copying the first link at once get the same link, and it never gets an end date", async () => {
+    // A throwaway client with no links, so both calls race for the first one.
+    const fresh = (await prisma.clientAccount.create({ data: { businessName: `${PREFIX}race`, agencyId: A }, select: { id: true } })).id;
+    const [one, two] = await Promise.all([
+      links.ensureCurrentReportLink(A, fresh, PREFIX),
+      links.ensureCurrentReportLink(A, fresh, PREFIX),
+    ]);
+    expect(one.url).toBe(two.url);
+    expect([one.created, two.created].sort()).toEqual([false, true]);
+    const rows = await prisma.clientReportLink.findMany({ where: { clientAccountId: fresh } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].expiresAt).toBeNull();
+    // A rotation after it ends the first link in 30 days and keeps the new one open.
+    const next = await links.rotateReportLinkLocked(A, fresh, PREFIX);
+    const after = await prisma.clientReportLink.findMany({ where: { clientAccountId: fresh } });
+    expect(after.find((r: { id: string }) => r.id === one.id).expiresAt).not.toBeNull();
+    expect(after.find((r: { id: string }) => r.id === next.id).expiresAt).toBeNull();
+    await prisma.clientReportLink.deleteMany({ where: { clientAccountId: fresh } });
   });
 });

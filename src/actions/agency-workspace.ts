@@ -13,8 +13,7 @@ import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access
 import { buildReportingLoginAuthUrl, signReportingLoginState } from "@/lib/agencies/google-oauth";
 import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 import prisma from "@/lib/prisma";
-import { currentReportLink, expireOtherLinks, getReportLinkOwner, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
-import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/notes";
+import { currentReportLink, ensureCurrentReportLink, getReportLinkOwner, revokeReportLinkById, rotateReportLinkLocked } from "@/lib/reports/links";
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
 import { normalizeGoalFields, setGoals } from "@/lib/reports/goals";
 import { tenantDb } from "@/lib/tenant/db";
@@ -109,8 +108,8 @@ export async function createAndLink(agencyId: string, selections: Selection[], s
   return result;
 }
 
-// ---- Report links and notes ---------------------------------------------------------------
-// Agency ids are never caller input: they come from the client (or link, or note) row, and the
+// ---- Report links ---------------------------------------------------------------------
+// Agency ids are never caller input: they come from the client (or link) row, and the
 // caller must belong to that agency (or be an active team ADMIN/MANAGER).
 function revalidateClientPages(agencyId: string, clientId: string) {
   revalidatePath(`/portal/clients/${clientId}`);
@@ -143,20 +142,17 @@ export async function getReportLinkUrl(
     portal = await requirePortalWrite(); // the write gate, for a link that has to be made
   }
   const { client, caller } = await authorizeForClient(id, portal);
-  const current = await currentReportLink(client.agencyId, client.id);
-  if (current) return { url: current.url, created: false };
-  const link = await issueReportLink(client.id, client.agencyId, caller.userId);
-  await expireOtherLinks(client.agencyId, client.id, link.id);
-  revalidateClientPages(client.agencyId, client.id);
-  return { url: link.url, created: true };
+  // One transaction under the client's link lock: two staff copying at once get the same link.
+  const link = await ensureCurrentReportLink(client.agencyId, client.id, caller.userId);
+  if (link.created) revalidateClientPages(client.agencyId, client.id);
+  return { url: link.url, created: link.created };
 }
 
 // A new link: the old ones keep working for ROTATION_GRACE_DAYS, then stop.
 export async function rotateReportLink(clientAccountId: string, scope: Scope = "portal"): Promise<{ url: string }> {
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
-  const link = await issueReportLink(client.id, client.agencyId, caller.userId);
-  await expireOtherLinks(client.agencyId, client.id, link.id);
+  const link = await rotateReportLinkLocked(client.agencyId, client.id, caller.userId);
   revalidateClientPages(client.agencyId, client.id);
   return { url: link.url };
 }
@@ -170,31 +166,6 @@ export async function revokeReportLink(linkId: string, scope: Scope = "portal"):
   await authorizeAddClients(link.agencyId, portal);
   await revokeReportLinkById(String(linkId));
   revalidateClientPages(link.agencyId, link.clientAccountId);
-}
-
-export async function addReportNote(clientAccountId: string, month: string, body: string, scope: Scope = "portal"): Promise<{ id: string }> {
-  const portal = isTeam(scope) ? null : await requirePortalWrite();
-  const client = await prisma.clientAccount.findUnique({ where: { id: String(clientAccountId) }, select: { id: true, agencyId: true } });
-  if (!client) {
-    return missingTarget(portal);
-  }
-  const caller = await authorizeAddClients(client.agencyId, portal);
-  const note = await addNote(client.agencyId, client.id, month, body, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
-  return note;
-}
-
-export async function deleteReportNote(noteId: string, scope: Scope = "portal"): Promise<void> {
-  const portal = isTeam(scope) ? null : await requirePortalWrite();
-  // The note's agency comes from its client row; tenantDb then scopes the delete to that agency.
-  const note = await prisma.clientReportNote.findUnique({ where: { id: String(noteId) }, select: { id: true, clientAccountId: true, clientAccount: { select: { agencyId: true } } } });
-  if (!note) {
-    return missingTarget(portal);
-  }
-  const agencyId = note.clientAccount.agencyId;
-  await authorizeAddClients(agencyId, portal);
-  if (!(await deleteReportNoteFor(agencyId, note.id))) throw new Error("Forbidden");
-  revalidateClientPages(agencyId, note.clientAccountId);
 }
 
 // ---- Client page: work added by hand, "Coming up" plan, hidden automatic items --------------------

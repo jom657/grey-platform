@@ -3,6 +3,7 @@
 // ClientReportLink is a platform-only model (no tenantDb); callers authorize the agency first.
 import { createHash, randomBytes } from "node:crypto";
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { decryptKey, encryptKey } from "@/lib/agents/security/crypto";
 
 export function hashReportToken(token: string): string {
@@ -17,14 +18,18 @@ export function reportUrl(token: string): string {
   return `${base}/r/${token}`;
 }
 
+// The prisma client or an open transaction: the link helpers run in either.
+type LinkDb = Pick<Prisma.TransactionClient, "clientReportLink">;
+
 // The standing link: no expiry, token kept encrypted (tokenEnc) so the agency can copy it again.
 export async function issueReportLink(
   clientAccountId: string,
   agencyId: string,
   createdById: string,
+  db: LinkDb = prisma,
 ): Promise<{ id: string; url: string }> {
   const token = randomBytes(32).toString("base64url");
-  const link = await prisma.clientReportLink.create({
+  const link = await db.clientReportLink.create({
     data: { clientAccountId, agencyId, createdById, expiresAt: null, tokenHash: hashReportToken(token), tokenEnc: encryptKey(token) },
     select: { id: true },
   });
@@ -35,10 +40,9 @@ export async function issueReportLink(
 export async function currentReportLink(
   agencyId: string,
   clientAccountId: string,
-  now: Date = new Date(),
+  db: LinkDb = prisma,
 ): Promise<{ id: string; url: string; createdAt: Date } | null> {
-  void now;
-  const row = await prisma.clientReportLink.findFirst({
+  const row = await db.clientReportLink.findFirst({
     where: { agencyId, clientAccountId, tokenEnc: { not: null }, revokedAt: null, expiresAt: null },
     orderBy: { createdAt: "desc" },
     select: { id: true, tokenEnc: true, createdAt: true },
@@ -58,9 +62,10 @@ export async function expireOtherLinks(
   clientAccountId: string,
   keepId: string,
   now: Date = new Date(),
+  db: LinkDb = prisma,
 ): Promise<number> {
   const until = new Date(now.getTime() + ROTATION_GRACE_DAYS * DAY_MS);
-  const res = await prisma.clientReportLink.updateMany({
+  const res = await db.clientReportLink.updateMany({
     where: {
       agencyId,
       clientAccountId,
@@ -71,6 +76,60 @@ export async function expireOtherLinks(
     data: { expiresAt: until },
   });
   return res.count;
+}
+
+// ---- Serialized per client --------------------------------------------------------------------
+// "Is there a link? If not, make one and end the others" must not interleave with itself or with a
+// rotation: two staff copying at once would otherwise put a 30-day end on a link that may already be
+// out. Each sequence runs in one transaction holding a per-client advisory lock, so the second caller
+// waits, re-reads, and gets the link the first one made.
+async function lockClientLinks(tx: Prisma.TransactionClient, clientAccountId: string): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`report-link:${clientAccountId}`}))::text`;
+}
+
+/** The current standing link, or a new one (the others then end in 30 days). */
+export async function ensureCurrentReportLink(
+  agencyId: string,
+  clientAccountId: string,
+  createdById: string,
+  now: Date = new Date(),
+): Promise<{ id: string; url: string; created: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await lockClientLinks(tx, clientAccountId);
+    const current = await currentReportLink(agencyId, clientAccountId, tx);
+    if (current) return { id: current.id, url: current.url, created: false };
+    const link = await issueReportLink(clientAccountId, agencyId, createdById, tx);
+    await expireOtherLinks(agencyId, clientAccountId, link.id, now, tx);
+    return { ...link, created: true };
+  });
+}
+
+/** A new standing link; every other live link of the client ends in 30 days. */
+export async function rotateReportLinkLocked(
+  agencyId: string,
+  clientAccountId: string,
+  createdById: string,
+  now: Date = new Date(),
+): Promise<{ id: string; url: string }> {
+  return prisma.$transaction(async (tx) => {
+    await lockClientLinks(tx, clientAccountId);
+    const link = await issueReportLink(clientAccountId, agencyId, createdById, tx);
+    await expireOtherLinks(agencyId, clientAccountId, link.id, now, tx);
+    return link;
+  });
+}
+
+/** expireOtherLinks under the client's lock (the send path, once its email is out). */
+export async function expireOtherLinksLocked(
+  agencyId: string,
+  clientAccountId: string,
+  keepId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await lockClientLinks(tx, clientAccountId);
+    return expireOtherLinks(agencyId, clientAccountId, keepId, now, tx);
+  });
 }
 
 export async function resolveReportLink(token: string, now: Date = new Date()): Promise<{ clientAccountId: string; agencyId: string } | null> {

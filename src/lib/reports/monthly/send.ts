@@ -8,7 +8,7 @@ import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { brandForContext } from "@/lib/platform/agency-brand";
 import { NO_REPLY_TO_REASON } from "@/lib/agencies/client-email-notice";
 import { tenantDb } from "@/lib/tenant/db";
-import { expireOtherLinks, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
+import { expireOtherLinksLocked, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { monthName } from "@/components/client-report/format";
 import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { claimSend, getMonthlyReport, markSent, releaseSend } from "./store";
@@ -119,7 +119,7 @@ export async function sendMonthlyReport(
 
   const to = [contact, ...ccSent];
   try {
-    await expireOtherLinks(agencyId, clientAccountId, link.id, now);
+    await expireOtherLinksLocked(agencyId, clientAccountId, link.id, now);
     await markSent(agencyId, report.id, to);
   } catch (e) {
     // The email is out: don't report a failure the client has already received.
