@@ -20,8 +20,8 @@ jest.mock("next/navigation", () => ({
 // A fake tenantDb over two agencies' rows: it scopes exactly like the real one
 // (only the given agency's rows), and records which agency each read used.
 const ROWS = [
-  { id: "a1", agencyId: "agA", businessName: "A Plumbing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [] },
-  { id: "b1", agencyId: "agB", businessName: "B Roofing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [] },
+  { id: "a1", agencyId: "agA", businessName: "A Plumbing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [], createdAt: new Date("2026-09-15T00:00:00Z") },
+  { id: "b1", agencyId: "agB", businessName: "B Roofing", status: "ACTIVE", project: null, website: null, unusedServices: [], reportDay: null, dataSources: [], createdAt: new Date("2026-09-15T00:00:00Z") },
 ];
 const tenantCalls: string[] = [];
 jest.mock("@/lib/tenant/db", () => ({
@@ -29,6 +29,7 @@ jest.mock("@/lib/tenant/db", () => ({
     tenantCalls.push(agencyId);
     const mine = ROWS.filter((r) => r.agencyId === agencyId);
     return {
+      clientDataSourceId: { count: async () => 0 },
       clientAccount: {
         findMany: async () => mine,
         findFirst: async ({ where }: { where: { id: string } }) => mine.find((r) => r.id === where.id) ?? null,
@@ -42,7 +43,7 @@ jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => prismaTouched }));
 jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids: jest.fn(async () => false) }));
 jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: jest.fn(async () => null) }));
 jest.mock("@/lib/portal/automations", () => ({ getPortalAutomations: jest.fn(async () => []) }));
-jest.mock("@/lib/portal/reports", () => ({ getPortalReport: jest.fn(async () => null) }));
+jest.mock("@/lib/reports/monthly/tab-data", () => ({ loadReportTab: jest.fn(async () => null), reportReadyFor: jest.fn(async () => false) }));
 jest.mock("@/lib/portal/analytics", () => ({
   ...jest.requireActual("@/lib/portal/analytics"),
   getPortalAnalyticsHome: jest.fn(async () => null),
@@ -50,11 +51,10 @@ jest.mock("@/lib/portal/analytics", () => ({
 }));
 // Report links and notes are platform-only models read with the agency id (not tenantDb); stubbed so
 // the client page renders without a database.
-jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), toLinkRows: jest.fn(() => []) }));
-jest.mock("@/lib/reports/notes", () => ({ listAllReportNotes: jest.fn(async () => []) }));
+jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), currentReportLink: jest.fn(async () => null), toLinkRows: jest.fn(() => []) }));
+jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
-jest.mock("@/components/portal/PortalReports", () => ({ PortalReports: () => null }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
@@ -116,6 +116,6 @@ it("an analytics store outage still renders the client list and the client page"
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
   portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
   expect(boardNames(await PortalHome())).toEqual(["A Plumbing"]);
-  const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({}) });
+  const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({ tab: "results" }) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");
 });

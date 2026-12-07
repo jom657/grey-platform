@@ -1,546 +1,500 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { BrandLogo } from "@/components/shared/brand-logo";
+import type { CSSProperties, ReactNode } from "react";
+import { auth } from "@/lib/auth";
 import { getPlatformBrand } from "@/lib/platform/brand";
-import { Reveal } from "@/components/landing/Reveal";
-import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
-import { StatCounter } from "@/components/landing/StatCounter";
-import { AnimatedKanban } from "@/components/landing/AnimatedKanban";
-import { AnimatedChat } from "@/components/landing/AnimatedChat";
-import { Marquee } from "@/components/landing/Marquee";
-import {
-  ArrowRight,
-  CheckCircle2,
-  KanbanSquare,
-  LayoutTemplate,
-  MessageSquare,
-  Bell,
-  Shield,
-  Users,
-  Sparkles,
-  Bot,
-  Brain,
-  BookOpen,
-  Star,
-} from "lucide-react";
+import { GeoGrid } from "@/components/landing/GeoGrid";
+import { AVERAGE_AFTER } from "@/components/landing/geo-grid-data";
+import { PlayWhenVisible } from "@/components/landing/PlayWhenVisible";
+import "./landing.css";
 
-const FEATURES = [
-  {
-    icon: Bot,
-    title: "AI Agents per Client",
-    description:
-      "Custom GPT-4-class agents that know your client. Auto-extracted memory, RAG knowledge base, and tool use — all out of the box.",
-    accent: "primary",
-  },
-  {
-    icon: KanbanSquare,
-    title: "Kanban Boards",
-    description:
-      "Drag-and-drop cards across columns. Visualize your entire workflow at a glance with real-time updates.",
-    accent: "accent",
-  },
-  {
-    icon: BookOpen,
-    title: "Knowledge Base & RAG",
-    description:
-      "Drop in PDFs, docs, transcripts, or URLs. Agents ground their answers in your client's actual documents.",
-    accent: "emerald",
-  },
-  {
-    icon: Users,
-    title: "Team Collaboration",
-    description:
-      "Assign tasks to team members, manage roles, and keep everyone aligned on priorities and deliverables.",
-    accent: "amber",
-  },
-  {
-    icon: MessageSquare,
-    title: "WhatsApp + Comments",
-    description:
-      "Surface client GC messages inside the app. Create tasks from WhatsApp with /task or 📌 / 📍 — AI fills in the details.",
-    accent: "rose",
-  },
-  {
-    icon: LayoutTemplate,
-    title: "Project Templates",
-    description:
-      "Create reusable templates with pre-defined tasks and assignments. Launch new projects in seconds, not hours.",
-    accent: "primary",
-  },
-  {
-    icon: Bell,
-    title: "Smart Notifications",
-    description:
-      "Never miss a deadline. Instant emails or daily/weekly digests — overdue tasks proactively bubbled to the top.",
-    accent: "accent",
-  },
-  {
-    icon: Shield,
-    title: "Role-Based Access",
-    description:
-      "Admins, managers, members, clients — everyone sees exactly what they need, nothing more, nothing less.",
-    accent: "emerald",
-  },
+// Public landing page for agencies. One deliberate theme (black canvas, white
+// report "paper", red accent); styles are scoped to .lp in ./landing.css.
+// All report numbers below are sample data.
+
+const SOURCES = [
+  "Search Console",
+  "Google Analytics 4",
+  "Business Profile",
+  "Google Ads",
+  "Meta",
+  "CallRail",
+  "HighLevel",
+];
+
+const RANK_BARS = [18, 24, 33, 38, 46, 52, 58, 63, 70, 74, 82, 90];
+
+const QUERIES = [
+  { query: "plumber near me", clicks: 412, position: "2.1", up: true },
+  { query: "water heater repair", clicks: 268, position: "3.4", up: true },
+  { query: "emergency plumber", clicks: 191, position: "1.8", up: true },
+  { query: "drain cleaning cost", clicks: 87, position: "6.9", up: false },
+];
+
+const AI_ANSWERS = [
+  { name: "ChatGPT", named: true },
+  { name: "Google AI Overviews", named: true },
+  { name: "Perplexity", named: true },
+  { name: "Gemini", named: false },
+];
+
+const TRAFFIC = [
+  { label: "Organic", share: 46, color: "var(--lp-g1)" },
+  { label: "Direct", share: 24, color: "#3b82f6" },
+  { label: "Paid", share: 16, color: "var(--lp-g3)" },
+  { label: "Social", share: 14, color: "#a78bfa" },
+];
+
+const LEADS = [
+  { label: "Calls", value: "296", delta: "31%", better: "up" },
+  { label: "Form leads", value: "64", delta: "12%", better: "up" },
+  { label: "Directions", value: "152", delta: "9%", better: "up" },
+  { label: "Cost per lead", value: "$38", delta: "14%", better: "down" },
 ] as const;
 
-const ACCENT: Record<string, { chip: string; glow: string }> = {
-  primary: { chip: "bg-primary/12 text-primary ring-primary/25", glow: "bg-primary/15" },
-  accent:  { chip: "bg-accent/12 text-accent ring-accent/25",   glow: "bg-accent/15"  },
-  emerald: { chip: "bg-emerald-500/12 text-emerald-500 ring-emerald-500/25", glow: "bg-emerald-500/15" },
-  amber:   { chip: "bg-amber-500/12 text-amber-500 ring-amber-500/25",        glow: "bg-amber-500/15"   },
-  rose:    { chip: "bg-rose-500/12 text-rose-500 ring-rose-500/25",            glow: "bg-rose-500/15"    },
-};
+const STEPS = [
+  {
+    title: "Connect your Google",
+    body: "Sign in once with your agency's Google account. Search Console, GA4, Business Profile and Ads come with it.",
+  },
+  {
+    title: "Match clients in bulk",
+    body: "We suggest which property, profile and ad account belongs to each client. Confirm the list and they're linked.",
+  },
+  {
+    title: "Send the report link",
+    body: "Each client gets a live report and a monthly summary we draft for you to review, with 60 days of history from day one.",
+  },
+];
+
+const BRAND_POINTS = [
+  {
+    title: "Sent from your inbox",
+    body: "Monthly reports go out from your agency's Gmail, and replies come back to you.",
+  },
+  {
+    title: "A summary in plain words",
+    body: "Each month we draft what changed and why it matters. You edit it, then send.",
+  },
+  {
+    title: "A login for every client",
+    body: "Clients open their report any time, on a page with your logo.",
+  },
+];
+
+// Traffic donut: four arcs on a circle of r=40 (circumference ≈ 251.3), revealed
+// by a mask stroke that sweeps round once the card is on screen.
+const DONUT_C = 2 * Math.PI * 40;
+const DONUT_ARCS = TRAFFIC.map((t, i) => ({
+  ...t,
+  length: (t.share / 100) * DONUT_C,
+  offset: -(TRAFFIC.slice(0, i).reduce((sum, p) => sum + p.share, 0) / 100) * DONUT_C,
+}));
+
+function Donut() {
+  return (
+    <svg className="lp-donut" viewBox="0 0 112 112" aria-hidden="true">
+      <mask id="lp-donut-reveal">
+        <circle className="lp-donut-mask" cx="56" cy="56" r="40" />
+      </mask>
+      <g mask="url(#lp-donut-reveal)">
+        {DONUT_ARCS.map((a) => (
+          <circle
+            key={a.label}
+            cx="56"
+            cy="56"
+            r="40"
+            stroke={a.color}
+            strokeDasharray={`${a.length} ${DONUT_C}`}
+            strokeDashoffset={a.offset}
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+function demoHref(supportEmail: string | null): string | null {
+  const url = process.env.PLATFORM_DEMO_URL?.trim();
+  if (url) return url;
+  if (supportEmail) return `mailto:${supportEmail}?subject=${encodeURIComponent("Demo request")}`;
+  return null;
+}
+
+// A change chip. Green means good news, whichever way the number moved.
+function Delta({ children, dir = "up", good = true }: { children: ReactNode; dir?: "up" | "down"; good?: boolean }) {
+  return (
+    <span className={`lp-delta ${good ? "lp-delta-up" : "lp-delta-down"}`}>
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="currentColor">
+        <path d={dir === "up" ? "M5 1.5 9 8H1z" : "M5 8.5 1 2h8z"} />
+      </svg>
+      <span className="sr-only">{dir === "up" ? "up " : "down "}</span>
+      {children}
+    </span>
+  );
+}
+
+function rise(ms: number): CSSProperties {
+  return { "--rise": `${ms}ms` } as CSSProperties;
+}
+
+function PrimaryCtas({ demo, className = "", style }: { demo: string | null; className?: string; style?: CSSProperties }) {
+  return (
+    <div className={`lp-ctas ${className}`} style={style}>
+      {demo ? (
+        <>
+          <a className="lp-btn lp-btn-red" href={demo}>
+            Book a demo
+          </a>
+          <Link className="lp-btn lp-btn-ghost" href="/login">
+            Agency sign in
+          </Link>
+        </>
+      ) : (
+        <Link className="lp-btn lp-btn-red" href="/login">
+          Agency sign in
+        </Link>
+      )}
+    </div>
+  );
+}
 
 export default async function Home() {
   const session = await auth();
+  if (session?.user) redirect("/dashboard");
 
-  if (session?.user) {
-    redirect("/dashboard");
-  }
-  const brandName = getPlatformBrand().name;
+  const brand = getPlatformBrand();
+  const demo = demoHref(brand.supportEmail);
+  const logo = brand.logoDarkUrl ?? brand.logoLightUrl;
+  const mapRank = AVERAGE_AFTER.toFixed(1);
 
   return (
-    /* Wrap in `dark` — landing committed to the deep-navy editorial aesthetic */
-    <div className="dark">
-      <div className="relative flex min-h-screen flex-col bg-background text-foreground" style={{ scrollBehavior: "smooth" }}>
-        {/* Page-level atmosphere — luminous radial that lights the canvas */}
-        <div
-          className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[800px]"
-          style={{
-            background:
-              "radial-gradient(ellipse 70% 55% at 50% -10%, oklch(0.78 0.18 230 / 0.20) 0%, oklch(0.62 0.18 235 / 0.06) 35%, transparent 70%)",
-          }}
-        />
+    <div className="lp">
+      <a href="#main" className="sr-only focus:not-sr-only">
+        Skip to content
+      </a>
 
-        {/* ──────────────────────────────────────────────────────────── */}
-        {/* NAVBAR                                                       */}
-        {/* ──────────────────────────────────────────────────────────── */}
-        <header className="relative z-50 sticky top-0 backdrop-blur-xl border-b border-border/40 bg-background/70">
-          <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-4 sm:px-6">
-            <BrandLogo variant="full" size="md" onDark />
+      <header className="lp-nav">
+        <div className="lp-wrap lp-nav-in">
+          <Link href="/" className="lp-logo" aria-label={`${brand.name} home`}>
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- configured external URL
+              <img src={logo} alt="" className="lp-logo-img" />
+            ) : (
+              <span className="lp-logo-mark" aria-hidden="true">
+                {brand.name.trim().charAt(0).toUpperCase()}
+              </span>
+            )}
+            <span>{brand.name}</span>
+          </Link>
+          <nav className="lp-nav-links" aria-label="Sections">
+            <a href="#report">The report</a>
+            <a href="#onboarding">Onboarding</a>
+            <a href="#your-brand">Your brand</a>
+          </nav>
+          <div className="lp-nav-cta">
+            <Link className="lp-signin" href="/login">
+              Sign in
+            </Link>
+            {demo && (
+              <a className="lp-btn lp-btn-red lp-btn-sm" href={demo}>
+                Book a demo
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
 
-            <nav className="hidden items-center gap-8 md:flex">
-              <a href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                Features
-              </a>
-              <a href="#agents" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                AI Agents
-              </a>
-              <a href="#workflow" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                How It Works
-              </a>
-            </nav>
+      <main id="main">
+        <section className="lp-hero">
+          <div className="lp-wrap lp-hero-grid">
+            <div>
+              <h1 className="lp-h1 lp-rise">Show every client the results you earned.</h1>
+              <p className="lp-lede lp-rise" style={rise(70)}>
+                Search Console, GA4, Business Profile, Ads and call tracking in one live report, with keyword
+                rankings, map grids and AI search visibility. It goes to your clients under your agency&apos;s name.
+              </p>
+              <PrimaryCtas demo={demo} className="lp-rise" style={rise(130)} />
+              <div className="lp-sources lp-rise" style={rise(200)}>
+                Pulls from the accounts you already use
+                <ul>
+                  {SOURCES.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <Link href="/login">
-                <Button
-                  size="sm"
-                  className="rounded-lg bg-brand-gradient text-white shadow-[0_4px_16px_-4px_oklch(from_var(--primary)_l_c_h_/_0.5)] hover:opacity-90 hover:shadow-[0_6px_20px_-4px_oklch(from_var(--primary)_l_c_h_/_0.65)] transition-all gap-1.5"
-                >
-                  Sign In
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              </Link>
+            <div className="lp-stack">
+              <GeoGrid />
+              <div className="lp-paper lp-float lp-float-kpi">
+                <div className="lp-kpi-label">Profile calls, 30 days</div>
+                <div className="lp-row">
+                  <span className="lp-kpi-val">184</span>
+                  <Delta>38%</Delta>
+                </div>
+              </div>
+              <div className="lp-paper lp-float lp-float-ai">
+                <div className="lp-kpi-label">Named in AI answers</div>
+                <div className="lp-row">
+                  <span className="lp-kpi-val">3 of 4</span>
+                  <Delta>2</Delta>
+                </div>
+              </div>
             </div>
           </div>
-        </header>
+        </section>
 
-        <main className="relative z-10 flex-1">
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* HERO                                                       */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section className="relative overflow-hidden">
-            <HeroBackdrop />
+        <section className="lp-sec lp-sec-tight" id="report">
+          <div className="lp-wrap">
+            <h2 className="lp-h2">One report your clients will actually open.</h2>
+            <p className="lp-sec-lede">
+              Every number is pulled from the source, so the report is right the moment it&apos;s sent. No
+              screenshots, no spreadsheets.
+            </p>
 
-            <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pb-20 pt-14 sm:pt-20 lg:pt-28">
-              {/* Badge */}
-              <Reveal immediate>
-                <div className="flex justify-center">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/40 backdrop-blur-md px-3.5 py-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-primary" />
-                    <span className="text-[11.5px] sm:text-[12px] font-medium text-foreground/75">
-                      AI-native operating system for marketing teams
-                    </span>
+            <div className="lp-bento">
+              <PlayWhenVisible className="lp-paper lp-card lp-c-rank">
+                <div className="lp-paper-head">
+                  <h3 className="lp-paper-title">Keyword rankings</h3>
+                  <span className="lp-paper-sub">42 tracked keywords</span>
+                </div>
+                <div className="lp-tiles lp-tiles-4">
+                  <div className="lp-tile">
+                    <div className="lp-kpi-label">Top 3</div>
+                    <div className="lp-kpi-val">18</div>
+                  </div>
+                  <div className="lp-tile">
+                    <div className="lp-kpi-label">Top 10</div>
+                    <div className="lp-kpi-val">31</div>
+                  </div>
+                  <div className="lp-tile">
+                    <div className="lp-kpi-label">Moved up</div>
+                    <div className="lp-kpi-val lp-good">+27</div>
+                  </div>
+                  <div className="lp-tile">
+                    <div className="lp-kpi-label">Avg position</div>
+                    <div className="lp-kpi-val">6.2</div>
                   </div>
                 </div>
-              </Reveal>
-
-              {/* Headline */}
-              <Reveal delay={120}>
-                <h1
-                  className="mx-auto mt-7 max-w-5xl text-center font-semibold tracking-tight"
-                  style={{
-                    fontSize: "clamp(2.4rem, 7vw, 5rem)",
-                    lineHeight: 1.04,
-                    letterSpacing: "-0.025em",
-                  }}
-                >
-                  Run every client like
-                  <br />
-                  <span
-                    className="text-brand-gradient-anim"
-                    style={{
-                      fontFamily: "var(--font-serif)",
-                      fontStyle: "italic",
-                      fontWeight: 400,
-                      letterSpacing: "-0.025em",
-                    }}
-                  >
-                    it&apos;s your only one.
-                  </span>
-                </h1>
-              </Reveal>
-
-              {/* Subtitle */}
-              <Reveal delay={220}>
-                <p
-                  className="mx-auto mt-6 max-w-2xl text-center text-foreground/55 px-4"
-                  style={{ fontSize: "1.0625rem", lineHeight: 1.7 }}
-                >
-                  {brandName} unifies project management, client knowledge, AI
-                  agents, and team chat — so your work moves at the speed of
-                  your ideas.
-                </p>
-              </Reveal>
-
-              {/* CTAs */}
-              <Reveal delay={340}>
-                <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                  <Link href="/login" className="w-full sm:w-auto">
-                    <Button
-                      size="lg"
-                      className="group h-12 w-full sm:w-auto px-7 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_12px_36px_-8px_oklch(from_var(--primary)_l_c_h_/_0.6)] hover:opacity-95 hover:shadow-[0_18px_44px_-8px_oklch(from_var(--primary)_l_c_h_/_0.75)] hover:-translate-y-0.5 transition-all"
-                    >
-                      Sign In
-                      <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                    </Button>
-                  </Link>
-                  <Link href="#features" className="w-full sm:w-auto">
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      className="h-12 w-full sm:w-auto px-7 rounded-xl text-sm bg-card/30 border-border/60 text-foreground/80 hover:bg-card/60 hover:text-foreground hover:border-border transition-all backdrop-blur-sm"
-                    >
-                      See Features
-                    </Button>
-                  </Link>
-                </div>
-              </Reveal>
-
-              {/* Stats strip */}
-              <Reveal delay={500}>
-                <div className="mx-auto mt-14 flex max-w-2xl items-center justify-center gap-8 sm:gap-20">
-                  {[
-                    { value: 10, suffix: "×", label: "Faster project setup" },
-                    { value: 100, suffix: "%", label: "Team visibility" },
-                    { value: 0, suffix: "", label: "Tasks falling through cracks", forceZero: true },
-                  ].map((stat) => (
-                    <div key={stat.label} className="text-center">
-                      <div className="text-[34px] sm:text-[44px] font-bold tabular-nums leading-none text-brand-gradient">
-                        <StatCounter value={stat.value} suffix={stat.suffix} forceZero={stat.forceZero} />
-                      </div>
-                      <div className="mt-2 text-[11px] sm:text-xs text-foreground/45 max-w-[140px] mx-auto">
-                        {stat.label}
-                      </div>
-                    </div>
+                <div className="lp-bars" role="img" aria-label="Keywords in the top 10 rising over 12 weeks">
+                  {RANK_BARS.map((h, i) => (
+                    <span
+                      key={i}
+                      className={i < 2 ? "lp-b-low" : i < 5 ? "lp-b-mid" : undefined}
+                      style={{ height: `${h}%`, "--i": i } as CSSProperties}
+                    />
                   ))}
                 </div>
-              </Reveal>
-
-              {/* Hero card — animated kanban */}
-              <Reveal delay={700} className="mt-14">
-                <div className="mx-auto max-w-5xl">
-                  <AnimatedKanban />
+                <div className="lp-bars-x">
+                  <span>12 weeks ago</span>
+                  <span>Keywords in the top 10</span>
+                  <span>This week</span>
                 </div>
-              </Reveal>
-            </div>
-          </section>
-
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* TECH MARQUEE — credibility strip                            */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section className="relative border-y border-border/40 bg-background/40 backdrop-blur-sm">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
-              <Reveal>
-                <p className="text-center text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground mb-4">
-                  Built on the best — Powered by industry-leading stack
+                <p className="lp-cap">
+                  Daily rank checks for every keyword, with the week-on-week movement your client cares about.
                 </p>
-              </Reveal>
-              <Reveal delay={150}>
-                <Marquee />
-              </Reveal>
-            </div>
-          </section>
+              </PlayWhenVisible>
 
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* AI AGENTS SPOTLIGHT (animated chat)                         */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section id="agents" className="relative border-t border-border/40 py-20 sm:py-28">
-            <div className="mx-auto max-w-6xl px-4 sm:px-6 grid gap-12 lg:grid-cols-[1fr_1fr] items-center">
-              {/* Copy */}
-              <Reveal>
-                <div className="space-y-5 sm:space-y-6 lg:pr-6">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/40 backdrop-blur-md px-3 py-1">
-                    <Brain className="h-3 w-3 text-primary" />
-                    <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground/70">
-                      AI Agents
-                    </span>
-                  </div>
-                  <h2 className="text-[34px] sm:text-[44px] font-semibold leading-[1.08] tracking-tight">
-                    Agents that{" "}
-                    <span
-                      className="text-brand-gradient-anim"
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontStyle: "italic",
-                        fontWeight: 400,
-                        letterSpacing: "-0.025em",
-                      }}
-                    >
-                      actually
-                    </span>{" "}
-                    know your client.
-                  </h2>
-                  <p className="text-foreground/55 max-w-md" style={{ fontSize: "1.0625rem", lineHeight: 1.7 }}>
-                    Every client gets a dedicated workspace with a built-in
-                    assistant, custom agents, knowledge base, and auto-extracted
-                    memory — so the more you work, the smarter it gets.
-                  </p>
-                  <ul className="space-y-2.5 max-w-md">
-                    {[
-                      "Multi-provider — Anthropic, OpenAI, OpenRouter",
-                      "RAG over PDFs, docs, transcripts, URLs",
-                      "Memory that survives every conversation",
-                      "Tool use across your project + tasks",
-                    ].map((item, i) => (
-                      <Reveal key={item} delay={150 + i * 80} className="!opacity-100">
-                        <li className="flex items-center gap-2.5 text-sm text-foreground/75">
-                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/12 ring-1 ring-inset ring-primary/20">
-                            <CheckCircle2 className="h-3 w-3 text-primary" />
-                          </div>
-                          {item}
-                        </li>
-                      </Reveal>
+              <article className="lp-paper lp-card lp-c-ai">
+                <div className="lp-paper-head">
+                  <h3 className="lp-paper-title">AI search visibility</h3>
+                </div>
+                <div className="lp-ai-score">
+                  <b>75%</b>
+                  <Delta>25 pts</Delta>
+                </div>
+                <ul className="lp-ai-list">
+                  {AI_ANSWERS.map((a) => (
+                    <li key={a.name} className="lp-ai-row">
+                      {a.name}
+                      <span className={`lp-chip ${a.named ? "lp-chip-yes" : "lp-chip-no"}`}>
+                        {a.named ? "Named" : "Not yet"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="lp-cap">Whether AI assistants recommend your client when someone asks for their service.</p>
+              </article>
+
+              <article className="lp-paper lp-card lp-c-gsc">
+                <div className="lp-paper-head">
+                  <h3 className="lp-paper-title">Search Console</h3>
+                  <span className="lp-paper-sub">Last 28 days</span>
+                </div>
+                <table className="lp-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Query</th>
+                      <th scope="col">Clicks</th>
+                      <th scope="col">Position</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {QUERIES.map((q) => (
+                      <tr key={q.query}>
+                        <td>{q.query}</td>
+                        <td>{q.clicks}</td>
+                        <td className={q.up ? "lp-pos-up" : undefined}>{q.position}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="lp-cap">The searches that brought people in, and where the site sits for each.</p>
+              </article>
+
+              <PlayWhenVisible className="lp-paper lp-card lp-c-ga">
+                <div className="lp-paper-head">
+                  <h3 className="lp-paper-title">Website visitors</h3>
+                  <span className="lp-paper-sub">GA4</span>
+                </div>
+                <div className="lp-donut-wrap">
+                  <Donut />
+                  <ul className="lp-legend">
+                    {TRAFFIC.map((t) => (
+                      <li key={t.label}>
+                        <i style={{ background: t.color }} />
+                        {t.label}
+                        <b>{t.share}%</b>
+                      </li>
                     ))}
                   </ul>
                 </div>
-              </Reveal>
+                <p className="lp-cap">Where visitors came from, and how many became leads.</p>
+              </PlayWhenVisible>
 
-              {/* Animated chat */}
-              <Reveal delay={250}>
-                <AnimatedChat />
-              </Reveal>
-            </div>
-          </section>
-
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* FEATURES                                                   */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section id="features" className="relative border-t border-border/40 py-20 sm:py-28">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6">
-              <Reveal>
-                <div className="text-center">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/40 backdrop-blur-md px-4 py-1.5">
-                    <Star className="h-3.5 w-3.5 text-primary" />
-                    <span className="text-[12px] font-medium text-foreground/75">
-                      Everything you need
-                    </span>
-                  </div>
-                  <h2 className="mt-6 text-[34px] sm:text-[48px] font-semibold tracking-tight leading-[1.08]">
-                    Built for how teams{" "}
-                    <span
-                      className="text-brand-gradient-anim"
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontStyle: "italic",
-                        fontWeight: 400,
-                        letterSpacing: "-0.025em",
-                      }}
-                    >
-                      actually work
-                    </span>
-                  </h2>
-                  <p className="mx-auto mt-4 max-w-2xl text-foreground/55 px-2" style={{ lineHeight: 1.7 }}>
-                    From kanban boards to AI agents to WhatsApp integration —
-                    every feature is designed to help your team ship faster
-                    with less friction.
-                  </p>
+              <article className="lp-paper lp-card lp-c-calls">
+                <div className="lp-paper-head">
+                  <h3 className="lp-paper-title">Calls and leads</h3>
+                  <span className="lp-paper-sub">vs last month</span>
                 </div>
-              </Reveal>
-
-              <div className="mt-12 sm:mt-14 grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {FEATURES.map((feature, i) => {
-                  const tone = ACCENT[feature.accent];
-                  const Icon = feature.icon;
-                  return (
-                    <Reveal key={feature.title} delay={i * 70}>
-                      <div className="group relative overflow-hidden rounded-2xl bg-card/40 border border-border/60 backdrop-blur-md p-5 h-full transition-all duration-300 hover:-translate-y-1 hover:border-border hover:bg-card/60 hover:shadow-[0_18px_40px_-12px_oklch(0_0_0_/_0.5)]">
-                        <div className={`pointer-events-none absolute -top-12 -right-12 h-32 w-32 rounded-full blur-3xl opacity-50 transition-all duration-500 group-hover:opacity-100 group-hover:scale-110 ${tone.glow}`} />
-                        <div className={`relative flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset transition-transform duration-300 group-hover:scale-110 group-hover:rotate-[-4deg] ${tone.chip}`}>
-                          <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
-                        </div>
-                        <h3 className="relative mt-4 text-[15px] font-semibold leading-tight text-foreground">
-                          {feature.title}
-                        </h3>
-                        <p className="relative mt-1.5 text-[13px] leading-[1.55] text-foreground/55">
-                          {feature.description}
-                        </p>
-                      </div>
-                    </Reveal>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* HOW IT WORKS                                               */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section id="workflow" className="relative border-t border-border/40 py-20 sm:py-28">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6">
-              <Reveal>
-                <div className="text-center">
-                  <h2 className="text-[34px] sm:text-[48px] font-semibold tracking-tight leading-[1.08]">
-                    Up and running in{" "}
-                    <span
-                      className="text-brand-gradient-anim"
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontStyle: "italic",
-                        fontWeight: 400,
-                        letterSpacing: "-0.025em",
-                      }}
-                    >
-                      minutes
-                    </span>
-                  </h2>
-                  <p className="mx-auto mt-4 max-w-2xl text-foreground/55 px-2" style={{ lineHeight: 1.7 }}>
-                    No complicated setup. Create a project, invite your team,
-                    and start tracking — it&apos;s that simple.
-                  </p>
-                </div>
-              </Reveal>
-
-              <div className="mx-auto mt-14 grid max-w-4xl gap-10 sm:grid-cols-3">
-                {[
-                  { step: "01", title: "Create a Project", description: "Set up a project or use a template to get started instantly with pre-configured boards and tasks." },
-                  { step: "02", title: "Add Your Team",    description: "Invite team members, assign roles, and organize people into departments for easy management." },
-                  { step: "03", title: "Track & Ship",      description: "Drag tasks across your board, set priorities and due dates, and watch your team deliver." },
-                ].map((item, index) => (
-                  <Reveal key={item.step} delay={index * 150}>
-                    <div className="relative text-center">
-                      {index < 2 && (
-                        <div className="absolute right-0 top-8 hidden h-px w-full translate-x-1/2 bg-gradient-to-r from-border/60 to-transparent sm:block" />
-                      )}
-                      <div className="group relative mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-gradient text-xl font-bold text-white shadow-[0_12px_36px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] transition-all hover:scale-110 hover:shadow-[0_18px_48px_-8px_oklch(from_var(--primary)_l_c_h_/_0.75)]">
-                        <div className="absolute inset-0 rounded-2xl bg-brand-gradient blur-xl opacity-50 group-hover:opacity-80 transition-opacity -z-10" />
-                        {item.step}
-                      </div>
-                      <h3 className="mt-5 text-lg font-semibold">{item.title}</h3>
-                      <p className="mt-2 text-sm leading-relaxed text-foreground/55 px-4 sm:px-0">
-                        {item.description}
-                      </p>
+                <div className="lp-tiles">
+                  {LEADS.map((l) => (
+                    <div key={l.label} className="lp-tile">
+                      <div className="lp-kpi-label">{l.label}</div>
+                      <div className="lp-kpi-val">{l.value}</div>
+                      <Delta dir={l.better}>{l.delta}</Delta>
                     </div>
-                  </Reveal>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* ────────────────────────────────────────────────────────── */}
-          {/* CTA                                                        */}
-          {/* ────────────────────────────────────────────────────────── */}
-          <section className="relative border-t border-border/40">
-            <div className="relative overflow-hidden py-24 sm:py-28">
-              {/* Layered atmosphere */}
-              <div className="pointer-events-none absolute inset-0">
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      "linear-gradient(135deg, oklch(0.74 0.16 240 / 0.08) 0%, oklch(0.82 0.15 220 / 0.04) 100%)",
-                  }}
-                />
-                <div
-                  className="breath-glow absolute -left-20 top-12 h-72 w-72 rounded-full blur-3xl"
-                  style={{ background: "oklch(0.74 0.16 240 / 0.18)" }}
-                />
-                <div
-                  className="breath-glow absolute bottom-12 right-12 h-80 w-80 rounded-full blur-3xl"
-                  style={{ background: "oklch(0.62 0.18 235 / 0.16)", animationDelay: "3s" }}
-                />
-                <div
-                  className="absolute inset-0 opacity-[0.05]"
-                  style={{
-                    backgroundImage:
-                      "linear-gradient(oklch(from var(--foreground) l c h / 0.7) 1px, transparent 1px), linear-gradient(90deg, oklch(from var(--foreground) l c h / 0.7) 1px, transparent 1px)",
-                    backgroundSize: "60px 60px",
-                  }}
-                />
-              </div>
-
-              <div className="relative mx-auto max-w-3xl px-4 sm:px-6 text-center">
-                <Reveal>
-                  <h2 className="text-[34px] sm:text-[52px] font-semibold tracking-tight leading-[1.05]">
-                    Ready to streamline
-                    <br />
-                    <span
-                      className="text-brand-gradient-anim"
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontStyle: "italic",
-                        fontWeight: 400,
-                        letterSpacing: "-0.025em",
-                      }}
-                    >
-                      your workflow?
-                    </span>
-                  </h2>
-                </Reveal>
-                <Reveal delay={150}>
-                  <p className="mx-auto mt-5 max-w-xl text-base sm:text-lg text-foreground/60" style={{ lineHeight: 1.7 }}>
-                    Join teams that manage projects with clarity. Set up in
-                    minutes, not days.
-                  </p>
-                </Reveal>
-                <Reveal delay={300}>
-                  <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                    <Link href="/login" className="w-full sm:w-auto">
-                      <Button
-                        size="lg"
-                        className="group h-12 w-full sm:w-auto px-8 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_12px_36px_-8px_oklch(from_var(--primary)_l_c_h_/_0.6)] hover:opacity-95 hover:shadow-[0_18px_44px_-8px_oklch(from_var(--primary)_l_c_h_/_0.75)] hover:-translate-y-0.5 transition-all"
-                      >
-                        Sign In
-                        <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                      </Button>
-                    </Link>
-                  </div>
-                </Reveal>
-              </div>
-            </div>
-          </section>
-        </main>
-
-        {/* ──────────────────────────────────────────────────────────── */}
-        {/* FOOTER                                                       */}
-        {/* ──────────────────────────────────────────────────────────── */}
-        <footer className="relative z-10 border-t border-border/40 bg-background/60 backdrop-blur-md py-10">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div className="flex flex-col items-center justify-between gap-5 sm:flex-row">
-              <BrandLogo variant="full" size="sm" onDark />
-              <nav className="flex gap-5 text-[11px] sm:text-xs text-foreground/50">
-                <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
-                <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>
-              </nav>
-              <p className="text-[11px] sm:text-xs text-foreground/40 text-center">
-                &copy; {new Date().getFullYear()} {brandName}. All rights reserved.
-              </p>
+                  ))}
+                </div>
+                <p className="lp-cap">Tracked calls, form fills and Business Profile actions: the results owners judge you on.</p>
+              </article>
             </div>
           </div>
-        </footer>
-      </div>
+        </section>
+
+        <section className="lp-sec lp-sec-flush" id="onboarding">
+          <div className="lp-wrap">
+            <h2 className="lp-h2">Your whole client list, reporting by this afternoon.</h2>
+            <p className="lp-sec-lede">Built for agencies with dozens of local-service clients, not one at a time.</p>
+            <ol className="lp-steps">
+              {STEPS.map((s, i) => (
+                <li key={s.title} className="lp-step">
+                  <div className="lp-step-n" aria-hidden="true">
+                    {i + 1}
+                  </div>
+                  <h3>{s.title}</h3>
+                  <p>{s.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="lp-sec lp-white" id="your-brand">
+          <div className="lp-wrap lp-brand-grid">
+            <div>
+              <h2 className="lp-h2">Your name on every report. Ours on none.</h2>
+              <p className="lp-sec-lede">Clients see your logo, your colours and your email address. They never see us.</p>
+              <ul className="lp-points">
+                {BRAND_POINTS.map((p) => (
+                  <li key={p.title}>
+                    <span className="lp-tick" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    </span>
+                    <div>
+                      <b>{p.title}</b>
+                      <span>{p.body}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <figure className="lp-mail">
+              <figcaption className="sr-only">Example of a monthly report email sent in an agency&apos;s name</figcaption>
+              <div className="lp-mail-in">
+                <div className="lp-mail-meta">
+                  <div>
+                    <span className="lp-k">From</span>Summit Digital &lt;reports@summitdigital.example&gt;
+                  </div>
+                  <div>
+                    <span className="lp-k">To</span>Dana at Northside Plumbing
+                  </div>
+                  <div>
+                    <span className="lp-k">Subject</span>
+                    <b>Your November results</b>
+                  </div>
+                </div>
+                <div className="lp-mail-body">
+                  <div className="lp-agency">
+                    <i>S</i>Summit Digital
+                  </div>
+                  <h4>Calls are up 31% this month.</h4>
+                  <p>
+                    You now show in the top 3 on the map across most of your service area, and ChatGPT names you for
+                    &ldquo;emergency plumber&rdquo;. Next month we&apos;re focusing on your drain cleaning pages.
+                  </p>
+                  <div className="lp-mail-kpis">
+                    <div className="lp-tile">
+                      <div className="lp-kpi-label">Calls</div>
+                      <div className="lp-kpi-val">296</div>
+                    </div>
+                    <div className="lp-tile">
+                      <div className="lp-kpi-label">Clicks</div>
+                      <div className="lp-kpi-val">1,040</div>
+                    </div>
+                    <div className="lp-tile">
+                      <div className="lp-kpi-label">Map rank</div>
+                      <div className="lp-kpi-val">{mapRank}</div>
+                    </div>
+                  </div>
+                  <span className="lp-mail-btn">Open your live report</span>
+                </div>
+              </div>
+            </figure>
+          </div>
+        </section>
+
+        <section className="lp-sec lp-final">
+          <div className="lp-wrap lp-final-in">
+            <h2 className="lp-h2">
+              {demo ? "See your first client report in a 20-minute demo." : "Your clients' next report starts here."}
+            </h2>
+            <p className="lp-sec-lede">
+              {demo
+                ? "We'll connect one of your client accounts and walk through the report together."
+                : "Sign in to connect your Google account and link your clients."}
+            </p>
+            <PrimaryCtas demo={demo} />
+          </div>
+        </section>
+      </main>
+
+      <footer className="lp-foot">
+        <div className="lp-wrap lp-foot-in">
+          <span>
+            &copy; {new Date().getFullYear()} {brand.name}
+          </span>
+          <nav aria-label="Legal">
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/login">Sign in</Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }

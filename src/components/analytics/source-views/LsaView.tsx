@@ -23,11 +23,15 @@ export function LsaView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: LsaData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
 
@@ -39,7 +43,7 @@ export function LsaView({
 
   return (
     <div className="space-y-5">
-      <SourceHeader meta={meta} scopeLabel={scopeLabel} />
+      <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
 
       {/* Live Google Local Services API panel — single-client view only.
           Gated on `customerIds.length > 0` (the magnet-DB row carries the
@@ -51,7 +55,7 @@ export function LsaView({
 
       <SectionTitle
         title="Headline metrics"
-        subtitle="vs equal-length prior period"
+        subtitle={sub("vs equal-length prior period")}
       />
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
@@ -87,15 +91,17 @@ export function LsaView({
           current={chargedRate}
           prior={priorChargedRate}
         />
-        <SourceKpiCard
-          label="Customers"
-          value={fmtNum(data.customerIds.length)}
-          context={
-            data.customerIds.length === 0
-              ? "No customers reporting"
-              : `${data.customerIds.length} LSA customer ID${data.customerIds.length === 1 ? "" : "s"}`
-          }
-        />
+        {!clientFacing && (
+          <SourceKpiCard
+            label="Customers"
+            value={fmtNum(data.customerIds.length)}
+            context={
+              data.customerIds.length === 0
+                ? "No customers reporting"
+                : `${data.customerIds.length} LSA customer ID${data.customerIds.length === 1 ? "" : "s"}`
+            }
+          />
+        )}
         <SourceKpiCard
           label="Messages"
           value={fmtNum(data.recentMessages.length)}
@@ -130,7 +136,7 @@ export function LsaView({
 
       <SectionTitle
         title="Breakdowns"
-        subtitle="How leads convert through the funnel"
+        subtitle={sub("How leads convert through the funnel")}
       />
 
       <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">

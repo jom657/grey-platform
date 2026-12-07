@@ -12,7 +12,7 @@ import { BarList, ChartCard, DataTable, DeltaPill, TableCard, Td, Th } from "../
 import { AdSpendDonut, KpiRow } from "./OverviewAllClients";
 import { BeforeAfterCard } from "./BeforeAfterCard";
 import { KeywordRankingsCard } from "./KeywordRankingsCard";
-import { kpiCards } from "./kpi-cards";
+import { NOT_CONNECTED, kpiCards } from "./kpi-cards";
 import { LoadingBlock } from "./LoadingBlock";
 
 function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
@@ -90,6 +90,7 @@ export function OneClientBody({
   windowLabel,
   highlights,
   links = null,
+  clientFacing = false,
 }: {
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
@@ -99,8 +100,12 @@ export function OneClientBody({
   highlights: ClientHighlights | null;
   /** The client's connected sources; unconnected cards read "—". Null while loading. */
   links?: PlatformLinks | null;
+  /** The client's report link: cards for sources the client hasn't connected are left out (no
+   *  "Not connected" setup state), and nothing waits on a loading block (the page loads it all). */
+  clientFacing?: boolean;
 }) {
-  const cards = kpiCards(kpis, deriveKpiSparklines(kpis, detailed), "one", links);
+  const allCards = kpiCards(kpis, deriveKpiSparklines(kpis, detailed), "one", links);
+  const cards = clientFacing ? allCards.filter((c) => c.context !== NOT_CONNECTED) : allCards;
   const daily = detailed?.gsc.daily ?? [];
   const topSearches = [...(detailed?.gsc.topQueries ?? [])]
     .sort((a, b) => b.clicks - a.clicks)
@@ -113,7 +118,7 @@ export function OneClientBody({
     <div className="space-y-4">
       <KpiRow cards={cards} />
       {highlights?.beforeAfter && <BeforeAfterCard data={highlights.beforeAfter} />}
-      {highlights === null && (
+      {highlights === null && !clientFacing && (
         <ChartCard title="Before vs after and keyword rankings">
           <LoadingBlock height={72} />
         </ChartCard>

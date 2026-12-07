@@ -26,6 +26,7 @@ import {
   readAiTraffic,
   readClientRows,
   readCoverage,
+  readLoadedThrough,
   coverageSlackDays,
   readDetailed,
   readChannelTotals,
@@ -736,5 +737,21 @@ describe("readCoverage", () => {
       const cov = await readCoverage(q, [ghl], WIN);
       expect(cov.get("g")).toEqual({ forms: true });
     });
+  });
+});
+
+describe("readLoadedThrough", () => {
+  it("returns the newest stored day per kind from analytics_api only", async () => {
+    const client: StoreClient = {
+      ...bareClient,
+      id: "x",
+      clientKey: 1,
+      sources: [{ sourceId: 1, kind: "GOOGLE_GSC" as const, externalId: "s1", label: null }],
+    };
+    const { q, calls } = fakeQ((sql) => (sql.includes("analytics_api.gsc_day ") ? [{ source_id: 1, last: "2026-12-07" }] : []));
+    expect(await readLoadedThrough(q, client)).toEqual([{ kind: "gsc", through: "2026-12-07" }]);
+    expect(calls.length).toBe(1);
+    expect(calls[0].sql).toMatch(/analytics_api\./);
+    expect(calls[0].sql).not.toMatch(/analytics_meta/);
   });
 });

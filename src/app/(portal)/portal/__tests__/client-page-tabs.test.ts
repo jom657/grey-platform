@@ -1,0 +1,261 @@
+/**
+ * @jest-environment node
+ */
+// The agency's client page in three tabs: the starting tab follows setup, each tab loads only its own data.
+import type { ReactElement } from "react";
+
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth }));
+jest.mock("next/navigation", () => ({
+  redirect: jest.fn((to: string) => {
+    throw new Error(`redirect:${to}`);
+  }),
+  notFound: jest.fn(() => {
+    throw new Error("notFound");
+  }),
+}));
+
+const ROWS = [
+  { id: "a1", agencyId: "agA", website: "aplumbing.com", businessName: "A Plumbing", status: "ACTIVE", project: null, reportDay: 5, createdAt: new Date("2026-09-15T00:00:00Z") },
+  { id: "b1", agencyId: "agB", businessName: "B Roofing", status: "ACTIVE", project: null, reportDay: null, createdAt: new Date("2026-09-15T00:00:00Z") },
+];
+jest.mock("@/lib/tenant/db", () => ({
+  tenantDb: (agencyId: string) => {
+    const mine = ROWS.filter((r) => r.agencyId === agencyId);
+    return {
+      clientAccount: { findFirst: async ({ where }: { where: { id: string } }) => mine.find((r) => r.id === where.id) ?? null },
+    };
+  },
+}));
+jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
+jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids: jest.fn(async () => false) }));
+
+const NONE = { fb: false, googleAds: false, lsa: false, ghl: false, ga: false, gsc: false, gbp: false, geogrid: false, adviceLocal: false };
+const linkedAccounts = jest.fn(async () => ({ count: 0, links: NONE as Record<string, boolean> }));
+const linkedIds = { mockResolvedValue: (n: number) => linkedAccounts.mockResolvedValue({ count: n, links: { ...NONE, gsc: n > 0 } }) };
+jest.mock("@/lib/agency-workspace/client-setup", () => ({
+  ...jest.requireActual("@/lib/agency-workspace/client-setup"),
+  loadClientLinkedAccounts: (...a: unknown[]) => (linkedAccounts as unknown as (...x: unknown[]) => Promise<unknown>)(...a),
+}));
+const getOnboarding = jest.fn(async () => null);
+jest.mock("@/lib/portal/onboarding", () => ({ getPortalOnboarding: (...a: unknown[]) => (getOnboarding as unknown as (...x: unknown[]) => unknown)(...a) }));
+const getAutomations = jest.fn(async () => []);
+jest.mock("@/lib/portal/automations", () => ({ getPortalAutomations: (...a: unknown[]) => (getAutomations as unknown as (...x: unknown[]) => unknown)(...a) }));
+const reportTab = { month: "2026-11", months: [], row: null, preview: null, defaultPeriod: { start: "2026-11-01", end: "2026-11-30" } };
+const loadReportTab = jest.fn(async () => reportTab);
+const reportReady = jest.fn(async () => false);
+jest.mock("@/lib/reports/monthly/tab-data", () => ({
+  loadReportTab: (...a: unknown[]) => (loadReportTab as unknown as (...x: unknown[]) => unknown)(...a),
+  reportReadyFor: (...a: unknown[]) => (reportReady as unknown as (...x: unknown[]) => unknown)(...a),
+}));
+const getAnalytics = jest.fn(async () => ({
+  state: "ready",
+  window: "30d",
+  windowLabel: "Last 30 days",
+  links: { gsc: true },
+  kpis: {},
+  sections: {},
+}));
+jest.mock("@/lib/portal/analytics", () => ({
+  ...jest.requireActual("@/lib/portal/analytics"),
+  getPortalClientAnalytics: (...a: unknown[]) => (getAnalytics as unknown as (...x: unknown[]) => unknown)(...a),
+}));
+const goalsMock = jest.fn(async () => null as null | { goal: string });
+jest.mock("@/lib/reports/goals", () => ({ getGoals: (...a: unknown[]) => (goalsMock as unknown as (...x: unknown[]) => unknown)(...a) }));
+const activeLink = { revokedAt: null, expired: false };
+const linkRows = jest.fn(() => [] as unknown[]);
+const currentLink = jest.fn(async () => null as null | { id: string; url: string; createdAt: Date });
+jest.mock("@/lib/reports/links", () => ({
+  listReportLinks: jest.fn(async () => []),
+  currentReportLink: (...a: unknown[]) => (currentLink as unknown as (...x: unknown[]) => unknown)(...a),
+  toLinkRows: () => linkRows(),
+}));
+jest.mock("@/lib/reports/work-panel-data", () => ({
+  loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null })),
+}));
+
+import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
+
+const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+
+function componentNames(node: unknown): string[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(componentNames);
+  const el = node as ReactElement<{ children?: unknown }>;
+  const own = typeof el.type === "function" ? [(el.type as { name: string }).name] : [];
+  return [...own, ...componentNames(el.props?.children)];
+}
+
+/** Props of every element whose component is named `name`. */
+function propsOf(node: unknown, name: string): Record<string, unknown>[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap((n) => propsOf(n, name));
+  const el = node as ReactElement<Record<string, unknown>>;
+  const own = typeof el.type === "function" && (el.type as { name: string }).name === name ? [el.props] : [];
+  return [...own, ...propsOf(el.props?.children, name)];
+}
+/** Strings and component names in an unrendered tree. */
+function textOf(node: unknown): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(" ");
+  const el = node as ReactElement<{ children?: unknown }>;
+  const own = typeof el.type === "function" ? (el.type as { name: string }).name : "";
+  return `${own} ${textOf(el.props?.children)}`;
+}
+const renderTree = async (sp: Record<string, string> = {}) =>
+  PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve(sp) });
+
+const render = async (sp: Record<string, string> = {}, clientId = "a1") =>
+  componentNames(await PortalClientPage({ params: Promise.resolve({ clientId }), searchParams: Promise.resolve(sp) }));
+
+function allDone() {
+  linkedIds.mockResolvedValue(2);
+  goalsMock.mockResolvedValue({ goal: "More calls" });
+  linkRows.mockReturnValue([activeLink]);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  currentLink.mockResolvedValue(null);
+  linkedIds.mockResolvedValue(0);
+  goalsMock.mockResolvedValue(null);
+  linkRows.mockReturnValue([]);
+  portalAuth.mockResolvedValue(owner);
+});
+
+it("opens on Setup while a step is open", async () => {
+  const names = await render();
+  expect(names).toContain("ClientGoalsCard");
+  expect(names).not.toContain("ClientWorkPanel");
+});
+
+it("opens on This month when every step is done", async () => {
+  allDone();
+  const names = await render();
+  expect(names).toContain("ClientWorkPanel");
+  expect(names).not.toContain("ReportNotes");
+  expect(names).not.toContain("ClientGoalsCard");
+  expect(loadReportTab).not.toHaveBeenCalled();
+  expect(getAnalytics).not.toHaveBeenCalled();
+  expect(getAutomations).not.toHaveBeenCalled();
+});
+
+it("?tab=results shows the analytics summary, not the work panel", async () => {
+  const names = await render({ tab: "results" });
+  expect(names).toContain("PortalClientSummary");
+  expect(names).not.toContain("ClientWorkPanel");
+  expect(getAutomations).not.toHaveBeenCalled();
+});
+
+it("shows the checklist and tabs on every tab", async () => {
+  for (const tab of ["this-month", "report", "results", "setup"]) {
+    const names = await render({ tab });
+    expect(names).toContain("SetupChecklist");
+    expect(names).toContain("ClientPageTabs");
+  }
+});
+
+it("Setup renders accounts, report day, report link and automations, without the analytics store", async () => {
+  const names = await render({ tab: "setup" });
+  for (const n of ["PortalAccountsCard", "ReportDayCard", "ReportLinkPanel"]) expect(names).toContain(n);
+  expect(getAutomations).toHaveBeenCalled();
+  expect(getAnalytics).not.toHaveBeenCalled();
+  expect(linkedAccounts).toHaveBeenCalledWith("agA", "a1");
+});
+
+it("agency A can't open agency B's client", async () => {
+  await expect(render({}, "b1")).rejects.toThrow("notFound");
+});
+
+it("shows the website under the name", async () => {
+  const tree = textOf(await renderTree({ tab: "setup" }));
+  expect(tree).toContain("aplumbing.com");
+});
+
+it("Results says nothing is linked yet for null and no-data shapes", async () => {
+  const text = async () => textOf(await renderTree({ tab: "results" }));
+  getAnalytics.mockResolvedValueOnce(null as never);
+  expect(await text()).toContain("Results show here once");
+  getAnalytics.mockResolvedValueOnce({ state: "ready", window: "30d", windowLabel: "x", links: { gsc: false, ga: false }, kpis: {}, sections: {} } as never);
+  const t = await text();
+  expect(t).toContain("Results show here once");
+  expect(t).not.toContain("PortalClientSummary");
+});
+
+it("Results shows the summary when a source is linked", async () => {
+  expect(textOf(await renderTree({ tab: "results" }))).not.toContain("Results show here once");
+});
+
+it("the accounts card and the checklist read the same linked ids", async () => {
+  linkedIds.mockResolvedValue(1);
+  const tree = await renderTree({ tab: "setup" });
+  expect(propsOf(tree, "PortalAccountsCard")[0].links).toMatchObject({ gsc: true, ga: false });
+  const steps = propsOf(tree, "SetupChecklist")[0].steps as { key: string; done: boolean }[];
+  expect(steps.find((x) => x.key === "accounts")?.done).toBe(true);
+});
+
+it("nothing linked: the card lists every source as not linked and the checklist agrees", async () => {
+  const tree = await renderTree({ tab: "setup" });
+  const links = propsOf(tree, "PortalAccountsCard")[0].links as Record<string, boolean>;
+  expect(links).not.toBeNull();
+  expect(Object.values(links).some(Boolean)).toBe(false);
+  const steps = propsOf(tree, "SetupChecklist")[0].steps as { key: string; done: boolean }[];
+  expect(steps.find((x) => x.key === "accounts")?.done).toBe(false);
+});
+
+it("Setup links keep the window and work month", async () => {
+  const tree = await renderTree({ tab: "setup", window: "90d", workMonth: "2026-11" });
+  const href = propsOf(tree, "SetupChecklist")[0].setupHref as string;
+  expect(href).toContain("window=90d");
+  expect(href).toContain("workMonth=2026-11");
+  expect(href).toContain("tab=setup");
+});
+
+it("the This month badge counts the current month even when workMonth is last month", async () => {
+  const wp = jest.requireMock("@/lib/reports/work-panel-data").loadWorkPanelData as jest.Mock;
+  wp.mockImplementation(async (_a: string, _c: string, m?: string) => ({
+    month: m ?? "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, more: 0, plan: null,
+    items: m ? [] : [{ hidden: false }, { hidden: false }], manual: m ? [] : [{}],
+  }));
+  allDone();
+  const tabs = propsOf(await renderTree({ workMonth: "2026-11" }), "ClientPageTabs")[0].tabs as { key: string; badge?: string }[];
+  expect(tabs.find((t) => t.key === "this-month")?.badge).toBe("3 done");
+  wp.mockImplementation(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null }));
+});
+
+it("a preview is read-only on the Setup cards", async () => {
+  portalAuth.mockResolvedValue({ ...owner, preview: true });
+  const tree = await renderTree({ tab: "setup" });
+  for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
+});
+
+it("the report link panel gets the current link (none without one)", async () => {
+  const none = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
+  expect(none[0].current).toBeNull();
+  currentLink.mockResolvedValue({ id: "l1", url: "https://example.test/r/abc", createdAt: new Date("2026-12-01T00:00:00Z") });
+  const withLink = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
+  expect(currentLink).toHaveBeenCalledWith("agA", "a1");
+  expect(withLink[0].current).toEqual({ id: "l1", url: "https://example.test/r/abc" });
+});
+
+it("?tab=report renders the report editor with the month, the contact flag and preview read-only", async () => {
+  const tree = await renderTree({ tab: "report", reportMonth: "2026-10" });
+  expect(loadReportTab).toHaveBeenCalledWith("agA", "a1", "2026-10");
+  const p = propsOf(tree, "MonthlyReportEditor")[0];
+  expect(p).toMatchObject({ scope: "portal", clientAccountId: "a1", data: reportTab, readOnly: false, hasContactEmail: false });
+  expect(componentNames(tree)).not.toContain("ClientWorkPanel");
+  expect(componentNames(tree)).not.toContain("PortalReports");
+  portalAuth.mockResolvedValue({ ...owner, preview: true });
+  expect(propsOf(await renderTree({ tab: "report" }), "MonthlyReportEditor")[0].readOnly).toBe(true);
+});
+
+it("the Report tab sits after This month and says Draft ready when last month's draft waits", async () => {
+  reportReady.mockResolvedValueOnce(true);
+  const tabs = propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string; badge?: string }[];
+  expect(tabs.map((t) => t.key)).toEqual(["this-month", "report", "results", "setup"]);
+  expect(tabs.find((t) => t.key === "report")?.badge).toBe("Draft ready");
+  expect(reportReady).toHaveBeenCalledWith("agA", "a1");
+  const again = propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string; badge?: string }[];
+  expect(again.find((t) => t.key === "report")?.badge).toBeUndefined();
+});

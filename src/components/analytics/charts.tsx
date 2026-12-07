@@ -580,49 +580,23 @@ export function DualLineChart({
 
 // ── Donut chart for categorical share ─────────────────────────────────────────
 
-// One red ladder for every accent (agencyseo.ai look: red is the only data colour).
+// One ladder of the series colour for every accent (agencyseo.ai look: red is the only data
+// colour). Built from --an-series, so the client report's accent (which sets it) recolours it.
 // `accent` is kept for API compatibility.
+const SERIES_LADDER = [
+  "var(--an-series)",
+  "color-mix(in srgb, var(--an-series) 58%, white)",
+  "color-mix(in srgb, var(--an-series) 28%, white)",
+  "color-mix(in srgb, var(--an-series) 78%, black)",
+  "color-mix(in srgb, var(--an-series) 18%, white)",
+  "var(--an-grey)",
+];
 const DONUT_LADDERS: Record<DonutAccent, string[]> = {
-  primary: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  emerald: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  amber: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  rose: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  sky: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
+  primary: SERIES_LADDER,
+  emerald: SERIES_LADDER,
+  amber: SERIES_LADDER,
+  rose: SERIES_LADDER,
+  sky: SERIES_LADDER,
 };
 
 export type DonutAccent = "primary" | "emerald" | "amber" | "rose" | "sky";
@@ -701,7 +675,7 @@ export function ShareDonut({
           <path
             key={i}
             d={a.path}
-            fill={a.color}
+            style={{ fill: a.color }}
             stroke="var(--card)"
             strokeWidth="0.5"
             fillRule={a.evenOdd ? "evenodd" : undefined}

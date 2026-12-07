@@ -308,6 +308,11 @@ model ClientAccount {
   dataSources       ClientDataSource[]
   reportLinks       ClientReportLink[]
   reportNotes       ClientReportNote[]
+  workItems         ClientWorkItem[]
+  plan              ClientPlan?
+  goals             ClientGoals?
+  workHidden        ClientWorkHidden[]
+  monthlyReports    ClientMonthlyReport[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -3801,6 +3806,7 @@ model ClientReportLink {
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   agencyId        String
   tokenHash       String        @unique
+  tokenEnc        String?
   createdById     String
   createdAt       DateTime      @default(now())
   expiresAt       DateTime?
@@ -3820,4 +3826,98 @@ model ClientReportNote {
   createdAt       DateTime      @default(now())
 
   @@index([clientAccountId, month])
+}
+
+enum WorkKind {
+  BLOG_POST
+  SOCIAL_POST
+  GBP_POST
+  REVIEW_REPLY
+  SEO_FIX
+  PHOTO
+}
+
+// A piece of work the agency adds by hand to a client's "This month" page.
+model ClientWorkItem {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  doneOn          DateTime      @db.Date
+  title           String
+  url             String?
+  authorId        String
+  createdAt       DateTime      @default(now())
+
+  @@index([clientAccountId, doneOn])
+}
+
+// The "Coming up" text for a client (one row per client).
+model ClientPlan {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  body            String        @db.Text
+  updatedById     String
+  updatedAt       DateTime      @updatedAt
+}
+
+// A client's goal, strategy and 4-step roadmap (one row per client).
+model ClientGoals {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  goal            String?       @db.Text
+  strategy        String?       @db.Text
+  roadmap90       String?       @db.Text
+  roadmap3to6     String?       @db.Text
+  roadmap7to9     String?       @db.Text
+  roadmap12       String?       @db.Text
+  startedOn       DateTime?     @db.Date
+  updatedById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// An automatic item the agency chose not to show the client.
+model ClientWorkHidden {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  kind            WorkKind
+  refId           String
+  hiddenById      String
+  createdAt       DateTime      @default(now())
+
+  @@unique([kind, refId])
+  @@index([clientAccountId])
+}
+
+enum MonthlyReportStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// A frozen monthly report for a client: AI-drafted, edited by the agency, then published.
+model ClientMonthlyReport {
+  id              String              @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  month           String // YYYY-MM, the month the report is about
+  periodStart     DateTime            @db.Date
+  periodEnd       DateTime            @db.Date
+  status          MonthlyReportStatus @default(DRAFT)
+  content         Json
+  aiDraftedAt     DateTime?
+  aiError         String?
+  publishedAt     DateTime?
+  publishedById   String?
+  sentAt          DateTime?
+  sentTo          String[]
+  sendError       String?
+  updatedById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([clientAccountId, month])
+  @@index([clientAccountId, status])
 }

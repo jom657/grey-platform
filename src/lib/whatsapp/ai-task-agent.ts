@@ -1,5 +1,4 @@
-import { getSystemDefaultLLM } from "@/lib/agents/system-defaults";
-import { getProvider } from "@/lib/agents/providers";
+import { sidecarText } from "@/lib/agents/skills/sidecar-text";
 
 export interface AiTaskResult {
   title: string;
@@ -53,22 +52,6 @@ export async function generateTaskFromMessages(
   targetMessage: ContextMessage,
   surroundingMessages: ContextMessage[]
 ): Promise<AiTaskResult | null> {
-  // Resolve System Default LLM (set on /agents/settings/models). Provider's
-  // API key is read from the encrypted ApiKey table first, env var fallback.
-  let provider: Awaited<ReturnType<typeof getProvider>>;
-  let modelUsed: string;
-  try {
-    const sysDefault = await getSystemDefaultLLM();
-    provider = await getProvider(sysDefault.provider);
-    modelUsed = sysDefault.model;
-  } catch (err) {
-    console.warn(
-      "[WhatsApp AI] System Default LLM is not usable — skipping AI enrichment:",
-      err instanceof Error ? err.message : err
-    );
-    return null;
-  }
-
   // Build readable conversation thread, marking the flagged message
   const allMessages = [...surroundingMessages].sort(
     (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
@@ -91,16 +74,10 @@ export async function generateTaskFromMessages(
   const userMessage = `Here is the WhatsApp group conversation:\n\n${thread}\n\nCreate a task from the message marked as [FLAGGED FOR TASK].`;
 
   try {
-    const result = await provider.chat({
-      model: modelUsed,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: userMessage }],
-      maxTokens: 512,
-      temperature: 0.4,
-      enablePromptCaching: false,
-    });
+    // Claude on the sidecar (subscription); on failure the task keeps the raw message text.
+    const content = await sidecarText({ label: "whatsapp-task", system: SYSTEM_PROMPT, user: userMessage });
 
-    const parsed = JSON.parse(extractJsonObject(result.content)) as AiTaskResult;
+    const parsed = JSON.parse(extractJsonObject(content)) as AiTaskResult;
 
     return {
       title:
@@ -116,7 +93,7 @@ export async function generateTaskFromMessages(
     };
   } catch (err) {
     console.error(
-      "[WhatsApp AI] failed to generate task (model: " + modelUsed + "):",
+      "[WhatsApp AI] failed to generate task on the sidecar:",
       err
     );
     return null;
