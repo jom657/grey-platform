@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
 import { AgencyTaskNotFound, DEFAULT_COLUMNS, DEFAULT_COLUMN_COLOR, type AgencyBoard, type AgencyColumn } from "./board";
 import { systemKindOf as systemOf, type SystemKind } from "@/lib/projects/structure";
+import { buildSubprojectSummaries, startOfTodayUtc, type SubprojectSummary } from "@/lib/projects/subproject-summary";
 
 export type { SystemKind };
 export type PortalSubproject = { id: string; name: string; position: number; showOnReport: boolean; system: SystemKind };
@@ -120,6 +121,38 @@ export async function ensureClientProject(agencyId: string, clientAccountId: str
 
 function virtualColumns(): AgencyColumn[] {
   return DEFAULT_COLUMNS.map((c, i) => ({ id: `virtual:${i}`, name: c.name, position: i, isDone: c.isDone, color: DEFAULT_COLUMN_COLOR, tasks: [] }));
+}
+
+/**
+ * The overview's figures for each of the client's sub-projects: tasks per column and open overdue
+ * tasks. With no project yet, the virtual "Agency tasks" with its three empty columns.
+ */
+export async function loadSubprojectSummaries(agencyId: string, project: ClientProject): Promise<SubprojectSummary[]> {
+  if (!project.projectId) {
+    return project.subprojects.map((s) => ({
+      id: s.id,
+      name: s.name,
+      overdue: 0,
+      columns: virtualColumns().map((c) => ({ id: c.id, name: c.name, color: c.color, isDone: c.isDone, count: 0 })),
+    }));
+  }
+  const db = tenantDb(agencyId);
+  const projectId = project.projectId;
+  const [columns, counts, overdue] = await Promise.all([
+    db.column.findMany({ where: { projectId }, select: { id: true, name: true, color: true, isDone: true, position: true, subprojectId: true } }),
+    db.task.groupBy({ by: ["columnId"], where: { projectId }, _count: { _all: true } }),
+    db.task.groupBy({
+      by: ["columnId"],
+      where: { projectId, completedAt: null, dueDate: { lt: startOfTodayUtc() } },
+      _count: { _all: true },
+    }),
+  ]);
+  return buildSubprojectSummaries(
+    project.subprojects,
+    columns,
+    new Map(counts.map((c) => [c.columnId, c._count._all])),
+    new Map(overdue.map((c) => [c.columnId, c._count._all])),
+  );
 }
 
 /** One sub-project's board as the portal shows it. "virtual" gives three virtual columns and writes nothing. */

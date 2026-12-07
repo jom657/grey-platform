@@ -66,6 +66,7 @@ const PORTAL_READS = new Set([
   "getPortalTask",
   "listPortalProjects",
   "getPortalProject",
+  "getPortalProjectOverview",
   "getPortalClientMapGrids",
 ]);
 

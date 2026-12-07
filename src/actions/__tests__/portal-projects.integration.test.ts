@@ -106,6 +106,10 @@ run("portal project actions against canary data", () => {
       [firstSub, "Agency tasks", true],
     ]);
     expect(r.board.columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
+    const o = await a.getPortalProjectOverview(aClient);
+    if (!o.ok) throw new Error(o.error);
+    expect(o.summaries.map((x) => x.id)).toEqual([newSub, firstSub]);
+    expect(o.summaries[0].columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
   });
 
   it("column create, edit, Done switch, reorder and delete round trip", async () => {
@@ -148,6 +152,7 @@ run("portal project actions against canary data", () => {
     as(B);
     const NF = { ok: false, error: "Not found" };
     expect(await a.getPortalProject(aClient)).toEqual(NF);
+    expect(await a.getPortalProjectOverview(aClient)).toEqual(NF);
     expect(await a.createPortalSubproject(aClient, "Sneaky")).toEqual(NF);
     expect(await a.renamePortalSubproject(newSub, "Sneaky")).toEqual(NF);
     expect(await a.deletePortalSubproject(newSub)).toEqual(NF);

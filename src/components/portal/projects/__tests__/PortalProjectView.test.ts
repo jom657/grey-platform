@@ -34,6 +34,8 @@ jest.mock("@/actions/tasks", () => ({ createTask: jest.fn(), moveTask: jest.fn()
 jest.mock("@/actions/columns", () => ({ reorderColumns: jest.fn(), deleteColumn: jest.fn(), setColumnDone: jest.fn(), createColumn: jest.fn() }));
 
 import { PortalProjectView } from "../PortalProjectView";
+import { PortalProjectOverview } from "../PortalProjectOverview";
+import type { SubprojectSummary } from "@/lib/projects/subproject-summary";
 import { SubprojectMenuPanel } from "../SubprojectMenu";
 import { ColumnMenuPanel } from "@/components/board/column-edit-menu";
 import { COLUMN_SWATCHES } from "@/components/board/board-model";
@@ -42,6 +44,7 @@ import {
   canDeleteSubproject,
   deleteSubprojectPrompt,
   moveId,
+  overviewHref,
   sortTabs,
   subprojectMenuItems,
   systemReason,
@@ -111,9 +114,10 @@ function view(over: Partial<Parameters<typeof PortalProjectView>[0]> = {}) {
 }
 
 describe("portal project model", () => {
-  it("sorts tabs by position and builds ?sp= links", () => {
+  it("sorts sub-projects by position and builds ?sp= board links and the overview link", () => {
     expect(sortTabs(subprojects).map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
     expect(tabHref("cl1", "s2")).toBe("/portal/projects/cl1?sp=s2");
+    expect(overviewHref("cl1")).toBe("/portal/projects/cl1");
   });
   it("built-in sub-projects can't be deleted, with a reason", () => {
     expect(canDeleteSubproject(null)).toBe(true);
@@ -121,8 +125,9 @@ describe("portal project model", () => {
     expect(systemReason("client-requests")).toBe("Used by client requests, so it can't be deleted");
     expect(systemReason(null)).toBeNull();
   });
-  it("menu items: Rename, Show on client report, Move left/right, Delete (not for built-in)", () => {
-    expect(subprojectMenuItems(null, 0, 3).map((i) => i.label)).toEqual(["Rename", "Show on client report", "Move left", "Move right", "Delete"]);
+  it("menu items: Rename, Show on client report, Move up/down, Delete (not for built-in)", () => {
+    expect(subprojectMenuItems(null, 0, 3).map((i) => i.label)).toEqual(["Rename", "Show on client report", "Move up", "Move down", "Delete"]);
+    expect(subprojectMenuItems(null, 0, 3, false).map((i) => i.key)).toEqual(["rename", "report", "delete"]);
     expect(subprojectMenuItems("email-tasks", 1, 3).map((i) => i.key)).not.toContain("delete");
     const first = subprojectMenuItems(null, 0, 3);
     expect(first.find((i) => i.key === "left")?.disabled).toBe(true);
@@ -142,30 +147,111 @@ describe("portal project model", () => {
   });
 });
 
-describe("PortalProjectView", () => {
-  it("shows the client name and a back link to Projects", () => {
-    const html = view();
+const summaries: SubprojectSummary[] = [
+  { id: "s1", name: "Agency tasks", overdue: 0, columns: [] },
+  {
+    id: "s2",
+    name: "Website",
+    overdue: 2,
+    columns: [
+      { id: "c1", name: "Backlog", color: "#ef4444", isDone: false, count: 3 },
+      { id: "c3", name: "Shipped", color: "#22c55e", isDone: true, count: 1 },
+    ],
+  },
+  { id: "s3", name: "Client requests", overdue: 0, columns: [{ id: "c9", name: "New", color: "#6366f1", isDone: false, count: 0 }] },
+];
+
+function overview(over: Partial<Parameters<typeof PortalProjectOverview>[0]> = {}) {
+  return renderToStaticMarkup(
+    h(PortalProjectOverview, {
+      client: { id: "cl1", name: "Acme Plumbing" },
+      project: { projectId: "p1", subprojects },
+      summaries,
+      readOnly: false,
+      ...over,
+    }),
+  );
+}
+
+describe("PortalProjectOverview", () => {
+  it("shows the client, a back link to Projects and a one-line summary", () => {
+    const html = overview();
     expect(html).toContain("Acme Plumbing");
     expect(html).toContain('href="/portal/projects"');
+    expect(html).toContain("3 sub-projects, 3 open tasks, 2 overdue.");
   });
 
-  it("one tab per sub-project in position order, the selected one marked aria-current", () => {
-    const html = view();
+  it("lists every sub-project in position order, each linking to its board", () => {
+    const html = overview();
     const a = html.indexOf(">Agency tasks<");
     const b = html.indexOf(">Website<");
     const c = html.indexOf(">Client requests<");
     expect(a).toBeGreaterThan(-1);
     expect(a).toBeLessThan(b);
     expect(b).toBeLessThan(c);
-    expect(html).toContain('href="/portal/projects/cl1?sp=s1"');
-    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(html).toMatch(/<a[^>]*href="\/portal\/projects\/cl1\?sp=s2"[^>]*aria-current="page"|<a[^>]*aria-current="page"[^>]*href="\/portal\/projects\/cl1\?sp=s2"/);
+    for (const id of ["s1", "s2", "s3"]) expect(html).toContain(`href="/portal/projects/cl1?sp=${id}"`);
   });
 
-  it("has a + Sub-project control and the selected sub-project's options", () => {
+  it("shows each sub-project's figures and its columns in their own colours", () => {
+    const html = overview();
+    expect(html).toContain("No tasks yet");
+    expect(html).toContain("background-color:#ef4444");
+    expect(html).toContain('aria-label="Backlog: 3, Shipped: 1"');
+    expect(html).toContain("Overdue");
+    expect(html).toContain("25%");
+  });
+
+  it("marks a sub-project left off the report", () => {
+    expect(overview()).toContain("Not on report");
+  });
+
+  it("has New sub-project and a menu per row", () => {
+    const html = overview();
+    expect(html).toContain("New sub-project");
+    expect(html).toContain('aria-label="Options for Website"');
+    expect(html).toContain('aria-label="Options for Client requests"');
+  });
+
+  it("virtual sub-project: a row that opens the board, no menu", () => {
+    const html = overview({
+      project: { projectId: null, subprojects: [{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }] },
+      summaries: [{ id: "virtual", name: "Agency tasks", overdue: 0, columns: [] }],
+    });
+    expect(html).toContain('href="/portal/projects/cl1?sp=virtual"');
+    expect(html).not.toContain("Options for");
+    expect(html).toContain("New sub-project");
+  });
+
+  it("preview is read-only: no edit controls", () => {
+    const html = overview({ readOnly: true });
+    expect(html).not.toContain("Options for");
+    expect(html).not.toContain("New sub-project");
+    expect(html).toContain("Preview is read-only");
+  });
+
+  it("nothing renders Magnet, and there is no tab strip", () => {
+    const html = overview();
+    expect(html).not.toMatch(/magnet/i);
+    expect(html).not.toContain("aria-current");
+  });
+});
+
+describe("PortalProjectView (one sub-project's board)", () => {
+  it("leads back to the client's overview of sub-projects", () => {
     const html = view();
-    expect(html).toContain("Sub-project");
-    expect(html).toMatch(/\+\s*Sub-project|Sub-project<\/button>/);
+    expect(html).toContain("Acme Plumbing");
+    expect(html).toContain('href="/portal/projects/cl1"');
+  });
+
+  it("names the selected sub-project as a switcher, with no tab strip", () => {
+    const html = view();
+    expect(html).toMatch(/<h1[^>]*>.*Website/);
+    expect(html).toContain("switch sub-project");
+    expect(html).not.toContain('aria-label="Sub-projects"');
+  });
+
+  it("has the selected sub-project's options (no moves on the board)", () => {
+    const html = view();
     expect(html).toContain('aria-label="Options for Website"');
   });
 
@@ -180,12 +266,11 @@ describe("PortalProjectView", () => {
     expect(view()).toContain("background-color:#ef4444");
   });
 
-  it("virtual sub-project: no sub-project or column menus, but Add task and + Sub-project stay", () => {
+  it("virtual sub-project: no sub-project or column menus, but Add task stays", () => {
     const html = view({ project: { projectId: null, subprojects: [{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }] }, selected: "virtual", board: virtualBoard });
     expect(html).not.toContain("Options for");
     expect(html).not.toContain("Add column");
     expect(html).toContain("Add task");
-    expect(html).toContain("Sub-project");
   });
 
   it("preview is read-only: no edit controls", () => {
@@ -193,7 +278,6 @@ describe("PortalProjectView", () => {
     expect(html).not.toContain("Options for");
     expect(html).not.toContain("Add column");
     expect(html).not.toContain("Add task");
-    expect(html).not.toMatch(/\+\s*Sub-project/);
     expect(html).toContain("Preview is read-only");
   });
 
@@ -204,15 +288,22 @@ describe("PortalProjectView", () => {
 
 describe("SubprojectMenuPanel", () => {
   const noop = { onRename: jest.fn(), onToggleReport: jest.fn(), onMove: jest.fn(), onDelete: jest.fn() };
-  it("shows Rename, a Show on client report switch, Move left/right and Delete", () => {
+  it("shows Rename, a Show on client report switch, Move up/down and Delete", () => {
     const html = renderToStaticMarkup(h(SubprojectMenuPanel, { sub: subprojects[0], index: 1, count: 3, ...noop }));
     expect(html).toContain("Rename");
     expect(html).toContain("Show on client report");
     expect(html).toMatch(/role="switch"[^>]*aria-checked="true"/);
-    expect(html).toContain("Move left");
-    expect(html).toContain("Move right");
+    expect(html).toContain("Move up");
+    expect(html).toContain("Move down");
     expect(html).toContain("Delete");
     expect(html).toContain("min-h-[44px]");
+  });
+  it("without onMove (the board) there is no Move up / down", () => {
+    const { onMove: _omit, ...rest } = noop;
+    void _omit;
+    const html = renderToStaticMarkup(h(SubprojectMenuPanel, { sub: subprojects[0], index: 1, count: 3, ...rest }));
+    expect(html).not.toContain("Move up");
+    expect(html).toContain("Rename");
   });
   it("a built-in sub-project has no Delete, and says why", () => {
     const html = renderToStaticMarkup(h(SubprojectMenuPanel, { sub: subprojects[2], index: 2, count: 3, ...noop }));

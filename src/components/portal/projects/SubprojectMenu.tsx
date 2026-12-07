@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -26,7 +26,8 @@ export type SubprojectMenuPanelProps = {
   count: number;
   onRename: (name: string) => void;
   onToggleReport: (on: boolean) => void;
-  onMove: (dir: "left" | "right") => void;
+  /** Left out on the board: no Move up / down there. */
+  onMove?: (dir: "left" | "right") => void;
   onDelete: () => void;
 };
 
@@ -37,7 +38,7 @@ export function SubprojectMenuPanel({ sub, index, count, onRename, onToggleRepor
   const reason = systemReason(sub.system);
   return (
     <div className="flex flex-col">
-      {subprojectMenuItems(sub.system, index, count).map((item) => {
+      {subprojectMenuItems(sub.system, index, count, !!onMove).map((item) => {
         switch (item.key) {
           case "rename":
             return (
@@ -56,8 +57,8 @@ export function SubprojectMenuPanel({ sub, index, count, onRename, onToggleRepor
           case "left":
           case "right":
             return (
-              <button key={item.key} type="button" className={ITEM} disabled={item.disabled} onClick={() => onMove(item.key as "left" | "right")}>
-                {item.key === "left" ? <ArrowLeft className="h-4 w-4 text-muted-foreground" /> : <ArrowRight className="h-4 w-4 text-muted-foreground" />}
+              <button key={item.key} type="button" className={ITEM} disabled={item.disabled} onClick={() => onMove?.(item.key as "left" | "right")}>
+                {item.key === "left" ? <ArrowUp className="h-4 w-4 text-muted-foreground" /> : <ArrowDown className="h-4 w-4 text-muted-foreground" />}
                 {item.label}
               </button>
             );
@@ -83,7 +84,7 @@ export function SubprojectMenuPanel({ sub, index, count, onRename, onToggleRepor
   );
 }
 
-/** The options button beside the selected sub-project's tab, with a confirm before delete. */
+/** A sub-project's options button (overview row or board header), with a confirm before delete. */
 export function SubprojectMenu({
   sub,
   index,
@@ -93,13 +94,15 @@ export function SubprojectMenu({
   onToggleReport,
   onMove,
   onDelete,
+  align = "start",
 }: Omit<SubprojectMenuPanelProps, "onRename" | "onToggleReport" | "onMove" | "onDelete"> & {
   /** Tasks in this sub-project when its board is loaded; undefined leaves the count out of the confirm. */
   taskCount?: number;
   onRename: (name: string) => Promise<boolean>;
   onToggleReport: (on: boolean) => Promise<boolean>;
-  onMove: (dir: "left" | "right") => Promise<boolean>;
+  onMove?: (dir: "left" | "right") => Promise<boolean>;
   onDelete: () => Promise<boolean>;
+  align?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -115,7 +118,7 @@ export function SubprojectMenu({
             <MoreHorizontal className="h-4 w-4" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-64 p-1.5">
+        <PopoverContent align={align} className="w-64 p-1.5">
           <SubprojectMenuPanel
             sub={sub}
             index={index}
@@ -124,7 +127,7 @@ export function SubprojectMenu({
               if (await onRename(name)) setOpen(false);
             }}
             onToggleReport={(on) => void onToggleReport(on)}
-            onMove={(dir) => void onMove(dir)}
+            onMove={onMove ? (dir) => void onMove(dir) : undefined}
             onDelete={() => {
               setOpen(false);
               setConfirm(true);

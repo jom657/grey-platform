@@ -10,7 +10,8 @@ import { SubprojectBoardTabs } from "@/components/board/subproject-board-tabs";
 import { Button } from "@/components/ui/button";
 import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
 import { FloatingChat } from "@/components/chat/floating-chat";
-import { ChevronRight, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
+import { BoardBackLink, SubprojectSwitcher } from "@/components/board/subproject-switcher";
 
 interface SubprojectBoardPageProps {
   params: Promise<{ projectId: string; subprojectId: string }>;
@@ -37,6 +38,12 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   }
 
   const project = subproject.project;
+  // The other sub-projects, for the switcher (the page already proved access via getSubproject).
+  const siblings = await prisma.subproject.findMany({
+    where: { projectId },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    select: { id: true, name: true },
+  });
 
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -67,23 +74,13 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-2 border-b px-3 py-3 md:flex-row md:items-center md:justify-between md:px-6 md:py-4">
-        <div>
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-1 text-sm text-muted-foreground mb-1 flex-wrap">
-            <Link href="/projects" className="hover:text-foreground transition-colors">
-              Projects
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <Link
-              href={`/projects/${projectId}`}
-              className="hover:text-foreground transition-colors"
-            >
-              {project.name}
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span className="text-foreground font-medium">{subproject.name}</span>
-          </div>
-          <h1 className="text-xl font-bold md:text-2xl">{subproject.name}</h1>
+        <div className="min-w-0">
+          <BoardBackLink href={`/projects/${projectId}`} label={project.name} />
+          <SubprojectSwitcher
+            items={siblings.map((sp) => ({ id: sp.id, name: sp.name, href: `/projects/${projectId}/${sp.id}` }))}
+            selectedId={subprojectId}
+            overviewHref={`/projects/${projectId}`}
+          />
           {subproject.description && (
             <p className="text-muted-foreground text-sm">{subproject.description}</p>
           )}
