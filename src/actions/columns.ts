@@ -24,6 +24,15 @@ function structureError(e: unknown, fallback: string): ColumnState {
   return { error: e instanceof StructureError ? e.message : fallback };
 }
 
+/** Access is checked on the form's projectId, so the sub-project must be one of that project's. */
+async function subprojectInProject(subprojectId: string, projectId: string): Promise<boolean> {
+  const sub = await prisma.subproject.findFirst({
+    where: { id: subprojectId, projectId },
+    select: { id: true },
+  });
+  return !!sub;
+}
+
 export async function createColumn(
   _prevState: ColumnState,
   formData: FormData
@@ -63,6 +72,10 @@ export async function createColumn(
     });
 
     if (!project) {
+      return { error: "Project not found or access denied" };
+    }
+
+    if (!(await subprojectInProject(subprojectId, projectId))) {
       return { error: "Project not found or access denied" };
     }
 
@@ -266,6 +279,10 @@ export async function reorderColumns(
     });
 
     if (!project) {
+      return { error: "Project not found or access denied" };
+    }
+
+    if (!(await subprojectInProject(subprojectId, projectId))) {
       return { error: "Project not found or access denied" };
     }
 

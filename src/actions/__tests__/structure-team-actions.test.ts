@@ -12,7 +12,7 @@ jest.mock("@/lib/prisma", () => {
     user: { findUnique: jest.fn() },
     project: { findUnique: jest.fn(), findFirst: jest.fn() },
     subproject: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    column: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn() },
+    column: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn() },
     task: { count: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -23,7 +23,7 @@ jest.mock("@/lib/prisma", () => {
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
-import { deleteColumn, setColumnDone } from "../columns";
+import { createColumn, deleteColumn, reorderColumns, setColumnDone } from "../columns";
 import { deleteSubproject, setSubprojectShowOnReport } from "../subprojects";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -86,5 +86,55 @@ describe("team rules through the shared helpers", () => {
     db.column.count.mockResolvedValue(1);
     await expect(setColumnDone("c1", false)).resolves.toEqual({ success: true });
     expect(db.column.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { isDone: false } });
+  });
+});
+
+describe("the sub-project must belong to the authorised project", () => {
+  function form(fields: Record<string, string>) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+    return fd;
+  }
+
+  beforeEach(() => {
+    // The user can reach project A.
+    db.project.findFirst.mockResolvedValue({ id: "pA" });
+  });
+
+  it("createColumn refuses project B's sub-project and writes nothing", async () => {
+    // Sub-project sB belongs to pB: the (id, projectId=pA) lookup finds nothing.
+    db.subproject.findFirst.mockImplementation(async (a: { where: { id: string; projectId?: string } }) =>
+      a.where.projectId === "pA" ? null : { ...SYSTEM_SUB, id: "sB", projectId: "pB" });
+    const result = await createColumn({}, form({ projectId: "pA", subprojectId: "sB", name: "Sneaky" }));
+    expect(result).toEqual({ error: "Project not found or access denied" });
+    expect(db.subproject.findFirst).toHaveBeenCalledWith({ where: { id: "sB", projectId: "pA" }, select: { id: true } });
+    expect(db.column.create).not.toHaveBeenCalled();
+    expect(db.column.update).not.toHaveBeenCalled();
+  });
+
+  it("createColumn still adds to the project's own sub-project", async () => {
+    db.subproject.findFirst.mockResolvedValue({ id: "sA", projectId: "pA", isClientRequests: false, isEmailTasks: false, isMeetingNotes: false });
+    db.column.findMany.mockResolvedValue([{ id: "c1", position: 0, isDone: false }]);
+    db.column.create.mockResolvedValue({ id: "new" });
+    await expect(createColumn({}, form({ projectId: "pA", subprojectId: "sA", name: "Review" }))).resolves.toEqual({ success: true });
+    expect(db.column.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ name: "Review", position: 1, projectId: "pA", subprojectId: "sA" }),
+    }));
+  });
+
+  it("reorderColumns refuses project B's sub-project and writes nothing", async () => {
+    db.subproject.findFirst.mockResolvedValue(null);
+    db.column.findMany.mockResolvedValue([{ id: "c1", position: 0, isDone: false }, { id: "c2", position: 1, isDone: false }]);
+    await expect(reorderColumns("pA", "sB", "c2", 0)).resolves.toEqual({ error: "Project not found or access denied" });
+    expect(db.subproject.findFirst).toHaveBeenCalledWith({ where: { id: "sB", projectId: "pA" }, select: { id: true } });
+    expect(db.column.update).not.toHaveBeenCalled();
+  });
+
+  it("reorderColumns still reorders the project's own sub-project", async () => {
+    db.subproject.findFirst.mockResolvedValue({ id: "sA" });
+    db.column.findMany.mockResolvedValue([{ id: "c1", position: 0, isDone: false }, { id: "c2", position: 1, isDone: false }]);
+    await expect(reorderColumns("pA", "sA", "c2", 0)).resolves.toEqual({ success: true });
+    expect(db.column.update).toHaveBeenCalledWith({ where: { id: "c2" }, data: { position: 0 } });
+    expect(db.column.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { position: 1 } });
   });
 });
