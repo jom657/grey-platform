@@ -39,6 +39,7 @@ import {
   saveProjectMapGrid,
   setProjectMapGridActive,
 } from "../map-grids";
+import { LOCATE_HOURLY_CAP, resetLocateLimitForTests } from "@/lib/map-grids/locate-limit";
 
 const input = {
   label: "Main",
@@ -66,6 +67,7 @@ const view = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  resetLocateLimitForTests();
   requireAccess.mockResolvedValue(team);
   clientHasFeature.mockResolvedValue(true);
   isConfigured.mockReturnValue(true);
@@ -160,6 +162,12 @@ describe("saveProjectMapGrid", () => {
     expect(gridUpdate.mock.calls[0][0].data).not.toHaveProperty("nextRunAt");
   });
 
+  it("a geometry edit of an active grid clears nextRunAt, so the next daily sweep scans it", async () => {
+    gridFindFirst.mockResolvedValue({ ...existing, active: true });
+    await saveProjectMapGrid("p", { ...input, centerLat: 31 }, "g1");
+    expect(gridUpdate.mock.calls[0][0].data).toMatchObject({ nextRunAt: null, geometryVersion: 3 });
+  });
+
   it("a keyword-only edit keeps geometryVersion", async () => {
     gridFindFirst.mockResolvedValue(existing);
     await saveProjectMapGrid("p", { ...input, keywords: ["roofer"] }, "g1");
@@ -212,6 +220,15 @@ describe("locate", () => {
       ok: false,
       error: "No business found",
     });
+  });
+
+  it("refuses past the hourly cap per client without a paid call", async () => {
+    locateBusiness.mockResolvedValue(null);
+    for (let i = 0; i < LOCATE_HOURLY_CAP; i++) await locateProjectMapGridBusiness("p", { query: "Acme" });
+    expect(locateBusiness).toHaveBeenCalledTimes(LOCATE_HOURLY_CAP);
+    const r = await locateProjectMapGridBusiness("p", { query: "Acme" });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^Too many business searches for this client/) });
+    expect(locateBusiness).toHaveBeenCalledTimes(LOCATE_HOURLY_CAP);
   });
 });
 

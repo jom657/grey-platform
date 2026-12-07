@@ -90,9 +90,10 @@ export async function saveMapGrid(
       where: { id: gridId },
       data: {
         ...data,
-        // Editing wakes a paused grid; its schedule restarts (due at the next monthly sweep).
+        // Editing wakes a paused grid, and a new centre, size or radius needs a fresh scan: either
+        // clears the schedule, so the next daily sweep scans it (instead of waiting up to 30 days).
         active: true,
-        ...(existing.active ? {} : { nextRunAt: null }),
+        ...(existing.active && !geometryChanged ? {} : { nextRunAt: null }),
         ...(geometryChanged ? { geometryVersion: existing.geometryVersion + 1 } : {}),
       },
     });

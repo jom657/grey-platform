@@ -38,6 +38,7 @@ import {
   setPortalMapGridActive,
 } from "../portal-map-grids";
 import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
+import { LOCATE_HOURLY_CAP, resetLocateLimitForTests, takeLocateSlot } from "@/lib/map-grids/locate-limit";
 
 const input = {
   label: "Main", businessName: "Acme", address: null, placeId: "p1", cid: null,
@@ -47,6 +48,7 @@ const staffB = { userId: "uB", agencyId: "B", agencyRole: "OWNER", preview: fals
 
 beforeEach(() => {
   jest.resetAllMocks();
+  resetLocateLimitForTests();
   tenantDb.mockImplementation(() => tenant);
   portalAuth.mockResolvedValue(staffB);
   clientFindFirst.mockResolvedValue({ id: "cB" });
@@ -154,6 +156,13 @@ describe("locate", () => {
     locateBusiness.mockResolvedValueOnce(business).mockResolvedValueOnce(null);
     await expect(locatePortalMapGridBusiness("cB", { query: "Acme" })).resolves.toEqual({ ok: true, business });
     await expect(locatePortalMapGridBusiness("cB", { query: "none" })).resolves.toEqual({ ok: false, error: "No business found" });
+  });
+
+  it("shares the client's hourly cap with the team page and refuses past it", async () => {
+    for (let i = 0; i < LOCATE_HOURLY_CAP; i++) takeLocateSlot("cB");
+    const r = await locatePortalMapGridBusiness("cB", { query: "Acme" });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^Too many business searches for this client/) });
+    expect(locateBusiness).not.toHaveBeenCalled();
   });
 });
 

@@ -11,6 +11,7 @@ import { MAP_GRID_FEATURE } from "@/lib/agencies/constants";
 import { clientHasFeature } from "@/lib/agencies/features";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { locateBusiness, type LocatedBusiness } from "@/lib/dataforseo/maps";
+import { takeLocateSlot } from "@/lib/map-grids/locate-limit";
 import { getClientGbpLocations } from "@/lib/gbp/linkage";
 import { listClientMapGrids } from "@/lib/map-grids/read";
 import { forClientView } from "@/lib/map-grids/client-view";
@@ -106,6 +107,8 @@ export async function locateProjectMapGridBusiness(
   const parsed = locateInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid search" };
   if (!isDataForSeoConfigured()) return { ok: false, error: NOT_CONFIGURED };
+  const limited = takeLocateSlot(gate.clientId);
+  if (limited) return { ok: false, error: limited };
   try {
     const business = await locateBusiness({ placeId: parsed.data.placeId, query: parsed.data.query });
     return business ? { ok: true, business } : { ok: false, error: "No business found" };

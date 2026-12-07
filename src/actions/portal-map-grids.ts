@@ -13,6 +13,7 @@ import { getPortalMapGrids } from "@/lib/portal/map-grids";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { locateBusiness, type LocatedBusiness } from "@/lib/dataforseo/maps";
+import { takeLocateSlot } from "@/lib/map-grids/locate-limit";
 import { executeMapGridRun, startMapGridRun } from "@/lib/map-grids/runner";
 import {
   deleteMapGrid,
@@ -68,6 +69,8 @@ export async function locatePortalMapGridBusiness(
   const parsed = locateInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid search" };
   if (!isDataForSeoConfigured()) return { ok: false, error: NOT_CONFIGURED };
+  const limited = takeLocateSlot(clientId);
+  if (limited) return { ok: false, error: limited };
   try {
     const business = await locateBusiness({ placeId: parsed.data.placeId, query: parsed.data.query });
     return business ? { ok: true, business } : { ok: false, error: "No business found" };
