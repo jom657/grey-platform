@@ -1,0 +1,248 @@
+const requireAccess = jest.fn();
+jest.mock("@/lib/project-analytics/access", () => ({ requireProjectAnalyticsAccess: requireAccess }));
+const gridFindFirst = jest.fn();
+const gridCount = jest.fn();
+const gridCreate = jest.fn();
+const gridUpdate = jest.fn();
+const gridDelete = jest.fn();
+const linkFindMany = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    mapGrid: { findFirst: gridFindFirst, count: gridCount, create: gridCreate, update: gridUpdate, delete: gridDelete },
+    gbpLocationLink: { findMany: linkFindMany },
+  },
+}));
+const clientHasFeature = jest.fn();
+jest.mock("@/lib/agencies/features", () => ({ clientHasFeature }));
+const isConfigured = jest.fn();
+jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: isConfigured }));
+const locateBusiness = jest.fn();
+jest.mock("@/lib/dataforseo/maps", () => ({ locateBusiness }));
+const getClientGbpLocations = jest.fn();
+jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocations }));
+const listClientMapGrids = jest.fn();
+jest.mock("@/lib/map-grids/read", () => ({ listClientMapGrids }));
+const startMapGridRun = jest.fn();
+const executeMapGridRun = jest.fn();
+jest.mock("@/lib/map-grids/runner", () => ({ startMapGridRun, executeMapGridRun }));
+const revalidatePath = jest.fn();
+jest.mock("next/cache", () => ({ revalidatePath }));
+const after = jest.fn();
+jest.mock("next/server", () => ({ after }));
+
+import {
+  deleteProjectMapGrid,
+  getProjectMapGrids,
+  locateProjectMapGridBusiness,
+  runProjectMapGridNow,
+  saveProjectMapGrid,
+  setProjectMapGridActive,
+} from "../map-grids";
+
+const input = {
+  label: "Main",
+  businessName: "Acme",
+  address: null,
+  placeId: "p1",
+  cid: null,
+  centerLat: 30,
+  centerLng: -97,
+  gridSize: 7 as const,
+  radiusMiles: 3,
+  keywords: ["plumber", "Plumber ", "drain"],
+};
+
+const team = { userId: "u1", role: "MANAGER", isClient: false, clientAccountId: "c1" };
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  requireAccess.mockResolvedValue(team);
+  clientHasFeature.mockResolvedValue(true);
+  isConfigured.mockReturnValue(true);
+});
+
+describe("writes are refused", () => {
+  const calls: [string, () => Promise<unknown>][] = [
+    ["locate", () => locateProjectMapGridBusiness("p", { query: "x" })],
+    ["save", () => saveProjectMapGrid("p", input)],
+    ["setActive", () => setProjectMapGridActive("p", "g1", false)],
+    ["delete", () => deleteProjectMapGrid("p", "g1")],
+    ["run", () => runProjectMapGridNow("p", "g1")],
+  ];
+
+  it.each(calls)("%s: a CLIENT user", async (_n, fn) => {
+    requireAccess.mockResolvedValue({ ...team, isClient: true, role: "CLIENT" });
+    await expect(fn()).resolves.toEqual({ ok: false, error: "Forbidden" });
+    expect(gridCreate).not.toHaveBeenCalled();
+    expect(startMapGridRun).not.toHaveBeenCalled();
+  });
+
+  it.each(calls)("%s: feature off (agency without it, or house without the key)", async (_n, fn) => {
+    clientHasFeature.mockResolvedValue(false);
+    await expect(fn()).resolves.toEqual({ ok: false, error: "Map rank grids aren't turned on for this agency" });
+    expect(gridCreate).not.toHaveBeenCalled();
+    expect(startMapGridRun).not.toHaveBeenCalled();
+  });
+
+  it.each(calls)("%s: project without a client", async (_n, fn) => {
+    requireAccess.mockResolvedValue({ ...team, clientAccountId: null });
+    await expect(fn()).resolves.toEqual({ ok: false, error: "This project has no client" });
+  });
+});
+
+describe("saveProjectMapGrid", () => {
+  it("refuses the 4th grid", async () => {
+    gridCount.mockResolvedValue(3);
+    await expect(saveProjectMapGrid("p", input)).resolves.toEqual({
+      ok: false,
+      error: "A client can have up to 3 map grids",
+    });
+    expect(gridCreate).not.toHaveBeenCalled();
+  });
+
+  it("creates with deduped keywords, the client and the user", async () => {
+    gridCount.mockResolvedValue(0);
+    gridCreate.mockResolvedValue({ id: "g9" });
+    await expect(saveProjectMapGrid("p1", input)).resolves.toEqual({ ok: true, gridId: "g9" });
+    expect(gridCreate.mock.calls[0][0].data).toMatchObject({
+      clientAccountId: "c1",
+      createdById: "u1",
+      keywords: ["plumber", "drain"],
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/projects/p1");
+  });
+
+  it.each([
+    ["6 keywords", { keywords: ["a", "b", "c", "d", "e", "f"] }],
+    ["grid size 9", { gridSize: 9 }],
+    ["radius 12", { radiusMiles: 12 }],
+    ["no keywords", { keywords: [" "] }],
+    ["latitude 91", { centerLat: 91 }],
+  ])("rejects %s", async (_n, patch) => {
+    const r = await saveProjectMapGrid("p", { ...input, ...patch } as never);
+    expect(r.ok).toBe(false);
+    expect(gridCount).not.toHaveBeenCalled();
+    expect(gridCreate).not.toHaveBeenCalled();
+  });
+
+  it("a grid of another client is 'Grid not found'", async () => {
+    gridFindFirst.mockResolvedValue(null);
+    await expect(saveProjectMapGrid("p", input, "other")).resolves.toEqual({ ok: false, error: "Grid not found" });
+    expect(gridFindFirst.mock.calls[0][0].where).toEqual({ id: "other", clientAccountId: "c1" });
+    expect(gridUpdate).not.toHaveBeenCalled();
+  });
+
+  const existing = { id: "g1", centerLat: 30, centerLng: -97, gridSize: 7, radiusMiles: 3, geometryVersion: 2 };
+
+  it("a geometry edit bumps geometryVersion and re-activates", async () => {
+    gridFindFirst.mockResolvedValue(existing);
+    await saveProjectMapGrid("p", { ...input, radiusMiles: 5 }, "g1");
+    expect(gridUpdate.mock.calls[0][0].data).toMatchObject({ geometryVersion: 3, active: true, radiusMiles: 5 });
+  });
+
+  it("a keyword-only edit keeps geometryVersion", async () => {
+    gridFindFirst.mockResolvedValue(existing);
+    await saveProjectMapGrid("p", { ...input, keywords: ["roofer"] }, "g1");
+    const data = gridUpdate.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("geometryVersion");
+    expect(data).toMatchObject({ keywords: ["roofer"], active: true });
+  });
+});
+
+describe("pause, delete", () => {
+  it("another client's grid is 'Grid not found'", async () => {
+    gridFindFirst.mockResolvedValue(null);
+    await expect(setProjectMapGridActive("p", "g1", false)).resolves.toEqual({ ok: false, error: "Grid not found" });
+    await expect(deleteProjectMapGrid("p", "g1")).resolves.toEqual({ ok: false, error: "Grid not found" });
+    expect(gridDelete).not.toHaveBeenCalled();
+  });
+
+  it("deletes an owned grid", async () => {
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    await expect(deleteProjectMapGrid("p", "g1")).resolves.toEqual({ ok: true });
+    expect(gridDelete).toHaveBeenCalledWith({ where: { id: "g1" } });
+  });
+});
+
+describe("locate", () => {
+  it("refuses when DataForSEO isn't configured", async () => {
+    isConfigured.mockReturnValue(false);
+    await expect(locateProjectMapGridBusiness("p", { query: "x" })).resolves.toEqual({
+      ok: false,
+      error: "Map grid scans aren't set up on this server",
+    });
+    expect(locateBusiness).not.toHaveBeenCalled();
+  });
+
+  it("returns the business, or 'No business found'", async () => {
+    const business = { title: "Acme", address: null, lat: 1, lng: 2, placeId: "p", cid: null };
+    locateBusiness.mockResolvedValueOnce(business);
+    await expect(locateProjectMapGridBusiness("p", { query: "Acme, Austin" })).resolves.toEqual({ ok: true, business });
+    locateBusiness.mockResolvedValueOnce(null);
+    await expect(locateProjectMapGridBusiness("p", { query: "zzz" })).resolves.toEqual({
+      ok: false,
+      error: "No business found",
+    });
+  });
+});
+
+describe("runProjectMapGridNow", () => {
+  it("returns the start error unchanged and schedules nothing", async () => {
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    startMapGridRun.mockResolvedValue({ ok: false, error: "You can run this again after Dec 8, 9:00 AM UTC" });
+    await expect(runProjectMapGridNow("p", "g1")).resolves.toEqual({
+      ok: false,
+      error: "You can run this again after Dec 8, 9:00 AM UTC",
+    });
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  it("schedules executeMapGridRun after a successful start", async () => {
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    startMapGridRun.mockResolvedValue({ ok: true, runId: "r1" });
+    await expect(runProjectMapGridNow("p", "g1")).resolves.toEqual({ ok: true });
+    expect(startMapGridRun).toHaveBeenCalledWith("g1", "u1");
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(executeMapGridRun).toHaveBeenCalledWith("r1");
+  });
+
+  it("refuses another client's grid without starting a run", async () => {
+    gridFindFirst.mockResolvedValue(null);
+    await expect(runProjectMapGridNow("p", "g1")).resolves.toEqual({ ok: false, error: "Grid not found" });
+    expect(startMapGridRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("getProjectMapGrids", () => {
+  it("is disabled without the feature or a client", async () => {
+    clientHasFeature.mockResolvedValue(false);
+    await expect(getProjectMapGrids("p")).resolves.toMatchObject({ enabled: false, canEdit: false, grids: [] });
+    requireAccess.mockResolvedValue({ ...team, clientAccountId: null });
+    await expect(getProjectMapGrids("p")).resolves.toMatchObject({ enabled: false });
+  });
+
+  it("gives CLIENT users grids without competitors and no editing", async () => {
+    requireAccess.mockResolvedValue({ ...team, isClient: true, role: "CLIENT" });
+    listClientMapGrids.mockResolvedValue([]);
+    const r = await getProjectMapGrids("p");
+    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: false });
+    expect(r).toMatchObject({ enabled: true, canEdit: false, gbpLocations: [] });
+    expect(linkFindMany).not.toHaveBeenCalled();
+  });
+
+  it("team: competitors, and GBP locations enriched with place ids (errors ignored)", async () => {
+    listClientMapGrids.mockResolvedValue([]);
+    linkFindMany.mockResolvedValue([{ locationName: "accounts/1/locations/2", title: "Acme", address: "1 Main" }]);
+    getClientGbpLocations.mockResolvedValue([{ name: "accounts/1/locations/2", title: "Acme", address: null, placeId: "pid" }]);
+    let r = await getProjectMapGrids("p");
+    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: true });
+    expect(r.canEdit).toBe(true);
+    expect(r.gbpLocations).toEqual([{ name: "accounts/1/locations/2", title: "Acme", address: "1 Main", placeId: "pid" }]);
+
+    getClientGbpLocations.mockRejectedValue(new Error("boom"));
+    r = await getProjectMapGrids("p");
+    expect(r.gbpLocations[0].placeId).toBeNull();
+  });
+});

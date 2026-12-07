@@ -3,7 +3,6 @@ const mockPrisma = {
   mapGrid: { findMany: jest.fn() },
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: mockPrisma }));
-jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: jest.fn() }));
 
 import { buildMapGridView, listClientMapGrids, type ViewGrid, type ViewRun } from "../read";
 

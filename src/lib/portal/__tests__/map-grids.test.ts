@@ -6,7 +6,6 @@ jest.mock("@/lib/tenant/db", () => ({
 const prismaAgencyFind = jest.fn();
 const prismaMock = { agency: { findUnique: prismaAgencyFind } };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock }));
-jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: jest.fn() }));
 
 import { getPortalMapGrids } from "@/lib/portal/map-grids";
 

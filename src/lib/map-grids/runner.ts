@@ -8,36 +8,16 @@ import {
   MAPS_LIVE_COST_USD,
   MONTHLY_INTERVAL_DAYS,
   RUN_NOW_COOLDOWN_MS,
-  STALE_RUN_MS,
 } from "./constants";
+import { isStaleRun, lastRunNowBlock } from "./run-state";
 import { scanGrid, ScanError } from "./scan";
+
+export { isStaleRun, lastRunNowBlock };
 
 const DAY_MS = 86_400_000;
 const MAX_ERROR_LENGTH = 300;
 
 type StartResult = { ok: true; runId: string } | { ok: false; error: string };
-
-/** A RUNNING row older than 30 minutes counts as FAILED. */
-export function isStaleRun(run: { status: string; ranAt: Date }, now: Date): boolean {
-  return run.status === "RUNNING" && now.getTime() - run.ranAt.getTime() > STALE_RUN_MS;
-}
-
-/** Run now allows one finished scan per grid per 24 h. A FAILED or stale run doesn't count. */
-export function lastRunNowBlock(runs: { status: string; ranAt: Date }[], now: Date): string | null {
-  const recent = runs
-    .filter((r) => r.status === "DONE" && now.getTime() - r.ranAt.getTime() < RUN_NOW_COOLDOWN_MS)
-    .sort((a, b) => b.ranAt.getTime() - a.ranAt.getTime())[0];
-  if (!recent) return null;
-  const until = new Date(recent.ranAt.getTime() + RUN_NOW_COOLDOWN_MS);
-  const when = until.toLocaleString("en-US", {
-    timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return `You can run this again after ${when} UTC`;
-}
 
 function shortError(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);

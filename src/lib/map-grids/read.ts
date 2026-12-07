@@ -3,7 +3,7 @@ import { MAP_GRID_FEATURE } from "@/lib/agencies/constants";
 import { clientHasFeature } from "@/lib/agencies/features";
 import type { MapCompetitor } from "@/lib/seo-utils/grid-summary";
 import { estimateScanCostUsd } from "./constants";
-import { isStaleRun, lastRunNowBlock } from "./runner";
+import { isStaleRun, lastRunNowBlock } from "./run-state";
 import { shareOfLocalVoice } from "./summary";
 import type { GridSnapshot, MapGridView, StoredCompetitor } from "./types";
 

@@ -61,6 +61,7 @@ const PORTAL_READS = new Set([
   "getPortalDataSources",
   "getPortalDataSourceHistory",
   "listPortalVisibleProperties",
+  "getPortalClientMapGrids",
 ]);
 
 /**
