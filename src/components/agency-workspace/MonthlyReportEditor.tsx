@@ -40,6 +40,7 @@ import {
   saveReportEdits,
   type ReportButtonKey,
 } from "./report-editor-state";
+import { confirmLeave, setUnsavedChanges } from "./unsaved-changes";
 
 type Scope = "portal" | "team";
 type SendResult = { ok: true; to: string[] } | { ok: false; reason: string };
@@ -48,7 +49,6 @@ type EmailActions = { publishAndEmail: EmailAction; email: EmailAction };
 
 const PREVIEW_NOTE = "Preview is read-only";
 const AI_FALLBACK = "Written from a template; the AI draft wasn't available";
-const LEAVE = "You have unsaved changes. Leave anyway?";
 const VERDICT_MAX = 140;
 const SUMMARY_MAX = 600;
 const IMPROVED_MAX = 160;
@@ -90,7 +90,6 @@ export function MonthlyReportEditor({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [dirty, setDirty] = useState(false);
   const monthHref = (m: string) => {
     const q = new URLSearchParams(searchParams?.toString() ?? "");
     q.set("tab", "report");
@@ -112,7 +111,7 @@ export function MonthlyReportEditor({
               scroll={false}
               aria-current={on ? "page" : undefined}
               onClick={(e) => {
-                if (dirty && !on && !window.confirm(LEAVE)) e.preventDefault();
+                if (!on && !confirmLeave()) e.preventDefault();
               }}
               className={cn(
                 "inline-flex min-h-[44px] flex-col justify-center rounded-xl border px-3 py-1 text-sm transition-colors",
@@ -138,7 +137,6 @@ export function MonthlyReportEditor({
           hasContactEmail={hasContactEmail}
           recipients={recipients}
           emailActions={emailActions}
-          onDirty={setDirty}
         />
       ) : (
         <DraftForm scope={scope} clientAccountId={clientAccountId} month={data.month} defaultPeriod={data.defaultPeriod} readOnly={readOnly} readOnlyNote={readOnlyNote} />
@@ -221,7 +219,6 @@ function ReportEditorBody({
   hasContactEmail,
   recipients,
   emailActions,
-  onDirty,
 }: {
   scope: Scope;
   clientAccountId: string;
@@ -232,7 +229,6 @@ function ReportEditorBody({
   hasContactEmail: boolean;
   recipients: string[];
   emailActions?: EmailActions;
-  onDirty: (d: boolean) => void;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -247,7 +243,11 @@ function ReportEditorBody({
   const { content, dirty } = state;
   const locked = readOnly || pending;
 
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  // The page-wide flag: the month chips and the client page tabs ask before dropping these edits.
+  useEffect(() => {
+    setUnsavedChanges(dirty);
+    return () => setUnsavedChanges(false);
+  }, [dirty]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
