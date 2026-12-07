@@ -10,6 +10,7 @@ import { NO_REPLY_TO_REASON } from "@/lib/agencies/client-email-notice";
 import { tenantDb } from "@/lib/tenant/db";
 import { expireOtherLinksLocked, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { monthName } from "@/components/client-report/format";
+import { isWholeMonth } from "@/lib/reports/months";
 import { findBlockedRecipients } from "@/lib/agencies/recipients";
 import { dedupeRecipients, filterBlockedRecipients } from "./recipients";
 import { claimSend, getMonthlyReport, markSent, releaseSend } from "./store";
@@ -103,6 +104,7 @@ export async function sendMonthlyReport(
       headline: report.content.headline.filter((h) => h.shown).slice(0, 4).map((h) => ({ label: h.label, value: h.value, prev: h.prev })),
       work: report.content.work.filter((w) => !w.hidden).slice(0, 3).map((w) => w.title),
       url: link.url,
+      wholeMonth: isWholeMonth(report.periodStart, report.periodEnd),
     };
     result = await sendEmail({
       to: contact,

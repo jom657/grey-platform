@@ -32,7 +32,7 @@ jest.mock("@/lib/reports/links", () => ({
   revokeReportLinkById: (...a: unknown[]) => mockRevoke(...a),
 }));
 
-let report: { id: string; month: string; status: string; sentAt: string | null; content: unknown } | null;
+let report: { id: string; month: string; status: string; sentAt: string | null; content: unknown; periodStart: string; periodEnd: string } | null;
 const mockMarkSent = jest.fn();
 const mockRelease = jest.fn();
 const mockClaim = jest.fn();
@@ -58,7 +58,7 @@ const now = new Date("2026-12-06T10:00:00.000Z");
 beforeEach(() => {
   jest.clearAllMocks();
   client = { id: "c1", contactEmail: "owner@client.test", ccEmails: ["cc@client.test"] };
-  report = { id: "r1", month: "2026-11", status: "PUBLISHED", sentAt: null, content };
+  report = { id: "r1", month: "2026-11", status: "PUBLISHED", sentAt: null, content, periodStart: "2026-11-01", periodEnd: "2026-11-30" };
   mockClaim.mockResolvedValue(true);
   mockBlocked.mockResolvedValue(new Set());
   mockIssue.mockResolvedValue({ id: "newLink", url: "https://app.test/r/tok" });
@@ -67,6 +67,21 @@ beforeEach(() => {
 });
 
 describe("sendMonthlyReport", () => {
+  it("compares with the month before for a whole month, the period before for a custom one", async () => {
+    await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(mockSendEmail.mock.calls[0][0].text).toContain("Calls: 22 (18 the month before)");
+    report = { ...report!, periodStart: "2026-11-01", periodEnd: "2026-11-20" };
+    await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(mockSendEmail.mock.calls[1][0].text).toContain("Calls: 22 (18 the period before)");
+  });
+
+  it("dedupes cc the way the send dialog lists it", async () => {
+    client = { id: "c1", contactEmail: "owner@client.test", ccEmails: ["Owner@client.test", "cc@client.test", "CC@client.test"] };
+    const res = await sendMonthlyReport("A", "c1", "r1", "u1", now);
+    expect(res).toEqual({ ok: true, to: ["owner@client.test", "cc@client.test"] });
+    expect(mockSendEmail.mock.calls[0][0].cc).toEqual(["cc@client.test"]);
+  });
+
   it("OUTBOUND_MODE=off refuses: no email, new link revoked, old link untouched, reason stored", async () => {
     // Mirrors sendEmail, which throws OutboundBlockedError first thing in safe mode.
     mockSendEmail.mockImplementation(async () => {

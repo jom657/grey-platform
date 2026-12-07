@@ -14,11 +14,14 @@ export interface MonthlyReportEmailProps {
   /** A few lines of work done (titles only). */
   work: string[];
   url: string;
+  /** The report covers one whole calendar month (default). False: a custom period. */
+  wholeMonth?: boolean;
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+const before = (wholeMonth: boolean | undefined) => (wholeMonth === false ? 'the period before' : 'the month before');
 
-export function MonthlyReportEmail({ brand, month, verdict, headline, work, url }: MonthlyReportEmailProps) {
+export function MonthlyReportEmail({ brand, month, verdict, headline, work, url, wholeMonth }: MonthlyReportEmailProps) {
   const label = monthLabel(month);
   return withEmailBrand(
     <BaseLayout previewText={`Your ${label} report is ready`} brandName={brand.name} logoUrl={brand.logoUrl}>
@@ -29,7 +32,7 @@ export function MonthlyReportEmail({ brand, month, verdict, headline, work, url 
           {headline.map((h) => (
             <Text key={h.label} style={stat}>
               <strong>{h.label}:</strong> {fmt(h.value)}
-              {h.prev !== null ? ` (${fmt(h.prev)} the month before)` : ''}
+              {h.prev !== null ? ` (${fmt(h.prev)} ${before(wholeMonth)})` : ''}
             </Text>
           ))}
         </Section>
@@ -54,10 +57,10 @@ export function MonthlyReportEmail({ brand, month, verdict, headline, work, url 
 }
 
 /** Plain-text twin of the email. */
-export function monthlyReportText({ brand, month, verdict, headline, work, url }: MonthlyReportEmailProps): string {
+export function monthlyReportText({ brand, month, verdict, headline, work, url, wholeMonth }: MonthlyReportEmailProps): string {
   const lines = [`Your ${monthLabel(month)} report from ${brand.name}`, ''];
   if (verdict) lines.push(verdict, '');
-  for (const h of headline) lines.push(`${h.label}: ${fmt(h.value)}${h.prev !== null ? ` (${fmt(h.prev)} the month before)` : ''}`);
+  for (const h of headline) lines.push(`${h.label}: ${fmt(h.value)}${h.prev !== null ? ` (${fmt(h.prev)} ${before(wholeMonth)})` : ''}`);
   if (headline.length) lines.push('');
   if (work.length) lines.push('What we did:', ...work.map((w) => `- ${w}`), '');
   lines.push(`See your report: ${url}`, '', 'Questions? Just reply to this email.');
