@@ -54,6 +54,8 @@ jest.mock("@/lib/portal/analytics", () => ({
 // the client page renders without a database.
 jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => []), currentReportLink: jest.fn(async () => null), toLinkRows: jest.fn(() => []) }));
 jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) }));
+// The agency brand (the This month panel scrubs task titles with it) is a platform-level read, stubbed too.
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "A Agency", logoUrl: null })) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
 

@@ -4,6 +4,7 @@
 // The portal caller passes { scrub: true }: task titles (TASK items and Coming up) go through
 // sanitizeHouseName with the agency's brand, as on the portal board. The team page keeps raw titles.
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
+import { brandForAgency } from "@/lib/platform/brand";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import { readComingUpTasks, type ComingUpTask } from "./coming-up-tasks";
 import { readWorkDone, type WorkDoneItem } from "./work-done";
@@ -31,7 +32,8 @@ export async function loadWorkPanelData(
     listWorkItems(agencyId, clientAccountId, month).catch(() => []),
     getPlan(agencyId, clientAccountId).catch(() => null),
     readComingUpTasks(agencyId, clientAccountId, now).catch(() => [] as ComingUpTask[]),
-    opts.scrub ? getAgencyBrand(agencyId) : null,
+    // A failed brand read scrubs to the neutral platform brand rather than failing the page.
+    opts.scrub ? getAgencyBrand(agencyId).catch(() => brandForAgency(null)) : null,
   ]);
   const items = brand
     ? done.items.map((it) => (it.kind === "TASK" ? { ...it, text: sanitizeHouseName(it.text, brand.name) } : it))

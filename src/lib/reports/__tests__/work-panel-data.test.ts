@@ -13,7 +13,7 @@ jest.mock("../work-items", () => ({
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const readComingUpTasks = jest.fn(async (..._a: unknown[]) => [] as { id: string; title: string; dueDate: string }[]);
 jest.mock("../coming-up-tasks", () => ({ readComingUpTasks: (...a: unknown[]) => readComingUpTasks(...a) }));
-const getAgencyBrand = jest.fn(async () => ({ name: "Acme SEO", logoUrl: null }));
+const getAgencyBrand = jest.fn(async (): Promise<{ name: string; logoUrl: string | null }> => ({ name: "Acme SEO", logoUrl: null }));
 jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: () => getAgencyBrand() }));
 
 import { loadWorkPanelData, pickWorkMonth } from "../work-panel-data";
@@ -52,4 +52,13 @@ it("the portal caller sees task titles in the agency's brand; the team page keep
   const team = await loadWorkPanelData("A", "c1", undefined, NOW);
   expect(team.items[0].text).toBe("Magnet audit");
   expect(team.upcoming[0].title).toBe("Call with Magnet Marketing");
+});
+
+it("a failed brand read still scrubs, to the neutral platform brand, and the panel renders", async () => {
+  readWorkDone.mockResolvedValue({ items: [{ day: "2026-12-02", kind: "TASK", text: "Magnet audit", url: null, ref: { kind: "TASK", refId: "t1" } }], more: 0 } as never);
+  readComingUpTasks.mockResolvedValue([]);
+  getAgencyBrand.mockRejectedValueOnce(new Error("db down"));
+  const { brandForAgency } = jest.requireActual("@/lib/platform/brand") as typeof import("@/lib/platform/brand");
+  const r = await loadWorkPanelData("A", "c1", undefined, NOW, { scrub: true });
+  expect(r.items[0].text).toBe(`${brandForAgency(null).name} audit`);
 });
