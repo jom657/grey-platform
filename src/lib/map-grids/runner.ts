@@ -44,7 +44,12 @@ function shortError(e: unknown): string {
   return message.replace(/\s+/g, " ").trim().slice(0, MAX_ERROR_LENGTH) || "Scan failed";
 }
 
-/** Create the RUNNING row for a scan, or say why not. Safe against double clicks. */
+/**
+ * Create the RUNNING row for a scan, or say why not. Concurrent starts for one grid
+ * (double click, Run now during the cron) are serialised by a row lock on the grid
+ * (SELECT ... FOR UPDATE) taken first in the transaction: the second start waits,
+ * then sees the first one's RUNNING row.
+ */
 export async function startMapGridRun(
   gridId: string,
   userId: string | null,
@@ -65,6 +70,7 @@ export async function startMapGridRun(
   }
 
   return prisma.$transaction(async (tx): Promise<StartResult> => {
+    await tx.$queryRaw`SELECT "id" FROM "MapGrid" WHERE "id" = ${gridId} FOR UPDATE`;
     const running = await tx.mapGridRun.findMany({
       where: { gridId, source: "PLATFORM", status: "RUNNING" },
       select: { id: true, status: true, ranAt: true },
@@ -120,25 +126,28 @@ async function failRun(runId: string, error: string, costUsd: number | null): Pr
     where: { id: runId },
     select: { gridId: true, ranAt: true },
   });
-  await prisma.mapGridRun.update({
-    where: { id: runId },
-    data: { status: "FAILED", error, ...(costUsd === null ? {} : { costUsd }) },
-  });
-  if (!run?.gridId) return;
+  // One transaction, so a crash can't leave the run FAILED with the grid's nextRunAt stale.
+  await prisma.$transaction(async (tx) => {
+    await tx.mapGridRun.update({
+      where: { id: runId },
+      data: { status: "FAILED", error, ...(costUsd === null ? {} : { costUsd }) },
+    });
+    if (!run?.gridId) return;
 
-  // Two failed scans in a row pause the grid; the error stays on the run for the card.
-  const previous = await prisma.mapGridRun.findFirst({
-    where: { gridId: run.gridId, source: "PLATFORM", id: { not: runId }, ranAt: { lt: run.ranAt } },
-    orderBy: { ranAt: "desc" },
-    select: { status: true, ranAt: true },
-  });
-  const previousFailed = !!previous && (previous.status === "FAILED" || isStaleRun(previous, now));
-  await prisma.mapGrid.update({
-    where: { id: run.gridId },
-    data: {
-      nextRunAt: new Date(now.getTime() + FAILURE_RETRY_DAYS * DAY_MS),
-      ...(previousFailed ? { active: false } : {}),
-    },
+    // Two failed scans in a row pause the grid; the error stays on the run for the card.
+    const previous = await tx.mapGridRun.findFirst({
+      where: { gridId: run.gridId, source: "PLATFORM", id: { not: runId }, ranAt: { lt: run.ranAt } },
+      orderBy: { ranAt: "desc" },
+      select: { status: true, ranAt: true },
+    });
+    const previousFailed = !!previous && (previous.status === "FAILED" || isStaleRun(previous, now));
+    await tx.mapGrid.update({
+      where: { id: run.gridId },
+      data: {
+        nextRunAt: new Date(now.getTime() + FAILURE_RETRY_DAYS * DAY_MS),
+        ...(previousFailed ? { active: false } : {}),
+      },
+    });
   });
 }
 

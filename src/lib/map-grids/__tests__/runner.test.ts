@@ -10,6 +10,7 @@ const mockPrisma = {
     count: jest.fn(),
   },
   $transaction: jest.fn(),
+  $queryRaw: jest.fn(),
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: mockPrisma }));
 jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: jest.fn() }));
@@ -56,6 +57,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   (isDataForSeoConfigured as jest.Mock).mockReturnValue(true);
   (clientHasFeature as jest.Mock).mockResolvedValue(true);
+  mockPrisma.$queryRaw.mockResolvedValue([]);
   mockPrisma.$transaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(mockPrisma));
   mockPrisma.mapGridRun.findMany.mockResolvedValue([]);
   mockPrisma.mapGridRun.create.mockResolvedValue({ id: "r1" });
@@ -123,6 +125,24 @@ describe("startMapGridRun", () => {
 
     mockPrisma.mapGridRun.findMany.mockResolvedValue([]);
     expect((await startMapGridRun("g1", null, { now, monthly: true })).ok).toBe(true);
+  });
+  it("locks the grid row inside the transaction before looking for a RUNNING run", async () => {
+    const order: string[] = [];
+    mockPrisma.mapGrid.findUnique.mockResolvedValue(gridRow());
+    mockPrisma.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...vals: unknown[]) => {
+      order.push(`lock:${strings.join("?")}:${vals.join(",")}`);
+      return [];
+    });
+    mockPrisma.mapGridRun.findMany.mockImplementation(async () => { order.push("find"); return []; });
+    mockPrisma.mapGridRun.create.mockImplementation(async () => { order.push("create"); return { id: "r1" }; });
+    mockPrisma.$transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => {
+      order.push("begin");
+      return cb(mockPrisma);
+    });
+    await startMapGridRun("g1", "u1", { now, monthly: true });
+    expect(order[0]).toBe("begin");
+    expect(order[1]).toMatch(/^lock:.*FOR UPDATE.*:g1$/);
+    expect(order.slice(2)).toEqual(["find", "create"]);
   });
   it("lets a FAILED run under 24 h through (the query only asks for DONE runs)", async () => {
     mockPrisma.mapGrid.findUnique.mockResolvedValue(gridRow());
@@ -238,13 +258,7 @@ describe("runDueMapGrids", () => {
     mockPrisma.mapGrid.findMany.mockResolvedValue([{ id: "g1" }, { id: "g2" }]);
     mockPrisma.mapGrid.findUnique.mockResolvedValue(gridRow());
     mockPrisma.mapGridRun.create.mockResolvedValueOnce({ id: "r1" }).mockResolvedValueOnce({ id: "r2" });
-    mockPrisma.mapGridRun.findUnique.mockImplementation(async ({ where }: { where: { id: string }; include?: unknown }) =>
-      where.id === "r1"
-        ? { id: "r1", status: "RUNNING", ranAt: now, gridSize: 3, grid: gridRow() }
-        : where.id === "r2"
-          ? { id: "r2", status: "RUNNING", ranAt: now, gridSize: 3, grid: gridRow() }
-          : null,
-    );
+    const statuses: Record<string, string> = {};
     // r1 succeeds, r2 fails
     (scanGrid as jest.Mock)
       .mockResolvedValueOnce({ points: [], keywords: [], competitors: [], calls: 1 })
@@ -252,7 +266,6 @@ describe("runDueMapGrids", () => {
     mockPrisma.mapGridRun.update.mockImplementation(async ({ where, data }: { where: { id: string }; data: { status: string } }) => {
       statuses[where.id] = data.status;
     });
-    const statuses: Record<string, string> = {};
     mockPrisma.mapGridRun.findUnique.mockImplementation(async ({ where, select }: { where: { id: string }; select?: unknown }) =>
       select ? { status: statuses[where.id] } : { id: where.id, status: "RUNNING", ranAt: now, gridSize: 3, gridId: "g1", grid: gridRow() },
     );
