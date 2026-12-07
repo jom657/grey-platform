@@ -54,6 +54,7 @@ const report: ClientReport = {
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,
+  comingUpTasks: [],
   liveFallback: null,
 };
 const getLive = jest.fn(async () => report);

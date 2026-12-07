@@ -38,6 +38,7 @@ const base: ClientReport = {
   workDone: { items: items(6), more: 6 },
   live: null,
   plan: null,
+  comingUpTasks: [],
   liveFallback: null,
 };
 const live: ClientReport = {

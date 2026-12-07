@@ -36,6 +36,7 @@ const real: ClientReport = {
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,
+  comingUpTasks: [],
   liveFallback: null,
 };
 const empty: ClientReport = {

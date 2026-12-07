@@ -4,6 +4,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { isModuleEnabled } from "@/lib/platform/modules";
 import { CHANNEL_LABELS } from "@/lib/blog/constants";
 import { validateMonth } from "./notes";
+import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { listHidden, listWorkItems } from "./work-items";
 import type { WorkKind } from "@prisma/client";
 
@@ -63,7 +64,8 @@ export async function readWorkDone(
   const db = tenantDb(agencyId);
   const photos = isModuleEnabled("photos");
 
-  const [blogs, gbpPosts, replies, fixes, photoRows, manual, hidden] = await Promise.all([
+  const tasksOn = await agencyHasTasks(agencyId);
+  const [blogs, gbpPosts, replies, fixes, photoRows, manual, hidden, taskRows] = await Promise.all([
     db.blogPost.findMany({
       where: { clientAccountId, status: { in: ["PUBLISHED", "PARTIAL"] }, publishedAt: inMonth },
       select: { id: true, title: true, wpUrl: true, driveDocId: true, publishedAt: true },
@@ -88,6 +90,12 @@ export async function readWorkDone(
       : Promise.resolve([]),
     listWorkItems(agencyId, clientAccountId, month),
     listHidden(agencyId, clientAccountId),
+    tasksOn
+      ? db.task.findMany({
+          where: { completedAt: inMonth, subproject: { isAgencyBoard: true }, project: { clientAccountId } },
+          select: { id: true, title: true, completedAt: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const socials = blogs.length
@@ -187,6 +195,15 @@ export async function readWorkDone(
     entries.push({
       ts: ts.getTime(),
       item: { day: day(ts), kind: "PHOTO", text: p.caption?.trim() ? `Added a photo: ${p.caption.trim()}` : "Added a photo", url: p.wpUrl, ref: { kind: "PHOTO", refId: p.id }, ...flag("PHOTO", p.id) },
+    });
+  }
+
+  for (const k of taskRows) {
+    if (!keep("TASK", k.id)) continue;
+    const ts = k.completedAt!;
+    entries.push({
+      ts: ts.getTime(),
+      item: { day: day(ts), kind: "TASK", text: k.title, url: null, ref: { kind: "TASK", refId: k.id }, ...flag("TASK", k.id) },
     });
   }
 

@@ -15,6 +15,7 @@ jest.mock("@/lib/tenant/db", () => ({
     return { blogPost: t("blog"), socialPost: t("social"), gbpPost: t("gbp"), gbpReviewRecord: t("reply"), seoFix: t("fix"), photoCandidate: t("photo") };
   },
 }));
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: jest.fn(async () => false) }));
 jest.mock("@/lib/platform/modules", () => ({ isModuleEnabled: () => photosOn }));
 jest.mock("@/lib/reports/work-items", () => ({
   listWorkItems: jest.fn(async () => tables.manual ?? []),

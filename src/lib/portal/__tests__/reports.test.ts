@@ -15,6 +15,8 @@ jest.mock("@/lib/portal/analytics", () => ({
   loadPortalStoreClients: (...a: unknown[]) => loadPortalStoreClients(...a),
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const listHidden = jest.fn(async () => new Set(["TASK:t9"]));
+jest.mock("@/lib/reports/work-items", () => ({ listHidden }));
 const withTenantRead = jest.fn(async (_k: number, fn: (q: unknown) => unknown) => fn({}));
 jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: (...a: [number, (q: unknown) => unknown]) => withTenantRead(...a) }));
 const readTrends = jest.fn();
@@ -52,7 +54,8 @@ it("returns null for another agency's client", async () => {
 it("reports work for the agency's own client", async () => {
   clientFindFirst.mockResolvedValue({ id: "c1", project: { id: "p1", magnetClientId: null } });
   const r = await getPortalReport("B", "c1", "month");
-  expect(workDone).toHaveBeenCalledWith("p1", "c1", expect.any(Date), expect.any(Date));
+  expect(listHidden).toHaveBeenCalledWith("B", "c1");
+  expect(workDone).toHaveBeenCalledWith("p1", "c1", expect.any(Date), expect.any(Date), { agencyBoardOnly: true, hidden: new Set(["TASK:t9"]) });
   expect(r!.work).toMatchObject({ taskCount: 3, reviewReplies: 4, gbpPosts: 2 });
 });
 

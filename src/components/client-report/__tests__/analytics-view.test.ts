@@ -43,6 +43,7 @@ const base: ClientReport = {
   workDone: { items: [], more: 0 },
   live: null,
   plan: null,
+  comingUpTasks: [],
   liveFallback: null,
 };
 const html = (r: ClientReport) => renderToStaticMarkup(createElement(AnalyticsView, { report: r }));

@@ -3,7 +3,7 @@
 // from the link row or the signed-in client; everything reads through tenantDb(agencyId).
 import { lastMonths, pickMonth } from "@/lib/reports/months";
 import { readWorkDone } from "@/lib/reports/work-done";
-import { EMPTY_WORK_DONE, loadReportContext, monthlyReport, section, type ClientReport } from "@/lib/reports/report-core";
+import { EMPTY_WORK_DONE, loadReportContext, monthlyReport, sanitizeForBrand, section, type ClientReport } from "@/lib/reports/report-core";
 
 export { lastMonths, pickMonth };
 export {
@@ -33,5 +33,6 @@ export async function getClientReport(
     monthlyReport(ctx, selected, now),
     section("work done", () => readWorkDone(agencyId, clientAccountId, selected, { now })),
   ]);
-  return { ...report, workDone: workDone ?? EMPTY_WORK_DONE };
+  const clean = await sanitizeForBrand(agencyId, workDone ?? EMPTY_WORK_DONE, []);
+  return { ...report, workDone: clean.workDone, comingUpTasks: [] };
 }

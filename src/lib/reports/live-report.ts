@@ -28,12 +28,14 @@ import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashbo
 import { buildRankings, readAiVisibility, readMapGrid } from "@/lib/reports/sections";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 import { readWorkDone } from "@/lib/reports/work-done";
+import { readComingUpTasks } from "@/lib/reports/coming-up-tasks";
 import { getPlan } from "@/lib/reports/work-items";
 import {
   EMPTY_WORK_DONE,
   loadReportContext,
   monthlyReport,
   readGoals,
+  sanitizeForBrand,
   readNotes,
   section,
   type ClientReport,
@@ -69,13 +71,15 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const readable = store ? liveReadable(store) : null;
   const access = store ? storeAccessFor([store], { team: false }) : null;
 
-  const [loaded, workDone, plan, goals] = await Promise.all([
+  const [loaded, workDoneRaw, plan, comingUpRaw, goals] = await Promise.all([
     store && readable && access ? section("loaded through", () => withStore(access, (q) => readLoadedThrough(q, readable))) : Promise.resolve(null),
     section("work done", () => readWorkDone(agencyId, clientAccountId, month, { now })),
     section("plan", () => getPlan(agencyId, clientAccountId)),
+    section("coming up tasks", () => readComingUpTasks(agencyId, clientAccountId, now)),
     readGoals(ctx, now),
   ]);
-  const extras = { workDone: workDone ?? EMPTY_WORK_DONE, plan, goals };
+  const clean = await sanitizeForBrand(agencyId, workDoneRaw ?? EMPTY_WORK_DONE, comingUpRaw ?? []);
+  const extras = { workDone: clean.workDone, plan, comingUpTasks: clean.comingUpTasks, goals };
 
   const lw = liveWindow(now, loaded ?? []);
   if ("fallback" in lw || !store || !readable || !access) {

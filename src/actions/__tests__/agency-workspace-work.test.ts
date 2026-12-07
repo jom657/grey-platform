@@ -44,6 +44,7 @@ const owned: Record<string, { id: string; clientAccountId: string }[]> = {
   gbpReviewRecord: [],
   seoFix: [],
   photoCandidate: [],
+  task: [{ id: "t1", clientAccountId: "cA" }],
 };
 const workItemCreate = jest.fn(async () => ({ id: "wNew" }));
 const finder = (model: string) =>
@@ -51,6 +52,10 @@ const finder = (model: string) =>
     (owned[model] ?? []).find((r) => r.id === where.id && r.clientAccountId === where.clientAccountId) ?? null,
   );
 const socialFind = jest.fn(async () => null);
+// Agency-board tasks: where.project.clientAccountId is the owner check.
+const taskFind = jest.fn(async ({ where }: { where: { id: string; subproject: { isAgencyBoard: boolean }; project: { clientAccountId: string } } }) =>
+  where.subproject.isAgencyBoard ? (owned.task ?? []).find((r) => r.id === where.id && r.clientAccountId === where.project.clientAccountId) ?? null : null,
+);
 jest.mock("@/lib/tenant/db", () => ({
   tenantDb: () => ({
     blogPost: { findFirst: finder("blogPost") },
@@ -58,6 +63,7 @@ jest.mock("@/lib/tenant/db", () => ({
     gbpReviewRecord: { findFirst: finder("gbpReviewRecord") },
     seoFix: { findFirst: finder("seoFix") },
     photoCandidate: { findFirst: finder("photoCandidate") },
+    task: { findFirst: taskFind },
     socialPost: { findFirst: socialFind },
     clientAccount: { findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
     clientWorkItem: { create: workItemCreate },
@@ -108,6 +114,16 @@ describe("client page work actions", () => {
     await expect(setWorkItemHidden("cA", "GBP_POST", "bp1", true)).rejects.toThrow("Forbidden");
     await expect(setWorkItemHidden("cA", "SOCIAL_POST", "bp1", true)).rejects.toThrow("Forbidden");
     await expect(setWorkItemHidden("cA", "PHOTO", "nope", false)).rejects.toThrow("Forbidden");
+    expect(setHidden).not.toHaveBeenCalled();
+  });
+
+  it("a task ref must be an agency-board task of this client", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    await setWorkItemHidden("cA", "TASK", "t1", true);
+    expect(setHidden).toHaveBeenCalledWith("A", "cA", "TASK", "t1", true, "u-A");
+    setHidden.mockClear();
+    await expect(setWorkItemHidden("cA", "TASK", "foreignTask", true)).rejects.toThrow("Forbidden");
+    await expect(setWorkItemHidden("cA2", "TASK", "t1", true)).rejects.toThrow("Forbidden");
     expect(setHidden).not.toHaveBeenCalled();
   });
 

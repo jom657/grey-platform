@@ -36,6 +36,7 @@ const base: ClientReport = {
   },
   live: null,
   plan: null,
+  comingUpTasks: [],
   liveFallback: null,
 };
 const goals: ReportGoals = {

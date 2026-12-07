@@ -32,19 +32,27 @@ export async function workDone(
   projectId: string,
   clientAccountId: string | null,
   start: Date,
-  end: Date
+  end: Date,
+  // Portal reports: only the agency's own board, and not the tasks the agency hid ("TASK:<id>").
+  opts: { agencyBoardOnly?: boolean; hidden?: Set<string> } = {},
 ): Promise<WorkDone> {
   const range = { gte: start, lt: end };
+  const taskWhere = {
+    projectId,
+    completedAt: range,
+    ...(opts.agencyBoardOnly ? { subproject: { isAgencyBoard: true } } : {}),
+    ...(opts.hidden?.size ? { id: { notIn: [...opts.hidden].filter((k) => k.startsWith("TASK:")).map((k) => k.slice(5)) } } : {}),
+  };
   const [doneTasks, doneCount, blogPosts, photosPublished, seoFixesDone, reviewReplies] = await Promise.all([
     // completedAt is kept by the database: set on entering a done column,
     // cleared on leaving, so a task moved back is simply not counted.
     prisma.task.findMany({
-      where: { projectId, completedAt: range },
+      where: taskWhere,
       select: { id: true, title: true, completedAt: true, subproject: { select: { name: true } } },
       orderBy: { completedAt: "desc" },
       take: 10,
     }),
-    prisma.task.count({ where: { projectId, completedAt: range } }),
+    prisma.task.count({ where: taskWhere }),
     clientAccountId
       ? prisma.blogPost.findMany({
           where: { clientAccountId, publishedAt: range, wpUrl: { not: null } },

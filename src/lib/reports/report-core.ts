@@ -12,6 +12,8 @@ import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, re
 import { buildRankings, readAiVisibility, readMapGrid, type AiVisibility, type MapGrid, type Rankings } from "@/lib/reports/sections";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
+import { agencyBrandName } from "@/lib/platform/report-data";
+import { sanitizeHouseName } from "@/lib/platform/report-text";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
@@ -73,6 +75,8 @@ export type ClientReport = {
   live: LiveSection | null;
   /** Coming up; live only. */
   plan: { body: string; updatedAt: string } | null;
+  /** Open agency-board tasks due in the next 30 days; live only (others []). */
+  comingUpTasks: { id: string; title: string; dueDate: string }[];
   /** This month was asked for but too few days are loaded: this is last month's report. */
   /** startsOn: the day it starts showing; null when no source has loaded yet (no date to promise). */
   liveFallback: { startsOn: string | null } | null;
@@ -108,6 +112,16 @@ function cell(connected: boolean, notConnected: string, cur: number, prior: numb
 }
 
 export const EMPTY_WORK_DONE: ClientReport["workDone"] = { items: [], more: 0 };
+
+/** Task titles are typed by agency staff and can name the house agency: show the agency's own brand (as getPortalReport does). */
+export async function sanitizeForBrand(agencyId: string, workDone: ClientReport["workDone"], comingUp: ClientReport["comingUpTasks"]) {
+  if (!workDone.items.length && !comingUp.length) return { workDone, comingUpTasks: comingUp };
+  const brand = await agencyBrandName(agencyId);
+  return {
+    workDone: { ...workDone, items: workDone.items.map((i) => (i.kind === "TASK" ? { ...i, text: sanitizeHouseName(i.text, brand) } : i)) },
+    comingUpTasks: comingUp.map((t) => ({ ...t, title: sanitizeHouseName(t.title, brand) })),
+  };
+}
 
 /** One part of the report: a failure is logged and the part is null, never a thrown page. */
 export async function section<T>(name: string, fn: () => Promise<T | null>): Promise<T | null> {
@@ -259,6 +273,7 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     workDone: EMPTY_WORK_DONE,
     live: null,
     plan: null,
+    comingUpTasks: [],
     liveFallback: null,
   };
 }
