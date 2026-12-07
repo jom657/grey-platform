@@ -4,6 +4,7 @@
 import { readSnapshot } from "@/lib/analytics-snapshots";
 import { mapLocationsForClient } from "@/lib/seo-utils/grid-summary";
 import { listClientMapGrids } from "@/lib/map-grids/read";
+import { forClientView } from "@/lib/map-grids/client-view";
 import type { MapGridView } from "@/lib/map-grids/types";
 import type { WeeklyQueryRow } from "@/lib/analytics-store/read";
 
@@ -74,28 +75,12 @@ export async function readMapGrid(clientAccountId: string, until: Date): Promise
     listClientMapGrids(clientAccountId, { includeCompetitors: false, until }),
     mapLocationsForClient(clientAccountId, { includeCompetitors: false }),
   ]);
-  const grids = views.filter((v) => v.keywordsView.some((k) => k.latest)).map(forReport);
+  const grids = views.filter((v) => v.keywordsView.some((k) => k.latest)).map(forClientView);
   if (grids.length === 0 && locations.length === 0) return null;
   // SEO Utils keeps no shareable report URL on the link, so none is shown yet.
   return {
     grids,
     links: locations.map((l) => ({ id: l.linkId, label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })),
-  };
-}
-
-/** The client sees the scans only: no errors, cost, schedule, Run now or competitors. */
-function forReport(v: MapGridView): MapGridView {
-  return {
-    ...v,
-    placeId: null,
-    cid: null,
-    nextRunAt: null,
-    running: false,
-    lastError: null,
-    canRunNow: false,
-    runNowBlockedReason: null,
-    costPerScanUsd: 0,
-    competitors: null,
   };
 }
 

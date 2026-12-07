@@ -9,7 +9,8 @@
  *
  * - Idempotent: the grid id is fixed per client (`demo-map-grid-<clientId>`); re-running
  *   resets that grid and replaces its scans.
- * - Refuses unless DATABASE_URL is a platform_* database.
+ * - Refuses unless DATABASE_URL is a platform_* database, and refuses platform_prod (it would turn
+ *   the paid feature on for a real agency and put fake scans in a real client's report).
  */
 import "dotenv/config";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
@@ -56,8 +57,12 @@ async function main(): Promise<void> {
     console.error("Usage: npx tsx scripts/seed-map-grid-demo.ts <clientAccountId>");
     process.exit(1);
   }
-  const { default: prisma } = await import("../src/lib/prisma");
   const db = new URL(process.env.DATABASE_URL!).pathname.slice(1);
+  if (db === "platform_prod") {
+    console.error("Refusing to seed demo map grid data into platform_prod.");
+    process.exit(1);
+  }
+  const { default: prisma } = await import("../src/lib/prisma");
   try {
     const client = await prisma.clientAccount.findUnique({
       where: { id: clientId },

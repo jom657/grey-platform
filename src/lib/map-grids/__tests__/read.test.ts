@@ -4,7 +4,14 @@ const mockPrisma = {
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: mockPrisma }));
 
-import { buildMapGridView, listClientMapGrids, type ViewGrid, type ViewRun } from "../read";
+import {
+  buildMapGridView,
+  listClientMapGrids,
+  NEUTRAL_PAUSED_ERROR,
+  NEUTRAL_SCAN_ERROR,
+  type ViewGrid,
+  type ViewRun,
+} from "../read";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
 const grid = (o: Partial<ViewGrid> = {}): ViewGrid => ({
@@ -86,12 +93,41 @@ describe("buildMapGridView", () => {
     expect(stale).toMatchObject({ running: false, lastError: "Scan timed out" });
   });
 
-  it("lastError from a FAILED newest run; pause message when inactive", () => {
-    const runs = [run({ status: "FAILED", error: "Boom", ranAt: days(1) })];
-    expect(buildMapGridView(grid(), runs, opts).lastError).toBe("Boom");
-    const paused = buildMapGridView(grid({ active: false }), runs, opts);
+  it("team (rawErrors): the stored error; pause message after two failed scans in a row", () => {
+    const team = { ...opts, rawErrors: true };
+    const one = [run({ status: "FAILED", error: "Boom", ranAt: days(1) })];
+    expect(buildMapGridView(grid(), one, team).lastError).toBe("Boom");
+    const two = [...one, run({ status: "FAILED", error: "Earlier", ranAt: days(4) })];
+    const paused = buildMapGridView(grid({ active: false }), two, team);
     expect(paused.lastError).toBe("Paused after two failed scans: Boom");
     expect(paused).toMatchObject({ canRunNow: false, runNowBlockedReason: "Resume the grid to run it" });
+  });
+
+  it("everyone else: a provider error becomes a neutral message (old rows too)", () => {
+    const raw = "DataForSEO /v3/serp/google/maps/live/advanced → 40200: Payment Required";
+    const one = [run({ status: "FAILED", error: raw, ranAt: days(1) })];
+    const v = buildMapGridView(grid(), one, opts);
+    expect(v.lastError).toBe(NEUTRAL_SCAN_ERROR);
+    expect(v.lastError).not.toMatch(/DataForSEO/);
+    const two = [...one, run({ status: "FAILED", error: raw, ranAt: days(4) })];
+    expect(buildMapGridView(grid({ active: false }), two, opts).lastError).toBe(NEUTRAL_PAUSED_ERROR);
+    // Messages we write ourselves stay as they are.
+    const off = [run({ status: "FAILED", error: "Map rank grids are turned off for this agency", ranAt: days(1) })];
+    expect(buildMapGridView(grid(), off, opts).lastError).toBe("Map rank grids are turned off for this agency");
+  });
+
+  it("a manual pause plus one failure doesn't claim two failed scans", () => {
+    const runs = [run({ status: "FAILED", error: "Boom", ranAt: days(1) }), run({ ranAt: days(30) })];
+    expect(buildMapGridView(grid({ active: false }), runs, { ...opts, rawErrors: true }).lastError).toBe("Boom");
+    expect(buildMapGridView(grid({ active: false }), runs, opts).lastError).toBe(NEUTRAL_SCAN_ERROR);
+  });
+
+  it("a past month shows that scan's radius, the grid's when the run has none", () => {
+    const runs = [run({ ranAt: days(2), radiusMiles: 5 }), run({ ranAt: days(40), radiusMiles: 1.5 })];
+    expect(buildMapGridView(grid(), runs, { ...opts, until: days(30) }).radiusMiles).toBe(1.5);
+    expect(buildMapGridView(grid(), runs, opts).radiusMiles).toBe(3);
+    const legacy = [run({ ranAt: days(40), radiusMiles: null })];
+    expect(buildMapGridView(grid(), legacy, { ...opts, until: days(30) }).radiusMiles).toBe(3);
   });
 
   it("paused by a person has no error", () => {

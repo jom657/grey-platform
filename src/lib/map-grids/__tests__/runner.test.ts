@@ -1,5 +1,6 @@
 const mockPrisma = {
   mapGrid: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+  mapGridKeyword: { createMany: jest.fn() },
   mapGridRun: {
     findMany: jest.fn(),
     findUnique: jest.fn(),
@@ -61,6 +62,7 @@ beforeEach(() => {
   mockPrisma.$transaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(mockPrisma));
   mockPrisma.mapGridRun.findMany.mockResolvedValue([]);
   mockPrisma.mapGridRun.create.mockResolvedValue({ id: "r1" });
+  mockPrisma.mapGridRun.updateMany.mockResolvedValue({ count: 1 });
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -182,10 +184,13 @@ describe("executeMapGridRun", () => {
     (scanGrid as jest.Mock).mockResolvedValue(result);
     mockPrisma.mapGridRun.count.mockResolvedValue(0);
     await executeMapGridRun("r1");
-    const data = mockPrisma.mapGridRun.update.mock.calls[0][0].data;
+    const { where: runWhere, data } = mockPrisma.mapGridRun.updateMany.mock.calls[0][0];
+    expect(runWhere).toEqual({ id: "r1", status: "RUNNING" });
     expect(data).toMatchObject({ status: "DONE", baseline: true, points: result.points, competitors: result.competitors });
     expect(data.costUsd).toBeCloseTo(0.018);
-    expect(data.keywords.create[0]).toMatchObject({ keyword: "plumber", avgRank: 3, ranks: [1, null] });
+    expect(mockPrisma.mapGridKeyword.createMany.mock.calls[0][0].data[0]).toMatchObject({
+      runId: "r1", keyword: "plumber", avgRank: 3, ranks: [1, null],
+    });
     expect(mockPrisma.mapGridRun.count).toHaveBeenCalledWith({
       where: { gridId: "g1", source: "PLATFORM", status: "DONE", geometryVersion: 2 },
     });
@@ -199,7 +204,26 @@ describe("executeMapGridRun", () => {
     (scanGrid as jest.Mock).mockResolvedValue(result);
     mockPrisma.mapGridRun.count.mockResolvedValue(1);
     await executeMapGridRun("r1");
-    expect(mockPrisma.mapGridRun.update.mock.calls[0][0].data.baseline).toBe(false);
+    expect(mockPrisma.mapGridRun.updateMany.mock.calls[0][0].data.baseline).toBe(false);
+  });
+  it("a late finish leaves a run that is no longer RUNNING alone (no keywords, no schedule change)", async () => {
+    mockPrisma.mapGridRun.findUnique.mockResolvedValue(runRow());
+    (scanGrid as jest.Mock).mockResolvedValue(result);
+    mockPrisma.mapGridRun.count.mockResolvedValue(0);
+    mockPrisma.mapGridRun.updateMany.mockResolvedValue({ count: 0 });
+    await executeMapGridRun("r1");
+    expect(mockPrisma.mapGridRun.updateMany.mock.calls[0][0].where).toEqual({ id: "r1", status: "RUNNING" });
+    expect(mockPrisma.mapGridKeyword.createMany).not.toHaveBeenCalled();
+    expect(mockPrisma.mapGrid.update).not.toHaveBeenCalled();
+  });
+  it("a late failure leaves a run that is no longer RUNNING alone (no pause, no reschedule)", async () => {
+    mockPrisma.mapGridRun.findUnique.mockResolvedValue(runRow());
+    (scanGrid as jest.Mock).mockRejectedValue(new ScanError("boom", 1));
+    mockPrisma.mapGridRun.findFirst.mockResolvedValue({ status: "FAILED", ranAt: hoursAgo(80) });
+    mockPrisma.mapGridRun.updateMany.mockResolvedValue({ count: 0 });
+    await executeMapGridRun("r1");
+    expect(mockPrisma.mapGridRun.updateMany.mock.calls[0][0].where).toEqual({ id: "r1", status: "RUNNING" });
+    expect(mockPrisma.mapGrid.update).not.toHaveBeenCalled();
   });
   it("FAILED on ScanError: cost, error, retry in 3 days, grid stays active after one failure", async () => {
     mockPrisma.mapGridRun.findUnique.mockResolvedValue(runRow());
@@ -207,7 +231,7 @@ describe("executeMapGridRun", () => {
     mockPrisma.mapGridRun.findFirst.mockResolvedValue({ status: "DONE", ranAt: hoursAgo(700) });
     const before = Date.now();
     await executeMapGridRun("r1");
-    const upd = mockPrisma.mapGridRun.update.mock.calls[0][0].data;
+    const upd = mockPrisma.mapGridRun.updateMany.mock.calls[0][0].data;
     expect(upd).toMatchObject({ status: "FAILED", error: "DataForSEO 500" });
     expect(upd.costUsd).toBeCloseTo(0.01);
     const gridUpd = mockPrisma.mapGrid.update.mock.calls[0][0].data;
@@ -234,7 +258,7 @@ describe("executeMapGridRun", () => {
     mockPrisma.mapGridRun.findFirst.mockResolvedValue(null);
     await executeMapGridRun("r1");
     expect(scanGrid).not.toHaveBeenCalled();
-    expect(mockPrisma.mapGridRun.update.mock.calls[0][0].data).toMatchObject({
+    expect(mockPrisma.mapGridRun.updateMany.mock.calls[0][0].data).toMatchObject({
       status: "FAILED",
       error: "Map rank grids are turned off for this agency",
     });
@@ -263,8 +287,9 @@ describe("runDueMapGrids", () => {
     (scanGrid as jest.Mock)
       .mockResolvedValueOnce({ points: [], keywords: [], competitors: [], calls: 1 })
       .mockRejectedValueOnce(new ScanError("x", 1));
-    mockPrisma.mapGridRun.update.mockImplementation(async ({ where, data }: { where: { id: string }; data: { status: string } }) => {
+    mockPrisma.mapGridRun.updateMany.mockImplementation(async ({ where, data }: { where: { id: string }; data: { status: string } }) => {
       statuses[where.id] = data.status;
+      return { count: 1 };
     });
     mockPrisma.mapGridRun.findUnique.mockImplementation(async ({ where, select }: { where: { id: string }; select?: unknown }) =>
       select ? { status: statuses[where.id] } : { id: where.id, status: "RUNNING", ranAt: now, gridSize: 3, gridId: "g1", grid: gridRow() },

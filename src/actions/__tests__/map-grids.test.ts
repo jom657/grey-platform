@@ -55,6 +55,15 @@ const input = {
 
 const team = { userId: "u1", role: "MANAGER", isClient: false, clientAccountId: "c1" };
 
+const view = {
+  gridId: "g1", label: "Main", businessName: "Acme", address: null, placeId: "p1", cid: "c9",
+  centerLat: 30, centerLng: -97, gridSize: 7, radiusMiles: 3, keywords: ["plumber"], active: true,
+  nextRunAt: "2026-12-20T00:00:00.000Z", running: false,
+  lastError: "DataForSEO /v3/serp/google/maps/live/advanced → 40200: Payment Required",
+  canRunNow: true, runNowBlockedReason: null, costPerScanUsd: 0.098, points: [], keywordsView: [],
+  competitors: [{ title: "Rival", rating: 4, reviews: 9, avgRank: 3, beatsInTop3: 4 }],
+};
+
 beforeEach(() => {
   jest.resetAllMocks();
   requireAccess.mockResolvedValue(team);
@@ -251,12 +260,33 @@ describe("getProjectMapGrids", () => {
     expect(linkFindMany).not.toHaveBeenCalled();
   });
 
+  it("blanks errors, cost, ids, schedule and Run now for CLIENT users", async () => {
+    requireAccess.mockResolvedValue({ ...team, isClient: true, role: "CLIENT" });
+    clientHasFeature.mockResolvedValue(true);
+    listClientMapGrids.mockResolvedValue([view]);
+    const r = await getProjectMapGrids("p");
+    expect(r.grids[0]).toMatchObject({
+      label: "Main", placeId: null, cid: null, nextRunAt: null, running: false, lastError: null,
+      canRunNow: false, runNowBlockedReason: null, costPerScanUsd: 0, competitors: null,
+    });
+    expect(JSON.stringify(r)).not.toMatch(/DataForSEO/);
+  });
+
+  it("team keeps the raw scan error", async () => {
+    clientHasFeature.mockResolvedValue(true);
+    listClientMapGrids.mockResolvedValue([view]);
+    linkFindMany.mockResolvedValue([]);
+    const r = await getProjectMapGrids("p");
+    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: true, rawErrors: true });
+    expect(r.grids[0].lastError).toBe(view.lastError);
+  });
+
   it("team: competitors, and GBP locations enriched with place ids (errors ignored)", async () => {
     listClientMapGrids.mockResolvedValue([]);
     linkFindMany.mockResolvedValue([{ locationName: "accounts/1/locations/2", title: "Acme", address: "1 Main" }]);
     getClientGbpLocations.mockResolvedValue([{ name: "accounts/1/locations/2", title: "Acme", address: null, placeId: "pid" }]);
     let r = await getProjectMapGrids("p");
-    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: true });
+    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: true, rawErrors: true });
     expect(r.canEdit).toBe(true);
     expect(r.gbpLocations).toEqual([{ name: "accounts/1/locations/2", title: "Acme", address: "1 Main", placeId: "pid" }]);
 

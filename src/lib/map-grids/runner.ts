@@ -108,11 +108,12 @@ async function failRun(runId: string, error: string, costUsd: number | null): Pr
   });
   // One transaction, so a crash can't leave the run FAILED with the grid's nextRunAt stale.
   await prisma.$transaction(async (tx) => {
-    await tx.mapGridRun.update({
-      where: { id: runId },
+    // Only while still RUNNING: a run another start already failed as stale stays as it is.
+    const updated = await tx.mapGridRun.updateMany({
+      where: { id: runId, status: "RUNNING" },
       data: { status: "FAILED", error, ...(costUsd === null ? {} : { costUsd }) },
     });
-    if (!run?.gridId) return;
+    if (updated.count === 0 || !run?.gridId) return;
 
     // Two failed scans in a row pause the grid; the error stays on the run for the card.
     const previous = await tx.mapGridRun.findFirst({
@@ -170,8 +171,10 @@ export async function executeMapGridRun(runId: string): Promise<void> {
       const earlierBaseline = await tx.mapGridRun.count({
         where: { gridId: grid.id, source: "PLATFORM", status: "DONE", geometryVersion },
       });
-      await tx.mapGridRun.update({
-        where: { id: runId },
+      // Only while still RUNNING: a late finish after another start failed this run as stale
+      // (over 30 minutes) must not turn it DONE or make it a baseline.
+      const updated = await tx.mapGridRun.updateMany({
+        where: { id: runId, status: "RUNNING" },
         data: {
           status: "DONE",
           error: null,
@@ -179,18 +182,22 @@ export async function executeMapGridRun(runId: string): Promise<void> {
           baseline: earlierBaseline === 0,
           points: result.points as unknown as Prisma.InputJsonValue,
           competitors: result.competitors as unknown as Prisma.InputJsonValue,
-          keywords: {
-            create: result.keywords.map((k) => ({
-              keyword: k.keyword,
-              avgRank: k.avgRank,
-              top3: k.top3,
-              top10: k.top10,
-              found: k.found,
-              ranks: k.ranks as unknown as Prisma.InputJsonValue,
-            })),
-          },
         },
       });
+      if (updated.count === 0) return;
+      if (result.keywords.length) {
+        await tx.mapGridKeyword.createMany({
+          data: result.keywords.map((k) => ({
+            runId,
+            keyword: k.keyword,
+            avgRank: k.avgRank,
+            top3: k.top3,
+            top10: k.top10,
+            found: k.found,
+            ranks: k.ranks as unknown as Prisma.InputJsonValue,
+          })),
+        });
+      }
       await tx.mapGrid.update({
         where: { id: grid.id },
         data: { nextRunAt: new Date(run.ranAt.getTime() + MONTHLY_INTERVAL_DAYS * DAY_MS) },

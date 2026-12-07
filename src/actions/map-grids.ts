@@ -13,6 +13,7 @@ import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { locateBusiness, type LocatedBusiness } from "@/lib/dataforseo/maps";
 import { getClientGbpLocations } from "@/lib/gbp/linkage";
 import { listClientMapGrids } from "@/lib/map-grids/read";
+import { forClientView } from "@/lib/map-grids/client-view";
 import { executeMapGridRun, startMapGridRun } from "@/lib/map-grids/runner";
 import {
   deleteMapGrid,
@@ -62,9 +63,13 @@ export async function getProjectMapGrids(projectId: string): Promise<{
   const clientId = access.clientAccountId;
   if (!(await clientHasFeature(clientId, MAP_GRID_FEATURE))) return off;
 
-  // Competitors never reach CLIENT users.
-  const grids = await listClientMapGrids(clientId, { includeCompetitors: !access.isClient });
-  if (access.isClient) return { enabled: true, canEdit: false, grids, gbpLocations: [] };
+  // CLIENT users see what the client report shows: scans only (no competitors, errors, cost, ids or
+  // schedule). Only the platform team sees the raw scan error.
+  if (access.isClient) {
+    const views = await listClientMapGrids(clientId, { includeCompetitors: false });
+    return { enabled: true, canEdit: false, grids: views.map(forClientView), gbpLocations: [] };
+  }
+  const grids = await listClientMapGrids(clientId, { includeCompetitors: true, rawErrors: true });
 
   const links = await prisma.gbpLocationLink.findMany({
     where: { clientAccountId: clientId },
