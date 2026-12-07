@@ -21,7 +21,16 @@ run("tasks on the client report against canary data", () => {
     await prisma.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: { in: ids } } });
     await prisma.activityLog.deleteMany({ where: { OR: [{ taskId: { in: ids } }, { metadata: { contains: P } }] } });
     await prisma.task.deleteMany({ where: { id: { in: ids } } });
-    await prisma.project.deleteMany({ where: { clientAccountId: { in: [aClient, bClient].filter(Boolean) } } });
+    // Everything ensureAgencyBoard made for any client with this test's prefix, children first (leftovers from failed runs too).
+    const clients = await prisma.clientAccount.findMany({ where: { businessName: { startsWith: P } }, select: { id: true } });
+    const cids = clients.map((c: { id: string }) => c.id);
+    const projects = await prisma.project.findMany({ where: { clientAccountId: { in: cids } }, select: { id: true } });
+    const pids = projects.map((x: { id: string }) => x.id);
+    await prisma.activityLog.deleteMany({ where: { projectId: { in: pids } } });
+    await prisma.task.deleteMany({ where: { projectId: { in: pids } } });
+    await prisma.column.deleteMany({ where: { projectId: { in: pids } } });
+    await prisma.subproject.deleteMany({ where: { projectId: { in: pids } } });
+    await prisma.project.deleteMany({ where: { id: { in: pids } } });
   }
 
   beforeAll(async () => {
