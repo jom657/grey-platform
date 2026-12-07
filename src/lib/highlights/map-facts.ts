@@ -31,7 +31,7 @@ function summarise(run: Run, keywords: Set<string>) {
 
 function lastRunIn(reportId: number, start: string, end: string): Promise<Run | null> {
   return prisma.mapGridRun.findFirst({
-    where: { reportId, ranAt: { gte: new Date(`${start}T00:00:00Z`), lt: new Date(`${end}T00:00:00Z`) } },
+    where: { source: "SEO_UTILS", reportId, ranAt: { gte: new Date(`${start}T00:00:00Z`), lt: new Date(`${end}T00:00:00Z`) } },
     orderBy: { ranAt: "desc" },
     select: { pointCount: true, keywords: { select: { keyword: true, avgRank: true, top3: true } } },
   });

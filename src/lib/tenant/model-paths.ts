@@ -66,6 +66,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientDataSource: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientReportNote: ["clientAccount", "clientAccountId", "ClientAccount"],
+  MapGrid: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
   Column: ["project", "projectId", "Project"],
@@ -103,6 +104,8 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   VideoRun: ["project", "projectId", "VideoProject"],
   VideoMessage: ["project", "projectId", "VideoProject"],
   VideoVersion: ["project", "projectId", "VideoProject"],
+  MapGridRun: ["grid", "gridId", "MapGrid"],
+  MapGridKeyword: ["run", "runId", "MapGridRun"],
 };
 
 function pathOf(model: string, seen: string[] = []): { path: string[]; carrier: TenantCarrier } {
@@ -146,5 +149,5 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // Integrations and team tools keyed by external ids, not by client account
   "WhatsappConnection", "GhlLocation", "GhlWebhookEvent", "LsaAutomationConfig", "LsaLead", "LsaMessage",
   "AnalyticsSnapshot", "ClientReportBrief", "MonthlyHighlight", "IndustryUpdate", "MuseAuditLog", "VaultAudit",
-  "SeoUtilsLink", "SeoUtilsLinkChange", "SeoUtilsSync", "MapGridRun", "MapGridKeyword",
+  "SeoUtilsLink", "SeoUtilsLinkChange", "SeoUtilsSync",
 ]);

@@ -61,7 +61,7 @@ it("asks for the last run inside each calendar month", async () => {
   await mapFacts("c1", "2026-10");
   expect(db.mapGridRun.findFirst).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { reportId: 59, ranAt: { gte: new Date("2026-10-01T00:00:00Z"), lt: new Date("2026-11-01T00:00:00Z") } },
+      where: { source: "SEO_UTILS", reportId: 59, ranAt: { gte: new Date("2026-10-01T00:00:00Z"), lt: new Date("2026-11-01T00:00:00Z") } },
       orderBy: { ranAt: "desc" },
     })
   );

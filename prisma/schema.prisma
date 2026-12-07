@@ -293,6 +293,7 @@ model ClientAccount {
   videoProjects         VideoProject[]
   seoFixConfig          SeoFixConfig?
   seoFixes              SeoFix[]
+  mapGrids              MapGrid[]
   seoScans              SeoScan[]
   youtubeConnection     YoutubeConnection?
   metaConnection        MetaConnection?
@@ -3617,20 +3618,71 @@ model SeoUtilsLinkChange {
   @@index([linkId, createdAt])
 }
 
-// One finished SEO Utils Maps-grid run (snapshot), summarised by the bridge.
+enum MapGridSource {
+  SEO_UTILS
+  PLATFORM
+}
+
+enum MapGridRunStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// A platform-run Maps rank grid for one client (docs/superpowers/specs/2026-12-07-agency-map-grids-design.md).
+model MapGrid {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  label           String
+  businessName    String
+  address         String?
+  placeId         String?
+  cid             String?
+  centerLat       Float
+  centerLng       Float
+  gridSize        Int // 3 | 5 | 7
+  radiusMiles     Float
+  keywords        String[]
+  active          Boolean       @default(true)
+  nextRunAt       DateTime?
+  geometryVersion Int           @default(1)
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  runs            MapGridRun[]
+
+  @@index([clientAccountId])
+  @@index([active, nextRunAt])
+}
+
+// One Maps-grid run: an imported SEO Utils snapshot (source SEO_UTILS) or a platform scan (PLATFORM).
 model MapGridRun {
-  id          String           @id @default(cuid())
-  snapshotId  Int              @unique
-  reportId    Int
-  ranAt       DateTime
-  gridSize    Int
-  pointCount  Int
-  points      Json // [[lat, lng], ...] in the order of MapGridKeyword.ranks
-  competitors Json // top 5: { placeId, title, rating, reviews, avgRank, beatsInTop3 }
-  importedAt  DateTime         @default(now())
-  keywords    MapGridKeyword[]
+  id              String           @id @default(cuid())
+  source          MapGridSource    @default(SEO_UTILS)
+  gridId          String?
+  grid            MapGrid?         @relation(fields: [gridId], references: [id], onDelete: Cascade)
+  snapshotId      Int?             @unique
+  reportId        Int?
+  status          MapGridRunStatus @default(DONE)
+  error           String?
+  costUsd         Float?
+  geometryVersion Int?
+  radiusMiles     Float?
+  centerLat       Float?
+  centerLng       Float?
+  baseline        Boolean          @default(false)
+  startedById     String?
+  ranAt           DateTime
+  gridSize        Int
+  pointCount      Int
+  points          Json // [[lat, lng], ...] in the order of MapGridKeyword.ranks
+  competitors     Json // top 5: { placeId, title, rating, reviews, avgRank, beatsInTop3 }
+  importedAt      DateTime         @default(now())
+  keywords        MapGridKeyword[]
 
   @@index([reportId, ranAt])
+  @@index([gridId, ranAt])
   @@index([ranAt])
 }
 
