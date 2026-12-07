@@ -31,6 +31,7 @@ export function PortalTaskList({
   people,
   staff,
   clients,
+  subprojects = [],
   filters,
   meId,
 }: {
@@ -38,6 +39,8 @@ export function PortalTaskList({
   people: PortalPeople;
   staff: Person[];
   clients: { id: string; name: string }[];
+  /** The chosen client's sub-projects (names already scrubbed); empty with no client or no project yet. */
+  subprojects?: { id: string; name: string }[];
   filters: TaskFilters;
   /** The signed-in agency user; null in admin preview, which hides "Mine". */
   meId: string | null;
@@ -50,7 +53,7 @@ export function PortalTaskList({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Client" className={SELECT} value={filters.client ?? ""} onChange={(e) => go({ client: e.target.value || undefined })}>
+        <select aria-label="Client" className={SELECT} value={filters.client ?? ""} onChange={(e) => go({ client: e.target.value || undefined, sp: undefined })}>
           <option value="">All clients</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
@@ -58,6 +61,16 @@ export function PortalTaskList({
             </option>
           ))}
         </select>
+        {filters.client && subprojects.length > 0 && (
+          <select aria-label="Sub-project" className={SELECT} value={filters.sp ?? ""} onChange={(e) => go({ sp: e.target.value || undefined })}>
+            <option value="">All sub-projects</option>
+            {subprojects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select aria-label="Assignee" className={SELECT} value={filters.assignee ?? ""} onChange={(e) => go({ assignee: e.target.value || undefined })}>
           <option value="">Everyone</option>
           {meId && <option value={meId}>Mine</option>}
@@ -107,8 +120,11 @@ export function PortalTaskList({
                         onClick={() => open(t.id)}
                         className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-muted"
                       >
-                        <span className={`min-w-0 flex-1 truncate text-sm ${t.isDone ? "text-muted-foreground line-through" : "text-foreground"}`}>
-                          {t.title}
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-sm ${t.isDone ? "text-muted-foreground line-through" : "text-foreground"}`}>{t.title}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {t.clientName} · {t.subprojectName}
+                          </span>
                         </span>
                         <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{t.columnName}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">{PRIORITY_LABEL[t.priority]}</span>

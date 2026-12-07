@@ -11,7 +11,7 @@ import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { AgencyTaskNotFound, type AgencyTaskRow } from "@/lib/agency-tasks/board";
-import { assertProjectTask } from "@/lib/agency-tasks/project";
+import { assertProjectTask, loadClientProject } from "@/lib/agency-tasks/project";
 import { readAgencyTaskDetail, type AgencyTaskDetail } from "@/lib/agency-tasks/detail";
 import { scrubName, scrubTitle } from "@/lib/agency-tasks/display";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
@@ -85,17 +85,39 @@ function parseDue(v: unknown): Date | null {
 
 export async function listPortalTasks(filters: {
   clientAccountId?: string;
+  subprojectId?: string;
   assigneeId?: string;
   due?: "overdue" | "week" | "none";
   includeDone?: boolean;
 }): Promise<
-  { ok: true; tasks: AgencyTaskListRow[]; people: Assignees; staff: Person[]; clients: { id: string; name: string }[] } | Fail
+  | {
+      ok: true;
+      tasks: AgencyTaskListRow[];
+      people: Assignees;
+      staff: Person[];
+      clients: { id: string; name: string }[];
+      /** The chosen client's sub-projects (scrubbed); empty with no client or no project yet. */
+      subprojects: { id: string; name: string }[];
+      /** The sub-project filter that was applied (unknown ids are dropped). */
+      subprojectId: string | null;
+    }
+  | Fail
 > {
   return act(async () => {
     const { agencyId } = await readerAgencyId();
     const f = filters ?? {};
+    const clientAccountId = typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined;
+    const brandForSubs = clientAccountId ? await getAgencyBrand(agencyId) : null;
+    const subprojects =
+      clientAccountId && brandForSubs
+        ? (await loadClientProject(agencyId, clientAccountId)).subprojects
+            .filter((s) => s.id !== "virtual")
+            .map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brandForSubs.name) }))
+        : [];
+    const subprojectId = typeof f.subprojectId === "string" && subprojects.some((s) => s.id === f.subprojectId) ? f.subprojectId : undefined;
     const clean = {
-      clientAccountId: typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined,
+      clientAccountId,
+      subprojectId,
       assigneeId: typeof f.assigneeId === "string" && f.assigneeId ? f.assigneeId : undefined,
       due: f.due === "overdue" || f.due === "week" || f.due === "none" ? f.due : undefined,
       includeDone: f.includeDone === true,
@@ -111,7 +133,7 @@ export async function listPortalTasks(filters: {
       subprojectName: sanitizeHouseName(t.subprojectName, brand.name),
       columnName: sanitizeHouseName(t.columnName, brand.name),
     }));
-    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })) };
+    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })), subprojects, subprojectId: subprojectId ?? null };
   });
 }
 

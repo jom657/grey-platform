@@ -216,6 +216,22 @@ describe("portal task actions", () => {
     expect(r.tasks[0]).toMatchObject({ title: "Acme call", subprojectName: "Acme", columnName: "To do" });
   });
 
+  it("listPortalTasks applies a known sub-project and drops an unknown one", async () => {
+    loadClientProject.mockResolvedValue({ projectId: "p", subprojects: [{ id: "s1", name: "Magnet SEO", position: 0, showOnReport: true, system: null }] });
+    const ok = await actions.listPortalTasks({ clientAccountId: "c1", subprojectId: "s1" });
+    if (!ok.ok) throw new Error(ok.error);
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ clientAccountId: "c1", subprojectId: "s1" }));
+    expect(ok.subprojects).toEqual([{ id: "s1", name: "Acme SEO" }]);
+    const bad = await actions.listPortalTasks({ clientAccountId: "c1", subprojectId: "zzz" });
+    if (!bad.ok) throw new Error(bad.error);
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ subprojectId: undefined }));
+    // no client: sp ignored, no project read
+    loadClientProject.mockClear();
+    await actions.listPortalTasks({ subprojectId: "s1" });
+    expect(loadClientProject).not.toHaveBeenCalled();
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ subprojectId: undefined }));
+  });
+
   it("portal task code never queues email or notifications", () => {
     const root = path.resolve(__dirname, "../../..");
     const files = [

@@ -69,6 +69,15 @@ describe("filtersToQuery", () => {
     expect(filtersToQuery({ done: false })).toBe("");
     expect(filtersToQuery({ client: "c1", due: "overdue", done: true })).toBe("?client=c1&due=overdue&done=1");
   });
+  it("round-trips sp together with a client", () => {
+    const f = parseTaskFilters({ client: "c1", sp: "s1" });
+    expect(f.sp).toBe("s1");
+    expect(filtersToQuery(f)).toBe("?client=c1&sp=s1");
+  });
+  it("ignores sp without a client", () => {
+    expect(parseTaskFilters({ sp: "s1" }).sp).toBeUndefined();
+    expect(filtersToQuery({ sp: "s1", done: false })).toBe("");
+  });
 });
 
 describe("groupTasksByClient", () => {
@@ -125,6 +134,27 @@ describe("PortalTaskList", () => {
     );
     expect(html).toContain("Old");
     expect(html).not.toContain("No open tasks");
+  });
+
+  it("hides the Sub-project select until a client is chosen", () => {
+    const subprojects = [{ id: "s1", name: "SEO" }];
+    expect(renderToStaticMarkup(h(PortalTaskList, { ...base, subprojects, tasks: [] }))).not.toContain("Sub-project");
+    const html = renderToStaticMarkup(h(PortalTaskList, { ...base, filters: { done: false, client: "a", sp: "s1" }, subprojects, tasks: [] }));
+    expect(html).toContain('aria-label="Sub-project"');
+    expect(html).toContain("All sub-projects");
+    expect(html).toContain("SEO");
+  });
+
+  it("hides the select when the client has no sub-project yet", () => {
+    const html = renderToStaticMarkup(h(PortalTaskList, { ...base, filters: { done: false, client: "a" }, subprojects: [], tasks: [] }));
+    expect(html).not.toContain("Sub-project");
+  });
+
+  it("labels each row with the sub-project", () => {
+    const html = renderToStaticMarkup(h(PortalTaskList, { ...base, tasks: [row({ id: "1", subprojectName: "Local SEO" })] }));
+    expect(html).toContain("Acme");
+    expect(html).toContain("Local SEO");
+    expect(html).toContain("Acme · Local SEO");
   });
 
   it("names no platform", () => {
