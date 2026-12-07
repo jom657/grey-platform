@@ -81,13 +81,23 @@ it("link panel folds old links into details", () => {
 
 it("link panel shows the current link with copy, open and new link", () => {
   const h = renderToStaticMarkup(
-    React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: { url: "https://x/r/tok", createdAt: "2026-11-01T00:00:00Z" }, links: [link("a")], readOnly: false }),
+    React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: { id: "a", url: "https://x/r/tok" }, links: [link("a")], readOnly: false }),
   );
   expect(h).toContain('value="https://x/r/tok"');
   expect(h).toContain('rel="noopener noreferrer"');
   expect(text(h)).toContain("New link");
   expect(text(h)).toContain("Turn off");
   expect(h).not.toContain("<details");
+});
+
+it("link panel finds the current row by id, not by its creation time", () => {
+  // Two live rows made at the same moment: only the current one (by id) is left out of the old links.
+  const h = renderToStaticMarkup(
+    React.createElement(ReportLinkPanel, { clientAccountId: "c1", current: { id: "b", url: "https://x/r/tok" }, links: [link("a"), link("b")], readOnly: false }),
+  );
+  expect(h).toContain("<details");
+  expect(h.split("<details")[1].match(/Created/g)).toHaveLength(1);
+  expect(h).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Turn off/);
 });
 
 it("report day save picks the action by scope", async () => {

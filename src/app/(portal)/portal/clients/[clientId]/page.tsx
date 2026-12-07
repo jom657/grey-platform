@@ -212,7 +212,7 @@ export default async function PortalClientPage({
             <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
             <ReportLinkPanel
               clientAccountId={client.id}
-              current={currentLink ? { url: currentLink.url, createdAt: currentLink.createdAt.toISOString() } : null}
+              current={currentLink ? { id: currentLink.id, url: currentLink.url } : null}
               links={links}
               readOnly={me.preview}
             />

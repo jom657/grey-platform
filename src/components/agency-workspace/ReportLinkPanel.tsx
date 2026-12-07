@@ -34,7 +34,7 @@ export function ReportLinkPanel({
   scope = "portal",
 }: {
   clientAccountId: string;
-  current: { url: string; createdAt: string } | null;
+  current: { id: string; url: string } | null;
   links: ReportLinkRow[];
   readOnly: boolean;
   readOnlyNote?: string;
@@ -45,8 +45,8 @@ export function ReportLinkPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, start] = useTransition();
 
-  // The current link's row: the live one with no end date made at the same moment.
-  const currentRow = current ? links.find((l) => !l.revokedAt && !l.expired && !l.expiresAt && l.createdAt === current.createdAt) : undefined;
+  // The current link's row (by id).
+  const currentRow = current ? links.find((l) => l.id === current.id && !l.revokedAt && !l.expired) : undefined;
   const others = links.filter((l) => l.id !== currentRow?.id);
 
   function run(fn: () => Promise<unknown>, failure: string, success?: string) {

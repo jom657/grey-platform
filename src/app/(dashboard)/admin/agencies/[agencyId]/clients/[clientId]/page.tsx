@@ -165,7 +165,7 @@ export default async function AgencyClientPage({
                 connectLoginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
               />
             </section>
-            <ReportLinkPanel clientAccountId={client.id} current={currentLink ? { url: currentLink.url, createdAt: currentLink.createdAt.toISOString() } : null} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
+            <ReportLinkPanel clientAccountId={client.id} current={currentLink ? { id: currentLink.id, url: currentLink.url } : null} links={links} readOnly={readOnly} readOnlyNote={TEAM_READ_ONLY} scope="team" />
           </div>
         </div>
       )}
