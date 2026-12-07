@@ -18,6 +18,7 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
   const workTitle = thisMonth ? "Work done so far this month" : `Work done in ${monthName(report.month)}`;
   const doneSubtitle = thisMonth ? "So far this month, newest first" : `${monthName(report.month)}, newest first`;
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
+  const tasks = thisMonth ? report.comingUpTasks : [];
   const sortedNotes = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const hasWork = report.workDone.items.some((i) => !i.hidden);
   return (
@@ -48,7 +49,7 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
           {hasWork && <WorkDone workDone={report.workDone} subtitle={doneSubtitle} title="Work done" today={thisMonth ? now : undefined} />}
         </div>
       )}
-      {plan && <ComingUp plan={plan} />}
+      <ComingUp plan={plan} tasks={tasks} />
       {sortedNotes.length > 0 && (
         <section className="grid gap-3">
           <h2 className="text-lg font-semibold text-foreground">Notes from your team</h2>

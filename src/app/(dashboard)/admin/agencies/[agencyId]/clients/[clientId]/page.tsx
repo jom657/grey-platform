@@ -114,6 +114,7 @@ export default async function AgencyClientPage({
             more={work.more}
             manual={work.manual}
             plan={work.plan}
+            upcoming={work.upcoming}
             readOnly={readOnly}
             readOnlyNote={TEAM_READ_ONLY}
             scope="team"

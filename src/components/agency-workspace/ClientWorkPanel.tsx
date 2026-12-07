@@ -36,6 +36,8 @@ export function ClientWorkPanel({
   more = 0,
   manual,
   plan,
+  upcoming = [],
+  tasksHref,
   readOnly,
   readOnlyNote = PREVIEW_NOTE,
   scope = "portal",
@@ -52,6 +54,10 @@ export function ClientWorkPanel({
   more?: number;
   manual: ManualWorkRow[];
   plan: { body: string; updatedAt: string } | null;
+  /** Open tasks due in the next 30 days (shown to the client under Coming up). */
+  upcoming?: { id: string; title: string; dueDate: string }[];
+  /** Where "Open tasks" goes (the portal Tasks tab); no link when unset (the team uses /projects). */
+  tasksHref?: string;
   readOnly: boolean;
   readOnlyNote?: string;
   /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
@@ -149,6 +155,21 @@ export function ClientWorkPanel({
         <div className="mt-5 space-y-2">
           <h3 className="text-sm font-semibold text-foreground">Coming up</h3>
           <p className="text-sm text-muted-foreground">Shown to your client on their report this month</p>
+          {upcoming.length > 0 && (
+            <ul className="divide-y divide-border">
+              {upcoming.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+                  <span className="text-sm text-foreground">{t.title}</span>
+                  <span className="tabular-nums text-sm text-muted-foreground">Due {fmtDay(t.dueDate)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {tasksHref && (
+            <Link href={tasksHref} className="inline-flex min-h-[44px] items-center text-sm font-medium text-foreground underline underline-offset-2">
+              Open tasks
+            </Link>
+          )}
           <Textarea
             rows={4}
             maxLength={PLAN_MAX}
@@ -212,6 +233,7 @@ export function ClientWorkPanel({
                 <div className="flex items-start justify-between gap-3">
                   <p className={`text-sm ${it.hidden ? "text-muted-foreground line-through" : "text-foreground"}`}>
                     <span className="mr-2 tabular-nums text-muted-foreground">{fmtDay(it.day)}</span>
+                    {it.kind === "TASK" && <span className="mr-2 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">Task</span>}
                     {it.text}
                   </p>
                   {ref && hideButton(ref.kind, ref.refId, it.hidden)}

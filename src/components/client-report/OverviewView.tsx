@@ -1,3 +1,4 @@
+import { ComingUp } from "./ComingUp";
 import { GoalProgress } from "./GoalProgress";
 import { HeadlineStrip } from "./HeadlineStrip";
 import { WhatImproved } from "./WhatImproved";
@@ -31,6 +32,7 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
   const doneSubtitle = `${total} ${total === 1 ? "thing" : "things"} ${thisMonth ? "so far" : `in ${monthName(report.month)}`}`;
   const note = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const plan = thisMonth && report.plan && report.plan.body.trim() ? report.plan : null;
+  const tasks = thisMonth ? report.comingUpTasks : [];
   const improved = live ? live.improved : [];
   const hasGoal = !!report.goals?.goal;
   return (
@@ -57,11 +59,9 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
           <GoalProgress goals={report.goals} planHref={workHref} />
         </section>
       )}
-      {plan && (
+      {(plan || tasks.length > 0) && (
         <section className={SECTION}>
-          <h2 className="text-lg font-semibold text-foreground">Coming up</h2>
-          <p className="mb-3 text-sm text-muted-foreground">What we&apos;re working on next</p>
-          <p className="max-w-[65ch] whitespace-pre-wrap text-[15px] text-foreground">{plan.body}</p>
+          <ComingUp plan={plan} tasks={tasks} bare />
         </section>
       )}
       {note && (

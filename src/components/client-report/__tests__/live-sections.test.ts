@@ -103,11 +103,22 @@ describe("client report: this month", () => {
     expect(h).not.toMatch(/>LinkedIn<\/a>/);
   });
 
-  it("empty improved hides What improved; no items hides What we did; no plan hides Coming up", () => {
+  it("empty improved hides What improved; no items hides What we did; no plan and no tasks hide Coming up", () => {
     const t = text(html({ ...live, live: { ...live.live!, improved: [] }, workDone: { items: [], more: 0 }, plan: null }));
     expect(t).not.toContain("What improved");
     expect(t).not.toContain("What we did");
     expect(t).not.toContain("Coming up");
+  });
+
+  it("Coming up shows with tasks but no plan, listing title and due date, and never an assignee", () => {
+    const tasks = [{ id: "t1", title: "Call the supplier", dueDate: "2026-12-12" }];
+    const t = text(html({ ...live, plan: null, comingUpTasks: tasks }));
+    expect(t).toContain("Coming up");
+    expect(t).toContain("Call the supplier");
+    expect(t).toContain("Due Dec 12");
+    expect(t).not.toMatch(/assign/i);
+    const both = text(html({ ...live, comingUpTasks: tasks }));
+    expect(both.indexOf("Call the supplier")).toBeLessThan(both.indexOf("Updated Dec 3"));
   });
 
   it("plan text is escaped", () => {

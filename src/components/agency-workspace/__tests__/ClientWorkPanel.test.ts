@@ -77,3 +77,25 @@ it("each share has its own Hide or Show; a hidden post still lists its shares, g
   expect(t).toMatch(/Blog post: Fix a leak Show Shared on Facebook \(hidden with the post\) Hide Shared on LinkedIn Show/);
   expect(h).toMatch(/<p class="text-sm text-muted-foreground ">Shared on Facebook<span/);
 });
+
+it("a TASK item shows the Task label and a hide toggle", () => {
+  const task: WorkDoneItem = { day: "2026-11-05", kind: "TASK", text: "Fix the footer", url: null, ref: { kind: "TASK", refId: "t1" } };
+  const t = text(render({ items: [task] }));
+  expect(t).toMatch(/Task Fix the footer Hide/);
+});
+
+it("Coming up lists upcoming tasks above the textarea with an Open tasks link", () => {
+  const h = render({
+    month: "2026-12",
+    dateRange: { min: "2026-12-01", max: "2026-12-05" },
+    items: [],
+    upcoming: [{ id: "t1", title: "Send the audit", dueDate: "2026-12-12" }],
+    tasksHref: "/portal/clients/c1?tab=tasks",
+  });
+  const t = text(h);
+  expect(t).toContain("Send the audit");
+  expect(t).toContain("Due Dec 12");
+  expect(h.indexOf("Send the audit")).toBeLessThan(h.indexOf("<textarea"));
+  expect(h).toMatch(/href="\/portal\/clients\/c1\?tab=tasks"[^>]*>Open tasks</);
+  expect(text(render({ month: "2026-12", items: [], upcoming: [{ id: "t1", title: "x", dueDate: "2026-12-12" }] }))).not.toContain("Open tasks");
+});

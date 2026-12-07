@@ -160,6 +160,8 @@ export default async function PortalClientPage({
             more={work.more}
             manual={work.manual}
             plan={work.plan}
+            upcoming={work.upcoming}
+            tasksHref={`${base}?tab=tasks`}
             readOnly={me.preview}
           />
           <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
