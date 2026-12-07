@@ -54,7 +54,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { DEFAULT_AGENCY_FEATURES, HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
 import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
@@ -132,8 +132,8 @@ describe("agency records", () => {
       brandName: "Kogan",
       reportEmail: null,
       kind: "WHITE_LABEL",
-      // tool:analytics is on by default for new agencies (parity spec §6.4, C4).
-      features: ["tool:lsa", "tool:gbp", "tool:analytics"],
+      // New agencies start with the default feature set (cannot drift from the constant).
+      features: DEFAULT_AGENCY_FEATURES,
     });
   });
 
