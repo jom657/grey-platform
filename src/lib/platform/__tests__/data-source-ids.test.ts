@@ -88,6 +88,7 @@ import {
   addClientDataSourceId,
   externalIdRow,
   releaseDataSourceId,
+  retireReplacedAdsId,
   setAdsLinkStatus,
   clientExternalIds,
   externalIdsByClient,
@@ -276,5 +277,40 @@ describe("releaseDataSourceId (B3 review)", () => {
     await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1110000001" });
     expect(await clientExternalIds("c_b", "GOOGLE_ADS")).toEqual(["1110000001"]);
     expect(store.ids).toHaveLength(2);
+  });
+});
+
+describe("retireReplacedAdsId (client access: a re-typed Ads id)", () => {
+  const noData = jest.fn(async () => false);
+  beforeEach(async () => {
+    noData.mockClear();
+    await syncClientDataSourceIds(tx, "c_b", { GOOGLE_ADS: "1110000001" });
+  });
+
+  it("an unlinked earlier id goes inactive and is released, so its real owner can add it", async () => {
+    store.ids[0].linkStatus = "PENDING";
+    expect(await retireReplacedAdsId("c_b", "111-000-0001", noData)).toBe("released");
+    expect(store.ids[0]).toMatchObject({ active: false, externalId: `1110000001~released~${store.ids[0].id}` });
+    await syncClientDataSourceIds(tx, "c_magnet", { GOOGLE_ADS: "1110000001" });
+    expect(await ownerOfExternalId("GOOGLE_ADS", "1110000001")).toEqual({ clientAccountId: "c_magnet", agencyId: "agency_magnet" });
+  });
+
+  it("a linked (ACTIVE) id is left alone", async () => {
+    store.ids[0].linkStatus = "ACTIVE";
+    expect(await retireReplacedAdsId("c_b", "1110000001", noData)).toBe("kept");
+    expect(store.ids[0]).toMatchObject({ active: true, externalId: "1110000001" });
+  });
+
+  it("an id with data only goes inactive", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await retireReplacedAdsId("c_b", "1110000001", async () => true)).toBe("inactive");
+    expect(store.ids[0]).toMatchObject({ active: false, externalId: "1110000001" });
+    warn.mockRestore();
+  });
+
+  it("another client's id is never touched", async () => {
+    expect(await retireReplacedAdsId("c_magnet", "1110000001", noData)).toBe("none");
+    expect(store.ids[0]).toMatchObject({ active: true, externalId: "1110000001" });
+    expect(noData).not.toHaveBeenCalled();
   });
 });

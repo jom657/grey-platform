@@ -7,7 +7,7 @@ import { domainsOverlap, matchableDomain, normalizeName } from "@/lib/agency-wor
 import { acceptGbpInvitation, listGbpInvitations } from "@/lib/gbp/invitations";
 import { AdsLinkError, agencyManagerLogin, assertAdsIdFree, readAdsLinkStatusFrom, sendAdsLinkRequestFrom, type AdsLinkStatus } from "@/lib/platform/ads-link";
 import { accessTokenOf, resolveLogin, resolvedLoginFrom, type GoogleService, type ResolvedLogin } from "@/lib/platform/client-login";
-import { DataSourceIdTakenError, addClientDataSourceId, anyOwnerOfExternalId, clientExternalIds } from "@/lib/platform/data-source-ids";
+import { DataSourceIdTakenError, addClientDataSourceId, anyOwnerOfExternalId, clientExternalIds, retireReplacedAdsId } from "@/lib/platform/data-source-ids";
 import { createLimiter } from "@/lib/platform/limit";
 import { OutboundBlockedError, assertOutboundAllowed, outboundAllowed } from "@/lib/platform/outbound";
 import { adsCustomers, gaProperties, gbpLocations, gscSites } from "@/lib/platform/visible-properties";
@@ -287,6 +287,17 @@ export async function submitAdsCustomerId(
     if (err instanceof DataSourceIdTakenError) return taken();
     throw err;
   }
+  // The id this row held before (a re-type): once the new one is accepted, the earlier one is
+  // retired from the client so a mistyped id isn't left pending in the agency's name.
+  const previous = (
+    await prisma.clientAccessItem.findUnique({
+      where: { clientAccountId_item: { clientAccountId, item: "ADS" } },
+      select: { adsCustomerId: true },
+    })
+  )?.adsCustomerId;
+  const retirePrevious = async () => {
+    if (previous && previous !== id) await retireReplacedAdsId(clientAccountId, previous);
+  };
   // A new submit clears any earlier rejection, so the request may be sent again.
   await write(result("WAITING"), { adsCustomerId: id, checkedAt: null, skippedByClient: false });
 
@@ -296,6 +307,7 @@ export async function submitAdsCustomerId(
       // Refused before the agency login is touched.
       assertOutboundAllowed("ads", id);
       r = adsStatusResult((await sendAdsLinkRequestFrom(await agencyManagerLogin(client.agencyId), clientAccountId, id)).status);
+      await retirePrevious();
     } catch (err) {
       if (err instanceof OutboundBlockedError) r = result("WAITING", "Link request not sent yet");
       else if (err instanceof DataSourceIdTakenError) return taken();
@@ -309,6 +321,7 @@ export async function submitAdsCustomerId(
   }
   if (view.target.kind === "email") {
     const after = (await checkAccess(clientAccountId, { items: ["ADS"], force: true, now })).find((v) => v.item === "ADS");
+    await retirePrevious();
     return { ok: true, state: after?.state ?? "WAITING" };
   }
   return { ok: true, state: "WAITING" };

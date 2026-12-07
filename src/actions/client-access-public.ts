@@ -24,8 +24,8 @@ const TOO_MANY = "Too many tries. Wait a few minutes and try again.";
 const FAILED = "Something went wrong. Try again in a minute.";
 const MAX_TOKEN = 200;
 const MAX_FIELD = 500;
-/** The page's background check answers within this; rows still running finish and show next time. */
-const CHECK_BUDGET_MS = 20_000;
+/** The page's background check answers within this (kept short: server actions run one at a time, so the client's own clicks wait behind it); rows still running finish and show next time. */
+const CHECK_BUDGET_MS = 8_000;
 
 type Link = { clientAccountId: string; agencyId: string };
 

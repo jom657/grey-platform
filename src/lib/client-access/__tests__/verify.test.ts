@@ -150,7 +150,9 @@ jest.mock("@/lib/platform/data-source-ids", () => ({
     }
     return id;
   }),
+  retireReplacedAdsId: (c: string, prev: string) => retireReplacedAdsId(c, prev),
 }));
+const retireReplacedAdsId = jest.fn<Promise<string>, [string, string]>(async () => "released");
 
 class MockAdsLinkError extends Error {}
 const adsStatus = { value: "PENDING" };
@@ -462,6 +464,24 @@ describe("ADS manager mode (agency B)", () => {
 });
 
 describe("ADS manager mode fixes", () => {
+  test("re-typing a different id retires the earlier one once the new one is sent", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    await submitAdsCustomerId("c3", "1234567890");
+    expect(retireReplacedAdsId).not.toHaveBeenCalled();
+    expect(await submitAdsCustomerId("c3", "2223334444")).toEqual({ ok: true, state: "WAITING" });
+    expect(retireReplacedAdsId).toHaveBeenCalledWith("c3", "1234567890");
+    expect(item("c3", "ADS").adsCustomerId).toBe("2223334444");
+  });
+
+  test("re-typing the same id, or a new id Google rejects, retires nothing", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    await submitAdsCustomerId("c3", "1234567890");
+    await submitAdsCustomerId("c3", "123-456-7890");
+    sendAdsLinkRequestFrom.mockRejectedValueOnce(new MockAdsLinkError("Google Ads link request 400: INVALID_CUSTOMER_ID"));
+    expect((await submitAdsCustomerId("c3", "2223334444")).ok).toBe(false);
+    expect(retireReplacedAdsId).not.toHaveBeenCalled();
+  });
+
   test("Google rejects the id → later checks don't re-send; a new submit does", async () => {
     process.env.OUTBOUND_MODE = "live";
     sendAdsLinkRequestFrom.mockRejectedValueOnce(new MockAdsLinkError("Google Ads link request 400: INVALID_CUSTOMER_ID"));

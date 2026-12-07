@@ -158,7 +158,7 @@ describe("client access page actions", () => {
     try {
       checkAccess.mockImplementationOnce(() => new Promise(() => {}));
       const pending = refreshAccessItems("tokA");
-      await jest.advanceTimersByTimeAsync(20_000);
+      await jest.advanceTimersByTimeAsync(8_000);
       const res = await pending;
       if (!res.ok) throw new Error("expected ok");
       expect(res.items.map((i) => i.item)).toEqual(["GBP", "GSC", "ADS", "WORDPRESS"]);
