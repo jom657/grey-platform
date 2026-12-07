@@ -7,6 +7,7 @@ paths:
 
 - **User** - id, email, name, password, role (ADMIN / MANAGER / MEMBER / CLIENT)
 - **Project** - id, name, description, ownerId, googleDriveFolderId, **`magnetClientId` (nullable Int — FK-by-value into the external magnet DB's `clients.id`, used by Analytics)**
+- **Subproject** - name, projectId, position, **`isAgencyBoard`** (bool, default false): the one board per project the agency portal sees; partial unique index, one per project. See `.claude/rules/agency-tasks.md`.
 - **Column** - id, name, position, color, projectId
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
 - **Dashboard Pulse** (`src/lib/dashboard/pulse.ts`): aggregate SQL scoped by `Project.agencyId`; day/week/month trend buckets are UTC (weeks start Monday), zero-filled in JS.
@@ -24,6 +25,10 @@ paths:
 - **AgencyGoogleLogin** - an agency's one reporting Google login (agencyId + accountEmail unique, scopes, secretsEnc, status CONNECTED/BROKEN); reached by `pickLogin` as kind AGENCY (`AGENCY_LOGIN:<id>`). PLATFORM_ONLY.
 - **ClientReportLink** - shared client report link: clientAccountId, agencyId, `tokenHash` (sha256 of the token; the token itself is never stored), expiresAt, revokedAt. PLATFORM_ONLY.
 - **ClientReportNote** - agency note on a client's monthly report: clientAccountId, month (YYYY-MM), body, authorId. TENANT.
+- **ClientWorkItem** - work an agency adds by hand to a client's "This month" page: clientAccountId, doneOn (date), title (≤200), url (http/https only), authorId. TENANT.
+- **ClientPlan** - the "Coming up" text on the client's report (one per client, ≤2000): clientAccountId unique, body, updatedById. TENANT.
+- **ClientGoals** - the client's goal, strategy and 4-step roadmap (`goal` <=200, `strategy`/`roadmap90`/`roadmap3to6`/`roadmap7to9`/`roadmap12` <=4000, `startedOn` date; default the day the client was added): clientAccountId unique, updatedById. TENANT. Shown on the report's Overview and Work and goals views.
+- **ClientWorkHidden** - an automatic work item the agency hides from the client: clientAccountId, kind (`WorkKind`: BLOG_POST SOCIAL_POST GBP_POST REVIEW_REPLY SEO_FIX PHOTO TASK; TASK = an agency-board task, `refId` the task id), refId, hiddenById; unique per (client, kind, refId). TENANT.
 
 **AI Agents Module models:**
 - **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, contactEmail, ccEmails, preferredChannel, etc.)

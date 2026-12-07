@@ -685,6 +685,30 @@ export async function readCoverage(q: Queryable, clients: StoreClient[], win: Wi
   return out;
 }
 
+/**
+ * Per source kind the client holds: the newest stored day (a kind with several
+ * sources takes the oldest of their newest days). A kind with no rows is left
+ * out. Same views and picks as `readCoverage`; analytics_api only.
+ */
+export async function readLoadedThrough(q: Queryable, client: StoreClient): Promise<{ kind: CoverageKind; through: string }[]> {
+  const out: { kind: CoverageKind; through: string }[] = [];
+  await Promise.all(
+    COVERAGE_VIEWS.map(async ({ kind, view, pick }) => {
+      const scope = scopeWhere([client], pick);
+      if (empty(scope)) return;
+      const r = await rows(
+        q,
+        `SELECT source_id, max(day)::text AS last FROM analytics_api.${view} WHERE ${SCOPE_WHERE} GROUP BY source_id`,
+        [scope.clientKeys, scope.sourceIds]
+      );
+      const days = r.filter((x) => x.last != null).map((x) => String(x.last));
+      if (days.length) out.push({ kind, through: days.reduce((m, d) => (d < m ? d : m)) });
+    })
+  );
+  const order = COVERAGE_VIEWS.map((v) => v.kind);
+  return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
 /** The overview's headline KPIs over the clients' connected sources. */
 export async function readKpis(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<OverviewKpis> {
   const fb = scopeOf(clients, ["FACEBOOK_ADS"]);
@@ -1902,6 +1926,21 @@ export async function readClientSources(q: Queryable, client: StoreClient, win: 
     links.gbp ? gbpSection(q, [client], win) : Promise.resolve(null),
   ]);
   return { gsc, ga, googleAds, lsa, gbp };
+}
+
+/** Search Console, GA4 and GBP for one client (client report dashboard): `readClientSources` without Ads and LSA. */
+export async function readDashboardSources(
+  q: Queryable,
+  client: StoreClient,
+  win: WindowRange
+): Promise<{ gsc: GscSection | null; ga: GaSection | null; gbp: GbpSection | null }> {
+  const links = platformLinks(client);
+  const [gsc, ga, gbp] = await Promise.all([
+    links.gsc ? gscSection(q, scopeOf([client], ["GOOGLE_GSC"]), win, client) : Promise.resolve(null),
+    links.ga ? gaSection(q, scopeOf([client], ["GOOGLE_GA"]), win) : Promise.resolve(null),
+    links.gbp ? gbpSection(q, [client], win) : Promise.resolve(null),
+  ]);
+  return { gsc, ga, gbp };
 }
 
 /** Search Console + GBP blocks for one client (project Analytics tab). */

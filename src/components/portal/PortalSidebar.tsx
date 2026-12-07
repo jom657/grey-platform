@@ -32,10 +32,10 @@ function Brand({ name, logoUrl }: { name: string; logoUrl: string | null }) {
   );
 }
 
-function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavList({ pathname, tasks, onNavigate }: { pathname: string; tasks: boolean; onNavigate?: () => void }) {
   return (
     <nav aria-label="Portal" className="flex flex-col gap-0.5 px-2 py-3">
-      {portalNav().map(({ title, href, icon: Icon }) => {
+      {portalNav({ tasks }).map(({ title, href, icon: Icon }) => {
         const active = isPortalNavActive(href, pathname);
         return (
           <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="block">
@@ -72,10 +72,12 @@ export function PortalSidebar({
   brandName,
   logoUrl,
   showSignOut,
+  tasks = false,
 }: {
   brandName: string;
   logoUrl: string | null;
   showSignOut: boolean;
+  tasks?: boolean;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -83,9 +85,9 @@ export function PortalSidebar({
   return (
     <>
       {/* Below md: a slim bar with the menu button; the nav opens in a drawer. */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 sidebar-panel md:hidden">
-        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setOpen(true)} className="h-8 w-8">
-          <Menu className="h-4 w-4" />
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 sidebar-panel md:hidden">
+        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setOpen(true)} className="h-[44px] w-[44px] rounded-xl">
+          <Menu className="h-5 w-5" />
         </Button>
         <Brand name={brandName} logoUrl={logoUrl} />
       </div>
@@ -100,7 +102,7 @@ export function PortalSidebar({
           </div>
           <Divider />
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <NavList pathname={pathname} onNavigate={() => setOpen(false)} />
+            <NavList pathname={pathname} tasks={tasks} onNavigate={() => setOpen(false)} />
           </div>
           {showSignOut && (
             <div className="shrink-0 border-t border-sidebar-border p-2">
@@ -116,7 +118,7 @@ export function PortalSidebar({
         </div>
         <Divider />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <NavList pathname={pathname} />
+          <NavList pathname={pathname} tasks={tasks} />
         </div>
         {showSignOut && (
           <div className="shrink-0 border-t border-sidebar-border p-2">

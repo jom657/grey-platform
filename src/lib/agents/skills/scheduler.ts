@@ -58,10 +58,9 @@ export async function tickScheduledSkills(): Promise<{ ran: number; failed: numb
           status: 'QUEUED',
         },
       })
-      // Scheduled (unattended) runs always use the admin-set System
-      // Default LLM — never a per-skill or per-agent override. Keeps cost
-      // and behavior controllable from one knob.
-      const out = await executeSkill(run.id, { forceSystemDefault: true })
+      // Scheduled (unattended) runs are automations: prompt skills run on the
+      // Claude Code sidecar (Max subscription), never a paid API provider.
+      const out = await executeSkill(run.id, { forceSystemDefault: true, viaSidecar: true })
 
       const next = computeNextRun(sched.cronExpr, new Date())
       await prisma.scheduledSkill.update({

@@ -1,6 +1,5 @@
 import prisma from '@/lib/prisma'
-import { getProvider } from '@/lib/agents/providers'
-import { getComposerLLMConfig } from './composer-agent'
+import { sidecarText } from '@/lib/agents/skills/sidecar-text'
 
 export function parseSelectorResponse(
   raw: string,
@@ -62,27 +61,16 @@ export async function selectPatternsForTasks(
     .join('\n')
 
   try {
-    const config = await getComposerLLMConfig()
-    const provider = await getProvider(config.provider)
-    const result = await provider.chat({
-      model: config.model,
+    const content = await sidecarText({
+      label: 'client-update-patterns',
       system:
         'For each completed task, choose which client-update statement-pattern skills apply. ' +
         'Return JSON only — an object mapping each task id to an array of applicable skill ids. ' +
         'Empty array if none apply. No prose, no code fences.',
-      messages: [
-        {
-          role: 'user',
-          content: `Available skills:\n${skillsBlob}\n\nTasks:\n${tasksBlob}\n\nReturn JSON.`,
-        },
-      ],
-      maxTokens: 1024,
-      temperature: 0,
-      enablePromptCaching: false,
-      signal: AbortSignal.timeout(45_000),
+      user: `Available skills:\n${skillsBlob}\n\nTasks:\n${tasksBlob}\n\nReturn JSON.`,
     })
     return parseSelectorResponse(
-      result.content,
+      content,
       tasks.map((t) => t.id),
       skills.map((s) => s.id)
     )

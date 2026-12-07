@@ -29,7 +29,10 @@ function fmtCost(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-const DASH = { value: "—", current: null, prior: null, invert: undefined, spark: [] as number[], context: "Not connected" };
+/** The reason under a card whose source isn't connected. */
+export const NOT_CONNECTED = "Not connected";
+
+const DASH = { value: "—", current: null, prior: null, invert: undefined, spark: [] as number[], context: NOT_CONNECTED };
 
 /** Which connection each card needs; Ad spend and Leads need any one of theirs. */
 function connected(key: string, links: PlatformLinks): boolean {

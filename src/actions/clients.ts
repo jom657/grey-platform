@@ -68,6 +68,8 @@ export type ClientAccountWithProject = ClientAccount & {
   billing: BillingRollup;
   liveBilling: LiveBillingDetail | null;
   billingStatusCoarse: CoarseBillingStatus | null;
+  /** Portal only: last month's report is a draft waiting to be published ("Report ready"). */
+  reportReady?: boolean;
 };
 
 type ProjectServiceRow = {
@@ -387,9 +389,9 @@ export async function updateClientAiContext(
   return { ok: true };
 }
 
-// --- AI distribution: take a freeform blob and sort it into Brain sections via
-// the System Default LLM. Returns an unsaved draft (sections + unsorted residual)
-// for the user to review; nothing is persisted here. ---
+// --- AI distribution: take a freeform blob and sort it into Brain sections with one
+// `claude -p` on the Claude Code sidecar (no API fallback). Returns an unsaved draft
+// (sections + unsorted residual) for the user to review; nothing is persisted here. ---
 
 export async function organizeBrainFromText(
   rawText: string
@@ -398,36 +400,20 @@ export async function organizeBrainFromText(
   const text = rawText.trim();
   if (!text) return { error: "Paste some context first." };
 
-  const { getSystemDefaultLLM } = await import("@/lib/agents/system-defaults");
-  const { getProvider } = await import("@/lib/agents/providers");
-  const { provider, model } = await getSystemDefaultLLM();
   const { system, user } = buildOrganizePrompt(text);
 
   try {
-    const llm = await getProvider(provider);
-    const result = await llm.chat({
-      model,
-      system,
-      messages: [{ role: "user", content: user }],
-      // Reasoning models spend most of their budget thinking before emitting the
-      // final answer, and a full-blob redistribution can be long — give lots of room.
-      maxTokens: 16000,
-      temperature: 0.2,
-      enablePromptCaching: false,
-    });
-    const content = result.content ?? "";
-    console.log("[organizeBrainFromText] response:", {
-      provider,
-      model,
-      stopReason: result.stopReason,
-      contentLength: content.length,
-      head: content.slice(0, 300),
+    const { runSidecarPrompt } = await import("@/lib/agents/skills/sidecar");
+    const { randomUUID } = await import("node:crypto");
+    const content = await runSidecarPrompt({
+      runId: `organize-brain-${randomUUID()}`,
+      skillName: "organize-brain",
+      prompt: `${system}
+
+${user}`,
     });
     if (!content.trim()) {
-      return {
-        error:
-          "The AI returned an empty response (the model may have run out of token budget). Try again, or switch the System Default LLM in AI Settings.",
-      };
+      return { error: "The AI returned an empty response. Try again." };
     }
     try {
       return parseOrganizedBrain(content, emptyBrain());

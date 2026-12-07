@@ -20,6 +20,10 @@ export async function createReminder(
   if (!session?.user) {
     return { success: false, error: "Unauthorized" };
   }
+  // Defensive: agency staff have no reminders (auth() already returns null for them).
+  if (session.user.role === "AGENCY") {
+    return { success: false, error: "Unauthorized" };
+  }
 
   try {
     const reminder = await prisma.reminder.create({

@@ -177,11 +177,18 @@ export async function getPortalAnalyticsHome(
   });
 }
 
-/** One of the agency's clients: KPIs and the per-source blocks. Null for another agency's client or analytics off. */
+const NO_SECTIONS: ClientSourceSections = { gsc: null, ga: null, googleAds: null, lsa: null, gbp: null };
+
+/**
+ * One of the agency's clients: KPIs and the per-source blocks. Null for another
+ * agency's client or analytics off. `sections: false` skips the per-source reads
+ * (the client page shows only the summary; the detail lives on Analytics).
+ */
 export async function getPortalClientAnalytics(
   agencyId: string,
   clientId: string,
-  window: PortalWindow
+  window: PortalWindow,
+  opts: { sections?: boolean } = {}
 ): Promise<PortalClientAnalytics | PortalAnalyticsUnavailable | null> {
   return orUnavailable("client", async () => {
     const clients = await loadPortalStoreClients(agencyId, { clientId });
@@ -190,7 +197,10 @@ export async function getPortalClientAnalytics(
     const win = resolveWindow(window);
     const { kpis, sections } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
       const readable = withoutHighLevel(client);
-      const [kpis, sections] = await Promise.all([readKpis(q, [readable], win), readClientSources(q, readable, win)]);
+      const [kpis, sections] = await Promise.all([
+        readKpis(q, [readable], win),
+        opts.sections === false ? NO_SECTIONS : readClientSources(q, readable, win),
+      ]);
       return { kpis, sections };
     });
     return {

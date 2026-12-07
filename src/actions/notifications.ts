@@ -9,6 +9,7 @@ import {
   type NotificationEvent,
   type NotificationContext,
 } from "@/lib/notification-permissions";
+import { isAgencyUser, withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 
 export async function getNotifications(): Promise<NotificationWithTask[]> {
   const session = await auth();
@@ -166,6 +167,8 @@ export async function createNotification(
   message: string
 ): Promise<{ success: boolean; notification?: NotificationWithTask; error?: string }> {
   try {
+    // Agency staff share the task tables but never get team notifications.
+    if (await isAgencyUser(userId)) return { success: true };
     const notification = await prisma.notification.create({
       data: {
         userId,
@@ -262,8 +265,8 @@ export async function createMentionNotifications(
     }
 
     // Filter out the current user from mentions (don't notify yourself)
-    const usersToNotify = mentionedUserIds.filter(
-      (userId) => userId !== session.user.id
+    const usersToNotify = await withoutAgencyUsers(
+      mentionedUserIds.filter((userId) => userId !== session.user.id)
     );
 
     if (usersToNotify.length === 0) {
@@ -324,7 +327,8 @@ export async function createRoleFilteredMentionNotifications(
       return { success: false, count: 0, error: "Task not found" };
     }
 
-    if (filteredUserIds.length === 0) {
+    const recipients = await withoutAgencyUsers(filteredUserIds);
+    if (recipients.length === 0) {
       return { success: true, count: 0 };
     }
 
@@ -338,7 +342,7 @@ export async function createRoleFilteredMentionNotifications(
 
     // Create notifications for all filtered users
     const notifications = await prisma.notification.createMany({
-      data: filteredUserIds.map((userId) => ({
+      data: recipients.map((userId) => ({
         userId,
         taskId: task.id,
         type: "MENTION" as const,
@@ -369,7 +373,7 @@ export async function createRoleFilteredNotification(
 ): Promise<{ success: boolean; count: number; error?: string }> {
   try {
     // Filter users based on their role
-    const filteredIds = await filterRecipientsByRole(event, userIds, context);
+    const filteredIds = await withoutAgencyUsers(await filterRecipientsByRole(event, userIds, context));
 
     if (filteredIds.length === 0) {
       return { success: true, count: 0 };

@@ -14,6 +14,8 @@ import { offeredAccessItems } from "@/lib/client-access/targets";
 import { ITEM_SERVICE, type AccessItemKey, type AccessState } from "@/lib/client-access/types";
 import { checkClientLogins } from "@/lib/platform/client-login";
 import { getPortalAnalyticsHome } from "@/lib/portal/analytics";
+import { readyDraftClientIds } from "@/lib/reports/monthly/store";
+import { lastMonths } from "@/lib/reports/months";
 
 export type ServiceKey = "GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "GOOGLE_ADS";
 export type CellState = "linked" | "not_linked" | "connect_login" | "pick_site" | "not_used";
@@ -28,6 +30,8 @@ export type BoardRow = {
   searchClicks30d: number | null;
   nextReport: string | null; // ISO date
   access: BoardAccess;
+  /** Last month's report is a draft waiting to be published ("Report ready"). */
+  reportReady: boolean;
 };
 export type NeedsYou = {
   clientAccountId: string | null;
@@ -140,7 +144,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
   }
 
   const clientIds = clients.map((c) => c.id);
-  const [logins, analytics, accessRows, openLinks, offered] = await Promise.all([
+  const [logins, analytics, accessRows, openLinks, offered, ready] = await Promise.all([
     Promise.all(
       SERVICES.map(async (s) => {
         const ids = idsByService.get(s)!;
@@ -155,6 +159,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
     clientsWithOpenAccessLink(agencyId, clientIds),
     // A failed read leaves the rows unfiltered rather than failing the board.
     offeredAccessItems(agencyId).catch(() => null),
+    readyDraftClientIds(agencyId, clientIds, lastMonths(today)[0]).catch(() => new Set<string>()),
   ]);
   const offeredSet = offered ? new Set<string>(offered) : null;
   const accessByClient = new Map<string, { item: string; state: AccessState }[]>();
@@ -190,6 +195,7 @@ export async function getAgencyBoard(agencyId: string, today: Date = new Date())
       searchClicks30d: headlines[c.id]?.gscClicks ?? null,
       nextReport: nextReportDate(c.reportDay, today),
       access: boardAccess((accessByClient.get(c.id) ?? []).map((a) => a.state), openLinks.has(c.id)),
+      reportReady: ready.has(c.id),
     };
   });
 

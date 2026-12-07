@@ -62,7 +62,14 @@ const PORTAL_READS = new Set([
   "getPortalDataSourceHistory",
   "listPortalVisibleProperties",
   "getPortalAccessPanel",
+  "listPortalBoard",
+  "listPortalTasks",
+  "getPortalTask",
+  "getPortalClientMapGrids",
 ]);
+
+/** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
+const TEAM_ACTIONS_IN_SHARED_FILES = new Set(["setTeamClientReportDay"]);
 
 /**
  * Team entry points that share a file with portal actions. Each must authorize through the named
@@ -117,7 +124,9 @@ describe("every portal write calls the shared guard", () => {
       expect(fns.length).toBeGreaterThan(0);
       const team = TEAM_ACTIONS[_rel as string];
       for (const fn of fns) {
-        if (team?.names.includes(fn.name)) {
+        if (TEAM_ACTIONS_IN_SHARED_FILES.has(fn.name)) {
+          expect(fn.body).not.toMatch(/(portalAuth|agencyAuth|tenantDb)\(/);
+        } else if (team?.names.includes(fn.name)) {
           expect([fn.name, fn.body.includes(team.helper)]).toEqual([fn.name, true]);
           expect(fn.body).not.toMatch(/\b(portalAuth|requirePortalWrite|agencyAuth)\(/);
         } else if (PORTAL_READS.has(fn.name)) {

@@ -2,6 +2,7 @@
 
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { queueEmail } from "./email";
 
 // ---------------------------------------------------------------------------
@@ -158,7 +159,7 @@ export async function sendProjectMessage(params: {
         where: { id: projectId },
         select: { name: true },
       });
-      for (const mentionedId of uniqueMentions) {
+      for (const mentionedId of await withoutAgencyUsers(uniqueMentions)) {
         await prisma.notification.create({
           data: {
             userId: mentionedId,

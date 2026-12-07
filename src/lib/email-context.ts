@@ -53,7 +53,7 @@ export type DigestGroup = {
 };
 
 /**
- * One group per digest to send. Team and agency staff: one team digest. CLIENT
+ * One group per digest to send. Team: one team digest. Agency staff: none. CLIENT
  * user: one per agency of their portal projects, ordered by agency id (stable).
  * A CLIENT user with no project gets none.
  */
@@ -62,6 +62,8 @@ export async function digestGroupsForUser(userId: string): Promise<DigestGroup[]
     where: { id: userId },
     select: { role: true, clientOf: { select: { agencyId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
   });
+  // Agency staff (portal users) get no team digest.
+  if (user?.role === "AGENCY") return [];
   if (!user || user.role !== "CLIENT") return [{ agencyId: null, context: TEAM_EMAIL, brand: null, includeUnscoped: true }];
   const agencyIds = [...new Set(user.clientOf.map((p) => p.agencyId))].sort();
   // clientOf is ordered oldest first: its agency takes the unscoped queued mail.

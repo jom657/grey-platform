@@ -45,7 +45,12 @@ it("a CLIENT user with no project at all: an empty context, which sendEmail refu
 
 // Task E2: a CLIENT user's digest is split per agency, never mixed.
 describe("digestGroupsForUser", () => {
-  it("team and agency staff: one team digest", async () => {
+  it("agency staff (role AGENCY) get no digest at all", async () => {
+    find.mockResolvedValue({ role: "AGENCY", clientOf: [] });
+    expect(await digestGroupsForUser("agency_staff")).toEqual([]);
+  });
+
+  it("team: one team digest", async () => {
     find.mockResolvedValue({ role: "MEMBER", clientOf: [] });
     expect(await digestGroupsForUser("u1")).toEqual([{ agencyId: null, context: "team", brand: null, includeUnscoped: true }]);
   });

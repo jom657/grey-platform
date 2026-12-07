@@ -44,7 +44,7 @@ export async function listSeoUtilsLinks(kind: "GRID"): Promise<SeoUtilsLinksData
   const [links, clients, runs, sync] = await Promise.all([
     prisma.seoUtilsLink.findMany({ where: { kind }, orderBy: { label: "asc" } }),
     prisma.clientAccount.findMany({ where: houseActive, select: { id: true, businessName: true }, orderBy: { businessName: "asc" } }),
-    prisma.mapGridRun.groupBy({ by: ["reportId"], _max: { ranAt: true } }),
+    prisma.mapGridRun.groupBy({ by: ["reportId"], where: { source: "SEO_UTILS" }, _max: { ranAt: true } }),
     prisma.seoUtilsSync.findUnique({ where: { kind: "grid" } }),
   ]);
   const names = new Map(clients.map((c) => [c.id, c.businessName]));

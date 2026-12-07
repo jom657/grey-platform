@@ -165,6 +165,14 @@ it("client page: own client, including an archived one", async () => {
   expect(withTenantRead).toHaveBeenCalledWith(1, expect.any(Function));
 });
 
+it("client page summary skips the per-source reads", async () => {
+  readClientSources.mockClear();
+  const r = ready(await getPortalClientAnalytics("A", "a3", "mtd", { sections: false }));
+  expect(readClientSources).not.toHaveBeenCalled();
+  expect(r!.sections).toEqual({ gsc: null, ga: null, googleAds: null, lsa: null, gbp: null });
+  expect(r!.links.ga).toBe(true);
+});
+
 it("HighLevel and CallRail: calls and leads read not available, never 0, even live", async () => {
   process.env.OUTBOUND_MODE = "live";
   const home = ready(await getPortalAnalyticsHome("D", "30d"));

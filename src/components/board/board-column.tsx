@@ -34,7 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ArrowDownUp, Check, CheckCircle2, GripVertical, MoreVertical, Plus, Trash2 } from "lucide-react";
-import { deleteColumn, setColumnDone } from "@/actions/columns";
+import { teamBoardActions, type BoardActions } from "./board-actions";
 import { toast } from "sonner";
 
 type SortOption =
@@ -106,9 +106,11 @@ interface BoardColumnProps {
   projectId: string;
   subprojectId: string;
   readOnly?: boolean;
+  actions?: BoardActions;
 }
 
-export function BoardColumn({ column, projectId, subprojectId, readOnly = false }: BoardColumnProps) {
+export function BoardColumn({ column, projectId, subprojectId, readOnly = false, actions = teamBoardActions }: BoardColumnProps) {
+  const columnActions = actions.columns;
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("default");
@@ -145,8 +147,9 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
   const { searchQuery, priorities, assigneeIds, departmentIds, dueDateFilter } = useFilterStore();
 
   const handleDelete = async () => {
+    if (!columnActions) return;
     setIsDeleting(true);
-    const result = await deleteColumn(column.id);
+    const result = await columnActions.remove(column.id);
 
     if (result.error) {
       toast.error(result.error);
@@ -159,8 +162,9 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
   };
 
   const handleToggleDone = async () => {
+    if (!columnActions) return;
     const next = !column.isDone;
-    const result = await setColumnDone(column.id, next);
+    const result = await columnActions.setDone(column.id, next);
     if (result.error) {
       toast.error(result.error);
     } else {
@@ -194,7 +198,7 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {!readOnly && (
+          {!readOnly && columnActions && (
             <button
               {...attributes}
               {...listeners}
@@ -264,10 +268,10 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {!readOnly && (
+          {!readOnly && columnActions && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" className="h-6 w-6">
+                <Button variant="ghost" size="icon-sm" className="h-6 w-6" aria-label="Column menu">
                   <MoreVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -292,7 +296,7 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
         </div>
       </div>
 
-      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+      {columnActions && <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Column</AlertDialogTitle>
@@ -316,13 +320,14 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
-      </AlertDialog>
+      </AlertDialog>}
 
       {isAddingTask && (
         <AddTaskForm
           projectId={projectId}
           subprojectId={subprojectId}
           columnId={column.id}
+          actions={actions}
           onClose={() => setIsAddingTask(false)}
         />
       )}
@@ -331,7 +336,7 @@ export function BoardColumn({ column, projectId, subprojectId, readOnly = false 
         <div ref={setDroppableNodeRef} className="min-h-[60px] md:min-h-[200px] space-y-2 pb-2">
           <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
             {filteredAndSortedTasks.map((task) => (
-              <TaskCard key={task.id} task={task} />
+              <TaskCard key={task.id} task={task} actions={actions} />
             ))}
           </SortableContext>
           {hasActiveFilters && filteredAndSortedTasks.length === 0 && (

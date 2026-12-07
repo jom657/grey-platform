@@ -27,11 +27,15 @@ export function GaView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: GaData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
 
@@ -58,11 +62,11 @@ export function GaView({
 
   return (
     <div className="space-y-5">
-      <SourceHeader meta={meta} scopeLabel={scopeLabel} />
+      <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
 
       <SectionTitle
         title="Headline metrics"
-        subtitle="vs equal-length prior period"
+        subtitle={sub("vs equal-length prior period")}
       />
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
@@ -196,7 +200,7 @@ export function GaView({
         <>
           <SectionTitle
             title="Engagement by source / medium"
-            subtitle="Which channels send traffic that sticks"
+            subtitle={sub("Which channels send traffic that sticks")}
           />
           <TableCard title="Source / medium">
             <DataTable>

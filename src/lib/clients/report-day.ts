@@ -14,3 +14,9 @@ export function parseReportDay(v: unknown): number | null {
   if (!Number.isInteger(n) || n < 1 || n > 31) throw new Error(MESSAGE);
   return n;
 }
+
+/** 1 -> "1st", 12 -> "12th". */
+export function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${s}`;
+}

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { queueEmail, queueEmailWithRoleCheck } from "./email";
 import { createMentionNotifications, createRoleFilteredMentionNotifications } from "./notifications";
 import { filterRecipientsByRole, isContentClientSafe } from "@/lib/notification-permissions";
@@ -205,7 +206,7 @@ export async function createComment(
         for (const m of ticketContext.project.members) teamRecipients.add(m.id);
         teamRecipients.delete(session.user.id);
 
-        for (const userId of teamRecipients) {
+        for (const userId of await withoutAgencyUsers([...teamRecipients])) {
           await queueEmailWithRoleCheck(
             userId,
             "COMMENT_ADDED",

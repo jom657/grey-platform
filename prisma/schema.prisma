@@ -293,6 +293,7 @@ model ClientAccount {
   videoProjects         VideoProject[]
   seoFixConfig          SeoFixConfig?
   seoFixes              SeoFix[]
+  mapGrids              MapGrid[]
   seoScans              SeoScan[]
   youtubeConnection     YoutubeConnection?
   metaConnection        MetaConnection?
@@ -309,6 +310,11 @@ model ClientAccount {
   accessLinks       ClientAccessLink[]
   accessItems       ClientAccessItem[]
   reportNotes       ClientReportNote[]
+  workItems         ClientWorkItem[]
+  plan              ClientPlan?
+  goals             ClientGoals?
+  workHidden        ClientWorkHidden[]
+  monthlyReports    ClientMonthlyReport[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -338,6 +344,8 @@ model Subproject {
   // Gemini" emails → one task per meeting + checkable subtasks for
   // action items).
   isMeetingNotes   Boolean  @default(false)
+  // The one board per client project that the agency portal sees (agency tasks).
+  isAgencyBoard    Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -3619,20 +3627,71 @@ model SeoUtilsLinkChange {
   @@index([linkId, createdAt])
 }
 
-// One finished SEO Utils Maps-grid run (snapshot), summarised by the bridge.
+enum MapGridSource {
+  SEO_UTILS
+  PLATFORM
+}
+
+enum MapGridRunStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// A platform-run Maps rank grid for one client (docs/superpowers/specs/2026-12-07-agency-map-grids-design.md).
+model MapGrid {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  label           String
+  businessName    String
+  address         String?
+  placeId         String?
+  cid             String?
+  centerLat       Float
+  centerLng       Float
+  gridSize        Int // 3 | 5 | 7
+  radiusMiles     Float
+  keywords        String[]
+  active          Boolean       @default(true)
+  nextRunAt       DateTime?
+  geometryVersion Int           @default(1)
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  runs            MapGridRun[]
+
+  @@index([clientAccountId])
+  @@index([active, nextRunAt])
+}
+
+// One Maps-grid run: an imported SEO Utils snapshot (source SEO_UTILS) or a platform scan (PLATFORM).
 model MapGridRun {
-  id          String           @id @default(cuid())
-  snapshotId  Int              @unique
-  reportId    Int
-  ranAt       DateTime
-  gridSize    Int
-  pointCount  Int
-  points      Json // [[lat, lng], ...] in the order of MapGridKeyword.ranks
-  competitors Json // top 5: { placeId, title, rating, reviews, avgRank, beatsInTop3 }
-  importedAt  DateTime         @default(now())
-  keywords    MapGridKeyword[]
+  id              String           @id @default(cuid())
+  source          MapGridSource    @default(SEO_UTILS)
+  gridId          String?
+  grid            MapGrid?         @relation(fields: [gridId], references: [id], onDelete: Cascade)
+  snapshotId      Int?             @unique
+  reportId        Int?
+  status          MapGridRunStatus @default(DONE)
+  error           String?
+  costUsd         Float?
+  geometryVersion Int?
+  radiusMiles     Float?
+  centerLat       Float?
+  centerLng       Float?
+  baseline        Boolean          @default(false)
+  startedById     String?
+  ranAt           DateTime
+  gridSize        Int
+  pointCount      Int
+  points          Json // [[lat, lng], ...] in the order of MapGridKeyword.ranks
+  competitors     Json // top 5: { placeId, title, rating, reviews, avgRank, beatsInTop3 }
+  importedAt      DateTime         @default(now())
+  keywords        MapGridKeyword[]
 
   @@index([reportId, ranAt])
+  @@index([gridId, ranAt])
   @@index([ranAt])
 }
 
@@ -3751,6 +3810,7 @@ model ClientReportLink {
   clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   agencyId        String
   tokenHash       String        @unique
+  tokenEnc        String?
   createdById     String
   createdAt       DateTime      @default(now())
   expiresAt       DateTime?
@@ -3803,4 +3863,99 @@ model ClientReportNote {
   createdAt       DateTime      @default(now())
 
   @@index([clientAccountId, month])
+}
+
+enum WorkKind {
+  BLOG_POST
+  SOCIAL_POST
+  GBP_POST
+  REVIEW_REPLY
+  SEO_FIX
+  PHOTO
+  TASK
+}
+
+// A piece of work the agency adds by hand to a client's "This month" page.
+model ClientWorkItem {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  doneOn          DateTime      @db.Date
+  title           String
+  url             String?
+  authorId        String
+  createdAt       DateTime      @default(now())
+
+  @@index([clientAccountId, doneOn])
+}
+
+// The "Coming up" text for a client (one row per client).
+model ClientPlan {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  body            String        @db.Text
+  updatedById     String
+  updatedAt       DateTime      @updatedAt
+}
+
+// A client's goal, strategy and 4-step roadmap (one row per client).
+model ClientGoals {
+  id              String        @id @default(cuid())
+  clientAccountId String        @unique
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  goal            String?       @db.Text
+  strategy        String?       @db.Text
+  roadmap90       String?       @db.Text
+  roadmap3to6     String?       @db.Text
+  roadmap7to9     String?       @db.Text
+  roadmap12       String?       @db.Text
+  startedOn       DateTime?     @db.Date
+  updatedById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+// An automatic item the agency chose not to show the client.
+model ClientWorkHidden {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  kind            WorkKind
+  refId           String
+  hiddenById      String
+  createdAt       DateTime      @default(now())
+
+  @@unique([kind, refId])
+  @@index([clientAccountId])
+}
+
+enum MonthlyReportStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// A frozen monthly report for a client: AI-drafted, edited by the agency, then published.
+model ClientMonthlyReport {
+  id              String              @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  month           String // YYYY-MM, the month the report is about
+  periodStart     DateTime            @db.Date
+  periodEnd       DateTime            @db.Date
+  status          MonthlyReportStatus @default(DRAFT)
+  content         Json
+  aiDraftedAt     DateTime?
+  aiError         String?
+  publishedAt     DateTime?
+  publishedById   String?
+  sentAt          DateTime?
+  sentTo          String[]
+  sendError       String?
+  updatedById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([clientAccountId, month])
+  @@index([clientAccountId, status])
 }

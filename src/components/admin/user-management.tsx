@@ -496,14 +496,14 @@ export function UserManagement({ users, projects, departments, currentUserId }: 
       {/* User List */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>All Users</CardTitle>
               <CardDescription>
                 Manage user accounts, roles, and permissions
               </CardDescription>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Dialog open={isInviteClientOpen} onOpenChange={setIsInviteClientOpen}>
                 <DialogTrigger asChild>
                   <Button variant="outline">

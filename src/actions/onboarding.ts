@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { ServiceCode, OnboardingStepStatus, BillingStatus } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { requireOnboardingAccess } from "@/lib/role-guards";
@@ -685,7 +686,7 @@ export async function completeOnboarding(
       skippedTitles.length > 0
         ? ` ${skippedTitles.length} step${skippedTitles.length === 1 ? "" : "s"} skipped: ${skippedTitles.join(", ")}.`
         : "";
-    for (const userId of recipientIds) {
+    for (const userId of await withoutAgencyUsers([...recipientIds])) {
       await prisma.notification.create({
         data: {
           userId,
@@ -958,7 +959,7 @@ async function notifyProjectTeam(
   ids.add(project.owner.id);
   for (const m of project.members) ids.add(m.id);
   ids.delete(excludeUserId);
-  for (const userId of ids) {
+  for (const userId of await withoutAgencyUsers([...ids])) {
     await prisma.notification.create({
       data: { userId, type: "PROJECT_UPDATED", title, message },
     });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createTask } from "@/actions/tasks";
+import { teamBoardActions, type BoardActions } from "./board-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, X, Loader2 } from "lucide-react";
@@ -11,9 +11,23 @@ interface AddTaskFormProps {
   subprojectId: string;
   columnId: string;
   onClose: () => void;
+  actions?: BoardActions;
 }
 
-export function AddTaskForm({ projectId, subprojectId, columnId, onClose }: AddTaskFormProps) {
+/** Builds the form data and calls the board's createTask (never the team action directly). */
+export async function submitNewTask(
+  actions: Pick<BoardActions, "createTask">,
+  projectId: string,
+  subprojectId: string,
+  columnId: string,
+  title: string
+) {
+  const formData = new FormData();
+  formData.set("title", title);
+  return actions.createTask(projectId, subprojectId, columnId, formData);
+}
+
+export function AddTaskForm({ projectId, subprojectId, columnId, onClose, actions = teamBoardActions }: AddTaskFormProps) {
   const [title, setTitle] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -21,11 +35,8 @@ export function AddTaskForm({ projectId, subprojectId, columnId, onClose }: AddT
     e.preventDefault();
     if (!title.trim()) return;
 
-    const formData = new FormData();
-    formData.set("title", title);
-
     startTransition(async () => {
-      await createTask(projectId, subprojectId, columnId, formData);
+      await submitNewTask(actions, projectId, subprojectId, columnId, title);
       setTitle("");
       onClose();
     });

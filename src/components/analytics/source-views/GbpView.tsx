@@ -47,13 +47,17 @@ export function GbpView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: GbpData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const header = (
-    <SourceHeader
+    <SourceHeader clientFacing={clientFacing}
       meta={meta}
       scopeLabel={scopeLabel}
       subtitle={
@@ -68,7 +72,7 @@ export function GbpView({
   );
 
   const staleBanner =
-    data.stale.length > 0 ? (
+    data.stale.length > 0 && !clientFacing ? (
       <div
         role="alert"
         className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] text-foreground/85"
@@ -92,7 +96,11 @@ export function GbpView({
         <EmptyStateCard
           icon={Unlink}
           title="No Google Business Profiles linked"
-          description="Add the client's GBP Location ID on the Clients page to start syncing views, calls and directions."
+          description={
+            clientFacing
+              ? "Your Google profile numbers will show here once it is connected."
+              : "Add the client's GBP Location ID on the Clients page to start syncing views, calls and directions."
+          }
         />
       </div>
     );
@@ -106,12 +114,16 @@ export function GbpView({
         <EmptyStateCard
           icon={Hourglass}
           title={
-            data.stale.length > 0
+            clientFacing
+              ? "No profile numbers yet"
+              : data.stale.length > 0
               ? "GBP data stopped updating"
               : "Waiting for the first GBP sync"
           }
           description={
-            data.stale.length > 0
+            clientFacing
+              ? "Views, calls and directions will show here once Google sends them."
+              : data.stale.length > 0
               ? "No recent GBP data is available for this window. Check the warning above and the sync job."
               : "This profile is connected. Views, calls and directions will appear here after the next sync."
           }
@@ -132,7 +144,7 @@ export function GbpView({
 
       <SectionTitle
         title="Headline metrics"
-        subtitle="vs equal-length prior period"
+        subtitle={sub("vs equal-length prior period")}
       />
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
@@ -209,7 +221,7 @@ export function GbpView({
 
       <SectionTitle
         title="Breakdowns"
-        subtitle="Where profile views come from"
+        subtitle={sub("Where profile views come from")}
       />
 
       <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2">
@@ -233,7 +245,7 @@ export function GbpView({
 
       {data.byClient.length > 1 && (
         <>
-          <SectionTitle title="By client" subtitle="Profile performance per client" />
+          <SectionTitle title="By client" subtitle={sub("Profile performance per client")} />
           <TableCard title="Clients" maxHeight={420}>
             <DataTable>
               <thead>
@@ -302,7 +314,7 @@ export function GbpView({
         <>
           <SectionTitle
             title="Search terms"
-            subtitle="Searches that showed this profile. Google reports small counts as “< N”."
+            subtitle={sub("Searches that showed this profile. Google reports small counts as “< N”.")}
           />
           <TableCard title="Top search terms" maxHeight={420}>
             <DataTable>

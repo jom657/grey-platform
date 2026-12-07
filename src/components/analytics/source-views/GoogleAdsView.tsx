@@ -33,11 +33,15 @@ export function GoogleAdsView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: GoogleAdsData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const [sortBy, setSortBy] = useState<SortKey>("cost");
 
   const s = data.summary;
@@ -74,11 +78,11 @@ export function GoogleAdsView({
 
   return (
     <div className="space-y-5">
-      <SourceHeader meta={meta} scopeLabel={scopeLabel} />
+      <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
 
       <SectionTitle
         title="Headline metrics"
-        subtitle="vs equal-length prior period"
+        subtitle={sub("vs equal-length prior period")}
       />
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
@@ -187,22 +191,24 @@ export function GoogleAdsView({
         title="Top campaigns"
         subtitle={`Sorted by ${sortBy.toUpperCase()}`}
         right={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
-            >
-              <Filter className="h-3 w-3" />
-              Filter
-            </button>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
-            >
-              <Download className="h-3 w-3" />
-              Export
-            </button>
-          </div>
+          clientFacing ? undefined : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
+              >
+                <Filter className="h-3 w-3" />
+                Filter
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-7 text-[11.5px] font-medium text-muted-foreground hover:text-foreground hover:bg-white/[0.04] transition-colors"
+              >
+                <Download className="h-3 w-3" />
+                Export
+              </button>
+            </div>
+          )
         }
       >
         <DataTable>

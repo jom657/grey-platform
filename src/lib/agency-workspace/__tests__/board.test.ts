@@ -1,7 +1,12 @@
 const checkClientLogins = jest.fn();
 const findMany = jest.fn();
 const itemFindMany = jest.fn();
-const tenantDb = jest.fn(() => ({ clientAccount: { findMany }, clientAccessItem: { findMany: itemFindMany } }));
+const reportFindMany = jest.fn(async () => [] as { clientAccountId: string }[]);
+const tenantDb = jest.fn(() => ({
+  clientAccount: { findMany },
+  clientAccessItem: { findMany: itemFindMany },
+  clientMonthlyReport: { findMany: reportFindMany },
+}));
 const home = jest.fn();
 const openLinks = jest.fn();
 jest.mock("@/lib/client-access/links", () => ({ clientsWithOpenAccessLink: (...a: unknown[]) => openLinks(...a) }));
@@ -56,8 +61,9 @@ describe("getAgencyBoard", () => {
       ),
     );
     const board = await getAgencyBoard("agencyA");
-    expect(tenantDb).toHaveBeenCalledTimes(1);
-    expect(tenantDb).toHaveBeenCalledWith("agencyA");
+    // One client query and one report-ready query, both for agency A only.
+    expect(tenantDb).toHaveBeenCalledTimes(2);
+    expect(tenantDb.mock.calls.every((c: unknown[]) => c[0] === "agencyA")).toBe(true);
     expect(findMany).toHaveBeenCalledTimes(1);
     expect(checkClientLogins).toHaveBeenCalledTimes(4);
     expect(checkClientLogins.mock.calls.map((c) => c[1]).sort()).toEqual(["GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GBP", "GOOGLE_GSC"]);
@@ -210,5 +216,33 @@ describe("joinLabels", () => {
     expect(joinLabels([])).toBe("");
     expect(joinLabels(["GOOGLE_GSC"])).toBe("Search Console");
     expect(joinLabels(["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA"])).toBe("Business Profile, Search Console and Analytics");
+  });
+});
+
+describe("reportReady", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    checkClientLogins.mockImplementation(async (ids: string[]) => new Map(ids.map((i) => [i, { ok: true, kind: "AGENCY" }])));
+    home.mockResolvedValue({ state: "ready", headlines: {} });
+  });
+
+  it("marks clients with last month's draft", async () => {
+    findMany.mockResolvedValue([client("c1"), client("c2")]);
+    reportFindMany.mockResolvedValueOnce([{ clientAccountId: "c2" }]);
+    const board = await getAgencyBoard("agencyA", new Date("2026-12-06T00:00:00Z"));
+    expect(reportFindMany).toHaveBeenCalledWith({
+      where: { clientAccountId: { in: ["c1", "c2"] }, month: "2026-11", status: "DRAFT" },
+      select: { clientAccountId: true },
+    });
+    expect(board.rows.map((r) => [r.clientAccountId, r.reportReady])).toEqual([
+      ["c1", false],
+      ["c2", true],
+    ]);
+  });
+
+  it("a failed report read leaves every pill off", async () => {
+    findMany.mockResolvedValue([client("c1")]);
+    reportFindMany.mockRejectedValueOnce(new Error("db down"));
+    expect((await getAgencyBoard("agencyA")).rows[0].reportReady).toBe(false);
   });
 });
