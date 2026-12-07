@@ -54,18 +54,3 @@ const WINDOWS: { value: PortalWindow; text: string; title: string }[] = [
 export function PortalWindowToggle({ window }: { window: PortalWindow }) {
   return <ParamToggle param="window" value={window} options={WINDOWS} label="Date range" />;
 }
-
-/** Reports: Week / Month (`?period=`). */
-export function PortalPeriodToggle({ period }: { period: "week" | "month" }) {
-  return (
-    <ParamToggle
-      param="period"
-      value={period}
-      options={[
-        { value: "week", text: "Week" },
-        { value: "month", text: "Month" },
-      ]}
-      label="Report period"
-    />
-  );
-}

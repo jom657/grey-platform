@@ -1,8 +1,8 @@
 "use client";
 
 // Source switcher: rounded tabs with a line icon and the full source name. The active tab sits
-// on the sunk fill with a red icon. With `links` (one client), an unconnected source stays in
-// the row, greyed and inert, so the agency sees what could be connected.
+// on the sunk fill with a red icon. With `links` (one client), an unconnected source is left out
+// of the row (Jom, 2026-12-07: "don't show the tab if it's not set up").
 //
 // Responsive: the row scrolls horizontally on narrow screens, chevrons show when tabs are off
 // an edge, and the active tab is scrolled into view when it changes.
@@ -12,8 +12,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SOURCES, type SourceId } from "./source-registry";
 import type { PlatformLinks } from "@/lib/analytics/types";
 
-/** Map from SourceId to key on PlatformLinks. Sources not in this map have no per-client
- *  connection signal (Bing, AI search traffic, Local Presence) and are always on. */
+/** Map from SourceId to key on PlatformLinks. AI search traffic is read from Google Analytics.
+ *  Sources not in this map have no connection signal here (the page hides them by its own rules). */
 const LINKED_KEY_BY_ID: Partial<Record<SourceId, keyof PlatformLinks>> = {
   fb: "fb",
   google: "googleAds",
@@ -22,6 +22,7 @@ const LINKED_KEY_BY_ID: Partial<Record<SourceId, keyof PlatformLinks>> = {
   ga: "ga",
   gbp: "gbp",
   ghl: "ghl",
+  llm: "ga",
 };
 
 /** "off" when one client is in view and the source isn't connected for it. */
@@ -42,13 +43,15 @@ export function SourceTabsBar({
   /** Source ids to leave out of the bar. The active source always renders, so the user is
    *  never stuck on an invisible tab. */
   hiddenIds?: Set<SourceId> | ReadonlySet<SourceId>;
-  /** When provided (one client), unconnected sources render greyed and inert. The active tab
-   *  is always clickable. */
+  /** When provided (one client), unconnected sources are left out. The active tab always renders. */
   links?: PlatformLinks | null;
 }) {
   const sources = useMemo(
-    () => SOURCES.filter((s) => !(hiddenIds?.has(s.id) && s.id !== active)),
-    [hiddenIds, active]
+    () =>
+      SOURCES.filter(
+        (s) => s.id === active || (!hiddenIds?.has(s.id) && tabState(s.id, links ?? null) === "on")
+      ),
+    [hiddenIds, active, links]
   );
 
   const navRef = useRef<HTMLElement | null>(null);
@@ -102,20 +105,17 @@ export function SourceTabsBar({
       <nav ref={navRef} className="src-nav" aria-label="Analytics sources">
         {sources.map((s) => {
           const isActive = s.id === active;
-          const off = !isActive && tabState(s.id, links ?? null) === "off";
           return (
             <button
               key={s.id}
               ref={isActive ? activeRef : undefined}
               type="button"
-              onClick={off ? undefined : () => onChange(s.id)}
+              onClick={() => onChange(s.id)}
               className={`src-tab${isActive ? " active" : ""}`}
-              aria-disabled={off ? "true" : undefined}
               aria-current={isActive ? "page" : undefined}
-              title={off ? "Not connected for this client" : undefined}
             >
               <s.Icon aria-hidden="true" />
-              <span>{off ? `${s.label} (not connected)` : s.label}</span>
+              <span>{s.label}</span>
             </button>
           );
         })}

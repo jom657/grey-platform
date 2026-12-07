@@ -52,6 +52,16 @@ describe("proxy on /r/ behind next-auth", () => {
     expect(res.headers.getSetCookie()).toEqual(["authjs.session-token=abc; Path=/; HttpOnly"]);
   });
 
+  it.each([undefined, "AGENCY", "CLIENT"])("/access/x is a client surface with no-store and noindex (%s)", async (role) => {
+    const req = new NextRequest("http://localhost:3000/access/x") as NextRequest & { auth?: unknown };
+    req.auth = role ? { user: { role } } : null;
+    const res = await (proxy as unknown as Handler)(req);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("x-middleware-request-x-client-surface")).toBe("1");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+  });
+
   it("does not mark other paths, and a hand-sent mark on them changes nothing", async () => {
     const res = await run("/admin/users", "ADMIN", { "x-client-surface": "1" });
     expect(res.headers.get("x-middleware-override-headers")).toBeNull();

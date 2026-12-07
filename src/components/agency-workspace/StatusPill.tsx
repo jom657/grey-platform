@@ -38,3 +38,12 @@ export function StatusPill({ state, href, label }: { state: CellState; href?: st
     </span>
   );
 }
+
+/** Next to a client's name: last month's report is drafted and waiting to be published. */
+export function ReportReadyPill() {
+  return (
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-primary/12 px-2 py-0.5 text-xs font-medium text-primary ring-1 ring-inset ring-primary/25">
+      Report ready
+    </span>
+  );
+}

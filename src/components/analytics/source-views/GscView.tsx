@@ -63,11 +63,15 @@ export function GscView({
   data,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   data: GscData;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
 
@@ -76,7 +80,7 @@ export function GscView({
 
   return (
     <div className="space-y-5">
-      <SourceHeader meta={meta} scopeLabel={scopeLabel} />
+      <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ChartCard
@@ -188,18 +192,20 @@ export function GscView({
           <>
             <SectionTitle
               title="Branded vs non-branded"
-              subtitle="Existing awareness vs new demand your SEO captured"
+              subtitle={sub("Existing awareness vs new demand your SEO captured")}
             />
             <ChartCard title="Organic clicks by intent">
-              <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
-                <span style={{ color: "var(--text-1, currentColor)" }}>Branded</span>{" "}
-                searches name the business directly (e.g. &ldquo;{bs.brandTerms[0] ?? "your brand"}&rdquo;) —
-                people who already knew you.{" "}
-                <span style={{ color: "var(--text-1, currentColor)" }}>Non-branded</span>{" "}
-                searches describe the service or problem (e.g. &ldquo;emergency plumber near me&rdquo;) —
-                strangers your SEO brought in. Rising non-branded share is the honest
-                signal that organic is winning <em>new</em> demand.
-              </p>
+              {!clientFacing && (
+                <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
+                  <span style={{ color: "var(--text-1, currentColor)" }}>Branded</span>{" "}
+                  searches name the business directly (e.g. &ldquo;{bs.brandTerms[0] ?? "your brand"}&rdquo;) —
+                  people who already knew you.{" "}
+                  <span style={{ color: "var(--text-1, currentColor)" }}>Non-branded</span>{" "}
+                  searches describe the service or problem (e.g. &ldquo;emergency plumber near me&rdquo;) —
+                  strangers your SEO brought in. Rising non-branded share is the honest
+                  signal that organic is winning <em>new</em> demand.
+                </p>
+              )}
               <div className="grid gap-3.5 grid-cols-2">
                 <SourceKpiCard
                   label="Non-branded clicks"
@@ -220,20 +226,24 @@ export function GscView({
                   prior={bs.priorBranded.clicks}
                 />
               </div>
-              <p className="mt-3 text-[11px] text-muted-foreground/70">
-                Detected via: {bs.brandTerms.join(", ")}
-              </p>
+              {!clientFacing && (
+                <p className="mt-3 text-[11px] text-muted-foreground/70">
+                  Detected via: {bs.brandTerms.join(", ")}
+                </p>
+              )}
             </ChartCard>
           </>
         );
       })()}
 
+      {/* Striking distance, CTR opportunities and cannibalization are the agency's to-do lists, not
+          results: never on the client's report (clientFacing). */}
       {/* Striking distance — placed above Top queries/pages: it's the most
           actionable organic report (fastest ranking wins), so it leads.
           Single-client only: `null` = portfolio view, so the whole section is
           omitted; `[]` = single client with nothing in the 4–20 band, so we
           show an empty state instead of a bare table. */}
-      {data.strikingKeywords !== null && (
+      {!clientFacing && data.strikingKeywords !== null && (
         <>
           <SectionTitle
             title="Striking distance"
@@ -391,7 +401,7 @@ export function GscView({
           <>
             <SectionTitle
               title="Keyword movement"
-              subtitle="vs prior period — what entered, dropped, rose, or fell"
+              subtitle={sub("vs prior period — what entered, dropped, rose, or fell")}
             />
 
             <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
@@ -461,7 +471,7 @@ export function GscView({
       {/* CTR opportunities — single-client only (`null` = portfolio). Keywords
           that rank well but are under-clicked vs the expected CTR for their
           position — title/meta fixes with estimated click upside. */}
-      {data.ctrOutliers !== null && (
+      {!clientFacing && data.ctrOutliers !== null && (
         <>
           <SectionTitle
             title="CTR opportunities"
@@ -536,7 +546,7 @@ export function GscView({
       {/* Keyword cannibalization — single-client only (`null` = portfolio).
           Queries where multiple pages compete, splitting clicks. Grouped:
           query header + indented competing-page rows. */}
-      {data.cannibalization !== null && (
+      {!clientFacing && data.cannibalization !== null && (
         <>
           <SectionTitle
             title="Keyword cannibalization"

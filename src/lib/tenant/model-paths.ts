@@ -66,6 +66,13 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientDataSource: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientReportNote: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientAccessItem: ["clientAccount", "clientAccountId", "ClientAccount"],
+  MapGrid: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientWorkItem: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientPlan: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientGoals: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientWorkHidden: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientMonthlyReport: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
   Column: ["project", "projectId", "Project"],
@@ -103,6 +110,8 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   VideoRun: ["project", "projectId", "VideoProject"],
   VideoMessage: ["project", "projectId", "VideoProject"],
   VideoVersion: ["project", "projectId", "VideoProject"],
+  MapGridRun: ["grid", "gridId", "MapGrid"],
+  MapGridKeyword: ["run", "runId", "MapGridRun"],
 };
 
 function pathOf(model: string, seen: string[] = []): { path: string[]; carrier: TenantCarrier } {
@@ -136,7 +145,7 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
   "Agency", "AgencySignInLink", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",
-  "AgencyPreviewAudit", "PlatformIssue", "AgencyGoogleLogin", "ClientReportLink",
+  "AgencyPreviewAudit", "PlatformIssue", "AgencyGoogleLogin", "ClientReportLink", "ClientAccessLink",
   // Templates and team libraries
   "ProjectTemplate", "TemplateColumn", "TemplateTask", "TemplateSubtask", "TemplateSubtaskLink", "EmailTemplate",
   "VideoPreset", "AutomationRuleVersion",
@@ -146,5 +155,5 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // Integrations and team tools keyed by external ids, not by client account
   "WhatsappConnection", "GhlLocation", "GhlWebhookEvent", "LsaAutomationConfig", "LsaLead", "LsaMessage",
   "AnalyticsSnapshot", "ClientReportBrief", "MonthlyHighlight", "IndustryUpdate", "MuseAuditLog", "VaultAudit",
-  "SeoUtilsLink", "SeoUtilsLinkChange", "SeoUtilsSync", "MapGridRun", "MapGridKeyword",
+  "SeoUtilsLink", "SeoUtilsLinkChange", "SeoUtilsSync",
 ]);

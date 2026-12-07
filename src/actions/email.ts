@@ -37,6 +37,7 @@ import {
   type NotificationEvent,
   type NotificationContext,
 } from "@/lib/notification-permissions";
+import { isAgencyUser } from "@/lib/notifications/team-recipients";
 
 interface QueueEmailData {
   taskId?: string;
@@ -171,6 +172,9 @@ export async function queueEmail(
   data: QueueEmailData
 ): Promise<{ success: boolean; queued: boolean; sent: boolean; error?: string }> {
   try {
+    // Agency staff never get team email.
+    if (await isAgencyUser(userId)) return { success: true, queued: false, sent: false };
+
     // Get user preferences
     const prefs = await getUserEmailPreferences(userId);
 
@@ -268,6 +272,10 @@ export async function queueEmailWithRoleCheck(
 
     if (!user || !user.isActive) {
       return { success: true, skipped: true, reason: "user_inactive" };
+    }
+
+    if (user.role === "AGENCY") {
+      return { success: true, skipped: true, reason: "agency_user" };
     }
 
     // Check if user's role can receive this notification
@@ -738,6 +746,8 @@ export async function sendDailyDigests(): Promise<{ sent: number; errors: number
   const recipients = await prisma.user.findMany({
     where: {
       isActive: true,
+      // Agency staff (portal users) never get team digests.
+      role: { not: "AGENCY" },
       OR: [
         { notificationPreference: { is: null } },
         {
@@ -929,6 +939,8 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
     where: {
       enableEmail: true,
       emailFrequency: "WEEKLY_DIGEST",
+      // Agency staff (portal users) never get team digests.
+      user: { role: { not: "AGENCY" } },
     },
     include: {
       user: { select: { id: true, email: true, name: true } },

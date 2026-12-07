@@ -1,29 +1,15 @@
-import { fmtDate } from "./format";
-import type { ClientReport } from "@/lib/reports/client-report";
+import { MapGridDetail } from "@/components/map-grids/MapGridDetail";
+import { hasMapScans } from "@/lib/map-grids/scans";
+import type { MapGridView } from "@/lib/map-grids/types";
 
-export function MapGridCard({ report }: { report: ClientReport }) {
-  const g = report.mapGrid;
-  if (!g || g.links.length === 0) return null;
+/** Map rankings in full (the PDF): read-only heatmaps of the period's scan vs the first one. Nothing when there are no scans. */
+export function MapGridCard({ grids }: { grids: MapGridView[] | undefined }) {
+  if (!hasMapScans(grids)) return null;
   return (
-    <section className="rounded-2xl border border-border bg-card p-5">
+    <section className="max-w-[980px] border-t border-border pt-8">
       <h2 className="text-lg font-semibold text-foreground">Map rankings</h2>
       <p className="mb-3 text-sm text-muted-foreground">How you rank on Google Maps around each location</p>
-      <ul className="divide-y divide-border/60 text-sm">
-        {g.links.map((l) => (
-          <li key={l.id} className="flex items-center justify-between py-2">
-            {l.url ? (
-              <a href={l.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[color:var(--report-accent)] underline-offset-2 hover:underline">
-                {l.label}
-              </a>
-            ) : (
-              <span className="font-medium text-foreground">{l.label}</span>
-            )}
-            <span className="text-muted-foreground">
-              {l.keywordCount} {l.keywordCount === 1 ? "keyword" : "keywords"} tracked, checked {fmtDate(l.ranAt)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <MapGridDetail grids={grids} />
     </section>
   );
 }

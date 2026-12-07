@@ -31,6 +31,8 @@ import {
   type Result,
 } from "@/lib/platform/data-source-card";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
+import { readyDraftClientIds } from "@/lib/reports/monthly/store";
+import { lastMonths } from "@/lib/reports/months";
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -77,11 +79,17 @@ function revalidate() {
   }
 }
 
-/** The agency's own clients, A to Z. */
-export async function listPortalClientAccounts(): Promise<ClientAccountWithProject[]> {
+/** The agency's own clients, A to Z. `reportReady`: last month's report is a draft waiting to be published. */
+export async function listPortalClientAccounts(): Promise<(ClientAccountWithProject & { reportReady: boolean })[]> {
   const agencyId = await readerAgencyId();
   const rows = await tenantDb(agencyId).clientAccount.findMany({ select: { id: true } });
-  return shapeOf(agencyId, rows.map((r) => r.id));
+  const ids = rows.map((r) => r.id);
+  // A failed report read only leaves the pills off; the list still loads.
+  const [shaped, ready] = await Promise.all([
+    shapeOf(agencyId, ids),
+    readyDraftClientIds(agencyId, ids, lastMonths()[0]).catch(() => new Set<string>()),
+  ]);
+  return shaped.map((c) => ({ ...c, reportReady: ready.has(c.id) }));
 }
 
 export async function createPortalClient(input: unknown): Promise<ClientAccountWithProject> {

@@ -26,7 +26,7 @@ jest.mock("@/lib/prisma", () => ({
     agency: { findUnique: jest.fn(async () => ({ brandName: "Agency A", logoUrl: null, accentColor: "#0f6e6a" })) },
   },
 }));
-const mockGetClientReport = jest.fn(async () => ({
+const mockReport = () => ({
   client: { name: "Acme" },
   agency: { brandName: "Agency A", logoUrl: null, accent: "#0f6e6a" },
   month: "2026-10",
@@ -36,10 +36,18 @@ const mockGetClientReport = jest.fn(async () => ({
   topSearches: [],
   notes: [],
   empty: true,
-}));
+  goals: null,
+  workDone: { items: [], more: 0 },
+  live: null,
+  plan: null,
+  published: null,
+  publishedMonths: [],
+});
+// The page passes ?month= through to loadClientLinkReport (which picks published, built or live).
+const mockLoadClientLinkReport = jest.fn<Promise<ReturnType<typeof mockReport>>, unknown[]>(async () => mockReport());
 jest.mock("@/lib/reports/client-report", () => ({
   ...jest.requireActual("@/lib/reports/client-report"),
-  getClientReport: (...a: unknown[]) => (mockGetClientReport as (...x: unknown[]) => unknown)(...a),
+  loadClientLinkReport: (...a: unknown[]) => mockLoadClientLinkReport(...a),
 }));
 jest.mock("next/navigation", () => ({
   notFound: () => {
@@ -124,7 +132,7 @@ describe("/my-report", () => {
   const authMock = auth as jest.Mock;
   const clientAuthMock = clientAuth as jest.Mock;
   beforeEach(() => {
-    mockGetClientReport.mockClear();
+    mockLoadClientLinkReport.mockClear();
     // I4: auth() is null for CLIENT; the page reads the client through clientAuth().
     authMock.mockResolvedValue(null);
     clientAuthMock.mockResolvedValue({ userId: "u1" });
@@ -136,17 +144,22 @@ describe("/my-report", () => {
 
   it("answers 404 for a client that is not the user's, and reads nothing", async () => {
     await expect(page({ client: "someone-elses" })).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(mockGetClientReport).not.toHaveBeenCalled();
+    expect(mockLoadClientLinkReport).not.toHaveBeenCalled();
   });
 
   it("reads the user's own client with the agency id of the client row", async () => {
     await page({ client: "c1" });
-    expect(mockGetClientReport).toHaveBeenCalledWith("agA", "c1", expect.stringMatching(/^\d{4}-\d{2}$/));
+    expect(mockLoadClientLinkReport).toHaveBeenCalledWith("agA", "c1", undefined);
   });
 
-  it("renders the only client's report without a query", async () => {
+  it("renders the only client's report without a query, on the default month", async () => {
     await page({});
-    expect(mockGetClientReport).toHaveBeenCalledWith("agA", "c1", expect.any(String));
+    expect(mockLoadClientLinkReport).toHaveBeenCalledWith("agA", "c1", undefined);
+  });
+
+  it("a past month reads that month's report", async () => {
+    await page({ client: "c1", month: "2026-10" });
+    expect(mockLoadClientLinkReport).toHaveBeenCalledWith("agA", "c1", "2026-10");
   });
 
   it("a rendered report offers sign-out; one client gets no picker link and no brand", async () => {
@@ -182,7 +195,7 @@ describe("/my-report", () => {
     clientAuthMock.mockResolvedValue(null);
     authMock.mockResolvedValue(null);
     await expect(page({})).rejects.toThrow("NEXT_REDIRECT:/client-login");
-    expect(mockGetClientReport).not.toHaveBeenCalled();
+    expect(mockLoadClientLinkReport).not.toHaveBeenCalled();
   });
 
   it("with no clients says so and shows no brand", async () => {

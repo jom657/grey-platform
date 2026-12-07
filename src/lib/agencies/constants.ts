@@ -64,6 +64,8 @@ export const TOOL_FEATURES = [
   "tool:video",
   "tool:vault",
   "tool:analytics",
+  "tool:tasks",
+  "tool:map-grids",
 ] as const;
 export type ToolFeature = (typeof TOOL_FEATURES)[number];
 
@@ -76,10 +78,18 @@ export const TOOL_FEATURE_LABELS: Record<ToolFeature, string> = {
   "tool:video": "Video editor",
   "tool:vault": "Vault",
   "tool:analytics": "Analytics",
+  "tool:tasks": "Tasks",
+  "tool:map-grids": "Map rank grids",
 };
 
+/** Paid per scan: off by default for every agency, the house agency included. */
+export const MAP_GRID_FEATURE = "tool:map-grids";
+
+/** Features the house agency does NOT get for free: it needs the stored key like any agency. */
+export const NO_HOUSE_EXEMPTION: readonly string[] = [MAP_GRID_FEATURE];
+
 /** What a new white-label agency starts with (analytics: parity spec §6.4, on by default). */
-export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp", "tool:analytics"];
+export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp", "tool:analytics", "tool:tasks"];
 
 export const TOOL_HREF_FEATURE: Record<string, ToolFeature> = {
   "/tools/lsa": "tool:lsa",

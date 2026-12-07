@@ -20,6 +20,11 @@ it("DeltaPill shows a whole number from 100% up", () => {
   expect(delta({ current: 350, prior: 100 })).toContain("250%");
 });
 
+it("change caps at 999%", () => {
+  expect(delta({ current: 500, prior: 1 })).toContain("+999%+");
+  expect(delta({ current: -2000, prior: 100 })).toContain("−999%+");
+});
+
 it("DeltaPill inverts for cost metrics", () => {
   expect(delta({ current: 90, prior: 100, invertDelta: true })).toContain("an-trend up");
   expect(delta({ current: 110, prior: 100, invertDelta: true })).toContain("an-trend down");

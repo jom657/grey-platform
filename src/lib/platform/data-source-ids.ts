@@ -346,3 +346,39 @@ export async function externalIdHasData(
     return res.rows[0]?.has === true;
   });
 }
+
+/**
+ * A client replaced the Google Ads id they typed on the access page with another one. The
+ * earlier id, when it is still on this client and was never linked (linkStatus not ACTIVE),
+ * is set inactive and then released if nothing was ever loaded for it, so a mistyped id that
+ * belongs to someone else is free again for its real owner. A linked id is left alone; an id
+ * with data (or an unanswerable data check) only goes inactive. Never throws: a failure is
+ * logged and the id is left as it was.
+ */
+export async function retireReplacedAdsId(
+  clientAccountId: string,
+  previousRaw: string,
+  hasData: (analyticsKey: number, externalId: string) => Promise<boolean> = (key, id) =>
+    externalIdHasData("GOOGLE_ADS", key, id),
+): Promise<"released" | "inactive" | "kept" | "none"> {
+  try {
+    const externalId = normalizeExternalId("GOOGLE_ADS", previousRaw ?? "");
+    const row = await prisma.clientDataSourceId.findUnique({
+      where: { service_externalId: { service: "GOOGLE_ADS", externalId } },
+      select: { id: true, active: true, linkStatus: true, dataSource: { select: { clientAccountId: true } } },
+    });
+    if (!row || row.dataSource.clientAccountId !== clientAccountId) return "none";
+    if (row.linkStatus === "ACTIVE") return "kept";
+    if (row.active) await prisma.clientDataSourceId.update({ where: { id: row.id }, data: { active: false } });
+    try {
+      await releaseDataSourceId(clientAccountId, "GOOGLE_ADS", externalId, hasData);
+      return "released";
+    } catch (err) {
+      console.warn(`[data-source-ids] replaced Ads id ${externalId} left inactive, not released:`, err instanceof Error ? err.message : err);
+      return "inactive";
+    }
+  } catch (err) {
+    console.error("[data-source-ids] could not retire a replaced Ads id:", err);
+    return "none";
+  }
+}

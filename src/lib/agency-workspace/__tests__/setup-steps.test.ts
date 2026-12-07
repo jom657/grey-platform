@@ -9,6 +9,7 @@ const cells = (o: Partial<Record<keyof BoardRow["cells"], CellState>> = {}): Boa
   ...o,
 });
 const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
+  reportReady: false,
   clientAccountId: id,
   businessName: `Client ${id}`,
   website: null,
@@ -16,6 +17,7 @@ const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
   setup: "full",
   searchClicks30d: null,
   nextReport: "2026-12-10",
+  access: { done: 0, offered: 0, state: "no_link" },
   ...over,
 });
 const base = { agencyId: "a1", reportingLogins: [{ status: "CONNECTED" }], gbp: "connected" as const, rows: [row("c1")] };

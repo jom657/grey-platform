@@ -23,6 +23,7 @@ export function GhlView({
   opportunities,
   meta,
   scopeLabel,
+  clientFacing = false,
 }: {
   forms: GhlFormsSection;
   calls: GhlCallsSection;
@@ -30,28 +31,31 @@ export function GhlView({
   opportunities: GhlOpportunitiesSection | null;
   meta: SourceMeta;
   scopeLabel?: string;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   return (
     <div className="space-y-6">
-      <SourceHeader meta={meta} scopeLabel={scopeLabel} />
+      <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
 
       <section className="space-y-5">
         <SectionTitle
           icon={Inbox}
           title="Forms"
-          subtitle="GHL form submissions across all sites"
+          subtitle={sub("GHL form submissions across all sites")}
         />
-        <FormsView data={forms} meta={meta} scopeLabel={scopeLabel} hideHeader />
+        <FormsView data={forms} meta={meta} scopeLabel={scopeLabel} hideHeader clientFacing={clientFacing} />
       </section>
 
       <section className="space-y-5">
         <SectionTitle
           icon={Phone}
           title="Calls"
-          subtitle="Answered, missed, voicemail"
+          subtitle={sub("Answered, missed, voicemail")}
         />
         {calls.available ? (
-          <CallsView data={calls} meta={meta} scopeLabel={scopeLabel} hideHeader />
+          <CallsView data={calls} meta={meta} scopeLabel={scopeLabel} hideHeader clientFacing={clientFacing} />
         ) : (
           <p className="px-1 py-6 text-center text-sm text-muted-foreground">
             Calls are not available yet.
@@ -64,13 +68,14 @@ export function GhlView({
           <SectionTitle
             icon={TrendingUp}
             title="Revenue"
-            subtitle="Opportunities — won by created date this window"
+            subtitle={sub("Opportunities — won by created date this window")}
           />
           <OpportunitiesView
             data={opportunities}
             meta={meta}
             scopeLabel={scopeLabel}
             hideHeader
+            clientFacing={clientFacing}
           />
         </section>
       )}

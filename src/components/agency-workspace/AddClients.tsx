@@ -193,14 +193,14 @@ export function AddClients({
       )}
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card">
-        <nav className="flex gap-1 border-b border-border px-4 py-3" aria-label="Match filter">
+        <nav className="flex gap-1 overflow-x-auto border-b border-border px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Match filter">
           {TABS.map((t) => (
             <button
               key={t.key}
               type="button"
               aria-pressed={t.key === tab}
               onClick={() => setTab(t.key)}
-              className={cn("rounded-full px-3 py-1 text-sm font-medium transition-colors", t.key === tab ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted")}
+              className={cn("inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors", t.key === tab ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted")}
             >
               {`${t.label} ${buckets[t.key].length}`}
             </button>

@@ -13,6 +13,7 @@ export { TaskUpdatedEmail, type TaskUpdatedEmailProps } from './task-updated';
 export { ProjectUpdatedEmail, type ProjectUpdatedEmailProps } from './project-updated';
 export { ClientCodeEmail, type ClientCodeEmailProps } from './client-code';
 export { ClientInviteEmail, type ClientInviteEmailProps } from './client-invite';
+export { ClientAccessLinkEmail, type ClientAccessLinkEmailProps } from './client-access-link';
 export {
   ClientRequestSubmittedEmail,
   type ClientRequestSubmittedEmailProps,
@@ -25,3 +26,4 @@ export {
   ApprovalChangesRequestedEmail,
   type ApprovalChangesRequestedEmailProps,
 } from './approval-changes-requested';
+export { MonthlyReportEmail, monthlyReportText, type MonthlyReportEmailProps } from './monthly-report';

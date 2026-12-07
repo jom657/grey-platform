@@ -54,7 +54,7 @@ jest.mock("@/lib/analytics-store/db", () => ({
 
 const kpi = (current: number) => ({ current, prior: 1, deltaPct: null });
 const readKpis = jest.fn(async () => ({
-  spend: { ...kpi(50), fb: 0, google: 50 },
+  spend: { ...kpi(50), fb: 0, google: 50, lsa: 0 },
   leads: { ...kpi(4), ghlForms: 0, lsa: 4 },
   calls: { ...kpi(0), available: process.env.OUTBOUND_MODE === "live" },
   sessions: kpi(0),
@@ -163,6 +163,14 @@ it("client page: own client, including an archived one", async () => {
   expect(r!.links.ga).toBe(true);
   expect(r!.links.gsc).toBe(false);
   expect(withTenantRead).toHaveBeenCalledWith(1, expect.any(Function));
+});
+
+it("client page summary skips the per-source reads", async () => {
+  readClientSources.mockClear();
+  const r = ready(await getPortalClientAnalytics("A", "a3", "mtd", { sections: false }));
+  expect(readClientSources).not.toHaveBeenCalled();
+  expect(r!.sections).toEqual({ gsc: null, ga: null, googleAds: null, lsa: null, gbp: null });
+  expect(r!.links.ga).toBe(true);
 });
 
 it("HighLevel and CallRail: calls and leads read not available, never 0, even live", async () => {

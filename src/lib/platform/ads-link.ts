@@ -10,7 +10,14 @@
 import prisma from "@/lib/prisma";
 import { agencyHasFeature } from "@/lib/agencies/features";
 import { adsErrorMessage, GADS_API_VERSION } from "@/lib/lsa/ads-api";
-import { ClientLoginError, accessTokenOf, checkClientLogins, resolveGreyAdsLogin } from "./client-login";
+import {
+  ClientLoginError,
+  accessTokenOf,
+  checkClientLogins,
+  resolveGreyAdsLogin,
+  resolveLogin,
+  resolvedLoginFrom,
+} from "./client-login";
 import {
   DataSourceIdTakenError,
   addClientDataSourceId,
@@ -46,28 +53,45 @@ function customerIdOf(raw: string): string {
  * inactive one, refuses it before anything goes to Google: recording it later
  * would fail on the unique id and leave the invitation sent but orphaned.
  */
-async function assertIdFree(clientAccountId: string, customerId: string): Promise<void> {
+export async function assertAdsIdFree(clientAccountId: string, customerId: string): Promise<void> {
   const owner = await anyOwnerOfExternalId("GOOGLE_ADS", customerId);
   if (owner && owner !== clientAccountId) throw new DataSourceIdTakenError("GOOGLE_ADS", customerId);
 }
 
-async function greyHeaders(): Promise<{ managerId: string; headers: Record<string, string> }> {
+/** A manager login the link request runs from: the grey manager, or an agency's own. */
+export type AdsManagerLogin = { managerId: string; headers: Record<string, string>; pinned: "GREY" | "AGENCY" };
+
+function managerHeaders(token: string, managerId: string, developerToken?: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(developerToken ? { "developer-token": developerToken } : {}),
+    "login-customer-id": managerId,
+    "Content-Type": "application/json",
+  };
+}
+
+async function greyManagerLogin(): Promise<AdsManagerLogin> {
   const login = await resolveGreyAdsLogin();
   return {
     managerId: login.managerCustomerId,
-    headers: {
-      Authorization: `Bearer ${accessTokenOf(login)}`,
-      ...(login.developerToken ? { "developer-token": login.developerToken } : {}),
-      "login-customer-id": login.managerCustomerId,
-      "Content-Type": "application/json",
-    },
+    headers: managerHeaders(accessTokenOf(login), login.managerCustomerId, login.developerToken),
+    pinned: "GREY",
   };
+}
+
+/** The agency's own Ads manager (its connected login), for links sent from the access page. */
+export async function agencyManagerLogin(agencyId: string): Promise<AdsManagerLogin> {
+  const walked = await resolveLogin({ agencyId, service: "GOOGLE_ADS", pinned: "AGENCY" });
+  const login = resolvedLoginFrom(walked, "GOOGLE_ADS");
+  const managerId = login.managerCustomerId;
+  if (!managerId) throw new ClientLoginError("not_connected", "GOOGLE_ADS", "AGENCY");
+  return { managerId, headers: managerHeaders(accessTokenOf(login), managerId, login.developerToken), pinned: "AGENCY" };
 }
 
 const RANK: AdsLinkStatus[] = ["ACTIVE", "PENDING", "REFUSED", "CANCELED", "INACTIVE"];
 
-async function readStatus(customerId: string): Promise<AdsLinkStatus> {
-  const { managerId, headers } = await greyHeaders();
+async function readStatus(customerId: string, manager?: AdsManagerLogin): Promise<AdsLinkStatus> {
+  const { managerId, headers } = manager ?? (await greyManagerLogin());
   const query = [
     "SELECT customer_client_link.client_customer, customer_client_link.status, customer_client_link.manager_link_id",
     "FROM customer_client_link",
@@ -108,9 +132,27 @@ export async function sendAdsLinkRequest(
   if (!agencyHasFeature(client.agency, "tool:lsa")) {
     throw new AdsLinkError("LSA isn't turned on for this client's agency", "feature_off");
   }
-  await assertIdFree(clientAccountId, customerId);
+  // Before the grey login is touched (the send checks again).
+  await assertAdsIdFree(clientAccountId, customerId);
+  return sendAdsLinkRequestFrom(await greyManagerLogin(), clientAccountId, rawCustomerId);
+}
 
-  const { managerId, headers } = await greyHeaders();
+/**
+ * The send itself, from any manager login (no feature check: the caller does
+ * it). The id is checked free before the login is used for a Google call, and
+ * the outbound guard runs first of all. An agency-manager link pins the Ads
+ * source to the agency login, unless the client already runs another Ads id.
+ */
+export async function sendAdsLinkRequestFrom(
+  manager: AdsManagerLogin,
+  clientAccountId: string,
+  rawCustomerId: string,
+): Promise<{ status: AdsLinkStatus; resourceName: string | null }> {
+  const customerId = customerIdOf(rawCustomerId);
+  assertOutboundAllowed("ads", customerId);
+  await assertAdsIdFree(clientAccountId, customerId);
+
+  const { managerId, headers } = manager;
   const res = await fetch(`${BASE}/customers/${managerId}/customerClientLinks:mutate`, {
     method: "POST",
     headers,
@@ -124,7 +166,7 @@ export async function sendAdsLinkRequest(
       // Nothing is recorded: a mistyped or refused id never lands on the client.
       throw new AdsLinkError(adsErrorMessage("Google Ads link request", res.status, body));
     }
-    result = { status: await readStatus(customerId), resourceName: null };
+    result = { status: await readStatus(customerId, manager), resourceName: null };
   } else {
     const json = (await res.json()) as { result?: { resourceName?: string } };
     result = { status: "PENDING", resourceName: json.result?.resourceName ?? null };
@@ -134,6 +176,18 @@ export async function sendAdsLinkRequest(
   await prisma.$transaction(async (tx) => {
     await addClientDataSourceId(tx, clientAccountId, "GOOGLE_ADS", customerId);
     await setAdsLinkStatus(tx, clientAccountId, customerId, result.status);
+    if (manager.pinned === "AGENCY") {
+      const others = await tx.clientDataSourceId.findMany({
+        where: { service: "GOOGLE_ADS", active: true, externalId: { not: customerId }, dataSource: { clientAccountId } },
+        select: { externalId: true },
+      });
+      if (others.length === 0) {
+        await tx.clientDataSource.updateMany({
+          where: { clientAccountId, service: "GOOGLE_ADS" },
+          data: { pinned: "AGENCY" },
+        });
+      }
+    }
   });
   return result;
 }
@@ -143,9 +197,20 @@ export async function sendAdsLinkRequest(
  * stored on the client's id (if it has it). Another client's id is refused.
  */
 export async function getAdsLinkStatus(clientAccountId: string, rawCustomerId: string): Promise<AdsLinkStatus> {
+  // Checked before the login is touched (readAdsLinkStatusFrom checks again).
+  await assertAdsIdFree(clientAccountId, customerIdOf(rawCustomerId));
+  return readAdsLinkStatusFrom(await greyManagerLogin(), clientAccountId, rawCustomerId);
+}
+
+/** The manager's link to this client's Ads account, read from Google and stored on the id. */
+export async function readAdsLinkStatusFrom(
+  manager: AdsManagerLogin,
+  clientAccountId: string,
+  rawCustomerId: string,
+): Promise<AdsLinkStatus> {
   const customerId = customerIdOf(rawCustomerId);
-  await assertIdFree(clientAccountId, customerId);
-  const status = await readStatus(customerId);
+  await assertAdsIdFree(clientAccountId, customerId);
+  const status = await readStatus(customerId, manager);
   await setAdsLinkStatus(prisma, clientAccountId, customerId, status);
   return status;
 }

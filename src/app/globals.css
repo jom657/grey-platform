@@ -1439,10 +1439,97 @@
   --bad: #F97066;
   --bad-soft: #3A1B19;
 }
+.client-report {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+/* The agency's analytics components on the client's Analytics view (ClientAnalyticsView wraps them
+   in .analytics-stage for the card, table and pill rules): report tokens and the agency accent,
+   never the analytics red. Dark mode lightens the accent so a dark one still reads on a dark card. */
+.client-report .analytics-stage,
+.dark .client-report .analytics-stage {
+  --an-panel: var(--card);
+  --an-card: var(--card);
+  --an-sunk: var(--muted);
+  --an-line: var(--border);
+  --an-series: var(--report-accent);
+  --an-series-fill: color-mix(in oklab, var(--an-series) 16%, transparent);
+  --an-up: var(--good);
+  --an-down: var(--bad);
+  --an-grey: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+}
+.dark .client-report .analytics-stage {
+  --an-series: color-mix(in oklab, var(--report-accent) 70%, white);
+}
+.client-report .report-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+/* One entrance per page load. */
+.client-report .report-rise {
+  animation: report-rise 0.5s ease-out both;
+}
+@keyframes report-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-report .report-rise { animation: none; }
+}
+/* Keep the phone bottom bar from covering content. */
+@media (max-width: 759px) {
+  .client-report .report-pad-bottom { padding-bottom: calc(58px + env(safe-area-inset-bottom) + 1.5rem); }
+}
+@media print {
+  /* A dark-mode reader still prints dark text on white paper: put the light palette back on the report itself. */
+  .client-report,
+  .dark .client-report {
+    color-scheme: light;
+    --background: #FFFFFF;
+    --foreground: #141416;
+    --card: #FFFFFF;
+    --card-foreground: #141416;
+    --popover: #FFFFFF;
+    --popover-foreground: #141416;
+    --muted: #F7F7F9;
+    --muted-foreground: #5C5C66;
+    --secondary: #EAEAEE;
+    --secondary-foreground: #141416;
+    --border: #E3E3E8;
+    --input: #D5D5DC;
+    --good: #2F8A3E;
+    --good-soft: #E6F3E8;
+    --warn: #B86E00;
+    --warn-soft: #FBEFD9;
+    --bad: #B42318;
+    --bad-soft: #FEE4E2;
+  }
+  .dark .client-report .analytics-stage { --an-series: var(--report-accent); }
+  .client-report { height: auto; overflow: visible; }
+  .client-report .report-tool,
+  .client-report .report-tabs,
+  .client-report .report-thumb-bar,
+  .client-report details { display: none !important; }
+  .client-report .report-view:empty { display: none; }
+  .client-report .report-view { break-before: page; }
+  .client-report .report-view:first-of-type { break-before: auto; }
+  .client-report .report-rise { animation: none; }
+}
 
 /* Client surfaces: text selection uses a neutral tint, never the brand red (inputs use selection:bg-primary). */
 .client-surface *::selection,
 .client-report *::selection {
   background: var(--client-accent, var(--muted-foreground));
   color: #fff;
+}
+
+/* Screen-reader-only text is position:absolute. Inside a sideways-scrolling
+   box that isn't positioned (wide tables in .overflow-x-auto), it escapes the
+   box at its in-flow spot and widens the whole page on a phone. Pin it to the
+   start of its containing block instead; it stays 1px and clipped. */
+.sr-only:not(:focus):not(:focus-within) {
+  left: 0;
+  top: 0;
 }

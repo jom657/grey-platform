@@ -5,8 +5,10 @@ import { auth, clientAuth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
 import { NotActive } from "@/components/client-report/NotActive";
+import { pickView, reportLink, type LinkFor } from "@/components/client-report/views";
 import { SignOutButton } from "@/components/client-report/SignOutButton";
-import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-report";
+import { loadClientLinkReport } from "@/lib/reports/client-report";
+import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 
 // A signed-in CLIENT user's own report (spec §5.5). Same view as /r/<token>. The client comes from
 // the user's own projects (Project.clientUsers -> ClientAccount); ?client= must be one of them (404
@@ -14,7 +16,7 @@ import { getClientReport, lastMonths, pickMonth } from "@/lib/reports/client-rep
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[] }> };
+type Props = { searchParams: Promise<{ client?: string | string[]; month?: string | string[]; view?: string | string[]; source?: string | string[]; window?: string | string[]; print?: string | string[] }> };
 
 export const metadata: Metadata = {
   title: "Report",
@@ -86,24 +88,35 @@ export default async function MyReportPage({ searchParams }: Props) {
   }
 
   const clientId = chosen.id;
+  const view = pickView(sp.view);
   // Load inside the try, render outside it (react-hooks/error-boundaries).
-  let report: Awaited<ReturnType<typeof getClientReport>>;
+  let report: Awaited<ReturnType<typeof loadClientLinkReport>>;
+  let analytics: Awaited<ReturnType<typeof loadReportAnalytics>>;
   try {
     // agencyId comes from the client row above, never from the request.
-    report = await getClientReport(chosen.agencyId, clientId, pickMonth(month, lastMonths()));
+    // Same months as /r/: the latest published report by default, month=now for this month so far.
+    // The live analytics (Analytics view and PDF only) load alongside; they never throw.
+    [report, analytics] = await Promise.all([
+      loadClientLinkReport(chosen.agencyId, clientId, month),
+      loadReportAnalytics(chosen.agencyId, clientId, view, sp),
+    ]);
   } catch (err) {
     console.error("[my-report] load failed", err instanceof Error ? err.message : "error");
     return <NotActive />;
   }
   const multi = clients.length > 1;
+  const linkFor: LinkFor = (p) => reportLink(p, multi ? { client: clientId } : {});
   return (
     <ClientReportView
       report={report}
-      monthHref={multi ? (m) => `?client=${encodeURIComponent(clientId)}&month=${m}` : undefined}
+      view={view}
+      linkFor={linkFor}
+      analytics={analytics}
+      print={sp.print === "1" && view === "all"}
       footer={
         <>
           {multi && (
-            <a href="/my-report" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <a href="/my-report" className="flex min-h-[44px] items-center text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Choose another report
             </a>
           )}

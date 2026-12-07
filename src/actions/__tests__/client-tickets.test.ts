@@ -14,7 +14,7 @@ jest.mock("@/lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      user: { findUnique: userFindUnique },
+      user: { findUnique: userFindUnique, findMany: jest.fn().mockResolvedValue([]) },
       project: { findUnique: projectFindUnique, findFirst: projectFindFirst },
       task: {
         create: taskCreate,

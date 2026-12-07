@@ -36,17 +36,20 @@ export function OpportunitiesView({
   meta,
   scopeLabel,
   hideHeader = false,
+  clientFacing = false,
 }: {
   data: OppData;
   meta: SourceMeta;
   scopeLabel?: string;
   /** Skip the SourceHeader chrome when composed inside GhlView. */
   hideHeader?: boolean;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
   if (!data.connected) {
     return (
       <div className="space-y-5">
-        {!hideHeader && <SourceHeader meta={meta} scopeLabel={scopeLabel} />}
+        {!hideHeader && <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />}
         <div className="px-1 py-8 text-center text-sm text-muted-foreground">
           {data.notAvailable
             ? "Revenue is not available yet."
@@ -58,7 +61,7 @@ export function OpportunitiesView({
 
   return (
     <div className="space-y-5">
-      {!hideHeader && <SourceHeader meta={meta} scopeLabel={scopeLabel} />}
+      {!hideHeader && <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />}
 
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
         <SourceKpiCard

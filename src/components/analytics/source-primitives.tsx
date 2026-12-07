@@ -47,7 +47,11 @@ export function DeltaPill({
   invertDelta?: boolean;
 }) {
   if (current == null || prior == null || prior === 0 || current === prior) {
-    return <span className="an-trend">—</span>;
+    return (
+      <span className="an-trend" title={prior == null ? "No earlier data yet" : undefined}>
+        —
+      </span>
+    );
   }
   const pct = ((current - prior) / prior) * 100;
   const up = pct > 0;
@@ -57,7 +61,7 @@ export function DeltaPill({
   return (
     <span className={`an-trend ${good ? "up" : "down"}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden />
-      {abs >= 100 ? Math.round(abs) : abs.toFixed(1)}%
+      {pct >= 999 ? "+999%+" : pct <= -999 ? "−999%+" : `${abs >= 100 ? Math.round(abs) : abs.toFixed(1)}%`}
     </span>
   );
 }

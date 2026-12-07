@@ -79,6 +79,7 @@ export function CallsView({
   meta,
   scopeLabel,
   hideHeader = false,
+  clientFacing = false,
 }: {
   data: CallsData;
   meta: SourceMeta;
@@ -86,7 +87,10 @@ export function CallsView({
   /** Skip the SourceHeader chrome when this view is composed inside
    *  another (e.g. the combined GhlView). */
   hideHeader?: boolean;
+  /** The client's report link: no explanations, CTAs or re-run buttons. */
+  clientFacing?: boolean;
 }) {
+  const sub = (text: string) => (clientFacing ? undefined : text);
   const s = data.summary;
   const p = data.priorSummary;
   const accent = "var(--c-organic, #34d399)";
@@ -129,12 +133,12 @@ export function CallsView({
 
   return (
     <div className="space-y-5">
-      {!hideHeader && <SourceHeader meta={meta} scopeLabel={scopeLabel} />}
+      {!hideHeader && <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />}
 
       {!hideHeader && (
         <SectionTitle
           title="Headline metrics"
-          subtitle="vs equal-length prior period"
+          subtitle={sub("vs equal-length prior period")}
         />
       )}
 
@@ -246,7 +250,7 @@ export function CallsView({
           many callers are fresh leads. From duration + caller history. */}
       <SectionTitle
         title="Call quality"
-        subtitle="Qualified conversations & fresh leads"
+        subtitle={sub("Qualified conversations & fresh leads")}
       />
       <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4">
         <SourceKpiCard
@@ -296,10 +300,12 @@ export function CallsView({
       <TableCard
         title="Recent calls"
         right={
-          <Chip>
-            <RefreshCw className="h-3 w-3" />
-            Live
-          </Chip>
+          clientFacing ? undefined : (
+            <Chip>
+              <RefreshCw className="h-3 w-3" />
+              Live
+            </Chip>
+          )
         }
       >
         <DataTable>

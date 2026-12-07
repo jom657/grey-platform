@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
@@ -8,14 +8,12 @@ import { cn } from "@/lib/utils";
 // to the actual pixel width. This replaces the previous `viewBox + width:100%
 // + preserveAspectRatio="none"` recipe, which stretched every text node
 // horizontally by the chart-to-viewBox ratio (1.5–1.7× on wide containers).
-function useContainerWidth(fallback = 900): [
-  React.RefObject<HTMLDivElement | null>,
-  number,
-] {
-  const ref = useRef<HTMLDivElement | null>(null);
+function useContainerWidth(fallback = 900): [(el: HTMLDivElement | null) => void, number] {
+  // A callback ref: the chart's wrapper mounts only once there is data (the first
+  // render is often "No data" while loading), so measure whenever it appears.
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
       const cw = entries[0]?.contentRect.width ?? 0;
@@ -23,8 +21,8 @@ function useContainerWidth(fallback = 900): [
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  return [ref, w];
+  }, [el]);
+  return [setEl, w];
 }
 
 // ── Number / axis-tick formatting ─────────────────────────────────────────────
@@ -71,6 +69,8 @@ function pickTicks(n: number, count: number): number[] {
  *  Produces the gentle premium-chart curve seen in tools like Vercel
  *  Analytics, Linear, and the SEO Command Dashboard reference, instead of
  *  the angular straight-segment look of `M L L L`. */
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 function smoothPath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
   if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
@@ -84,9 +84,12 @@ function smoothPath(points: { x: number; y: number }[]): string {
     const p2 = points[i + 1];
     const p3 = points[i + 2] ?? p2;
     const c1x = p1.x + ((p2.x - p0.x) / 6) * tension * 2;
-    const c1y = p1.y + ((p2.y - p0.y) / 6) * tension * 2;
     const c2x = p2.x - ((p3.x - p1.x) / 6) * tension * 2;
-    const c2y = p2.y - ((p3.y - p1.y) / 6) * tension * 2;
+    // Keep the curve between its two points' values: no dip below zero, no false peaks.
+    const lo = Math.min(p1.y, p2.y);
+    const hi = Math.max(p1.y, p2.y);
+    const c1y = clamp(p1.y + ((p2.y - p0.y) / 6) * tension * 2, lo, hi);
+    const c2y = clamp(p2.y - ((p3.y - p1.y) / 6) * tension * 2, lo, hi);
     d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
   }
   return d;
@@ -577,49 +580,23 @@ export function DualLineChart({
 
 // ── Donut chart for categorical share ─────────────────────────────────────────
 
-// One red ladder for every accent (agencyseo.ai look: red is the only data colour).
+// One ladder of the series colour for every accent (agencyseo.ai look: red is the only data
+// colour). Built from --an-series, so the client report's accent (which sets it) recolours it.
 // `accent` is kept for API compatibility.
+const SERIES_LADDER = [
+  "var(--an-series)",
+  "color-mix(in srgb, var(--an-series) 58%, white)",
+  "color-mix(in srgb, var(--an-series) 28%, white)",
+  "color-mix(in srgb, var(--an-series) 78%, black)",
+  "color-mix(in srgb, var(--an-series) 18%, white)",
+  "var(--an-grey)",
+];
 const DONUT_LADDERS: Record<DonutAccent, string[]> = {
-  primary: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  emerald: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  amber: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  rose: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
-  sky: [
-    "#E5383B",
-    "#F28B8C",
-    "#F9C7C8",
-    "#B4282B",
-    "#FBDCDD",
-    "var(--an-grey)",
-  ],
+  primary: SERIES_LADDER,
+  emerald: SERIES_LADDER,
+  amber: SERIES_LADDER,
+  rose: SERIES_LADDER,
+  sky: SERIES_LADDER,
 };
 
 export type DonutAccent = "primary" | "emerald" | "amber" | "rose" | "sky";
@@ -698,7 +675,7 @@ export function ShareDonut({
           <path
             key={i}
             d={a.path}
-            fill={a.color}
+            style={{ fill: a.color }}
             stroke="var(--card)"
             strokeWidth="0.5"
             fillRule={a.evenOdd ? "evenodd" : undefined}

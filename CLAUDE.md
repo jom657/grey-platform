@@ -38,7 +38,7 @@ npm run db:seed      # seed demo data
 - REST routes and MCP tools that write share one helper in `src/lib/` (never two copies of the write logic).
 - Background work: BullMQ workers booted from `instrumentation.ts`. The inline fallback when Redis is down is for local development only; prod requires Redis (`noeviction`, AOF) and reports unhealthy without it (operations design §9, Task O2). Connections reconnect forever with a capped backoff (`src/lib/platform/redis-options.ts`): producers (queues, rate limits, health) fail fast while it is down, Workers use `getWorkerRedisConnection()` and resume by themselves. Cron jobs live in `src/lib/scheduler.ts`. **Single Railway instance**: schedulers, in-memory broadcasters and rate limits assume one replica.
 - Deployed on **Railway** (Docker): one service, `platform-prod` (own Redis), deploys `main` only; **no staging deploy** (Jom, 2026-12-02), CI on `staging`/`main` is the gate. First deploy: setup runbook Step 9 (`MIGRATE_DATABASE_URL` required, `bootstrap-roles.sql` with `env=prod` by a superuser, `ANALYTICS_FETCH` unset until `npm run analytics:smoke` passes). `vercel.json` crons do not run.
-- **Safe mode:** `OUTBOUND_MODE` = `off` | `test` | `live`, default `off` (unset or unknown = `off`). `off`: no schedulers/workers, every outbound send refused (email, WhatsApp, GBP, LSA, social, WordPress, CRM, CallRail, Discord, YouTube); `test`: only to `OUTBOUND_TEST_ALLOWLIST`. **Nothing reaches real clients until switch-over**; only switch-over sets `live`. The guard sits at the send layer (Phase 1 Task 2), not in the UI. One exception (Task C5): `ANALYTICS_FETCH=on` outside `live` starts only the `analytics-fetch` worker and its planner (nightly plan + backfill; `src/lib/analytics-store/jobs.ts`), since it only reads from the source APIs (pre-launch backfill); no scheduler, no sender, and HighLevel isn't fetched until `live`. `ANALYTICS_FETCH=backfill` starts only the 30-day backfill of newly linked sources (no nightly fetch); `npm run analytics:backfill` runs it once from the container.
+- **Safe mode:** `OUTBOUND_MODE` = `off` | `test` | `live`, default `off` (unset or unknown = `off`). `off`: no schedulers/workers, every outbound send refused (email, WhatsApp, GBP, LSA, social, WordPress, CRM, CallRail, Discord, YouTube); `test`: only to `OUTBOUND_TEST_ALLOWLIST`. **Nothing reaches real clients until switch-over**; only switch-over sets `live`. The guard sits at the send layer (Phase 1 Task 2), not in the UI. One exception (Task C5): `ANALYTICS_FETCH=on` outside `live` starts only the `analytics-fetch` worker and its planner (nightly plan + backfill; `src/lib/analytics-store/jobs.ts`), since it only reads from the source APIs (pre-launch backfill); no scheduler, no sender, and HighLevel isn't fetched until `live`. `ANALYTICS_FETCH=backfill` starts only the 60-day backfill of newly linked sources (no nightly fetch); `npm run analytics:backfill` runs it once from the container.
 - **Webhooks stay pointed at MagnetOS until switch-over** (WhatsApp/Whapi, CallRail, Stripe, Google OAuth, GHL, n8n). Don't repoint any.
 - Directory map and key components: `docs/architecture.md`. Env vars: `docs/environment-variables.md`. API docs: `MM-Task-Tracker.md`, `docs/API-REFERENCE.md`, `docs/MCP-REFERENCE.md`. Specs and plans: `docs/superpowers/`.
 
@@ -65,7 +65,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | UI / theming (also `docs/ui-patterns.md`) | `.claude/rules/ui.md` |
 | White-label agencies | `.claude/rules/white-label.md` |
 | AI Agents module + Project ↔ AI | `.claude/rules/ai-agents.md` |
-| Analytics module, project Analytics tab, Monthly highlights, GBP performance, SEO Utils map grids | `.claude/rules/analytics.md` |
+| Analytics module, project Analytics tab, Monthly highlights, GBP performance, SEO Utils map grids, platform map grids | `.claude/rules/analytics.md` |
 | Analytics KPIs + Health Score | `.claude/rules/analytics-scoring.md` |
 | Analytics UI (source switcher, files, design) | `.claude/rules/analytics-ui.md` |
 | Blog & Social automation, Tools → Content | `.claude/rules/blog.md` |
@@ -87,6 +87,8 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Muse connector | `.claude/rules/muse.md` |
 | Platform health (Health, Onboarding, problems, Discord digest, team nav) | `.claude/rules/platform-health.md` |
 | Agency workspace (client board, Add clients, reporting login), client reports (`/r/[token]`, `/my-report`), client surfaces | `.claude/rules/agency-workspace.md` |
+| Client access page (`/access/[token]`, grants + verification) | `.claude/rules/agency-workspace.md` |
+| Agency tasks (portal board, Tasks page) | `.claude/rules/agency-tasks.md` |
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 

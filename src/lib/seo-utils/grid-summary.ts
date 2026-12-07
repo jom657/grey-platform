@@ -81,7 +81,7 @@ export async function mapLocationsForClient(clientAccountId: string, opts: { inc
     const reportId = Number(link.sourceKey);
     if (!Number.isInteger(reportId)) continue;
     const runs = await prisma.mapGridRun.findMany({
-      where: { reportId },
+      where: { source: "SEO_UTILS", reportId },
       orderBy: { ranAt: "desc" },
       take: RUNS_PER_LOCATION,
       select: {

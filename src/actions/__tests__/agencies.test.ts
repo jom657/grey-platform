@@ -44,6 +44,7 @@ jest.mock("@/lib/platform/connections", () => {
   };
 });
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
+jest.mock("@/lib/map-grids/spend", () => ({ agencyMapGridSpend: jest.fn(async () => ({ usd: 0.29, scans: 1 })) }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
 jest.mock("@/lib/platform-health/after-fix", () => ({
   ...jest.requireActual("@/lib/platform-health/after-fix"),
@@ -54,8 +55,9 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
-import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
+import { DEFAULT_AGENCY_FEATURES, HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
+import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
 import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
@@ -132,8 +134,8 @@ describe("agency records", () => {
       brandName: "Kogan",
       reportEmail: null,
       kind: "WHITE_LABEL",
-      // tool:analytics is on by default for new agencies (parity spec §6.4, C4).
-      features: ["tool:lsa", "tool:gbp", "tool:analytics"],
+      // New agencies start with the default feature set (cannot drift from the constant).
+      features: DEFAULT_AGENCY_FEATURES,
     });
   });
 
@@ -201,10 +203,10 @@ describe("features", () => {
     expect(db.agency.update).not.toHaveBeenCalled();
   });
 
-  it("setAgencyFeatures refuses the house agency", async () => {
-    db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE" });
-    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:lsa"])).toMatchObject({ ok: false });
-    expect(db.agency.update).not.toHaveBeenCalled();
+  it("setAgencyFeatures on the house ignores ordinary features", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", features: [] });
+    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:lsa"])).toMatchObject({ ok: true });
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual([]);
   });
 
   it("setAgencyFeatures drops unknown keys", async () => {
@@ -218,6 +220,13 @@ describe("features", () => {
     db.agencyConnection.findMany.mockResolvedValue([]);
     db.automation.findMany.mockResolvedValue([{ key: "blog-social", name: "Blog" }]);
     expect((await getAgencyDetail("a1"))?.automations).toEqual([{ key: "blog-social", name: "Blog" }]);
+  });
+
+  it("getAgencyDetail carries this month's map grid spend for the team", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", features: [] });
+    db.agencyConnection.findMany.mockResolvedValue([]);
+    expect((await getAgencyDetail("a1"))?.mapGridSpend).toEqual({ usd: 0.29, scans: 1 });
+    expect(agencyMapGridSpend).toHaveBeenCalledWith("a1");
   });
 });
 

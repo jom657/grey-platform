@@ -1,6 +1,7 @@
 import type { GbpAutomationConfig, GbpReviewRecord, GbpPost } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { notifyDiscord } from "@/lib/notifications/discord";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { sendSystemMessageToProject } from "@/lib/whatsapp/agent-send";
 import type { GbpWhatsappNotify } from "./config";
 import { gbpAlertContent, type GbpAlertKind } from "./format";
@@ -57,7 +58,8 @@ export async function notifyGbpReview(params: {
 
     // In-app
     if (config.notifyInApp && project) {
-      const userIds = new Set<string>([project.ownerId, ...project.members.map((m) => m.id)]);
+      // The owner of a lazily created project can be agency staff: they get no team notifications.
+      const userIds = new Set<string>(await withoutAgencyUsers([project.ownerId, ...project.members.map((m) => m.id)]));
       await prisma.notification.createMany({
         data: [...userIds].map((userId) => ({
           userId,
@@ -118,7 +120,8 @@ export async function notifyGbpPost(params: {
     });
 
     if (config.notifyInApp && project) {
-      const userIds = new Set<string>([project.ownerId, ...project.members.map((m) => m.id)]);
+      // The owner of a lazily created project can be agency staff: they get no team notifications.
+      const userIds = new Set<string>(await withoutAgencyUsers([project.ownerId, ...project.members.map((m) => m.id)]));
       await prisma.notification.createMany({
         data: [...userIds].map((userId) => ({
           userId,

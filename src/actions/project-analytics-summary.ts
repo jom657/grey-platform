@@ -6,6 +6,7 @@ import {
   loadStoreClients,
   platformLinks,
   readChannelCosts,
+  readCoverage,
   readHealthInputs,
   readRecentLeads,
   readSearchAndProfile,
@@ -19,7 +20,7 @@ import {
   type TrendSeries,
 } from "@/lib/analytics-store/read";
 import { resolveWindow } from "@/lib/analytics/window";
-import { buildClientHealth } from "@/lib/analytics/health-score";
+import { buildClientHealth, coveredPresence } from "@/lib/analytics/health-score";
 import { computeClientHeadline } from "@/lib/analytics/analysis";
 import type { ClientTier, NarrativeBullet } from "@/lib/analytics/analysis-types";
 import type { GbpSection, GscSection } from "@/lib/analytics/detailed-types";
@@ -100,11 +101,17 @@ export async function getProjectAnalyticsSummary(
   const win = resolveWindow(p === "week" ? "7d" : "30d");
   const label = p === "week" ? "Last 7 days" : "Last 30 days";
 
-  const [trends, inputs] = await withStore(storeFor(client, isClient), (q) =>
-    Promise.all([readTrends(q, client, win), readHealthInputs(q, [client], win)])
+  const [trends, inputs, cov] = await withStore(storeFor(client, isClient), (q) =>
+    Promise.all([readTrends(q, client, win), readHealthInputs(q, [client], win), readCoverage(q, [client], win)])
   );
   const row = buildClientHealth(
-    inputs.map((i) => ({ ...i, projectId, projectName: null })),
+    inputs.map((i) => ({
+      ...i,
+      // A source whose prior window isn't stored yet would score as huge growth: treat it as absent.
+      present: coveredPresence(i.present, cov.get(i.clientId) ?? {}),
+      projectId,
+      projectName: null,
+    })),
     label
   ).rows[0];
 

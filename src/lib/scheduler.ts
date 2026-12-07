@@ -18,11 +18,13 @@ import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
+import { draftDueReports } from "@/lib/reports/monthly/schedule";
 import { runNightlyRetention } from "@/lib/retention/nightly";
 import { reconcileIssues } from "@/lib/platform-health/reconcile";
 import { sendHealthDigest } from "@/lib/platform-health/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
+import { runDueMapGrids } from "@/lib/map-grids/runner";
 
 let started = false;
 
@@ -227,6 +229,20 @@ export function startScheduler() {
     }
   });
 
+  // Map rank grids — daily 09:15 UTC. Scans every due grid (nextRunAt passed, active,
+  // client ACTIVE, agency has tool:map-grids) one at a time; each grid is rescanned
+  // monthly. A paid API read, so it only runs where schedulers run (live).
+  cron.schedule("15 9 * * *", async () => {
+    try {
+      const { scanned, failed } = await runDueMapGrids();
+      if (scanned) console.log(`[scheduler] map grids: scanned=${scanned} failed=${failed}`);
+      recordBeat("map-grids", true, `scanned=${scanned} failed=${failed}`);
+    } catch (err) {
+      console.error("[scheduler] map grids crashed:", err);
+      recordBeat("map-grids", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
   // LSA auto-rate sweep — hourly. Opt-in per client (autoRateEnabled). The AI
   // proposes GOOD/BAD ratings for eligible leads. Proposals await human review
   // unless the client has autoRateAutoSubmit on, in which case high-confidence
@@ -297,6 +313,21 @@ export function startScheduler() {
       console.error("[Scheduler] sendWeeklyDigests failed:", err);
     }
   });
+
+  // Monthly client reports: on each client's report day, draft last month's report (13:00 UTC).
+  // Drafts only; publishing and emailing stay a person's click.
+  cron.schedule(
+    "0 13 * * *",
+    async () => {
+      try {
+        const r = await draftDueReports();
+        console.log(`[Scheduler] monthly report drafts: drafted=${r.drafted} failed=${r.failed}`);
+      } catch (err) {
+        console.error("[Scheduler] draftDueReports failed:", err);
+      }
+    },
+    { timezone: "UTC" },
+  );
 
   // GHL → magnet DB reconcile — 2 AM Manila time. Picks up the last
   // 3 days of form submissions + call logs from every connected

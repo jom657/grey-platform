@@ -10,6 +10,9 @@ jest.mock("next/link", () => ({
     React.createElement("a", { href: p.href, className: p.className }, p.children),
 }));
 
+// The copy button imports a server action; the board test only renders markup.
+jest.mock("@/actions/agency-workspace", () => ({ getReportLinkUrl: jest.fn() }));
+
 import { ClientBoard } from "../ClientBoard";
 import type { AgencyBoard, BoardRow, CellState } from "@/lib/agency-workspace/board";
 
@@ -22,6 +25,7 @@ const cells = (o: Partial<Record<keyof BoardRow["cells"], CellState>> = {}): Boa
   ...o,
 });
 const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
+  reportReady: false,
   clientAccountId: id,
   businessName: `Client ${id}`,
   website: `${id}.com`,
@@ -29,6 +33,7 @@ const row = (id: string, over: Partial<BoardRow> = {}): BoardRow => ({
   setup: "full",
   searchClicks30d: 100,
   nextReport: null,
+  access: { done: 0, offered: 0, state: "no_link" },
   ...over,
 });
 const board = (rows: BoardRow[], over: Partial<AgencyBoard> = {}): AgencyBoard => ({
@@ -46,6 +51,12 @@ const render = (b: AgencyBoard, props: Record<string, unknown> = {}) =>
   renderToStaticMarkup(React.createElement(ClientBoard, { board: b, host: "portal", agencyId: "a1", today: TODAY, ...props } as never));
 
 describe("ClientBoard", () => {
+  it("shows Report ready next to a client whose draft waits", () => {
+    const html = render(board([row("c1", { reportReady: true }), row("c2")]));
+    expect(html.match(/Report ready/g)).toHaveLength(1);
+    expect(html.indexOf("Report ready")).toBeLessThan(html.indexOf("Client c2"));
+  });
+
   it("hides Add clients when the viewer can't add (a team MEMBER)", () => {
     expect(render(board([row("c1")]), { host: "team" })).toContain("/admin/agencies/a1/add-clients");
     expect(render(board([row("c1")]), { host: "team", canAdd: false })).not.toContain("add-clients");
@@ -141,5 +152,28 @@ describe("ClientBoard", () => {
     const html = render(board([row("c1", { cells: cells({ GOOGLE_GSC: "not_linked" }), setup: "partial" })]));
     expect(html).toContain("Not linked");
     expect(html).not.toContain("focus=");
+  });
+
+  it("shows the Access column as done/offered linking to the client's Access panel", () => {
+    const html = render(
+      board([
+        row("c1", { access: { done: 2, offered: 5, state: "partial" } }),
+        row("c2"),
+      ]),
+      { host: "team" },
+    );
+    expect(html).toContain(">Access<");
+    expect(html).toContain("2/5");
+    expect(html).toContain('href="/admin/agencies/a1/clients/c1#access"');
+    expect(html).toContain("No link");
+  });
+
+  it("portal: access Needs you items open the Access panel", () => {
+    const html = render(
+      board([row("c1")], {
+        needsYou: [{ clientAccountId: "c1", service: "GOOGLE_GBP", anchor: "access", action: "link", text: "Accept the Business Profile invite for Client c1" }],
+      }),
+    );
+    expect(html).toContain('href="/portal/clients/c1#access"');
   });
 });

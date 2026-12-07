@@ -53,7 +53,8 @@ const SHARED_HOSTS = [
 function isSharedHost(d: string): boolean {
   return SHARED_HOSTS.some((h) => d === h || d.endsWith(`.${h}`));
 }
-function matchableDomain(raw: string | null | undefined): string | null {
+/** The normalised domain, or null when missing or on a shared host (never matched by domain). */
+export function matchableDomain(raw: string | null | undefined): string | null {
   const d = normalizeDomain(raw);
   return d && !isSharedHost(d) ? d : null;
 }

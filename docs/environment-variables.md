@@ -27,6 +27,7 @@ PLATFORM_URL=""
 PLATFORM_LOGO_LIGHT_URL=""
 PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
+PLATFORM_DEMO_URL=""              # landing page "Book a demo" link (booking page). Unset = mailto PLATFORM_SUPPORT_EMAIL; neither = "Sign in" becomes the main button
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
 PLATFORM_GBP_CLIENT_ID=""         # optional: OAuth client in the Cloud project with Business Profile API access. Set = every GBP sign-in (agency, client link, platform GBP account card) and refresh uses it; GBP grants on the other client show "reconnect needed". Redirect URIs: /api/integrations/google/oauth/callback and /api/integrations/platform-google/callback
@@ -85,6 +86,16 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 # (transcribe-service/, co-deployed with the Claude Code sidecar).
 TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
 TRANSCRIBE_SERVICE_TOKEN="..."
+
+# Claude Code sidecar: every LLM text call in Automations and Tools runs here (Max subscription).
+# CLAUDE_SIDECAR_URL must be https (plain http only for localhost). CLAUDE_SIDECAR_TOKEN is the
+# platform's OWN caller secret on the sidecar (its SIDECAR_CALLERS "platform=" entry), not MagnetOS's.
+# Every request is signed with it (src/lib/agents/skills/sidecar-request.ts); the sidecar refuses
+# unsigned platform requests, replays and changed bodies, and rate-limits each caller (429).
+# The URL is the sidecar's origin (no path): the platform's calls go to its own endpoint under it,
+# /platform/run (MagnetOS uses /magnetos/run), and the sidecar refuses this key on any other path.
+CLAUDE_SIDECAR_URL="https://api.magnetos.io"
+CLAUDE_SIDECAR_TOKEN="..."
 
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
@@ -307,7 +318,7 @@ ANALYTICS_TENANT_URL="postgresql://analytics_<env>_tenant:<pw>@HOST:5432/platfor
 # (TLS from PGSSLROOTCERT, no Prisma ssl* parameters).
 ANALYTICS_MAINT_URL="postgresql://platform_<env>_migrate:<pw>@HOST:5432/platform_<env>"
 # Backfill throttle (Task C5): hours window in server UTC (may wrap midnight; default all day,
-# 00:00-24:00, since history is only 30 days; Jom 2026-12-05) and the database size in GB
+# 00:00-24:00, since history is only 60 days; Jom 2026-12-05) and the database size in GB
 # (pg_database_size) at which backfills pause (default 50).
 ANALYTICS_BACKFILL_HOURS=""
 ANALYTICS_BACKFILL_MAX_DB_GB="50"
@@ -324,7 +335,7 @@ ANALYTICS_TEST_DATABASE_URL=""
 # live. Unset/anything else = off. Prod's first deploy leaves it UNSET: connect the logins, run
 # `npm run analytics:smoke` in the container (one real fetch per kind, loads nothing, exit 0),
 # compare its totals with each source's UI, and only then set ANALYTICS_FETCH=on (final review I-2).
-# backfill = outside live, only the 30-day backfill of newly linked sources (every 10 minutes, and
+# backfill = outside live, only the 60-day backfill of newly linked sources (every 10 minutes, and
 # right after an id is linked): no fetch worker, no nightly plan, no freshness check (Jom, 2026-12-05).
 # One-off instead: `npm run analytics:backfill` in the container (below).
 ANALYTICS_FETCH=""
@@ -338,7 +349,7 @@ ANALYTICS_FETCH=""
 # Vaultwarden). Set = used as is (min 12 characters, not a demo password); never pass it as an argument.
 ADMIN_PASSWORD=""
 # scripts/analytics-backfill.ts (DATABASE_URL="$MIGRATE_DATABASE_URL" DB_POOL_MAX=2 npm run analytics:backfill
-# [-- --client <id>]): loads the last 30 days for every linked source that lacks them, then exits.
+# [-- --client <id>]): loads the last 60 days for every linked source that lacks them, then exits.
 # No env of its own; ignores ANALYTICS_BACKFILL_HOURS, keeps the ANALYTICS_BACKFILL_MAX_DB_GB check.
 ```
 

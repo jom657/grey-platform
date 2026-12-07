@@ -1,31 +1,8 @@
 import prisma from "@/lib/prisma";
 
-// ── Activity type constants ────────────────────────────────────────────────
-export const ActivityTypes = {
-  TASK_CREATED:            "TASK_CREATED",
-  TASK_MOVED:              "TASK_MOVED",
-  TASK_DELETED:            "TASK_DELETED",
-  TASK_TITLE_UPDATED:      "TASK_TITLE_UPDATED",
-  TASK_PRIORITY_UPDATED:   "TASK_PRIORITY_UPDATED",
-  TASK_DUE_DATE_UPDATED:   "TASK_DUE_DATE_UPDATED",
-  TASK_ASSIGNEE_UPDATED:   "TASK_ASSIGNEE_UPDATED",
-  TASK_DESCRIPTION_UPDATED:"TASK_DESCRIPTION_UPDATED",
-  SUBTASK_ADDED:           "SUBTASK_ADDED",
-  SUBTASK_COMPLETED:       "SUBTASK_COMPLETED",
-  SUBTASK_UNCOMPLETED:     "SUBTASK_UNCOMPLETED",
-  COMMENT_ADDED:           "COMMENT_ADDED",
-  ATTACHMENT_UPLOADED:     "ATTACHMENT_UPLOADED",
-  ATTACHMENT_DELETED:      "ATTACHMENT_DELETED",
-  MEMBER_ADDED:            "MEMBER_ADDED",
-  BOARD_CREATED:           "BOARD_CREATED",
-  CLIENT_REQUEST_SUBMITTED:"CLIENT_REQUEST_SUBMITTED",
-  APPROVAL_BOARD_CREATED:  "APPROVAL_BOARD_CREATED",
-  APPROVAL_SUBMITTED:      "APPROVAL_SUBMITTED",
-  APPROVAL_DECIDED:        "APPROVAL_DECIDED",
-  ONBOARDING_COMPLETED:    "ONBOARDING_COMPLETED",
-  SERVICE_ADDED:           "SERVICE_ADDED",
-  SERVICE_PROVISIONED:     "SERVICE_PROVISIONED",
-} as const;
+import { ActivityTypes } from "@/lib/activity-types";
+
+export { ActivityTypes };
 
 // ── Fire-and-forget logger ─────────────────────────────────────────────────
 export function logActivity(params: {

@@ -1,15 +1,21 @@
 "use client";
 
-// The client's report day on the team's client page (1-31, empty clears it).
+// The client's report day on the client page (team or portal) (1-31, empty clears it).
 // `focused` (from ?focus=report-day): scrolled into view, highlighted and the field focused.
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarDays } from "lucide-react";
 import { toast } from "sonner";
-import { setTeamClientReportDay } from "@/actions/client-report-day";
+import { setPortalClientReportDay, setTeamClientReportDay } from "@/actions/client-report-day";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { ordinal } from "@/lib/clients/report-day";
+
+/** Saves through the action that matches the host: the portal checks the agency session, the team console the team one. */
+export function saveReportDay(scope: "team" | "portal", agencyId: string, clientAccountId: string, value: string) {
+  return scope === "portal" ? setPortalClientReportDay(clientAccountId, value) : setTeamClientReportDay(agencyId, clientAccountId, value);
+}
 
 export function ReportDayCard({
   agencyId,
@@ -17,12 +23,14 @@ export function ReportDayCard({
   reportDay,
   readOnly,
   focused = false,
+  scope = "team",
 }: {
   agencyId: string;
   clientAccountId: string;
   reportDay: number | null;
   readOnly: boolean;
   focused?: boolean;
+  scope?: "team" | "portal";
 }) {
   const router = useRouter();
   const [value, setValue] = useState(reportDay == null ? "" : String(reportDay));
@@ -41,7 +49,7 @@ export function ReportDayCard({
     e.preventDefault();
     setError(null);
     start(async () => {
-      const r = await setTeamClientReportDay(agencyId, clientAccountId, value);
+      const r = await saveReportDay(scope, agencyId, clientAccountId, value);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -103,9 +111,4 @@ export function ReportDayCard({
       )}
     </section>
   );
-}
-
-function ordinal(n: number): string {
-  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
-  return `${n}${s}`;
 }

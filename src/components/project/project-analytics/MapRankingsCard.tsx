@@ -1,13 +1,72 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MapPin, Star } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { getProjectMapRankings, type ProjectMapRankings } from "@/actions/seo-utils";
+import {
+  deleteProjectMapGrid,
+  getProjectMapGrids,
+  locateProjectMapGridBusiness,
+  runProjectMapGridNow,
+  saveProjectMapGrid,
+  setProjectMapGridActive,
+} from "@/actions/map-grids";
+import { MapGridPanel, type MapGridActions } from "@/components/map-grids/MapGridPanel";
 import type { KeywordRow } from "@/lib/seo-utils/grid-summary";
 import { formatGridChange } from "@/lib/seo-utils/format";
 import { shortDate } from "./summary-format";
+
+type ProjectGrids = Awaited<ReturnType<typeof getProjectMapGrids>>;
+
+/**
+ * Map rankings: the platform's Map rank grids (when the agency has the feature) above the
+ * Google Maps grid rankings imported from SEO Utils. Renders nothing when neither exists
+ * (CLIENT users see grids only once one exists; team roles get the set-up empty state).
+ */
+export function MapRankingsCard({ projectId }: { projectId: string }) {
+  const [grids, setGrids] = useState<ProjectGrids | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getProjectMapGrids(projectId)
+      .then((r) => !cancelled && setGrids(r))
+      .catch(() => !cancelled && setGrids(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  const actions = useMemo<MapGridActions>(
+    () => ({
+      load: async () => (await getProjectMapGrids(projectId)).grids,
+      locate: (input) => locateProjectMapGridBusiness(projectId, input),
+      save: (input, gridId) => saveProjectMapGrid(projectId, input, gridId),
+      setActive: (gridId, active) => setProjectMapGridActive(projectId, gridId, active),
+      remove: (gridId) => deleteProjectMapGrid(projectId, gridId),
+      runNow: (gridId) => runProjectMapGridNow(projectId, gridId),
+    }),
+    [projectId]
+  );
+
+  const showGrids = !!grids?.enabled && (grids.grids.length > 0 || grids.canEdit);
+
+  return (
+    <>
+      {showGrids && grids && (
+        <MapGridPanel
+          initialGrids={grids.grids}
+          canEdit={grids.canEdit}
+          gbpLocations={grids.gbpLocations}
+          actions={actions}
+          competitorsNote="Team only."
+        />
+      )}
+      <SeoUtilsMapRankings projectId={projectId} />
+    </>
+  );
+}
 
 /**
  * Google Maps grid rankings from SEO Utils (imported nightly). Renders nothing
@@ -15,7 +74,7 @@ import { shortDate } from "./summary-format";
  * Compares to the previous run and to about a month earlier, whatever the
  * Week / Month toggle says (the grid has its own schedule).
  */
-export function MapRankingsCard({ projectId }: { projectId: string }) {
+function SeoUtilsMapRankings({ projectId }: { projectId: string }) {
   const [data, setData] = useState<ProjectMapRankings | null>(null);
   const [locIndex, setLocIndex] = useState(0);
 
