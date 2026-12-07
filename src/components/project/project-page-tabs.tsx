@@ -6,19 +6,10 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SubprojectList } from "./subproject-list";
-import { ProjectOverview } from "./project-overview";
 import { ActivityFeed } from "@/components/activity/activity-feed";
-import { ProjectAiTab } from "./project-ai-tab/ProjectAiTab";
-import { ProjectCrmTab } from "./project-crm/ProjectCrmTab";
-import { ProjectLsaTab } from "./project-lsa/ProjectLsaTab";
-import { ProjectBlogTab } from "./project-blog/ProjectBlogTab";
 import { resolveTabParam } from "@/lib/project-tabs";
 import { ClientRequestForm } from "./project-requests/ClientRequestForm";
-import { ApprovalsTab } from "./project-approvals/ApprovalsTab";
-import { ProjectFormsTab } from "./project-forms-tab";
-import { ProjectAnalyticsSummaryTab } from "./project-analytics/ProjectAnalyticsSummaryTab";
 import { SubprojectType } from "@/types";
-import type { FullOverview } from "@/actions/overview";
 import type { ActivityEntry } from "@/actions/activity";
 import type {
   getProjectAiTabData,
@@ -27,10 +18,12 @@ import type {
 } from "@/actions/agents/project-invocation";
 import { cn } from "@/lib/utils";
 import type { OnboardingCounts, ServicePlanItem } from "@/actions/onboarding";
-import { Kanban, Settings, Activity, KeyRound, User, Sparkles, BarChart3, MessageSquare, Inbox, CheckCircle2, ListChecks, ClipboardList, Megaphone, Newspaper } from "lucide-react";
+import { Kanban, Settings, Activity, BarChart3, Inbox, ListChecks } from "lucide-react";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
-type Tab = "boards" | "forms" | "clientDetails" | "checklist" | "credentials" | "contentGmb" | "activity" | "ai" | "crm" | "approvals" | "lsa" | "content" | "analytics";
+// Jom, 2026-12-08: only Board and Activity. Client details, credentials, forms, AI, approvals,
+// GHL, LSA, content and analytics live on their own pages (client page, Analytics, Tools).
+type Tab = "boards" | "activity";
 
 export type AiTabData = Awaited<ReturnType<typeof getProjectAiTabData>>;
 export type AiUsageStats = Awaited<ReturnType<typeof getProjectUsageStats>>;
@@ -62,33 +55,16 @@ interface ProjectPageTabsProps {
   departments: { id: string; name: string }[];
   projectMembers: ProjectMember[];
   canManage: boolean;
-  /** The project's client (ClientAccount id) for analytics. When set, the
-   *  header "Analytics" button deep-links to `/analytics?clientId=<id>`;
+  /** The project's client (ClientAccount id). When set, the header
+   *  "Analytics" button deep-links to `/analytics?clientId=<id>`;
    *  when null the button renders disabled (no client linked). */
   analyticsClientId: string | null;
-  overview: FullOverview | null;
   initialActivity: ActivityEntry[];
-  aiTabData: AiTabData | null;
-  aiUsage: AiUsageStats | null;
-  aiConversations: AiConversations;
-  currentUserRole: string | null;
-  /** HighLevel sub-account ID this project is linked to, or null when
-   *  no CRM linkage exists. When set, the "CRM" tab becomes visible. */
-  ghlLocationId: string | null;
-  /** Display name for the linked sub-account — falls back to the locationId
-   *  if HighLevel didn't return a name at install time. */
-  ghlLocationName: string | null;
-  /** True when the project's resolved magnet client has a non-empty
-   *  lsa_customer_id. When set, the "LSA" tab becomes visible. */
-  lsaLinked: boolean;
   /** True when the viewer is in Project.clientUsers — drives the "New request"
    *  CTA in the project header. CLIENT users submit tickets directly into the
    *  auto-created "Client Requests" subproject which now lives inside the
    *  regular Board tab. */
   isClientUser: boolean;
-  /** True when the project is linked to a client (ClientAccount): shows the
-   *  "Content" tab (blog tracker + placements; read-only for CLIENT users). */
-  blogEnabled: boolean;
   /** CLIENT onboarding tallies — drives the "Finish setup" header pill. Null
    *  for team viewers (no onboarding to finish on their behalf). */
   setup: OnboardingCounts | null;
@@ -110,17 +86,8 @@ export function ProjectPageTabs({
   projectMembers,
   canManage,
   analyticsClientId,
-  overview,
   initialActivity,
-  aiTabData,
-  aiUsage,
-  aiConversations,
-  currentUserRole,
-  ghlLocationId,
-  ghlLocationName,
-  lsaLinked,
   isClientUser,
-  blogEnabled,
   clientCancelled = false,
   clientName = null,
   setup,
@@ -130,21 +97,7 @@ export function ProjectPageTabs({
   // against the known Tab union so an arbitrary query value can't crash
   // the renderer.
   const searchParams = useSearchParams();
-  const validTabs: readonly Tab[] = [
-    "boards",
-    "forms",
-    "clientDetails",
-    "checklist",
-    "credentials",
-    "contentGmb",
-    "activity",
-    "ai",
-    "crm",
-    "approvals",
-    "lsa",
-    "content",
-    "analytics",
-  ];
+  const validTabs: readonly Tab[] = ["boards", "activity"];
   const initialTab = resolveTabParam<Tab>(searchParams.get("tab"), validTabs, "boards");
   const [tab, setTab] = useState<Tab>(initialTab);
 
@@ -339,37 +292,12 @@ export function ProjectPageTabs({
           </div>
         </div>
 
-        {/* Row 2: tab nav. Bumped top margin a bit so the strip has
-            breathing room from the title block, especially when the
-            description wraps to multiple lines.
-            CRM appears only when the project is linked to a HighLevel
-            sub-account (Project.ghlLocationId). The tab hosts a
-            sub-nav of Messages + Calendar so we keep the top-level
-            count of tabs tame. */}
+        {/* Row 2: tab nav. */}
         <div className="flex items-center gap-1 mt-4 overflow-x-auto">
           {(
             [
-              { id: "boards",       label: "Board",          Icon: Kanban        },
-              // Clients only see it once analytics is linked; the team sees
-              // it always (its empty state links the analytics client).
-              ...(analyticsClientId != null || !isClientUser
-                ? [{ id: "analytics" as Tab, label: "Analytics", Icon: BarChart3 }]
-                : []),
-              { id: "clientDetails",label: "Client Details", Icon: User          },
-              { id: "forms",        label: "Forms",          Icon: ClipboardList },
-              { id: "credentials",  label: "Credentials",    Icon: KeyRound   },
-              { id: "ai",           label: "AI",             Icon: Sparkles   },
-              { id: "approvals",    label: "Approvals",      Icon: CheckCircle2 },
-              ...(ghlLocationId
-                ? [{ id: "crm" as Tab, label: "GHL", Icon: MessageSquare }]
-                : []),
-              ...(lsaLinked
-                ? [{ id: "lsa" as Tab, label: "LSA", Icon: Megaphone }]
-                : []),
-              ...(blogEnabled
-                ? [{ id: "content" as Tab, label: "Content", Icon: Newspaper }]
-                : []),
-              { id: "activity",     label: "Activity",       Icon: Activity   },
+              { id: "boards",   label: "Board",    Icon: Kanban   },
+              { id: "activity", label: "Activity", Icon: Activity },
             ] as { id: Tab; label: string; Icon: React.ElementType }[]
           ).map(({ id, label, Icon }) => {
             const isActive = tab === id;
@@ -409,49 +337,8 @@ export function ProjectPageTabs({
             hasClient={!!analyticsClientId}
           />
         )}
-        {tab === "forms" && (
-          <ProjectFormsTab projectId={projectId} canProvision={!isClientUser} />
-        )}
-        {tab === "clientDetails" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="clientDetails" canManage={canManage} />
-        )}
-        {tab === "credentials" && (
-          <ProjectOverview projectId={projectId} initialOverview={overview} group="credentials" canManage={canManage} />
-        )}
         {tab === "activity" && (
           <ActivityFeed entries={initialActivity} projectId={projectId} />
-        )}
-        {tab === "ai" && (
-          <ProjectAiTab
-            projectId={projectId}
-            data={aiTabData}
-            usage={aiUsage}
-            currentUserRole={currentUserRole}
-          />
-        )}
-        {tab === "crm" && ghlLocationId && (
-          <ProjectCrmTab
-            projectId={projectId}
-            locationId={ghlLocationId}
-            locationName={ghlLocationName}
-            canManage={canManage}
-          />
-        )}
-        {tab === "lsa" && lsaLinked && <ProjectLsaTab projectId={projectId} />}
-        {tab === "content" && blogEnabled && <ProjectBlogTab projectId={projectId} />}
-        {tab === "analytics" && (analyticsClientId != null || !isClientUser) && (
-          <ProjectAnalyticsSummaryTab
-            projectId={projectId}
-            settingsHref={settingsHref}
-            isClientUser={isClientUser}
-          />
-        )}
-        {tab === "approvals" && (
-          <ApprovalsTab
-            projectId={projectId}
-            projectMembers={projectMembers}
-            canManage={canManage}
-          />
         )}
       </div>
 
