@@ -35,7 +35,7 @@ describe("agency-first sidebar (team roles)", () => {
     const nav = build("ADMIN");
     expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics"]);
     expect(hrefs(nav.troubleshoot)).toEqual([
-      "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/templates", "/my-tasks",
+      "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/my-tasks",
     ]);
     expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding"]);
     expect(nav.settings.find((i) => i.href === "/admin/onboarding")?.title).toBe("Onboarding templates");
@@ -44,12 +44,12 @@ describe("agency-first sidebar (team roles)", () => {
 
   it("hidden modules stay hidden for ADMIN and come back when enabled", () => {
     const off = [...hrefs(build("ADMIN").troubleshoot), ...hrefs(build("ADMIN").settings)];
-    for (const h of ["/tools/photos", "/tools/vault", "/tools/video", "/tools/seo-utils", "/admin/api-keys", "/admin/departments", "/admin/integrations/crm", "/admin/api-docs"]) {
+    for (const h of ["/tools/photos", "/tools/vault", "/tools/video", "/tools/seo-utils", "/admin/api-keys", "/admin/departments", "/admin/integrations/crm", "/admin/api-docs", "/templates"]) {
       expect(off).not.toContain(h);
     }
-    const on = build("ADMIN", ["photos", "vault", "video", "seo-utils", "api-keys", "departments", "crm", "api-docs"]);
+    const on = build("ADMIN", ["photos", "vault", "video", "seo-utils", "api-keys", "departments", "crm", "api-docs", "templates"]);
     const all = [...hrefs(on.troubleshoot), ...hrefs(on.settings)];
-    for (const h of ["/tools/photos", "/admin/api-keys"]) expect(all).toContain(h);
+    for (const h of ["/tools/photos", "/admin/api-keys", "/templates"]) expect(all).toContain(h);
   });
 
   it("a white-label agency's features still trim the tools", () => {

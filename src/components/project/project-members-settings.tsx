@@ -9,6 +9,7 @@ import {
 import { getAssignableUsers } from "@/actions/projects";
 import { getDepartmentsWithUsers, assignDepartmentsToProject } from "@/actions/departments";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { useIsHidden } from "@/components/shared/modules-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -123,6 +124,8 @@ const getRoleBadge = (role: string) => {
 export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSettingsProps) {
   const [isPending, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
+  // Departments is a hidden module on the platform; its card follows the same switch.
+  const departmentsOn = !useIsHidden()("/admin/departments");
 
   // Project data
   const [members, setMembers] = useState<Member[]>([]);
@@ -352,7 +355,7 @@ export function ProjectMembersSettings({ projectId, ownerId }: ProjectMembersSet
       </Card>
 
       {/* Department Assignment Card */}
-      {canManage && (
+      {canManage && departmentsOn && (
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">

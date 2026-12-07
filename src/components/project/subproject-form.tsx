@@ -27,6 +27,7 @@ import { Loader2, Info } from "lucide-react";
 import { createSubproject, updateSubproject } from "@/actions/subprojects";
 import { getTemplatesForSelect } from "@/actions/templates";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { useIsHidden } from "@/components/shared/modules-context";
 import { toast } from "sonner";
 
 type ProjectMember = { id: string; name: string | null; email: string; image: string | null };
@@ -69,16 +70,17 @@ export function SubprojectForm({
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const templatesOn = !useIsHidden()("/templates");
 
   // Load templates when dialog opens (create mode only)
   useEffect(() => {
-    if (open && !isEdit) {
+    if (open && !isEdit && templatesOn) {
       setLoadingTemplates(true);
       getTemplatesForSelect()
         .then(setTemplates)
         .finally(() => setLoadingTemplates(false));
     }
-  }, [open, isEdit]);
+  }, [open, isEdit, templatesOn]);
 
   const handleOpenChange = (value: boolean) => {
     if (!isPending) {
@@ -237,7 +239,7 @@ export function SubprojectForm({
           )}
 
           {/* Template (create mode only) */}
-          {!isEdit && (
+          {!isEdit && templatesOn && (
             <div className="space-y-1.5">
               <Label htmlFor="sp-template">Template (optional)</Label>
               <Select

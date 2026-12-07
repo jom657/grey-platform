@@ -27,9 +27,6 @@ import {
 } from "lucide-react";
 import NextLink from "next/link";
 import { ProjectMembersSettings } from "@/components/project/project-members-settings";
-import { ProjectIntegrationsPanel } from "@/components/project/project-integrations-panel";
-import { ProjectServicesPanel } from "@/components/project/project-services-panel";
-import { MuseConnectorCard } from "@/components/project/muse-connector-card";
 
 interface ProjectSettingsPageProps {
   params: Promise<{ projectId: string }>;
@@ -196,15 +193,8 @@ export default function ProjectSettingsPage({ params }: ProjectSettingsPageProps
           </form>
         </Card>
 
-        {/* Onboarding services — drives the guided wizard's steps */}
-        <ProjectServicesPanel projectId={projectId} />
-
-        {/* Integrations — Drive, HighLevel, WhatsApp */}
-        <ProjectIntegrationsPanel projectId={projectId} />
-
-        {/* Muse connector — per-client keys for the client's Muse (admin/manager only) */}
-        <MuseConnectorCard projectId={projectId} />
-
+        {/* Jom, 2026-12-08: the MagnetOS panels (onboarding services, Drive / HighLevel / WhatsApp
+            integrations, Muse connector) are gone; agencies connect their accounts on the agency page. */}
         {/* Members */}
         <ProjectMembersSettings projectId={projectId} ownerId={project.ownerId} />
 

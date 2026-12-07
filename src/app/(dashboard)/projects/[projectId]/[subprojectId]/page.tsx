@@ -7,6 +7,7 @@ import { getSubprojectActivity } from "@/actions/activity";
 import { SubprojectBoardTabs } from "@/components/board/subproject-board-tabs";
 import { Button } from "@/components/ui/button";
 import { ApplyTemplateDialog } from "@/components/template/apply-template-dialog";
+import { isModuleEnabled } from "@/lib/platform/modules";
 import { Settings } from "lucide-react";
 import { BoardBackLink, SubprojectSwitcher } from "@/components/board/subproject-switcher";
 
@@ -79,7 +80,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
           )}
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {(isOwner || isAdmin || isManager) && (
+          {(isOwner || isAdmin || isManager) && isModuleEnabled("templates") && (
             <ApplyTemplateDialog projectId={projectId} subprojectId={subprojectId} />
           )}
           {(isOwner || isAdmin) && (
