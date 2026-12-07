@@ -39,6 +39,11 @@ export type MapGridView = {
   label: string;
   businessName: string;
   address: string | null;
+  /** The set-up values, so the edit form can resend them. */
+  placeId: string | null;
+  cid: string | null;
+  centerLat: number;
+  centerLng: number;
   gridSize: number;
   radiusMiles: number;
   keywords: string[];

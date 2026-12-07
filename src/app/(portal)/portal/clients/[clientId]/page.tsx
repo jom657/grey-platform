@@ -17,6 +17,17 @@ import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
+import { getPortalMapGridLocations, getPortalMapGrids } from "@/lib/portal/map-grids";
+import { agencyHasMapGrids } from "@/lib/map-grids/feature";
+import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
+import {
+  deletePortalMapGrid,
+  getPortalClientMapGrids,
+  locatePortalMapGridBusiness,
+  runPortalMapGridNow,
+  savePortalMapGrid,
+  setPortalMapGridActive,
+} from "@/actions/portal-map-grids";
 
 export default async function PortalClientPage({
   params,
@@ -33,14 +44,18 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [rawLinks, rawNotes, forms, automations, report, analytics] = await Promise.all([
+  const [rawLinks, rawNotes, forms, automations, report, analytics, mapGridsOn] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
     listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window),
+    agencyHasMapGrids(me.agencyId),
   ]);
+  const [mapGrids, mapGridLocations] = mapGridsOn
+    ? await Promise.all([getPortalMapGrids(me.agencyId, client.id), getPortalMapGridLocations(me.agencyId, client.id)])
+    : [null, []];
 
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
@@ -102,6 +117,25 @@ export default async function PortalClientPage({
             <h2 className="text-base font-semibold tracking-tight text-foreground">Reports</h2>
           </div>
           <PortalReports report={report} />
+        </section>
+      )}
+
+      {mapGrids && (mapGrids.length > 0 || !me.preview) && (
+        <section className="mt-8">
+          <MapGridPanel
+            initialGrids={mapGrids}
+            canEdit={!me.preview}
+            gbpLocations={mapGridLocations}
+            competitorsNote="Not shown to the client."
+            actions={{
+              load: getPortalClientMapGrids.bind(null, client.id),
+              locate: locatePortalMapGridBusiness.bind(null, client.id),
+              save: savePortalMapGrid.bind(null, client.id),
+              setActive: setPortalMapGridActive.bind(null, client.id),
+              remove: deletePortalMapGrid.bind(null, client.id),
+              runNow: runPortalMapGridNow.bind(null, client.id),
+            }}
+          />
         </section>
       )}
 

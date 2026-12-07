@@ -9,7 +9,8 @@ import { buildMapGridView, listClientMapGrids, type ViewGrid, type ViewRun } fro
 const NOW = new Date("2026-12-10T12:00:00Z");
 const grid = (o: Partial<ViewGrid> = {}): ViewGrid => ({
   id: "g1", label: "Main", businessName: "Acme", address: null, gridSize: 3, radiusMiles: 3,
-  keywords: ["plumber"], active: true, nextRunAt: null, geometryVersion: 2, ...o,
+  keywords: ["plumber"], active: true, nextRunAt: null, geometryVersion: 2,
+  placeId: "p1", cid: null, centerLat: 30, centerLng: -97, ...o,
 });
 const kw = (keyword: string, top3: number, ranks: (number | null)[] = [1, 2, null]) => ({ keyword, avgRank: 5, top3, ranks });
 const run = (o: Partial<ViewRun> & { ranAt: Date }): ViewRun => ({

@@ -17,3 +17,16 @@ export async function getPortalMapGrids(agencyId: string, clientId: string): Pro
   const now = new Date();
   return grids.map((g) => buildMapGridView(g, g.runs, { includeCompetitors: true, now }));
 }
+
+/** The client's linked Google Business Profile locations for the set-up form's picker (no place ids). */
+export async function getPortalMapGridLocations(
+  agencyId: string,
+  clientId: string,
+): Promise<{ name: string; title: string; address: string | null; placeId: string | null }[]> {
+  const links = await tenantDb(agencyId).gbpLocationLink.findMany({
+    where: { clientAccountId: clientId },
+    select: { locationName: true, title: true, address: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return links.map((l) => ({ name: l.locationName, title: l.title ?? l.locationName, address: l.address, placeId: null }));
+}

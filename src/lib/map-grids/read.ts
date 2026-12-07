@@ -12,6 +12,10 @@ export type ViewGrid = {
   label: string;
   businessName: string;
   address: string | null;
+  placeId: string | null;
+  cid: string | null;
+  centerLat: number;
+  centerLng: number;
   gridSize: number;
   radiusMiles: number;
   keywords: string[];
@@ -99,6 +103,10 @@ export function buildMapGridView(
     label: grid.label,
     businessName: grid.businessName,
     address: grid.address,
+    placeId: grid.placeId,
+    cid: grid.cid,
+    centerLat: grid.centerLat,
+    centerLng: grid.centerLng,
     gridSize: grid.gridSize,
     radiusMiles: grid.radiusMiles,
     keywords: grid.keywords,
