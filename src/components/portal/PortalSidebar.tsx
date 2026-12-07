@@ -83,9 +83,9 @@ export function PortalSidebar({
   return (
     <>
       {/* Below md: a slim bar with the menu button; the nav opens in a drawer. */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 sidebar-panel md:hidden">
-        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setOpen(true)} className="h-8 w-8">
-          <Menu className="h-4 w-4" />
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 sidebar-panel md:hidden">
+        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setOpen(true)} className="h-[44px] w-[44px] rounded-xl">
+          <Menu className="h-5 w-5" />
         </Button>
         <Brand name={brandName} logoUrl={logoUrl} />
       </div>

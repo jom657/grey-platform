@@ -1,35 +1,30 @@
 "use client";
 
-// Floating hamburger button — replaces the mobile-only trigger that
-// used to live in the navbar. Visible below the md breakpoint only;
-// hidden on desktop where the sidebar is permanently mounted.
+// Phone-only top bar (below md): the menu button and the brand name.
+// It takes its own row above <main>, so it never covers a page's header
+// (the old floating button sat over back links and titles).
 //
-// Clicking dispatches the same `toggle-mobile-sidebar` event the old
-// navbar fired; the Sidebar component listens for it and opens the
-// drawer.
+// The button dispatches the `toggle-mobile-sidebar` event; the Sidebar
+// component listens for it and opens the drawer.
 
 import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { usePlatformBrand } from "@/components/shared/brand-context";
 
 export function MobileNavTrigger() {
+  const brand = usePlatformBrand();
   return (
-    <div
-      // Position is fixed at the top-left so it floats over the main
-      // canvas without taking layout space. Touch-target stays at the
-      // recommended 44px even though the icon is smaller.
-      className="md:hidden fixed top-3 left-3 z-40"
-    >
+    <div className="flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 sidebar-panel md:hidden">
       <Button
         variant="ghost"
         size="icon"
-        className="h-10 w-10 rounded-xl bg-card/80 backdrop-blur border border-border/60 shadow-sm hover:bg-card"
-        onClick={() =>
-          window.dispatchEvent(new Event("toggle-mobile-sidebar"))
-        }
+        className="h-[44px] w-[44px] rounded-xl"
+        onClick={() => window.dispatchEvent(new Event("toggle-mobile-sidebar"))}
         aria-label="Open navigation"
       >
         <Menu className="h-5 w-5" />
       </Button>
+      <span className="truncate text-[15px] font-semibold text-sidebar-foreground">{brand.name}</span>
     </div>
   );
 }

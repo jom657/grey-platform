@@ -1505,3 +1505,12 @@
   background: var(--client-accent, var(--muted-foreground));
   color: #fff;
 }
+
+/* Screen-reader-only text is position:absolute. Inside a sideways-scrolling
+   box that isn't positioned (wide tables in .overflow-x-auto), it escapes the
+   box at its in-flow spot and widens the whole page on a phone. Pin it to the
+   start of its containing block instead; it stays 1px and clipped. */
+.sr-only:not(:focus):not(:focus-within) {
+  left: 0;
+  top: 0;
+}
