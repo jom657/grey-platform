@@ -149,7 +149,8 @@ export async function getClientReport(
     mapGrid,
     aiVisibility,
     notes,
-    empty: kpis.every((k) => k.value === null),
+    // A map grid is stored scans, not analytics: a client with only a grid still gets a report.
+    empty: kpis.every((k) => k.value === null) && !mapGrid,
   };
 }
 

@@ -220,6 +220,26 @@ describe("getClientReport", () => {
     expect(readKpis).not.toHaveBeenCalled();
   });
 
+  it("no analytics but a map grid to show → not empty, so the grid renders", async () => {
+    storeOff = true;
+    platformGrids = [
+      {
+        gridId: "g1", label: "Main street", businessName: "Smith Plumbing", address: null, placeId: null, cid: null,
+        centerLat: 30, centerLng: -97, gridSize: 3, radiusMiles: 3, keywords: ["plumber"], active: true, nextRunAt: null,
+        running: false, lastError: null, canRunNow: false, runNowBlockedReason: null, costPerScanUsd: 0, points: [], competitors: null,
+        keywordsView: [{ keyword: "plumber", latest: { ranAt: "2026-11-15T00:00:00.000Z", ranks: [1], avgRank: 4, top3: 5, solv: 55.6 }, before: null }],
+      },
+    ];
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.kpis.every((k) => k.value === null)).toBe(true);
+    expect(r.mapGrid!.grids).toHaveLength(1);
+    expect(r.empty).toBe(false);
+
+    platformGrids = [];
+    gridLinks = [{ linkId: "l1", label: "Main street", ranAt: "2026-11-20T00:00:00.000Z", keywords: [{}] }];
+    expect((await getClientReport("A", "c1", "2026-11", NOW)).empty).toBe(false);
+  });
+
   it("another agency's client is not found", async () => {
     await expect(getClientReport("B", "c1", "2026-11", NOW)).rejects.toThrow("Report not found");
   });

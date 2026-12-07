@@ -74,6 +74,14 @@ describe("client report shows no platform brand", () => {
     expect(t.indexOf("Downtown")).toBeGreaterThan(-1);
     expect(t.indexOf("Downtown")).toBeLessThan(t.indexOf("Main street"));
   });
+  it("no analytics, only a map grid: the grid shows instead of the empty state, KPIs read as dashes", () => {
+    const onlyGrid: ClientReport = { ...empty, mapGrid: real.mapGrid, empty: false };
+    const h = html(createElement(ClientReportView, { report: onlyGrid }));
+    expect(h).not.toMatch(BANNED);
+    expect(text(h)).toContain("Downtown");
+    expect(h).not.toMatch(/text-center text-muted-foreground">No data for this month yet</);
+    expect(text(h)).toContain("—");
+  });
   it("a report with data but no rankings omits the rankings card", () => {
     const h = html(createElement(ClientReportView, { report: { ...real, rankings: null } }));
     expect(text(h)).not.toContain("Where you show up on Google");

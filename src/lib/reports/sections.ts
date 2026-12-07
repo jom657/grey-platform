@@ -64,7 +64,6 @@ export function buildRankings(tracked: string[], rows: WeeklyQueryRow[], weekCou
   return { weeks, top3, top10, gained };
 }
 
-/** The client's confirmed SEO Utils grid locations (stored runs; house client data only, so white-label clients get null). */
 /**
  * Map grids for the report month: platform grids (feature-gated inside listClientMapGrids; After =
  * newest DONE scan up to `until`, Before = that geometry's baseline) with the team-only parts
