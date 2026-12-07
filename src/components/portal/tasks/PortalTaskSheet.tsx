@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { Link2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +44,11 @@ export async function changeOnReport(taskId: string, onReport: boolean): Promise
   return reportResult(await setPortalTaskOnReport(taskId, onReport));
 }
 
+/** The value a field should show after a save: the new one when saved, the last saved one when refused. */
+export function settledValue<T>(saved: boolean, attempted: T, lastSaved: T): T {
+  return saved ? attempted : lastSaved;
+}
+
 const FIELD = "min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground";
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
 
@@ -66,8 +71,18 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
   const [linkTitle, setLinkTitle] = useState("");
   const teamAssignees = detail.assignees.filter((a) => !a.fromAgency);
 
-  const save = async (patch: Parameters<typeof updatePortalTask>[1]) => {
-    if (reportResult(await updatePortalTask(task.id, patch))) onChanged();
+  // Last values the server accepted: renaming A to B and back to A still saves, and a refused save reverts.
+  const savedRef = useRef({
+    title: task.title,
+    description: task.description ?? "",
+    priority: task.priority as string,
+    due: dateInput(task.dueDate),
+  });
+
+  const save = async (patch: Parameters<typeof updatePortalTask>[1]): Promise<boolean> => {
+    const ok = reportResult(await updatePortalTask(task.id, patch));
+    if (ok) onChanged();
+    return ok;
   };
 
   const reload = async () => {
@@ -83,7 +98,14 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
     <div className="flex-1 space-y-5 overflow-y-auto px-4 pb-6">
       <label className="block space-y-1.5 text-sm font-medium text-foreground">
         Title
-        <Input className="min-h-[44px]" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== task.title && save({ title })} />
+        <Input className="min-h-[44px]" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={async () => {
+            if (!title.trim()) return setTitle(savedRef.current.title);
+            if (title === savedRef.current.title) return;
+            const ok = await save({ title });
+            savedRef.current.title = settledValue(ok, title, savedRef.current.title);
+            setTitle(savedRef.current.title);
+          }}
+        />
       </label>
       <label className="block space-y-1.5 text-sm font-medium text-foreground">
         Description
@@ -91,7 +113,12 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          onBlur={() => description !== (task.description ?? "") && save({ description: description.trim() ? description : null })}
+          onBlur={async () => {
+            if (description === savedRef.current.description) return;
+            const ok = await save({ description: description.trim() ? description : null });
+            savedRef.current.description = settledValue(ok, description, savedRef.current.description);
+            setDescription(savedRef.current.description);
+          }}
         />
       </label>
       <div className="grid grid-cols-2 gap-3">
@@ -100,9 +127,12 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
           <select
             className={FIELD}
             value={priority}
-            onChange={(e) => {
-              setPriority(e.target.value);
-              void save({ priority: e.target.value as (typeof PRIORITIES)[number] });
+            onChange={async (e) => {
+              const next = e.target.value;
+              setPriority(next);
+              const ok = await save({ priority: next as (typeof PRIORITIES)[number] });
+              savedRef.current.priority = settledValue(ok, next, savedRef.current.priority);
+              setPriority(savedRef.current.priority);
             }}
           >
             {PRIORITIES.map((p) => (
@@ -118,9 +148,12 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
             type="date"
             className={FIELD}
             value={due}
-            onChange={(e) => {
-              setDue(e.target.value);
-              void save({ dueDate: e.target.value || null });
+            onChange={async (e) => {
+              const next = e.target.value;
+              setDue(next);
+              const ok = await save({ dueDate: next || null });
+              savedRef.current.due = settledValue(ok, next, savedRef.current.due);
+              setDue(savedRef.current.due);
             }}
           />
         </label>
@@ -311,6 +344,8 @@ export function PortalTaskSheet({ onChanged }: { onChanged: () => void }) {
     });
     return () => {
       live = false;
+      // Closing or switching task drops the cached detail so the form only mounts from a fresh fetch.
+      setDetail(null);
     };
   }, [isOpen, selectedTaskId, close]);
 

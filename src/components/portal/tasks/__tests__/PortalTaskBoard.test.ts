@@ -24,7 +24,7 @@ jest.mock("@/actions/columns", () => ({ reorderColumns: jest.fn(), deleteColumn:
 import { toast } from "sonner";
 import * as actions from "@/actions/portal-tasks";
 import { PortalTaskBoard } from "../PortalTaskBoard";
-import { PortalTaskSheetBody, changeOnReport } from "../PortalTaskSheet";
+import { PortalTaskSheetBody, changeOnReport, settledValue } from "../PortalTaskSheet";
 import { portalBoardActions, reportResult } from "../portal-board-actions";
 import { agencyAssigneeIds, toColumnsWithTasks, toggleAgencyAssignee } from "../portal-board-model";
 
@@ -176,6 +176,15 @@ describe("PortalTaskSheetBody", () => {
   it("team assignees show read-only with no remove control", () => {
     const html = renderToStaticMarkup(h(PortalTaskSheetBody, { detail, onChanged: jest.fn(), onClose: jest.fn() }));
     expect(html).toContain("Terry Team");
+    const chip = html.slice(html.lastIndexOf("<span", html.indexOf("Terry Team")), html.indexOf("Terry Team"));
+    expect(chip).not.toContain("<button");
+    expect(chip).not.toContain("aria-pressed");
+    // The agency user is the only pressable assignee chip.
+    expect(html.match(/aria-pressed/g)).toHaveLength(1);
+  });
+  it("settledValue keeps the new value when saved and reverts when refused", () => {
+    expect(settledValue(true, "HIGH", "LOW")).toBe("HIGH");
+    expect(settledValue(false, "HIGH", "LOW")).toBe("LOW");
   });
   it("switching it off calls setPortalTaskOnReport(id, false)", async () => {
     (actions.setPortalTaskOnReport as jest.Mock).mockResolvedValue({ ok: true });
