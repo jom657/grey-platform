@@ -12,7 +12,7 @@ run("tasks on the client report against canary data", () => {
   let prisma: any, wd: typeof import("../work-done"), t: typeof import("@/lib/agency-tasks/tasks"), b: typeof import("@/lib/agency-tasks/board");
   let cu: typeof import("../coming-up-tasks");
   let A: string, B: string, aClient: string, bClient: string, u: string;
-  let bFeatures: string[] = [];
+  let bFeatures: string[] | null = null;
   const NOW = new Date("2026-12-10T12:00:00Z");
 
   async function cleanup() {
@@ -43,7 +43,7 @@ run("tasks on the client report against canary data", () => {
   afterAll(async () => {
     if (!prisma) return;
     try {
-      await prisma.agency.update({ where: { id: B }, data: { features: bFeatures } });
+      if (bFeatures) await prisma.agency.update({ where: { id: B }, data: { features: bFeatures } });
       await cleanup();
       await prisma.clientAccount.deleteMany({ where: { businessName: { startsWith: P } } });
     } finally {
@@ -102,12 +102,12 @@ run("tasks on the client report against canary data", () => {
   it("feature off → no TASK items and no coming up", async () => {
     const id = await finished(B, bClient, `${P}feat`, "2026-12-09T10:00:00Z");
     await prisma.task.update({ where: { id }, data: { dueDate: new Date("2026-12-20T00:00:00Z") } });
-    await prisma.agency.update({ where: { id: B }, data: { features: bFeatures.filter((f) => f !== "tool:tasks") } });
+    await prisma.agency.update({ where: { id: B }, data: { features: bFeatures!.filter((f) => f !== "tool:tasks") } });
     try {
       expect(await taskItems(B, bClient)).toEqual([]);
       expect(await cu.readComingUpTasks(B, bClient, NOW)).toEqual([]);
     } finally {
-      await prisma.agency.update({ where: { id: B }, data: { features: bFeatures } });
+      await prisma.agency.update({ where: { id: B }, data: { features: bFeatures! } });
     }
   });
 
@@ -127,6 +127,7 @@ run("tasks on the client report against canary data", () => {
     expect(rows.map((r) => r.title)).not.toEqual(expect.arrayContaining([`${P}cu-hidden`]));
     expect(rows.map((r) => r.title)).not.toContain(`${P}cu-over`);
     expect(rows.map((r) => r.title)).not.toContain(`${P}cu-nodue`);
+    expect((await prisma.agency.findUniqueOrThrow({ where: { id: A } })).features).toContain("tool:tasks"); // so [] below is scoping, not the feature switch
     expect(await cu.readComingUpTasks(A, bClient, NOW)).toEqual([]); // another agency's client
   });
 

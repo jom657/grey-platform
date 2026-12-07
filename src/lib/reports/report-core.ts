@@ -115,8 +115,10 @@ export const EMPTY_WORK_DONE: ClientReport["workDone"] = { items: [], more: 0 };
 
 /** Task titles are typed by agency staff and can name the house agency: show the agency's own brand (as getPortalReport does). */
 export async function sanitizeForBrand(agencyId: string, workDone: ClientReport["workDone"], comingUp: ClientReport["comingUpTasks"]) {
-  if (!workDone.items.length && !comingUp.length) return { workDone, comingUpTasks: comingUp };
-  const brand = await agencyBrandName(agencyId);
+  if (!comingUp.length && !workDone.items.some((i) => i.kind === "TASK")) return { workDone, comingUpTasks: comingUp };
+  const brand = await section("brand name", () => agencyBrandName(agencyId));
+  // No brand to swap in: leave the task titles out rather than show an unscrubbed one.
+  if (brand === null) return { workDone: { ...workDone, items: workDone.items.filter((i) => i.kind !== "TASK") }, comingUpTasks: [] };
   return {
     workDone: { ...workDone, items: workDone.items.map((i) => (i.kind === "TASK" ? { ...i, text: sanitizeHouseName(i.text, brand) } : i)) },
     comingUpTasks: comingUp.map((t) => ({ ...t, title: sanitizeHouseName(t.title, brand) })),

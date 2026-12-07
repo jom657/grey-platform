@@ -5,6 +5,7 @@ import { platformLinks, readTrends, storeAccessFor, withStore, type StoreClient,
 import { leadsCountable, loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
 import { getAgencyAnalytics } from "@/lib/platform/agency-info";
 import { agencyBrandName, approvedHighlights, type ReportHighlight } from "@/lib/platform/report-data";
+import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { listHidden } from "@/lib/reports/work-items";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 
@@ -88,9 +89,10 @@ export async function getPortalReport(agencyId: string, clientId: string, period
   const current = { start: day(win.currentStart), end: day(win.currentEnd) };
   const prior = { start: day(win.priorStart), end: day(win.priorEnd) };
 
+  const [hidden, tasksOn] = await Promise.all([listHidden(agencyId, client.id), agencyHasTasks(agencyId)]);
   const [work, gbpPosts, reviews, brandName] = await Promise.all([
     client.project
-      ? workDone(client.project.id, client.id, current.start, current.end, { agencyBoardOnly: true, hidden: await listHidden(agencyId, client.id) })
+      ? workDone(client.project.id, client.id, current.start, current.end, { agencyBoardOnly: true, hidden, skipTasks: !tasksOn })
       : Promise.resolve<WorkDone>({ tasks: [], taskCount: 0, blogPosts: [], photosPublished: 0, seoFixesDone: 0, reviewReplies: 0 }),
     db.gbpPost.count({ where: { clientAccountId: client.id, status: "PUBLISHED", publishedAt: { gte: current.start, lt: current.end } } }),
     reviewSummary(client.id, current, prior),
