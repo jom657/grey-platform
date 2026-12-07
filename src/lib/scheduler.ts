@@ -23,6 +23,7 @@ import { reconcileIssues } from "@/lib/platform-health/reconcile";
 import { sendHealthDigest } from "@/lib/platform-health/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
+import { runDueMapGrids } from "@/lib/map-grids/runner";
 
 let started = false;
 
@@ -224,6 +225,20 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] seo utils grids crashed:", err);
       recordBeat("seo-utils-grids", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // Map rank grids — daily 09:15 UTC. Scans every due grid (nextRunAt passed, active,
+  // client ACTIVE, agency has tool:map-grids) one at a time; each grid is rescanned
+  // monthly. A paid API read, so it only runs where schedulers run (live).
+  cron.schedule("15 9 * * *", async () => {
+    try {
+      const { scanned, failed } = await runDueMapGrids();
+      if (scanned) console.log(`[scheduler] map grids: scanned=${scanned} failed=${failed}`);
+      recordBeat("map-grids", true, `scanned=${scanned} failed=${failed}`);
+    } catch (err) {
+      console.error("[scheduler] map grids crashed:", err);
+      recordBeat("map-grids", false, err instanceof Error ? err.message : String(err));
     }
   });
 
