@@ -32,10 +32,10 @@ function Brand({ name, logoUrl }: { name: string; logoUrl: string | null }) {
   );
 }
 
-function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavList({ pathname, tasks, onNavigate }: { pathname: string; tasks: boolean; onNavigate?: () => void }) {
   return (
     <nav aria-label="Portal" className="flex flex-col gap-0.5 px-2 py-3">
-      {portalNav().map(({ title, href, icon: Icon }) => {
+      {portalNav({ tasks }).map(({ title, href, icon: Icon }) => {
         const active = isPortalNavActive(href, pathname);
         return (
           <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="block">
@@ -72,10 +72,12 @@ export function PortalSidebar({
   brandName,
   logoUrl,
   showSignOut,
+  tasks = false,
 }: {
   brandName: string;
   logoUrl: string | null;
   showSignOut: boolean;
+  tasks?: boolean;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -100,7 +102,7 @@ export function PortalSidebar({
           </div>
           <Divider />
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <NavList pathname={pathname} onNavigate={() => setOpen(false)} />
+            <NavList pathname={pathname} tasks={tasks} onNavigate={() => setOpen(false)} />
           </div>
           {showSignOut && (
             <div className="shrink-0 border-t border-sidebar-border p-2">
@@ -116,7 +118,7 @@ export function PortalSidebar({
         </div>
         <Divider />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <NavList pathname={pathname} />
+          <NavList pathname={pathname} tasks={tasks} />
         </div>
         {showSignOut && (
           <div className="shrink-0 border-t border-sidebar-border p-2">

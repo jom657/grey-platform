@@ -9,6 +9,14 @@ describe("portalNav", () => {
     for (const item of portalNav()) expect(item.icon).toBeTruthy();
   });
 
+  it("adds Tasks between Clients and Analytics only with tasks: true", () => {
+    expect(portalNav({ tasks: true }).map((n) => n.href)).toEqual(["/portal", "/portal/tasks", "/portal/analytics"]);
+    expect(portalNav({ tasks: false }).some((n) => n.title === "Tasks")).toBe(false);
+    expect(portalNav().some((n) => n.title === "Tasks")).toBe(false);
+    expect(isPortalNavActive("/portal/tasks", "/portal/tasks")).toBe(true);
+    expect(isPortalNavActive("/portal", "/portal/tasks")).toBe(false);
+  });
+
   it("marks Clients active for the list, a client page and Add from Google", () => {
     for (const p of ["/portal", "/portal/", "/portal/clients/abc", "/portal/add-clients"]) {
       expect(isPortalNavActive("/portal", p)).toBe(true);

@@ -1,4 +1,4 @@
-import { BarChart3, Users } from "lucide-react";
+import { BarChart3, ListChecks, Users } from "lucide-react";
 
 export type PortalNavItem = {
   title: string;
@@ -6,9 +6,10 @@ export type PortalNavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
-export function portalNav(): PortalNavItem[] {
+export function portalNav(opts?: { tasks?: boolean }): PortalNavItem[] {
   return [
     { title: "Clients", href: "/portal", icon: Users },
+    ...(opts?.tasks ? [{ title: "Tasks", href: "/portal/tasks", icon: ListChecks }] : []),
     { title: "Analytics", href: "/portal/analytics", icon: BarChart3 },
   ];
 }
