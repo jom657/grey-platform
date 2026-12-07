@@ -235,7 +235,7 @@ it("the report link panel gets the current link (none without one)", async () =>
   currentLink.mockResolvedValue({ id: "l1", url: "https://example.test/r/abc", createdAt: new Date("2026-12-01T00:00:00Z") });
   const withLink = propsOf(await renderTree({ tab: "setup" }), "ReportLinkPanel");
   expect(currentLink).toHaveBeenCalledWith("agA", "a1");
-  expect(withLink[0].current).toEqual({ url: "https://example.test/r/abc", createdAt: "2026-12-01T00:00:00.000Z" });
+  expect(withLink[0].current).toEqual({ id: "l1", url: "https://example.test/r/abc" });
 });
 
 it("?tab=report renders the report editor with the month, the contact flag and preview read-only", async () => {

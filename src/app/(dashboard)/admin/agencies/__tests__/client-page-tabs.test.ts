@@ -123,7 +123,7 @@ it("the report link panel gets the current link (none without one)", async () =>
   currentLink.mockResolvedValue({ id: "l1", url: "https://example.test/r/abc", createdAt: new Date("2026-12-01T00:00:00Z") });
   const withLink = propsOf(await AgencyClientPage({ params: Promise.resolve({ agencyId: "agA", clientId: "a1" }), searchParams: Promise.resolve({ tab: "setup" }) }), "ReportLinkPanel");
   expect(currentLink).toHaveBeenCalledWith("agA", "a1");
-  expect(withLink[0].current).toEqual({ url: "https://example.test/r/abc", createdAt: "2026-12-01T00:00:00.000Z" });
+  expect(withLink[0].current).toEqual({ id: "l1", url: "https://example.test/r/abc" });
 });
 
 it("the Report tab sits between This month and Setup and renders the editor for the team", async () => {
