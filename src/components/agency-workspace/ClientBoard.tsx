@@ -6,7 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./StatusPill";
-import { SERVICE_LABEL, type AgencyBoard, type BoardRow, type NeedsYou, type ServiceKey } from "@/lib/agency-workspace/board";
+import { SERVICE_LABEL, type AgencyBoard, type BoardAccess, type BoardRow, type NeedsYou, type ServiceKey } from "@/lib/agency-workspace/board";
 
 export type BoardTab = "all" | "setup" | "due";
 const DAY_MS = 86_400_000;
@@ -24,6 +24,32 @@ const ACTION_LABEL: Record<NeedsYou["action"], string> = {
 };
 const nf = new Intl.NumberFormat("en-US");
 const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+const ACCESS_PILL: Record<BoardAccess["state"], string> = {
+  done: "bg-[var(--good-soft)] text-good",
+  partial: "bg-[var(--warn-soft)] text-warn",
+  none: "bg-[var(--bad-soft)] text-bad",
+  no_link: "bg-muted text-muted-foreground",
+};
+
+/** The Access cell ("2/5", or "No link"), in StatusPill's style; opens the client page's Access panel. */
+function AccessPill({ access, href }: { access: BoardAccess; href: string }) {
+  const text = access.state === "no_link" && access.done === 0 ? "No link" : `${access.done}/${access.offered}`;
+  const label = access.state === "no_link" ? "Access: no link yet" : `Access: ${access.done} of ${access.offered} done`;
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset ring-current/30 transition-colors hover:ring-current",
+        ACCESS_PILL[access.state],
+      )}
+    >
+      {text}
+      <ChevronRight className="h-3 w-3" aria-hidden />
+    </Link>
+  );
+}
 
 export function parseBoardTab(v: string | undefined): BoardTab {
   return v === "setup" || v === "due" ? v : "all";
@@ -61,6 +87,11 @@ export function ClientBoard({
   // Team only: the client page opens on that account's picker (or the report day field).
   const focusHref = (id: string, focus: string | null) =>
     host === "team" && focus ? `${clientHref(id)}?focus=${focus}` : clientHref(id);
+  const accessHref = (id: string) => `${clientHref(id)}#access`;
+  // An access item (invite to accept, property to pick) opens the Access panel; on the team
+  // console a property pick opens that account's picker instead.
+  const needsHref = (n: NeedsYou & { clientAccountId: string }) =>
+    n.anchor === "access" && (host === "portal" || !n.service) ? accessHref(n.clientAccountId) : focusHref(n.clientAccountId, n.service);
 
   const addButton = canAdd ? (
     <Link href={addHref} className={cn(buttonVariants({ size: "sm" }), "rounded-full")}>
@@ -124,7 +155,7 @@ export function ClientBoard({
                 <li key={`${n.clientAccountId ?? "all"}-${n.action}-${i}`} className="flex items-center justify-between gap-3 py-2 text-sm text-foreground">
                   <span>{n.text}</span>
                   {n.clientAccountId ? (
-                    <Link href={focusHref(n.clientAccountId, n.service)} className="shrink-0 font-medium text-primary hover:underline">
+                    <Link href={needsHref({ ...n, clientAccountId: n.clientAccountId })} className="shrink-0 font-medium text-primary hover:underline">
                       {ACTION_LABEL[n.action]}
                     </Link>
                   ) : (
@@ -167,6 +198,7 @@ export function ClientBoard({
                 {COLUMNS.map((c) => (
                   <th key={c.key} className="px-3 py-2.5 font-medium">{c.label}</th>
                 ))}
+                <th className="px-3 py-2.5 font-medium">Access</th>
                 <th className="px-3 py-2.5 font-medium">Search clicks, 30 days</th>
                 <th className="px-3 py-2.5 font-medium">Next report</th>
                 <th className="w-10 px-3 py-2.5"><span className="sr-only">Open</span></th>
@@ -175,7 +207,7 @@ export function ClientBoard({
             <tbody>
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length + 4} className="px-4 py-8 text-center text-muted-foreground">No clients in this view.</td>
+                  <td colSpan={COLUMNS.length + 5} className="px-4 py-8 text-center text-muted-foreground">No clients in this view.</td>
                 </tr>
               )}
               {visible.map((r) => (
@@ -193,6 +225,9 @@ export function ClientBoard({
                       />
                     </td>
                   ))}
+                  <td className="px-3 py-3">
+                    <AccessPill access={r.access} href={accessHref(r.clientAccountId)} />
+                  </td>
                   <td className="px-3 py-3 tabular-nums">
                     {r.searchClicks30d == null ? <span className="text-muted-foreground">Waiting for data</span> : nf.format(r.searchClicks30d)}
                   </td>

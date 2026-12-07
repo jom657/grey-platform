@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +10,8 @@ import { listAllReportNotes } from "@/lib/reports/notes";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
+import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPanel";
+import { getTeamAccessPanel } from "@/actions/client-access";
 import { CLIENT_GOOGLE_SERVICES } from "@/lib/agencies/constants";
 import type { GoogleService } from "@/lib/platform/client-login";
 
@@ -38,6 +40,15 @@ export default async function AgencyClientPage({
   });
   if (!client) notFound();
   const [rawLinks, rawNotes] = await Promise.all([listReportLinks(agencyId, client.id), listAllReportNotes(agencyId, client.id)]);
+  // Access panel: active ADMIN/MANAGER only (the actions refuse a MEMBER). The first read makes
+  // the client's link if it has none.
+  // The action answers { ok: false } on failure; the catch is a last guard (panel shows "unavailable").
+  const access = readOnly
+    ? null
+    : await getTeamAccessPanel(agencyId, client.id).catch((err: unknown) => {
+        unstable_rethrow(err);
+        return { ok: false as const, error: "unavailable" };
+      });
   const links = toLinkRows(rawLinks);
   const notes = rawNotes.map((n) => ({ id: n.id, month: n.month, body: n.body, createdAt: n.createdAt.toISOString() }));
 
@@ -63,6 +74,17 @@ export default async function AgencyClientPage({
           connectLoginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
         />
       </section>
+
+      <ClientAccessPanel
+        clientAccountId={client.id}
+        agencyId={agencyId}
+        panel={access?.ok ? access.panel : null}
+        scope="team"
+        readOnly={readOnly}
+        readOnlyNote={TEAM_READ_ONLY}
+        unavailableNote={readOnly ? "Only admins and managers can see client access." : access && !access.ok ? access.error : undefined}
+        loginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
+      />
 
       <ReportDayCard
         agencyId={agencyId}

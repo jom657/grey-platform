@@ -1,4 +1,5 @@
 // Intake form limits: 5 submissions an hour per link, 20 a day per IP.
+// Access page limits (ACCESS_LIMITS below): every call, per visitor and per link.
 // Redis sorted sets when available, per-process memory otherwise (single
 // Railway replica, same as src/lib/muse/rate-limit.ts).
 
@@ -55,6 +56,24 @@ export async function checkIntakeRateLimit(linkKey: string, ip: string, nowMs: n
   for (const b of bucketsFor(linkKey, ip)) {
     if ((await count(b.key, b.ms, nowMs)) >= b.cap) return { ok: false };
   }
+  return { ok: true };
+}
+
+/**
+ * The client's access page (/access/<token>): every action and page load counts, per visitor
+ * (IP + link) and per link. Generous, so normal use never trips it. `linkKey` is a token hash.
+ */
+export const ACCESS_LIMITS = { tokenIp: { ms: HOUR, cap: 120 }, token: { ms: HOUR, cap: 600 } };
+
+export async function consumeAccessRateLimit(linkKey: string, ip: string, nowMs: number = Date.now()): Promise<{ ok: boolean }> {
+  const buckets = [
+    { key: `access:${linkKey}:ip:${ip}`, ...ACCESS_LIMITS.tokenIp },
+    { key: `access:${linkKey}`, ...ACCESS_LIMITS.token },
+  ];
+  for (const b of buckets) {
+    if ((await count(b.key, b.ms, nowMs)) >= b.cap) return { ok: false };
+  }
+  for (const b of buckets) await record(b.key, b.ms, nowMs);
   return { ok: true };
 }
 

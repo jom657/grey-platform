@@ -11,6 +11,7 @@ export const CLIENT_SURFACE_HEADER = "x-client-surface";
 export function isClientSurfacePath(pathname: string): boolean {
   return (
     pathname.startsWith("/r/") ||
+    pathname.startsWith("/access/") ||
     pathname === "/client-login" ||
     pathname.startsWith("/client-login/") ||
     pathname === "/my-report" ||

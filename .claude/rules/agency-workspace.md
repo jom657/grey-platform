@@ -17,6 +17,11 @@ paths:
   - "src/actions/portal-clients.ts"
   - "src/components/portal/**"
   - "src/components/analytics/clients/**"
+  - "src/lib/client-access/**"
+  - "src/app/access/**"
+  - "src/components/client-access/**"
+  - "src/actions/client-access*.ts"
+  - "src/lib/gbp/invitations.ts"
 ---
 
 # Agency workspace and client reports
@@ -72,14 +77,27 @@ Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The po
   - Their clients come from `Project.clientUsers`. A foreign `?client=` returns 404.
   - `clientRouteDecision` (`src/lib/platform/client-routes.ts`) redirects every other page to `/my-report`.
   - Server actions and `/api/*` refuse them too: `auth()` returns null for CLIENT (as for AGENCY), so every `auth()` check treats a client as signed out. Legacy `role === "CLIENT"` branches are unreachable. Only `/my-report` and `/client-login` read the client, through `clientAuth()` (re-read from the database; a deactivated client goes to `/client-login`). Never use `clientAuth()` in an action or `/api` route (guard: `src/lib/__tests__/auth-client.test.ts`).
-- **Client surface.** `/r/`, `/client-login` and `/my-report` are client surfaces.
+- **Client surface.** `/r/`, `/access/`, `/client-login` and `/my-report` are client surfaces.
   - On these, the proxy adds the request header `x-client-surface: 1`. `withClientSurfaceMark` rebuilds pass-through responses so the header survives next-auth.
   - The root layout and the (auth) layout then read `isClientSurface()` and render a neutral brand and metadata.
   - The header only changes what is displayed, never access.
   - Rule: no "Reporting CEO", "Agency SEO", "Magnet", "MagnetOS", `info@team.marketing` or brand red on these pages. Only the agency accent may colour them (`.client-report` / `.client-surface` CSS in `globals.css`).
-  - Tests: `src/app/r/__tests__/no-platform-brand.test.ts` and `root-layout-neutral.test.ts`, `src/lib/platform/__tests__/proxy-client-surface.test.ts`, `src/lib/__tests__/client-role-routes.test.ts`.
+  - Tests: `src/app/r/__tests__/no-platform-brand.test.ts` and `root-layout-neutral.test.ts`, `src/lib/platform/__tests__/proxy-client-surface.test.ts`, `src/lib/__tests__/client-role-routes.test.ts`; `/access/` has `src/app/access/__tests__/no-platform-brand.test.ts` (same banned strings).
+
+## Client access page
+
+Spec `docs/superpowers/specs/2026-12-07-client-access-page-design.md`; plan `2026-12-07-client-access-page.md`. The agency sends each client one link, `/access/<token>` (no login), where the client gives the agency's own logins access. Shows only the agency's name, logo and accent; never the grey account or grey Ads manager.
+- **Models.** `ClientAccessLink` (`PLATFORM_ONLY_MODELS`): `tokenHash` sha256 for lookup, `tokenEnc` (encrypted, so the agency can copy the link again), one open link per client (issuing revokes the old), `lastOpenedAt`. `ClientAccessItem` (`TENANT_MODELS` via `clientAccount`): one row per (client, item), item `GBP|GSC|GA|ADS|WORDPRESS`, state `WAITING|DONE|NEEDS_PICK|INVITE_PENDING|PROBLEM|SKIPPED|OFF`, `detail` (agency only), `adsCustomerId`, `checkedAt`, `skippedByClient`.
+- **Link.** `links.ts`: `resolveAccessLink` is null for unknown, revoked, archived client or moved agency (one neutral "This link is no longer active.", no names). `clientsWithOpenAccessLink` feeds the board.
+- **Targets** (`targets.ts` `accessTargets`, agency's own logins only): GBP/GSC/GA = first CONNECTED `AgencyGoogleLogin` email; ADS = the agency's own `GOOGLE_ADS` manager id when it has that connection (client enters a 10-digit customer id and accepts our link request), else the login email; WORDPRESS = `Agency.replyToEmail`. No login/reply-to yet = `waiting` target (client sees "your agency is still setting this up"). Offered rows by agency features (`offeredFor`). A BROKEN own login gives PROBLEM for the agency, never a fall back to the grey account; the client sees "We're checking this".
+- **Verification** (`verify.ts` `checkAccess`): only open rows (not DONE/SKIPPED/OFF), each in its own try; a row checked in the last 60 s is skipped (agency Refresh and the client's "check now" force 10 s). DONE rows are never re-checked. Reads against the agency's own login only (`resolveLogin` pinned by `agencyLoginId`); a match links a data source (`linkMatch`: domain overlap via `matchableDomain`/`domainsOverlap`, never for a missing or shared host; GBP also by unique normalised name; one free match links, several = NEEDS_PICK; a property owned by another client is never linked). GBP invitations (`lib/gbp/invitations.ts`) are accepted only when the target name matches the client: guarded by `assertOutboundAllowed("gbp")`, else INVITE_PENDING. A failed invitations call counts as no invites (the location match still runs). GSC with several matches and exactly one `sc-domain:` property picks that one. Ads manager mode sends the link request via `sendAdsLinkRequestFrom` (`ads-link.ts`, guard `"ads"`; a rejected id isn't re-sent until the client types one again). WordPress (`wordpress.ts`): the client pastes URL, username and application password, checked with `GET users/me` (a read), needs Editor/Administrator, saved to blog (and photo) settings; the URL is normalised (`/wp-admin`, no scheme, trailing slash) and SSRF-guarded (public hosts on 80/443 only, every resolved address checked, one same-site redirect hop). The password is never logged or stored on the row.
+- **Public actions** (`src/actions/client-access-public.ts`): take the token, never a client id, never `auth()`. Rate limit per IP + token 120/h and per token 600/h (`consumeAccessRateLimit`, `src/lib/intake/rate-limit.ts`); over = "Too many tries". Answers go through `toPublicItems` (`public.ts`): PROBLEM -> CHECKING, INVITE_PENDING/NEEDS_PICK -> RECEIVED, OFF left out, `detail` and `agencyReason` never leave the server. Unexpected errors answer neutrally and log without the token. `getAccessPage` (the render) reads stored rows only, never Google; `AccessPage` then calls `refreshAccessItems` after mount (the throttled check, 20 s budget; stored rows on failure or overrun) and open rows read "Checking" meanwhile.
+- **Agency side** (`src/actions/client-access.ts`, `panel.ts`, `ClientAccessPanel` on the team and portal client pages, `#access`): team = active ADMIN/MANAGER and the client must belong to the named agency; portal = `portalAuth()` reads, `requirePortalWrite()` writes, client found through `tenantDb` first. Actions: panel (+ Refresh), new link (revokes the old), email link (`email.ts`, `sendEmail` kind `requested`, `OutboundBlockedError` = safe-mode message), turn row off/on, reset row. A portal preview may look but not refresh (Refresh can accept invites and send requests) and gets no link issued. "Not used" shares `ClientAccount.unusedServices` (SKIPPED/OFF add it; reset removes it).
+- **Board.** `BoardRow.access` (`boardAccess`: `done/offered`, `no_link`), the Access column (`AccessPill`), and Needs you: INVITE_PENDING "Accept the Business Profile invite for X", NEEDS_PICK "Pick the property for X", one line per client and state, linking to `#access`.
+- **UI.** `AccessPage` / `AccessRow` / `AccessNotActive`: phone first, `min-h-dvh` and normal document scroll (never `h-screen`, mobile Safari hides the bottom). The proxy adds `no-store` and `X-Robots-Tag`; `/access` is allowed for signed-in clients (`client-routes.ts`).
+- **Tests:** `src/lib/client-access/__tests__/`, `src/actions/__tests__/client-access*.test.ts`, `src/lib/gbp/__tests__/invitations.test.ts`, `src/lib/platform/__tests__/ads-link.test.ts`, `src/app/access/__tests__/no-platform-brand.test.ts`. New sends keep an `OUTBOUND_MODE=off` refusal test.
 
 ## Tenancy
 
 - Portal code reads through `tenantDb(agencyId)`.
-- `AgencyGoogleLogin` and `ClientReportLink` are `PLATFORM_ONLY_MODELS`; `ClientReportNote` is in `TENANT_MODELS`.
+- `AgencyGoogleLogin`, `ClientReportLink` and `ClientAccessLink` are `PLATFORM_ONLY_MODELS`; `ClientReportNote` and `ClientAccessItem` are in `TENANT_MODELS`.

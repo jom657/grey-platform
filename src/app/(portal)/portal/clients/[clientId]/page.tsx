@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { ArrowLeft, BarChart3, ClipboardList, ExternalLink, FolderOpen, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
@@ -13,6 +13,8 @@ import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analyt
 import { PortalAnalytics } from "@/components/portal/PortalAnalytics";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
+import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPanel";
+import { getPortalAccessPanel } from "@/actions/client-access";
 import { ReportNotes } from "@/components/agency-workspace/ReportNotes";
 import { listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { listAllReportNotes } from "@/lib/reports/notes";
@@ -33,13 +35,20 @@ export default async function PortalClientPage({
   const sp = await searchParams;
   const period = sp.period === "week" ? "week" : "month";
   const window = parsePortalWindow(sp.window);
-  const [rawLinks, rawNotes, forms, automations, report, analytics] = await Promise.all([
+  const [rawLinks, rawNotes, forms, automations, report, analytics, access] = await Promise.all([
     listReportLinks(me.agencyId, client.id),
     listAllReportNotes(me.agencyId, client.id),
     getPortalOnboarding(me.agencyId, clientId),
     getPortalAutomations(me.agencyId, clientId),
     getPortalReport(me.agencyId, clientId, period),
     getPortalClientAnalytics(me.agencyId, clientId, window),
+    // A preview reads only (no link is made); an agency member's first read makes the link.
+    // The action answers { ok: false } on failure; the catch is a last guard so the panel's
+    // "unavailable" note shows instead of the whole page failing.
+    getPortalAccessPanel(client.id).catch((err: unknown) => {
+      unstable_rethrow(err);
+      return { ok: false as const, error: "unavailable" };
+    }),
   ]);
 
   const links = toLinkRows(rawLinks);
@@ -106,6 +115,13 @@ export default async function PortalClientPage({
       )}
 
       <div className="mt-10 space-y-6">
+        <ClientAccessPanel
+          clientAccountId={client.id}
+          panel={access.ok ? access.panel : null}
+          scope="portal"
+          readOnly={me.preview}
+          unavailableNote={access.ok ? undefined : access.error}
+        />
         <ReportLinkPanel clientAccountId={client.id} links={links} readOnly={me.preview} />
         <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
       </div>

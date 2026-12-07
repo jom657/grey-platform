@@ -61,7 +61,19 @@ const PORTAL_READS = new Set([
   "getPortalDataSources",
   "getPortalDataSourceHistory",
   "listPortalVisibleProperties",
+  "getPortalAccessPanel",
 ]);
+
+/**
+ * Team entry points that share a file with portal actions. Each must authorize through the named
+ * team helper (the team session, never the portal one) and must not read the portal session.
+ */
+const TEAM_ACTIONS: Record<string, { names: string[]; helper: string }> = {
+  "actions/client-access.ts": {
+    names: ["getTeamAccessPanel", "teamNewAccessLink", "teamEmailAccessLink", "teamSetAccessItemOff", "teamResetAccessItem"],
+    helper: "teamClient(",
+  },
+};
 
 /**
  * Read-only action files shared with the team that also serve the portal through requireAnalyticsAccess():
@@ -103,8 +115,12 @@ describe("every portal write calls the shared guard", () => {
       const src = fs.readFileSync(file as string, "utf8");
       const fns = exportedFunctions(src);
       expect(fns.length).toBeGreaterThan(0);
+      const team = TEAM_ACTIONS[_rel as string];
       for (const fn of fns) {
-        if (PORTAL_READS.has(fn.name)) {
+        if (team?.names.includes(fn.name)) {
+          expect([fn.name, fn.body.includes(team.helper)]).toEqual([fn.name, true]);
+          expect(fn.body).not.toMatch(/\b(portalAuth|requirePortalWrite|agencyAuth)\(/);
+        } else if (PORTAL_READS.has(fn.name)) {
           expect([fn.name, fn.body.includes("portalAuth(") || fn.body.includes("readerAgencyId(")]).toEqual([fn.name, true]);
           expect(fn.body).not.toMatch(/\.(create|update|delete|upsert)\w*\(/);
         } else {
