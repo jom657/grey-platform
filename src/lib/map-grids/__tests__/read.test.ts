@@ -63,6 +63,22 @@ describe("buildMapGridView", () => {
     expect(v.latest!.top3).toBe(2);
   });
 
+  it("until uses the geometry of the newest DONE scan up to then, and its grid size", () => {
+    const runs = [
+      run({ ranAt: days(2), geometryVersion: 2, baseline: true, gridSize: 3, keywords: [kw("plumber", 9)] }),
+      run({ ranAt: days(20), geometryVersion: 1, gridSize: 5, keywords: [kw("plumber", 4)] }),
+      run({ ranAt: days(30), geometryVersion: 1, baseline: true, gridSize: 5, keywords: [kw("plumber", 1)] }),
+    ];
+    const old = buildMapGridView(grid(), runs, { ...opts, until: days(10) });
+    expect(old.gridSize).toBe(5);
+    expect(old.keywordsView[0].latest!.top3).toBe(4);
+    expect(old.keywordsView[0].before).toMatchObject({ top3: 1, ranAt: days(30).toISOString() });
+    // Without until: the grid's current geometry only.
+    const current = buildMapGridView(grid(), runs, opts);
+    expect(current.gridSize).toBe(3);
+    expect(current.keywordsView[0]).toMatchObject({ latest: { top3: 9 }, before: null });
+  });
+
   it("running for a live RUNNING run; a stale one is 'Scan timed out'", () => {
     const live = buildMapGridView(grid(), [run({ status: "RUNNING", ranAt: days(0) })], opts);
     expect(live).toMatchObject({ running: true, canRunNow: false, runNowBlockedReason: "A scan is already running", lastError: null });

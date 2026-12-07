@@ -91,6 +91,10 @@ const readSnapshot = jest.fn(async (..._a: unknown[]) => snapshot);
 jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: (...a: unknown[]) => (readSnapshot as (...x: unknown[]) => unknown)(...a) }));
 const mapLocationsForClient = jest.fn(async () => gridLinks);
 jest.mock("@/lib/seo-utils/grid-summary", () => ({ mapLocationsForClient: (...a: unknown[]) => (mapLocationsForClient as (...x: unknown[]) => unknown)(...a) }));
+let platformGrids: unknown[] = [];
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const listClientMapGrids = jest.fn(async (..._a: unknown[]) => platformGrids);
+jest.mock("@/lib/map-grids/read", () => ({ listClientMapGrids: (...a: unknown[]) => listClientMapGrids(...a) }));
 jest.mock("@/lib/analytics-store/read", () => ({
   ...jest.requireActual("@/lib/analytics-store/read"),
   readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
@@ -105,6 +109,7 @@ beforeEach(() => {
   storeOff = false;
   weekly = { tracked: [], rows: [] };
   gridLinks = [];
+  platformGrids = [];
   weeklyThrows = false;
   snapshot = null;
   kpiData = { gsc: kpi(300, 200), sessions: kpi(900, 800), gbp: { ...kpi(40, 30), hasData: true } };
@@ -266,10 +271,27 @@ describe("rankings, map grid and ai visibility", () => {
   it("map grid is shown for the house client's confirmed locations and null otherwise", async () => {
     gridLinks = [{ linkId: "l1", label: "Main street", ranAt: "2026-11-20T00:00:00.000Z", keywords: [{}, {}] }];
     const r = await getClientReport("A", "c1", "2026-11", NOW);
-    expect(r.mapGrid).toEqual({ links: [{ id: "l1", label: "Main street", url: null, keywordCount: 2, ranAt: "2026-11-20T00:00:00.000Z" }] });
+    expect(r.mapGrid).toEqual({ grids: [], links: [{ id: "l1", label: "Main street", url: null, keywordCount: 2, ranAt: "2026-11-20T00:00:00.000Z" }] });
     expect(mapLocationsForClient).toHaveBeenCalledWith("c1", expect.objectContaining({ includeCompetitors: false }));
     gridLinks = []; // another agency's client: the reader returns nothing
     expect((await getClientReport("A", "c1", "2026-11", NOW)).mapGrid).toBeNull();
+  });
+
+  it("platform grids are read up to the end of the report month, with nothing team-only in them", async () => {
+    platformGrids = [
+      {
+        gridId: "g1", label: "Main street", businessName: "Smith Plumbing", address: null, placeId: "p1", cid: null,
+        centerLat: 30, centerLng: -97, gridSize: 3, radiusMiles: 3, keywords: ["plumber"], active: true,
+        nextRunAt: "2026-12-20T00:00:00.000Z", running: false, lastError: "DataForSEO 500", canRunNow: true,
+        runNowBlockedReason: null, costPerScanUsd: 0.018, points: [[1, 2]], competitors: null,
+        keywordsView: [{ keyword: "plumber", latest: { ranAt: "2026-10-15T00:00:00.000Z", ranks: [1], avgRank: 4, top3: 5, solv: 55.6 }, before: null }],
+      },
+    ];
+    const r = await getClientReport("A", "c1", "2026-10", NOW);
+    expect(listClientMapGrids).toHaveBeenCalledWith("c1", { includeCompetitors: false, until: new Date("2026-10-31T23:59:59.999Z") });
+    expect(r.mapGrid!.grids).toHaveLength(1);
+    expect(r.mapGrid!.grids[0]).toMatchObject({ label: "Main street", lastError: null, costPerScanUsd: 0, canRunNow: false, competitors: null });
+    expect(JSON.stringify(r)).not.toMatch(/SEO Utils|DataForSEO|Magnet/);
   });
 
   it("keeps the rest of the report when the rankings read throws", async () => {

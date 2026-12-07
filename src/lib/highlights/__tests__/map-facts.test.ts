@@ -6,6 +6,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     clientAccount: { findUnique: jest.fn() },
     seoUtilsLink: { findMany: jest.fn() },
+    mapGrid: { findMany: jest.fn() },
     mapGridRun: { findFirst: jest.fn() },
   },
 }));
@@ -34,6 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_magnet" });
   db.seoUtilsLink.findMany.mockResolvedValue([{ sourceKey: "59", label: "Believe Plumbing, Hayden", keywordCount: 2 }]);
+  db.mapGrid.findMany.mockResolvedValue([]);
 });
 
 it("reports one location month vs month: average rank, top 3 share, movers", async () => {
@@ -126,4 +128,84 @@ it("white-label or missing client → null", async () => {
   expect(await mapFacts("c1", "2026-10")).toBeNull();
   expect(await mapFacts(null, "2026-10")).toBeNull();
   expect(db.seoUtilsLink.findMany).not.toHaveBeenCalled();
+});
+
+describe("platform grids", () => {
+  const ON = { kind: "WHITE_LABEL", features: ["tool:map-grids"] };
+  type PRun = ReturnType<typeof run> & { geometryVersion: number };
+  /** Platform runs per grid id: [inside the month, inside the previous month]. */
+  function platformRuns(map: Record<string, [PRun | null, PRun | null]>, month = "2026-11") {
+    db.mapGridRun.findFirst.mockImplementation(async ({ where }: { where: { gridId?: string; reportId?: number; geometryVersion?: number; ranAt: { gte: Date } } }) => {
+      if (where.gridId === undefined) return run([["seo utils kw", 4, 10]]); // any SEO Utils link has a run in both months
+      const pair = map[where.gridId];
+      if (!pair) return null;
+      const r = where.ranAt.gte.toISOString().startsWith(month) ? pair[0] : pair[1];
+      if (r && where.geometryVersion !== undefined && r.geometryVersion !== where.geometryVersion) return null;
+      return r;
+    });
+  }
+  const prun = (keywords: Kw[], geometryVersion = 1): PRun => ({ ...run(keywords, 49), geometryVersion });
+
+  it("a white-label client with the feature: one location from the month's and the previous month's DONE scans", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_b", agency: ON });
+    db.mapGrid.findMany.mockResolvedValue([{ id: "g1", label: "Main street" }]);
+    platformRuns({ g1: [prun([["plumber", 3, 30]]), prun([["plumber", 6, 10]])] });
+    const f = await mapFacts("clientB", "2026-11");
+    expect(f).toEqual({
+      locations: [
+        {
+          label: "Main street",
+          avgRank: { current: 3, prior: 6 },
+          top3Share: { current: 61.2, prior: 20.4 },
+          movers: [{ keyword: "plumber", current: 3, prior: 6 }],
+        },
+      ],
+    });
+    expect(db.mapGridRun.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { source: "PLATFORM", status: "DONE", gridId: "g1", ranAt: { gte: new Date("2026-11-01T00:00:00Z"), lt: new Date("2026-12-01T00:00:00Z") } },
+        orderBy: { ranAt: "desc" },
+      })
+    );
+    expect(db.seoUtilsLink.findMany).not.toHaveBeenCalled();
+  });
+
+  it("a previous-month scan of another geometry is not compared", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_b", agency: ON });
+    db.mapGrid.findMany.mockResolvedValue([{ id: "g1", label: "Main street" }]);
+    platformRuns({ g1: [prun([["plumber", 3, 30]], 2), prun([["plumber", 6, 10]], 1)] });
+    const loc = (await mapFacts("clientB", "2026-11"))!.locations[0];
+    expect(loc.avgRank).toEqual({ current: 3, prior: null });
+  });
+
+  it("feature off → no platform grids read", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_b", agency: { kind: "WHITE_LABEL", features: [] } });
+    expect(await mapFacts("clientB", "2026-11")).toBeNull();
+    expect(db.mapGrid.findMany).not.toHaveBeenCalled();
+  });
+
+  it("house client without the key: SEO Utils only (house is not exempt)", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_magnet", agency: { kind: "HOUSE", features: [] } });
+    platformRuns({});
+    const f = await mapFacts("c1", "2026-11");
+    expect(f!.locations.map((l) => l.label)).toEqual(["Believe Plumbing, Hayden"]);
+    expect(db.mapGrid.findMany).not.toHaveBeenCalled();
+  });
+
+  it("house client with 2 SEO Utils links + 2 platform grids: platform grids first, 3 locations in all", async () => {
+    db.clientAccount.findUnique.mockResolvedValue({ agencyId: "agency_magnet", agency: { kind: "HOUSE", features: ["tool:map-grids"] } });
+    db.seoUtilsLink.findMany.mockResolvedValue([
+      { sourceKey: "1", label: "Link A", keywordCount: 2 },
+      { sourceKey: "2", label: "Link B", keywordCount: 5 },
+    ]);
+    db.mapGrid.findMany.mockResolvedValue([
+      { id: "g1", label: "Grid 1" },
+      { id: "g2", label: "Grid 2" },
+    ]);
+    const r = prun([["plumber", 3, 30]]);
+    platformRuns({ g1: [r, null], g2: [r, null] });
+    const f = await mapFacts("c1", "2026-11");
+    expect(f!.locations.map((l) => l.label)).toEqual(["Grid 1", "Grid 2", "Link B"]);
+    expect(db.mapGrid.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { clientAccountId: "c1" } }));
+  });
 });

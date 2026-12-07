@@ -44,6 +44,7 @@ jest.mock("@/lib/platform/connections", () => {
   };
 });
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
+jest.mock("@/lib/map-grids/spend", () => ({ agencyMapGridSpend: jest.fn(async () => ({ usd: 0.29, scans: 1 })) }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
 jest.mock("@/lib/platform-health/after-fix", () => ({
   ...jest.requireActual("@/lib/platform-health/after-fix"),
@@ -56,6 +57,7 @@ import { getConnectionSecrets, saveConnection } from "@/lib/agencies/connections
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
+import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
 import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
@@ -218,6 +220,13 @@ describe("features", () => {
     db.agencyConnection.findMany.mockResolvedValue([]);
     db.automation.findMany.mockResolvedValue([{ key: "blog-social", name: "Blog" }]);
     expect((await getAgencyDetail("a1"))?.automations).toEqual([{ key: "blog-social", name: "Blog" }]);
+  });
+
+  it("getAgencyDetail carries this month's map grid spend for the team", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "a1", kind: "WHITE_LABEL", features: [] });
+    db.agencyConnection.findMany.mockResolvedValue([]);
+    expect((await getAgencyDetail("a1"))?.mapGridSpend).toEqual({ usd: 0.29, scans: 1 });
+    expect(agencyMapGridSpend).toHaveBeenCalledWith("a1");
   });
 });
 

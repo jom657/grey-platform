@@ -25,6 +25,7 @@ import {
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
+import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
   googleClientFor,
   googleReconnectNeeded,
@@ -321,6 +322,8 @@ export async function getAgencyDetail(id: string) {
     // No login of its own for these, so they run on the platform grey account (if connected).
     onPlatform: await greyServices(id, connections.map((c) => c.service)),
     whatsappMode: connections.some((c) => c.service === "WHATSAPP") ? await whatsappModeFor(id) : null,
+    // Team only (this page); the agency portal doesn't show it.
+    mapGridSpend: await agencyMapGridSpend(id),
   };
 }
 

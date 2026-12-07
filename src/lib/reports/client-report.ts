@@ -125,7 +125,8 @@ export async function getClientReport(
       const r = await withStore(storeAccessFor([store], { team: false }), (q) => readWeeklyQueryPositions(q, withoutHighLevel(store), win));
       return buildRankings(r.tracked, r.rows, Math.floor(win.days / 7));
     }),
-    section("map grid", () => (store ? readMapGrid(clientAccountId) : Promise.resolve(null))),
+    // Stored grid scans, not the analytics store: shown whether or not the store is linked.
+    section("map grid", () => readMapGrid(clientAccountId, new Date(Date.parse(`${monthWindow(selected).currentEnd}T00:00:00Z`) - 1))),
     section("ai visibility", () => (store ? readAiVisibility(store.clientKey, now) : Promise.resolve(null))),
   ]);
 

@@ -30,6 +30,8 @@ export type ViewRun = {
   ranAt: Date;
   geometryVersion: number | null;
   baseline: boolean;
+  /** The run's own grid size; with `until` the view shows the geometry of that scan. */
+  gridSize?: number;
   pointCount: number;
   points: unknown;
   competitors: unknown;
@@ -48,7 +50,11 @@ function snapshot(run: ViewRun, kw: ViewRun["keywords"][number]): GridSnapshot {
   };
 }
 
-/** Pure. `runs` are the grid's PLATFORM runs, newest first, any status. */
+/**
+ * Pure. `runs` are the grid's PLATFORM runs, newest first, any status. Without `until` the view
+ * uses the grid's current geometry. With `until` (a report for a past month) it uses the geometry
+ * of the newest DONE scan up to then, so an old month still shows that month's grid.
+ */
 export function buildMapGridView(
   grid: ViewGrid,
   runs: ViewRun[],
@@ -58,12 +64,9 @@ export function buildMapGridView(
   const newestFirst = [...runs].sort((a, b) => b.ranAt.getTime() - a.ranAt.getTime());
   const newest = newestFirst[0];
 
-  const eligible = newestFirst.filter(
-    (r) =>
-      r.status === "DONE" &&
-      r.geometryVersion === grid.geometryVersion &&
-      (!opts.until || r.ranAt.getTime() <= opts.until.getTime()),
-  );
+  const done = newestFirst.filter((r) => r.status === "DONE" && (!opts.until || r.ranAt.getTime() <= opts.until.getTime()));
+  const geometry = opts.until ? done[0]?.geometryVersion ?? grid.geometryVersion : grid.geometryVersion;
+  const eligible = done.filter((r) => r.geometryVersion === geometry);
   const latestRun = eligible[0] ?? null;
   const baselineRun = eligible.find((r) => r.baseline) ?? null;
   const oldestFirst = [...eligible].reverse();
@@ -107,7 +110,7 @@ export function buildMapGridView(
     cid: grid.cid,
     centerLat: grid.centerLat,
     centerLng: grid.centerLng,
-    gridSize: grid.gridSize,
+    gridSize: (opts.until ? latestRun?.gridSize : undefined) ?? grid.gridSize,
     radiusMiles: grid.radiusMiles,
     keywords: grid.keywords,
     active: grid.active,

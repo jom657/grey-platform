@@ -23,7 +23,24 @@ const real: ClientReport = {
   ],
   topSearches: [{ query: "plumber near me", clicks: 40, position: 3.2, positionChange: 1 }],
   rankings: { weeks: [{ top3: 1, top10: 2, top20: 1, rest: 0 }], top3: 1, top10: 3, gained: 1 },
-  mapGrid: { links: [{ id: "l1", label: "Main street", url: null, keywordCount: 3, ranAt: "2026-11-20T00:00:00.000Z" }] },
+  mapGrid: {
+    grids: [
+      {
+        gridId: "g1", label: "Downtown", businessName: "Smith Plumbing", address: "1 Main St", placeId: null, cid: null,
+        centerLat: 30, centerLng: -97, gridSize: 3, radiusMiles: 3, keywords: ["plumber"], active: true, nextRunAt: null,
+        running: false, lastError: null, canRunNow: false, runNowBlockedReason: null, costPerScanUsd: 0,
+        points: [], competitors: null,
+        keywordsView: [
+          {
+            keyword: "plumber",
+            latest: { ranAt: "2026-11-15T00:00:00.000Z", ranks: [1, 2, 3, 4, null, 6, 7, 8, 9], avgRank: 6.1, top3: 3, solv: 33.3 },
+            before: { ranAt: "2026-09-15T00:00:00.000Z", ranks: [5, 6, 7, 8, null, 9, 10, 11, 12], avgRank: 10.9, top3: 0, solv: 0 },
+          },
+        ],
+      },
+    ],
+    links: [{ id: "l1", label: "Main street", url: null, keywordCount: 3, ranAt: "2026-11-20T00:00:00.000Z" }],
+  },
   aiVisibility: { fetchedAt: "2026-11-20T00:00:00.000Z", engines: [{ engine: "Claude Haiku", mentioned: true }] },
   notes: [{ body: "Rankings improved.", createdAt: "2026-12-02T00:00:00.000Z" }],
   empty: false,
@@ -50,6 +67,12 @@ describe("client report shows no platform brand", () => {
     expect(h).toContain("Prepared by Bright Agency");
     expect(h).toContain("--report-accent");
     expect(h).not.toMatch(/#F40300|#A80000/i);
+  });
+  it("map rankings: the platform grid heatmap first, read-only, then the location labels", () => {
+    const t = text(html(createElement(ClientReportView, { report: real })));
+    expect(t).not.toMatch(/SEO Utils|DataForSEO|Run now|Who beats you/i);
+    expect(t.indexOf("Downtown")).toBeGreaterThan(-1);
+    expect(t.indexOf("Downtown")).toBeLessThan(t.indexOf("Main street"));
   });
   it("a report with data but no rankings omits the rankings card", () => {
     const h = html(createElement(ClientReportView, { report: { ...real, rankings: null } }));

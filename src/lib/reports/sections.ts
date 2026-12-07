@@ -3,6 +3,8 @@
 // nothing to show; getClientReport also wraps each in a try so one failure leaves the rest intact.
 import { readSnapshot } from "@/lib/analytics-snapshots";
 import { mapLocationsForClient } from "@/lib/seo-utils/grid-summary";
+import { listClientMapGrids } from "@/lib/map-grids/read";
+import type { MapGridView } from "@/lib/map-grids/types";
 import type { WeeklyQueryRow } from "@/lib/analytics-store/read";
 
 export type Rankings = {
@@ -11,7 +13,12 @@ export type Rankings = {
   top10: number;
   gained: number;
 };
-export type MapGrid = { links: { id: string; label: string; url: string | null; keywordCount: number; ranAt: string }[] };
+export type MapGrid = {
+  /** Platform grids, read-only: the month's scan vs the baseline, no competitors. */
+  grids: MapGridView[];
+  /** House clients' SEO Utils locations, labels only. */
+  links: { id: string; label: string; url: string | null; keywordCount: number; ranAt: string }[];
+};
 export type AiVisibility = { fetchedAt: string; engines: { engine: string; mentioned: boolean }[] };
 
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -58,11 +65,39 @@ export function buildRankings(tracked: string[], rows: WeeklyQueryRow[], weekCou
 }
 
 /** The client's confirmed SEO Utils grid locations (stored runs; house client data only, so white-label clients get null). */
-export async function readMapGrid(clientAccountId: string): Promise<MapGrid | null> {
-  const locations = await mapLocationsForClient(clientAccountId, { includeCompetitors: false });
-  if (locations.length === 0) return null;
+/**
+ * Map grids for the report month: platform grids (feature-gated inside listClientMapGrids; After =
+ * newest DONE scan up to `until`, Before = that geometry's baseline) with the team-only parts
+ * blanked, then the house client's SEO Utils labels. Null when there is neither.
+ */
+export async function readMapGrid(clientAccountId: string, until: Date): Promise<MapGrid | null> {
+  const [views, locations] = await Promise.all([
+    listClientMapGrids(clientAccountId, { includeCompetitors: false, until }),
+    mapLocationsForClient(clientAccountId, { includeCompetitors: false }),
+  ]);
+  const grids = views.filter((v) => v.keywordsView.some((k) => k.latest)).map(forReport);
+  if (grids.length === 0 && locations.length === 0) return null;
   // SEO Utils keeps no shareable report URL on the link, so none is shown yet.
-  return { links: locations.map((l) => ({ id: l.linkId, label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })) };
+  return {
+    grids,
+    links: locations.map((l) => ({ id: l.linkId, label: l.label, url: null, keywordCount: l.keywords.length, ranAt: l.ranAt })),
+  };
+}
+
+/** The client sees the scans only: no errors, cost, schedule, Run now or competitors. */
+function forReport(v: MapGridView): MapGridView {
+  return {
+    ...v,
+    placeId: null,
+    cid: null,
+    nextRunAt: null,
+    running: false,
+    lastError: null,
+    canRunNow: false,
+    runNowBlockedReason: null,
+    costPerScanUsd: 0,
+    competitors: null,
+  };
 }
 
 /** The cached LLM visibility result, one row per engine (mentioned for any question). Null when nothing is cached or it is over 90 days old. */

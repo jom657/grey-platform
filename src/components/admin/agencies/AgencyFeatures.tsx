@@ -11,6 +11,7 @@ import { setAgencyFeatures, type AgencyDetail } from "@/actions/agencies";
 import {
   TOOL_FEATURES,
   TOOL_FEATURE_LABELS,
+  MAP_GRID_FEATURE,
   NO_HOUSE_EXEMPTION,
   automationFeature,
   missingLoginFor,
@@ -35,6 +36,7 @@ function FeatureRow({
   label,
   description,
   warning,
+  note,
   checked,
   onChange,
 }: {
@@ -42,6 +44,7 @@ function FeatureRow({
   label: string;
   description?: string;
   warning?: string | null;
+  note?: string | null;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
@@ -52,6 +55,7 @@ function FeatureRow({
         {description && (
           <span className="mt-1 block text-xs leading-snug text-muted-foreground">{description}</span>
         )}
+        {note && <span className="mt-1 block text-xs tabular-nums leading-snug text-foreground/80">{note}</span>}
         {warning && (
           <span className="mt-1 flex items-start gap-1.5 text-xs leading-snug text-amber-700 dark:text-amber-300">
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
@@ -89,6 +93,8 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
   const tools = TOOL_FEATURES.filter((f) => !isHouse || NO_HOUSE_EXEMPTION.includes(f));
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
+  const spend = agency.mapGridSpend;
+  const spendNote = `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})`;
 
   function toggle(feature: string, on: boolean) {
     setFeatures((prev) => {
@@ -133,6 +139,7 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
                 id={`feature-${f}`}
                 label={TOOL_FEATURE_LABELS[f]}
                 description={TOOL_DESCRIPTIONS[f]}
+                note={f === MAP_GRID_FEATURE ? spendNote : null}
                 warning={login && `Won't run until the ${login} is connected.`}
                 checked={features.has(f)}
                 onChange={(on) => toggle(f, on)}
