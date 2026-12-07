@@ -121,20 +121,22 @@ run("tasks on the client report against canary data", () => {
     expect(texts).not.toContain(`${SP}off`);
   });
 
-  it("turning the sub-project off removes it from work done and coming up; hidden stays hidden after turning it back on", async () => {
-    const x = await otherSubTask(B, bClient, `${SP}toggle`, true);
+  it("turning the sub-project off removes its tasks from work done and coming up; a hidden one stays hidden after turning it back on", async () => {
+    const x = await otherSubTask(B, bClient, `${SP}toggle-open`, true); // open, due soon
+    const done = await prisma.task.create({ data: { title: `${SP}toggle-done`, position: 1, columnId: (await prisma.column.findFirstOrThrow({ where: { subprojectId: x.sub } })).id, projectId: (await prisma.task.findUniqueOrThrow({ where: { id: x.task } })).projectId, subprojectId: x.sub, creatorId: u, completedAt: new Date("2026-12-07T10:00:00Z") } });
+    const work = async () => (await wd.readWorkDone(B, bClient, "2026-12", { now: NOW })).items.some((i) => i.ref?.refId === done.id);
+    // 1. switch on, nothing hidden: both readers list the tasks
+    expect(await work()).toBe(true);
     expect(await inCu(B, bClient, x.task)).toBe(true);
-    await prisma.clientWorkHidden.create({ data: { clientAccountId: bClient, kind: "TASK", refId: x.task, hiddenById: u } });
-    await prisma.task.update({ where: { id: x.task }, data: { completedAt: new Date("2026-12-07T10:00:00Z") } });
+    // 2. switch off: both drop them (no hidden rows involved)
     await prisma.subproject.update({ where: { id: x.sub }, data: { showOnReport: false } });
-    const work = async () => (await wd.readWorkDone(B, bClient, "2026-12", { now: NOW })).items.map((i) => i.text);
-    expect(await work()).not.toContain(`${SP}toggle`);
-    await prisma.task.update({ where: { id: x.task }, data: { completedAt: null } });
+    expect(await work()).toBe(false);
     expect(await inCu(B, bClient, x.task)).toBe(false);
+    // 3. hide each one by one, switch back on: still hidden
+    for (const id of [done.id, x.task]) await prisma.clientWorkHidden.create({ data: { clientAccountId: bClient, kind: "TASK", refId: id, hiddenById: u } });
     await prisma.subproject.update({ where: { id: x.sub }, data: { showOnReport: true } });
-    expect(await inCu(B, bClient, x.task)).toBe(false); // hidden one by one: still hidden
-    await prisma.task.update({ where: { id: x.task }, data: { completedAt: new Date("2026-12-07T10:00:00Z") } });
-    expect(await work()).not.toContain(`${SP}toggle`);
+    expect(await work()).toBe(false);
+    expect(await inCu(B, bClient, x.task)).toBe(false);
   });
 
   it("tasks of a house project with no client never appear", async () => {
