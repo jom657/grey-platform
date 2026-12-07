@@ -26,9 +26,9 @@ const mockIssue = jest.fn();
 const mockExpire = jest.fn();
 const mockRevoke = jest.fn();
 jest.mock("@/lib/reports/links", () => ({
-  issueReportLink: (...a: unknown[]) => mockIssue(...a),
+  issuePendingSendLink: (...a: unknown[]) => mockIssue(...a),
   // The send path ends the old links under the per-client link lock.
-  expireOtherLinksLocked: (...a: unknown[]) => mockExpire(...a),
+  activateSentLink: (...a: unknown[]) => mockExpire(...a),
   revokeReportLinkById: (...a: unknown[]) => mockRevoke(...a),
 }));
 

@@ -22,7 +22,6 @@ jest.mock("@/lib/agencies/google-oauth", () => ({ buildReportingLoginAuthUrl: je
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/agency-workspace/load-add-clients", () => ({ computeRows: jest.fn(), loadAddClientsData: jest.fn() }));
 jest.mock("@/lib/agency-workspace/create-and-link", () => ({ createAndLinkClients: jest.fn() }));
-jest.mock("@/lib/reports/notes", () => ({ addReportNote: jest.fn(), deleteReportNoteFor: jest.fn() }));
 jest.mock("@/lib/reports/work-items", () => ({ addWorkItem: jest.fn(), deleteWorkItemFor: jest.fn(), setHidden: jest.fn(), setPlan: jest.fn() }));
 jest.mock("@/lib/reports/goals", () => ({ normalizeGoalFields: jest.fn(), setGoals: jest.fn() }));
 jest.mock("@/lib/reports/monthly/draft", () => ({ draftMonthlyReport: jest.fn() }));
@@ -35,8 +34,8 @@ jest.mock("@/lib/agencies/recipients", () => ({ findBlockedRecipients: async () 
 jest.mock("@/lib/agencies/client-email-notice", () => ({ NO_REPLY_TO_REASON: "x" }));
 const mockIssue = jest.fn(async (..._a: unknown[]) => ({ id: "newLink", url: "https://app.test/r/t" }));
 jest.mock("@/lib/reports/links", () => ({
-  issueReportLink: (...a: unknown[]) => mockIssue(...a),
-  expireOtherLinksLocked: jest.fn(),
+  issuePendingSendLink: (...a: unknown[]) => mockIssue(...a),
+  activateSentLink: jest.fn(),
   revokeReportLinkById: jest.fn(),
   getReportLinkOwner: jest.fn(),
   currentReportLink: jest.fn(),
@@ -78,7 +77,7 @@ describe("monthly report email: white label", () => {
     expect(sent.context).toEqual({ clientAccountId: "cA" });
     expect(sent.context).not.toHaveProperty("kind");
     expect(sent.subject).toBe("Your November report from Bright Agency");
-    expect(mockIssue).toHaveBeenCalledWith("cA", "A", "uA");
+    expect(mockIssue).toHaveBeenCalledWith("cA", "A", "uA", expect.any(Date));
   });
 
   it("agency B cannot email agency A's report", async () => {

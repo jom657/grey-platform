@@ -7,6 +7,7 @@ type UpdateWhere = {
   agencyId?: string;
   clientAccountId?: string;
   revokedAt?: null;
+  createdAt?: { lt: Date };
   OR?: { expiresAt: null | { gt: Date } }[];
 };
 // Every call in order, so the tests can check the lock comes before the re-read.
@@ -16,12 +17,15 @@ jest.mock("@/lib/prisma", () => {
   const clientReportLink = {
     create: jest.fn(async ({ data }: { data: Omit<Row, "id" | "createdAt" | "revokedAt"> }) => {
       calls.push("create");
-      const row = { id: `l${rows.length + 1}`, createdAt: new Date(), revokedAt: null, ...data };
+      // Strictly increasing createdAt, so "made before" is well defined in the tests.
+      const row = { id: `l${rows.length + 1}`, createdAt: new Date(Date.UTC(2026, 0, 1) + rows.length * 1000), revokedAt: null, ...data };
       rows.push(row);
       return { id: row.id };
     }),
-    findUnique: jest.fn(async ({ where }: { where: { tokenHash?: string; id?: string } }) =>
-      rows.find((r) => (where.tokenHash ? r.tokenHash === where.tokenHash : r.id === where.id)) ?? null),
+    findUnique: jest.fn(async ({ where }: { where: { tokenHash?: string; id?: string } }) => {
+      calls.push("findUnique");
+      return rows.find((r) => (where.tokenHash ? r.tokenHash === where.tokenHash : r.id === where.id)) ?? null;
+    }),
     findMany: jest.fn(async ({ where }: { where: { agencyId: string; clientAccountId: string } }) =>
       rows.filter((r) => r.agencyId === where.agencyId && r.clientAccountId === where.clientAccountId)),
     findFirst: jest.fn(async ({ where }: { where: { agencyId: string; clientAccountId: string } }) => {
@@ -30,7 +34,7 @@ jest.mock("@/lib/prisma", () => {
         .filter((r) => r.agencyId === where.agencyId && r.clientAccountId === where.clientAccountId && r.tokenEnc != null && r.revokedAt === null && r.expiresAt === null)
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
     }),
-    updateMany: jest.fn(async ({ where, data }: { where: UpdateWhere; data: { revokedAt?: Date; expiresAt?: Date } }) => {
+    updateMany: jest.fn(async ({ where, data }: { where: UpdateWhere; data: { revokedAt?: Date; expiresAt?: Date | null } }) => {
       calls.push("updateMany");
       let count = 0;
       for (const r of rows) {
@@ -39,12 +43,13 @@ jest.mock("@/lib/prisma", () => {
         if (where.agencyId && r.agencyId !== where.agencyId) continue;
         if (where.clientAccountId && r.clientAccountId !== where.clientAccountId) continue;
         if (where.revokedAt === null && r.revokedAt) continue;
+        if (where.createdAt && !(r.createdAt < where.createdAt.lt)) continue;
         if (where.OR) {
           const ok = where.OR.some((c) => (c.expiresAt === null ? r.expiresAt === null : r.expiresAt !== null && r.expiresAt > c.expiresAt.gt));
           if (!ok) continue;
         }
         if (data.revokedAt) r.revokedAt = data.revokedAt;
-        if (data.expiresAt) r.expiresAt = data.expiresAt;
+        if (data.expiresAt !== undefined) r.expiresAt = data.expiresAt;
         count++;
       }
       return { count };
@@ -62,7 +67,7 @@ jest.mock("@/lib/prisma", () => {
 });
 
 import { decryptKey } from "@/lib/agents/security/crypto";
-import { issueReportLink, resolveReportLink, revokeReportLinkById, listReportLinks, currentReportLink, expireOtherLinks, ensureCurrentReportLink, rotateReportLinkLocked, expireOtherLinksLocked, ROTATION_GRACE_DAYS } from "../links";
+import { issueReportLink, resolveReportLink, revokeReportLinkById, listReportLinks, currentReportLink, expireOtherLinks, ensureCurrentReportLink, rotateReportLinkLocked, issuePendingSendLink, activateSentLink, ROTATION_GRACE_DAYS } from "../links";
 
 const tokenOf = (url: string) => url.split("/r/")[1];
 
@@ -223,13 +228,34 @@ describe("report links", () => {
       expect(rows.find((r) => r.id === next.id)!.expiresAt).toBeNull();
     });
 
-    it("expireOtherLinksLocked takes the lock before ending the others", async () => {
-      const keep = await issueReportLink("c1", "a1", "u1");
-      await issueReportLink("c1", "a1", "u1");
+    it("the send's pending link is not the current link and ends in 30 days", async () => {
+      const now = new Date("2026-12-06T00:00:00Z");
+      const standing = await issueReportLink("c1", "a1", "u1");
+      const pending = await issuePendingSendLink("c1", "a1", "u1", now);
+      expect(rows.find((r) => r.id === pending.id)!.expiresAt).toEqual(new Date(now.getTime() + ROTATION_GRACE_DAYS * 86_400_000));
+      expect((await currentReportLink("a1", "c1"))?.id).toBe(standing.id);
+    });
+
+    it("activateSentLink takes the lock, makes the send's link standing and ends only older links", async () => {
+      const now = new Date("2026-12-06T00:00:00Z");
+      const older = await issueReportLink("c1", "a1", "u1");
+      const pending = await issuePendingSendLink("c1", "a1", "u1", now);
+      const madeDuringSend = await issueReportLink("c1", "a1", "u2"); // a copy or rotation while the email went out
       calls.length = 0;
-      expect(await expireOtherLinksLocked("a1", "c1", keep.id)).toBe(1);
+      expect(await activateSentLink("a1", "c1", pending.id, now)).toBe(1);
       expect(isLock(calls[1])).toBe(true);
-      expect(calls.slice(2)).toEqual(["updateMany", "commit"]);
+      const row = (id: string) => rows.find((r) => r.id === id)!;
+      expect(row(pending.id).expiresAt).toBeNull();
+      expect(row(older.id).expiresAt).toEqual(new Date(now.getTime() + ROTATION_GRACE_DAYS * 86_400_000));
+      expect(row(madeDuringSend.id).expiresAt).toBeNull();
+    });
+
+    it("activateSentLink does nothing for a revoked link or another client's link", async () => {
+      const pending = await issuePendingSendLink("c1", "a1", "u1");
+      expect(await activateSentLink("a2", "c1", pending.id)).toBe(0);
+      rows.find((r) => r.id === pending.id)!.revokedAt = new Date();
+      expect(await activateSentLink("a1", "c1", pending.id)).toBe(0);
+      expect(rows.find((r) => r.id === pending.id)!.expiresAt).not.toBeNull();
     });
   });
 });

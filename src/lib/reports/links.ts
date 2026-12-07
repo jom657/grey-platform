@@ -27,10 +27,11 @@ export async function issueReportLink(
   agencyId: string,
   createdById: string,
   db: LinkDb = prisma,
+  expiresAt: Date | null = null,
 ): Promise<{ id: string; url: string }> {
   const token = randomBytes(32).toString("base64url");
   const link = await db.clientReportLink.create({
-    data: { clientAccountId, agencyId, createdById, expiresAt: null, tokenHash: hashReportToken(token), tokenEnc: encryptKey(token) },
+    data: { clientAccountId, agencyId, createdById, expiresAt, tokenHash: hashReportToken(token), tokenEnc: encryptKey(token) },
     select: { id: true },
   });
   return { id: link.id, url: reportUrl(token) };
@@ -119,16 +120,47 @@ export async function rotateReportLinkLocked(
   });
 }
 
-/** expireOtherLinks under the client's lock (the send path, once its email is out). */
-export async function expireOtherLinksLocked(
+/**
+ * The monthly email's link, issued before the send. It is not the standing link yet (it ends in 30
+ * days), so a copy made while the email is going out doesn't hand out a link a failed send revokes.
+ */
+export async function issuePendingSendLink(
+  clientAccountId: string,
+  agencyId: string,
+  createdById: string,
+  now: Date = new Date(),
+): Promise<{ id: string; url: string }> {
+  return issueReportLink(clientAccountId, agencyId, createdById, prisma, new Date(now.getTime() + ROTATION_GRACE_DAYS * DAY_MS));
+}
+
+/**
+ * Once the email is out: the send's link becomes a standing link, and only links made before it end
+ * in 30 days. A link someone made or rotated while the email was going out is newer and stays.
+ */
+export async function activateSentLink(
   agencyId: string,
   clientAccountId: string,
-  keepId: string,
+  linkId: string,
   now: Date = new Date(),
 ): Promise<number> {
   return prisma.$transaction(async (tx) => {
     await lockClientLinks(tx, clientAccountId);
-    return expireOtherLinks(agencyId, clientAccountId, keepId, now, tx);
+    const keep = await tx.clientReportLink.findUnique({ where: { id: linkId }, select: { createdAt: true, agencyId: true, clientAccountId: true, revokedAt: true } });
+    if (!keep || keep.agencyId !== agencyId || keep.clientAccountId !== clientAccountId || keep.revokedAt) return 0;
+    await tx.clientReportLink.updateMany({ where: { id: linkId }, data: { expiresAt: null } });
+    const until = new Date(now.getTime() + ROTATION_GRACE_DAYS * DAY_MS);
+    const res = await tx.clientReportLink.updateMany({
+      where: {
+        agencyId,
+        clientAccountId,
+        id: { not: linkId },
+        createdAt: { lt: keep.createdAt },
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: until } }],
+      },
+      data: { expiresAt: until },
+    });
+    return res.count;
   });
 }
 

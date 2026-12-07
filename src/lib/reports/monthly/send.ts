@@ -8,7 +8,7 @@ import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { brandForContext } from "@/lib/platform/agency-brand";
 import { NO_REPLY_TO_REASON } from "@/lib/agencies/client-email-notice";
 import { tenantDb } from "@/lib/tenant/db";
-import { expireOtherLinksLocked, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
+import { activateSentLink, issuePendingSendLink, revokeReportLinkById } from "@/lib/reports/links";
 import { monthName } from "@/components/client-report/format";
 import { isWholeMonth } from "@/lib/reports/months";
 import { findBlockedRecipients } from "@/lib/agencies/recipients";
@@ -87,7 +87,7 @@ export async function sendMonthlyReport(
 
   let link;
   try {
-    link = await issueReportLink(clientAccountId, agencyId, userId);
+    link = await issuePendingSendLink(clientAccountId, agencyId, userId, now);
   } catch (e) {
     console.error("[monthly-report] could not issue a link:", e instanceof Error ? e.message : e);
     return fail("Couldn't send the email");
@@ -123,7 +123,7 @@ export async function sendMonthlyReport(
 
   const to = [contact, ...ccSent];
   try {
-    await expireOtherLinksLocked(agencyId, clientAccountId, link.id, now);
+    await activateSentLink(agencyId, clientAccountId, link.id, now);
     await markSent(agencyId, report.id, to);
   } catch (e) {
     // The email is out: don't report a failure the client has already received.
