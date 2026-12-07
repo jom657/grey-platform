@@ -1,3 +1,5 @@
+import type { MapCompetitor } from "@/lib/seo-utils/grid-summary";
+
 /** The parts of a DataForSEO Maps SERP item the engine reads. */
 export type MapsItem = {
   type?: string;
@@ -27,4 +29,27 @@ export type StoredCompetitor = {
   reviews: number | null;
   avgRank: number;
   beatsInTop3: number;
+};
+
+export type GridSnapshot = { ranAt: string; ranks: (number | null)[]; avgRank: number; top3: number; solv: number };
+
+/** What the heatmap and the reports read for one grid. */
+export type MapGridView = {
+  gridId: string;
+  label: string;
+  businessName: string;
+  address: string | null;
+  gridSize: number;
+  radiusMiles: number;
+  keywords: string[];
+  active: boolean;
+  nextRunAt: string | null;
+  running: boolean;
+  lastError: string | null;
+  canRunNow: boolean;
+  runNowBlockedReason: string | null;
+  costPerScanUsd: number;
+  points: [number, number][];
+  keywordsView: { keyword: string; latest: GridSnapshot | null; before: GridSnapshot | null }[];
+  competitors: MapCompetitor[] | null;
 };
