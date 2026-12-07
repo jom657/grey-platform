@@ -4,7 +4,7 @@
 // reachable from the portal.
 import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
-import { AgencyTaskNotFound, DEFAULT_COLUMNS, DEFAULT_COLUMN_COLOR, type AgencyBoard, type AgencyColumn } from "./board";
+import { AgencyTaskNotFound, DEFAULT_COLUMNS, type AgencyBoard, type AgencyColumn } from "./board";
 import { systemKindOf as systemOf, type SystemKind } from "@/lib/projects/structure";
 import { buildSubprojectSummaries, startOfTodayUtc, type SubprojectSummary } from "@/lib/projects/subproject-summary";
 
@@ -93,7 +93,7 @@ async function readOrCreate(agencyId: string, clientAccountId: string, userId: s
       select: { id: true },
     });
     await tx.column.createMany({
-      data: DEFAULT_COLUMNS.map((c, position) => ({ name: c.name, isDone: c.isDone, position, projectId, subprojectId: sub.id })),
+      data: DEFAULT_COLUMNS.map((c, position) => ({ name: c.name, color: c.color, isDone: c.isDone, position, projectId, subprojectId: sub.id })),
     });
     return sub.id;
   });
@@ -101,7 +101,7 @@ async function readOrCreate(agencyId: string, clientAccountId: string, userId: s
 }
 
 /**
- * Finds or creates the client's project, and its first sub-project "Agency tasks" (To do, Doing,
+ * Finds or creates the client's project, and its first sub-project "Agency tasks" (To Do, In Progress,
  * Done; on the client report) when the project has none. Safe to call in parallel. Called on the
  * agency's first write, never on viewing.
  */
@@ -120,7 +120,7 @@ export async function ensureClientProject(agencyId: string, clientAccountId: str
 }
 
 function virtualColumns(): AgencyColumn[] {
-  return DEFAULT_COLUMNS.map((c, i) => ({ id: `virtual:${i}`, name: c.name, position: i, isDone: c.isDone, color: DEFAULT_COLUMN_COLOR, tasks: [] }));
+  return DEFAULT_COLUMNS.map((c, i) => ({ id: `virtual:${i}`, name: c.name, position: i, isDone: c.isDone, color: c.color, tasks: [] }));
 }
 
 /**
