@@ -25,6 +25,13 @@ describe("PortalProjectList", () => {
     expect(out.indexOf("A Plumbing")).toBeLessThan(out.indexOf("C Electric"));
   });
 
+  it("shows Start project, not 0 sub-projects, for a project with no sub-projects", () => {
+    const out = html([{ id: "c4", name: "D Pools", hasProject: true, subprojectCount: 0 }]);
+    expect(out).toContain("Start project");
+    expect(out).not.toContain("0 sub-projects");
+    expect(out).toContain('href="/portal/projects/c4"');
+  });
+
   it("rows are 44px links and there is an All open tasks link", () => {
     const out = html();
     expect(out).toContain("min-h-[44px]");

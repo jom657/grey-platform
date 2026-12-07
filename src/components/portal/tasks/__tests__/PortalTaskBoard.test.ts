@@ -35,7 +35,7 @@ import * as projectActions from "@/actions/portal-projects";
 import { PortalTaskBoard } from "../PortalTaskBoard";
 import { PortalTaskSheetBody, changeOnReport, changeSubproject, settleSave } from "../PortalTaskSheet";
 import { portalBoardActions, reportResult } from "../portal-board-actions";
-import { agencyAssigneeIds, editedText, extrasLine, toColumnsWithTasks, toggleAgencyAssignee } from "../portal-board-model";
+import { agencyAssigneeIds, descriptionPatch, editedText, extrasLine, toColumnsWithTasks, toggleAgencyAssignee } from "../portal-board-model";
 
 const virtualBoard: AgencyBoard = {
   projectId: null,
@@ -290,6 +290,20 @@ describe("editedText (titles are never saved back scrubbed)", () => {
   it("typing and putting it back sends nothing; blank sends nothing", () => {
     expect(editedText({ value: "Acme site fix", saved: "Acme site fix", edited: true })).toBeNull();
     expect(editedText({ value: "  ", saved: "Acme site fix", edited: true })).toBeNull();
+  });
+});
+
+describe("descriptionPatch (descriptions are never saved back scrubbed)", () => {
+  it("an untouched description sends nothing, even when it differs from the stored text", () => {
+    // Stored "Call Magnet first", shown "Call Acme first": blurring without typing saves nothing.
+    expect(descriptionPatch({ value: "Call Acme first", saved: "Call Acme first", edited: false })).toBeNull();
+  });
+  it("a real edit sends what the user typed; clearing sends null", () => {
+    expect(descriptionPatch({ value: "Call Acme today", saved: "Call Acme first", edited: true })).toEqual({ description: "Call Acme today" });
+    expect(descriptionPatch({ value: "  ", saved: "Call Acme first", edited: true })).toEqual({ description: null });
+  });
+  it("typing and putting it back sends nothing", () => {
+    expect(descriptionPatch({ value: "Call Acme first", saved: "Call Acme first", edited: true })).toBeNull();
   });
 });
 

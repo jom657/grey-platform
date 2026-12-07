@@ -131,6 +131,26 @@ describe("portal task actions", () => {
     }
   });
 
+  it("getPortalTask scrubs the title, description and link titles; comments stay as written", async () => {
+    readAgencyTaskDetail.mockResolvedValueOnce({
+      task: { id: "t1", clientAccountId: "c1", title: "Magnet audit", description: "Ask Magnet Marketing first" },
+      comments: [{ id: "cm1", body: "Magnet said hi", createdAt: new Date(), authorId: "u1" }],
+      links: [
+        { id: "l1", url: "https://x.test", title: "Magnet brief" },
+        { id: "l2", url: "https://y.test", title: null },
+      ],
+      subproject: { id: "s1", name: "SEO" },
+      siblings: [{ id: "s1", name: "SEO" }],
+      extras: { attachments: 0, subtasks: 0 },
+    });
+    const r = await actions.getPortalTask("t1");
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.task.title).toBe("Acme audit");
+    expect(r.task.description).toBe("Ask Acme first");
+    expect(r.links.map((l) => l.title)).toEqual(["Acme brief", null]);
+    expect(r.comments[0].body).toBe("Magnet said hi");
+  });
+
   it("comment and link removal revalidate the real client page path", async () => {
     t.deleteAgencyTaskComment.mockResolvedValue({ clientAccountId: "c7" });
     t.removeAgencyTaskLink.mockResolvedValue({ clientAccountId: "c8" });
@@ -230,6 +250,19 @@ describe("portal task actions", () => {
     await actions.listPortalTasks({ subprojectId: "s1" });
     expect(loadClientProject).not.toHaveBeenCalled();
     expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ subprojectId: undefined }));
+  });
+
+  it("listPortalTasks treats a stale or foreign client as no client filter", async () => {
+    loadClientProject.mockRejectedValueOnce(new AgencyTaskNotFound());
+    t.listAgencyTasks.mockResolvedValueOnce([{ id: "t1", title: "Call", subprojectName: "SEO", columnName: "To do" }]);
+    const r = await actions.listPortalTasks({ clientAccountId: "other-agency-client", subprojectId: "s1" });
+    if (!r.ok) throw new Error(r.error);
+    expect(t.listAgencyTasks).toHaveBeenLastCalledWith("agA", expect.objectContaining({ clientAccountId: undefined, subprojectId: undefined }));
+    expect(r).toMatchObject({ clientAccountId: null, subprojectId: null, subprojects: [] });
+    expect(r.tasks).toHaveLength(1);
+    // Other errors still fail
+    loadClientProject.mockRejectedValueOnce(new Error("db down"));
+    expect(await actions.listPortalTasks({ clientAccountId: "c1" })).toEqual({ ok: false, error: "Something went wrong." });
   });
 
   it("portal task code never queues email or notifications", () => {

@@ -29,7 +29,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
   - A client with no project shows three virtual columns (`virtual:0..2`); `createAgencyTask` turns a virtual ref into the real column after ensuring the project.
   - A new project is `kind: CLIENT`, status `IN_PROGRESS`, `ownerId` = the agency user, no Drive folder, no WhatsApp, no onboarding. It does not call the team's `createProject`. Parallel first writes retry up to 3 times by reading what the other call made. An AGENCY user as project owner is allowed; team pages must not break on it.
 - `loadClientProject` returns the client's sub-projects (`PortalSubproject`: id, name, position, showOnReport, `system`). `loadSubprojectBoard` loads one board.
-- Moving a task keeps positions dense and contiguous from 0 (`moveAgencyTask` shifts ranges with `updateMany`; create appends; delete closes the gap). `Task.completedAt` is kept by database triggers from `Column.isDone`; don't set it in code. The task panel's "Sub-project" select moves a task to the end of the target's first column.
+- Columns are shared with the team board, so positions can have gaps (team deletes leave them). `moveAgencyTask` reads the affected column(s) in order (position, createdAt, id), splices the task in at the requested index (clamped) and renumbers those columns 0..n-1, writing only rows that changed. Create appends after the highest position; the portal's delete closes the gap. `Task.completedAt` is kept by database triggers from `Column.isDone`; don't set it in code. The task panel's "Sub-project" select moves a task to the end of the target's first column.
 - **Comments on agency clients' projects are seen by the agency.** Tell our team: anything written in a comment on such a project is visible in the portal.
 
 ## Structure helpers (shared by team and portal)
@@ -56,7 +56,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
 
 ## Portal actions
 
-- `src/actions/portal-tasks.ts` ("use server"; never `export type { X }` from it without `from`). Reads (`listPortalBoard`, `listPortalTasks`, `getPortalTask`) use `portalAuth()`, so a previewing admin may read. Writes (`createPortalTask`, `updatePortalTask`, `movePortalTask`, `deletePortalTask`, `setPortalTaskAssignees`, `addPortalTaskComment`, `deletePortalTaskComment` (own only), `addPortalTaskLink`, `removePortalTaskLink`, `setPortalTaskOnReport`) call `requirePortalWrite()` first: "Preview is read-only".
+- `src/actions/portal-tasks.ts` ("use server"; never `export type { X }` from it without `from`). Reads (`listPortalTasks`, `getPortalTask`) use `portalAuth()`, so a previewing admin may read. Writes (`createPortalTask`, `updatePortalTask`, `movePortalTask`, `deletePortalTask`, `setPortalTaskAssignees`, `addPortalTaskComment`, `deletePortalTaskComment` (own only), `addPortalTaskLink`, `removePortalTaskLink`, `setPortalTaskOnReport`) call `requirePortalWrite()` first: "Preview is read-only".
 - `src/actions/portal-projects.ts`: reads `listPortalProjects`, `getPortalProject`; writes `createPortalSubproject`, `renamePortalSubproject`, `deletePortalSubproject`, `reorderPortalSubprojects`, `setPortalSubprojectOnReport`, `createPortalColumn`, `updatePortalColumn`, `deletePortalColumn`, `setPortalColumnDone`, `reorderPortalColumns`, all behind `requirePortalWrite()`. They call the structure helpers above and return `StructureError` text as written.
 - The portal write-guard test enumerates both files' writes.
 - Then the `tool:tasks` check through `agencyHasTasks`: "Tasks aren't turned on for your agency."
@@ -64,7 +64,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
 - Task write logic lives in `src/lib/agency-tasks/tasks.ts`. Future REST or MCP writes must use these helpers.
 - OWNER and STAFF have the same rights, delete included.
 - Titles trimmed, 1 to 200 characters; descriptions and comments up to 5000. Link URLs go through `normalizeWorkUrl`. Comments are plain text, no mentions.
-- The task panel shows "Has N attachments and M subtasks" (read-only; the portal can't add either). Scrubbed titles (house names replaced by `sanitizeHouseName`) are never saved back: the form sends `editedText` and only changed text is written.
+- The task panel shows "Has N attachments and M subtasks" (read-only; the portal can't add either). Titles, descriptions and link titles are shown scrubbed (house names replaced by `sanitizeHouseName` in `getPortalTask`); comments are shown as written. Scrubbed text is never saved back: the form sends a title (`editedText`) or description (`descriptionPatch`) only once the user has typed in it and it changed.
 - `ActivityLog` rows are written like the team's, with the agency user as actor. A logging failure never breaks the write.
 - No email, push, WhatsApp, `Notification` or `Reminder` row is created. A test asserts the actions never call the email queue.
 - No departments, templates, reminders or email templates in the portal.
@@ -90,7 +90,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
 
 ## Report tie-in
 
-- "What we did": `readWorkDone` (`src/lib/reports/work-done.ts`) kind `TASK`: tasks completed in the month from sub-projects with `showOnReport`, minus per-task hides (`ClientWorkHidden`, `kind TASK`, `refId` = task id), title through `sanitizeHouseName(title, brandName)`. Published reports are frozen, so switching a sub-project off changes only unpublished reports.
+- "What we did": `readWorkDone` (`src/lib/reports/work-done.ts`) kind `TASK`: tasks completed in the month from sub-projects with `showOnReport`, minus per-task hides (`ClientWorkHidden`, `kind TASK`, `refId` = task id). `readWorkDone` returns raw titles; scrubbing (`sanitizeHouseName` with the agency brand) happens in `report-core.ts` for reports and in `loadWorkPanelData(..., { scrub: true })` for the portal's This month panel (TASK items and Coming up). The team page keeps raw titles. Published reports are frozen, so switching a sub-project off changes only unpublished reports.
 - "Coming up": `readComingUpTasks` (`src/lib/reports/coming-up-tasks.ts`) lists open tasks (`completedAt` null) on `showOnReport` sub-projects, not hidden, due today (UTC date) through today + 30 days, title and date only, at most 20 (`COMING_UP_LIMIT`). Used by `live-report.ts`, `work-panel-data.ts` and `ComingUp.tsx`.
 - `workDone` (`src/lib/project-analytics/activity.ts`) takes `{ reportGroupsOnly, hidden, skipTasks }`; `reportGroupsOnly` limits it to report-switched groups. Team callers pass no options and are unchanged.
 - `ownsWorkRef` for kind TASK accepts any task in the client's project.

@@ -50,7 +50,13 @@ function PhoneColumn({
           )}
           {actions.columnEdit && (
             <ColumnEditMenu
-              column={{ id: column.id, name: column.name, color: column.color, isDone: column.isDone, taskCount: column.tasks.length }}
+              column={{
+                id: column.id,
+                name: column.name,
+                color: column.color,
+                isDone: column.isDone,
+                taskCount: column.tasks.length,
+              }}
               order={columns.map((c) => c.id)}
               edit={actions.columnEdit}
             />

@@ -105,14 +105,13 @@ function textOf(node: unknown): string {
   const own = typeof el.type === "function" ? (el.type as { name: string }).name : "";
   return `${own} ${textOf(el.props?.children)}`;
 }
-/** Every href in the element tree (JSON.stringify can't walk it: some props are circular). */
+/** Every `href` prop in an unrendered tree (no stringifying: the tree can be circular). */
 function hrefsOf(node: unknown): string[] {
   if (node == null || typeof node !== "object") return [];
   if (Array.isArray(node)) return node.flatMap(hrefsOf);
   const props = (node as ReactElement<{ href?: unknown; children?: unknown }>).props;
   if (!props) return [];
-  const own = typeof props.href === "string" ? [props.href] : [];
-  return [...own, ...hrefsOf(props.children)];
+  return [...(typeof props.href === "string" ? [props.href] : []), ...hrefsOf(props.children)];
 }
 const renderTree = async (sp: Record<string, string> = {}) =>
   PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve(sp) });
