@@ -77,14 +77,16 @@ async function readOrCreate(agencyId: string, clientAccountId: string, userId: s
 
 /** Finds or creates the client's project and its "Tasks" board with To do, Doing, Done. Safe to call in parallel. */
 export async function ensureAgencyBoard(agencyId: string, clientAccountId: string, userId: string): Promise<Ids> {
-  try {
-    return await readOrCreate(agencyId, clientAccountId, userId);
-  } catch (e) {
-    if (!isUniqueClash(e)) throw e;
-    // Another call created the project or the board first: read what it made.
-    const found = await findAgencyBoard(agencyId, clientAccountId);
-    if (found) return found;
-    return readOrCreate(agencyId, clientAccountId, userId);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await readOrCreate(agencyId, clientAccountId, userId);
+    } catch (e) {
+      if (!isUniqueClash(e)) throw e;
+      // Another call created the project or the board first: read what it made, or go round again.
+      const found = await findAgencyBoard(agencyId, clientAccountId);
+      if (found) return found;
+      if (attempt >= 3) throw e;
+    }
   }
 }
 

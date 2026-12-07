@@ -13,6 +13,7 @@ run("agency board core against canary data", () => {
   let A: string, B: string, aClient: string, userId: string;
   // Projects/subprojects that existed before the tests; never deleted.
   const createdProjects: string[] = [];
+  const hiddenRefIds: string[] = [];
   let preexistingProjectIds = new Set<string>();
 
   async function wipeBoardsOf(clientId: string) {
@@ -24,7 +25,7 @@ run("agency board core against canary data", () => {
 
   async function cleanup() {
     await prisma.task.deleteMany({ where: { title: { startsWith: PREFIX } } });
-    await prisma.clientWorkHidden.deleteMany({ where: { refId: { startsWith: PREFIX } } });
+    await prisma.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: { in: hiddenRefIds } } });
     await wipeBoardsOf(aClient);
   }
 
@@ -54,6 +55,7 @@ run("agency board core against canary data", () => {
   afterAll(async () => {
     if (!prisma) return;
     await cleanup();
+    await prisma.project.deleteMany({ where: { name: { startsWith: PREFIX } } });
     await prisma.clientAccount.deleteMany({ where: { businessName: `${PREFIX}client` } });
     await prisma.$disconnect();
   });
@@ -90,6 +92,7 @@ run("agency board core against canary data", () => {
     await prisma.comment.create({ data: { content: "hi", taskId: t1.id, authorId: userId } });
     await prisma.taskLink.create({ data: { url: "https://x.test", taskId: t1.id } });
     await prisma.taskLink.create({ data: { url: "https://y.test", taskId: t1.id } });
+    hiddenRefIds.push(t1.id);
     await prisma.clientWorkHidden.create({ data: { clientAccountId: aClient, kind: "TASK", refId: t1.id, hiddenById: userId } });
     const loaded = await b.loadAgencyBoard(A, aClient);
     expect(loaded.projectId).toBe(board.projectId);
@@ -121,7 +124,7 @@ run("agency board core against canary data", () => {
 
   it("loadAgencyBoard shows three virtual columns before any task", async () => {
     await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, projectId: board.projectId } });
-    const before = await prisma.subproject.count();
+    const before = await prisma.subproject.count({ where: { projectId: board.projectId } });
     const loaded = await b.loadAgencyBoard(A, aClient);
     expect(loaded.projectId).toBeNull();
     expect(loaded.subprojectId).toBeNull();
@@ -130,20 +133,19 @@ run("agency board core against canary data", () => {
       ["virtual:1", "Doing", false, 0],
       ["virtual:2", "Done", true, 0],
     ]);
-    expect(await prisma.subproject.count()).toBe(before);
+    expect(await prisma.subproject.count({ where: { projectId: board.projectId } })).toBe(before);
   });
 
   it("reuses a team-made project and adds only the board", async () => {
     // A second client of A with a team-made project and a team subproject.
     const client = await prisma.clientAccount.create({ data: { businessName: `${PREFIX}client`, agencyId: A } });
     const project = await prisma.project.create({ data: { name: `${PREFIX}teamproj`, ownerId: userId, kind: "CLIENT", status: "IN_PROGRESS", clientAccountId: client.id, agencyId: A } });
+    createdProjects.push(project.id);
     await prisma.subproject.create({ data: { name: `${PREFIX}team2`, projectId: project.id, position: 0 } });
     const got = await b.ensureAgencyBoard(A, client.id, userId);
     expect(got.projectId).toBe(project.id);
     const subs = await prisma.subproject.findMany({ where: { projectId: project.id } });
     expect(subs).toHaveLength(2);
     expect(subs.filter((s: { isAgencyBoard: boolean }) => s.isAgencyBoard)).toHaveLength(1);
-    await prisma.project.delete({ where: { id: project.id } });
-    await prisma.clientAccount.delete({ where: { id: client.id } });
   });
 });
