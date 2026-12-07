@@ -41,6 +41,11 @@ import { buildRankTracker, type RankTrackerResult, type RankTrackerData } from "
 import { buildBacklinks, type BacklinksResult, type BacklinksData } from "@/lib/dataforseo/backlinks";
 import { readSnapshot, writeSnapshot } from "@/lib/analytics-snapshots";
 import { readClientHighlights, type ClientHighlights } from "@/lib/reports/highlights";
+import { listClientMapGrids } from "@/lib/map-grids/read";
+import { forClientView } from "@/lib/map-grids/client-view";
+import { gridsWithScans } from "@/lib/map-grids/scans";
+import { getPortalMapGrids } from "@/lib/portal/map-grids";
+import type { MapGridView } from "@/lib/map-grids/types";
 import type {
   AnalyticsWindow,
   ClientRow,
@@ -492,6 +497,18 @@ async function requireOneClientWithAccess(clientId: string): Promise<{ client: S
   const [client] = await loadStoreClients({ id: clientId });
   if (!client) throw new Error("Forbidden: client not in your scope.");
   return { client, access };
+}
+
+/**
+ * One client's map grids with a scan (Overview summary + Map Tracker tab), `[]` when the agency lacks
+ * `tool:map-grids`. Team and agency staff get competitors; agencies read through tenantDb; CLIENT users
+ * get the client view (no competitors, errors, cost or schedule).
+ */
+export async function getClientMapGrids(clientId: string): Promise<MapGridView[]> {
+  const { access } = await requireOneClientWithAccess(clientId);
+  if (access.kind === "agency") return gridsWithScans(await getPortalMapGrids(access.agencyId, clientId));
+  const grids = await listClientMapGrids(clientId, { includeCompetitors: access.kind === "admin" });
+  return gridsWithScans(access.kind === "admin" ? grids : grids.map(forClientView));
 }
 
 /** One client's Before vs after + Keyword rankings (stored data). Agencies: own clients only, tenant login. */

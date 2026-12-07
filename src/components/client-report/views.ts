@@ -1,6 +1,6 @@
 export type ReportView = "overview" | "analytics" | "work" | "all";
 /** The Analytics view's source tabs (the agency's one-client tabs a client may see). */
-export type ClientSource = "overview" | "gsc" | "ga" | "gbp" | "google" | "fb" | "lsa" | "calls" | "ghl";
+export type ClientSource = "overview" | "gsc" | "ga" | "gbp" | "google" | "fb" | "lsa" | "calls" | "ghl" | "map";
 /** The Analytics view's period: last 7 days, last 30 days, this month so far. */
 export type ClientWindow = "7d" | "30d" | "mtd";
 export type LinkParams = { month?: string; view?: ReportView; source?: ClientSource; window?: ClientWindow };

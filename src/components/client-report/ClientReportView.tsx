@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ClientAnalyticsView } from "./ClientAnalyticsView";
 import { MapGridCard } from "./MapGridCard";
+import { MapGridSummary } from "@/components/map-grids/MapGridSummary";
 import { OverviewView } from "./OverviewView";
 import { PrintOnLoad } from "./PrintOnLoad";
 import { ReportHeader } from "./ReportHeader";
@@ -51,7 +52,12 @@ export function ClientReportView({
           {(all || view === "overview") && (
             <section className="report-view grid gap-4">
               <OverviewView report={report} linkFor={linkFor} />
-              <MapGridCard grids={report.mapGrids} />
+              {/* The PDF keeps the heatmaps; on screen the Overview has the summary and Analytics → Map Tracker the heatmaps. */}
+              {all ? (
+                <MapGridCard grids={report.mapGrids} />
+              ) : (
+                <MapGridSummary grids={report.mapGrids} more={{ href: linkFor({ view: "analytics", source: "map" }) }} className="max-w-[980px] border-t border-border pt-8" />
+              )}
             </section>
           )}
           {analyticsView && <section className="report-view grid gap-4">{analyticsView}</section>}

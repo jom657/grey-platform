@@ -49,6 +49,8 @@ export function ClientAnalyticsView({
               ))}
             </nav>
           )}
+          {/* Map scans aren't a date range: no period on Map Tracker. */}
+          {active !== "map" && (
           <nav aria-label="Period" className="ml-auto flex items-center gap-1 pb-1.5">
             {CLIENT_WINDOWS.map((w) => (
               <Link
@@ -61,9 +63,10 @@ export function ClientAnalyticsView({
               </Link>
             ))}
           </nav>
+          )}
         </div>
       )}
-      <ClientAnalyticsBody data={data} source={active} />
+      <ClientAnalyticsBody data={data} source={active} mapHref={print ? undefined : linkFor({ view: "analytics", source: "map", window })} />
     </div>
   );
 }

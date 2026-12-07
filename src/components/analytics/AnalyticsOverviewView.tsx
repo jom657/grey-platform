@@ -36,10 +36,15 @@ import { BingView } from "./source-views/BingView";
 import { GaView } from "./source-views/GaView";
 import { LlmView } from "./source-views/LlmView";
 import { LocalPresenceView } from "./source-views/LocalPresenceView";
+import { MapGridDetail } from "@/components/map-grids/MapGridDetail";
+import { MapGridSummary } from "@/components/map-grids/MapGridSummary";
+import type { MapGridView } from "@/lib/map-grids/types";
+import { NO_LINKS } from "@/lib/analytics/types";
 import { ClientFilterChip, type ClientFilterOption } from "./ClientFilterChip";
 import {
   getAnalyticsOverview,
   getClientLocalPresence,
+  getClientMapGrids,
   getDetailedOverview,
   getOverallAnalysis,
   getOverviewBoard,
@@ -112,6 +117,8 @@ export function AnalyticsOverviewView({
     result: null,
     forClientId: null,
   });
+  // Map grids with a scan (Overview summary + Map Tracker tab): one client only, keyed by client id.
+  const [mapGrids, setMapGrids] = useState<{ result: MapGridView[]; forClientId: string | null }>({ result: [], forClientId: null });
   const [pending, startTransition] = useTransition();
   // Bumped by Re-run to fetch the analysis and the board again.
   const [runId, setRunId] = useState(0);
@@ -185,6 +192,22 @@ export function AnalyticsOverviewView({
       cancelled = true;
     };
   }, [clientId, localPresence.forClientId]);
+
+  useEffect(() => {
+    if (clientId == null || mapGrids.forClientId === clientId) return;
+    let cancelled = false;
+    getClientMapGrids(clientId)
+      .then((d) => {
+        if (!cancelled) setMapGrids({ result: d, forClientId: clientId });
+      })
+      .catch((err: unknown) => {
+        console.error("[analytics] getClientMapGrids failed:", err);
+        if (!cancelled) setMapGrids({ result: [], forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, mapGrids.forClientId]);
 
   const detailedLoading = detailed.forKey !== dataKey;
   const detailedResult = detailed.forKey === dataKey ? detailed.result : null;
@@ -267,6 +290,7 @@ export function AnalyticsOverviewView({
   const detailedPayload = detailedResult?.detailed ?? null;
   const scopeLabel = currentClient ? currentClient.businessName : detailedPayload?.scopeLabel ?? "All clients";
   const localPresenceForView = filteringByClient && localPresence.forClientId === clientId ? localPresence.result : null;
+  const mapGridsForView = filteringByClient && mapGrids.forClientId === clientId ? mapGrids.result : [];
   const ready = data.configured && !data.agencyEmpty;
 
   const hiddenTabs = (() => {
@@ -275,6 +299,13 @@ export function AnalyticsOverviewView({
     const localOk =
       localPresenceForView && (localPresenceForView.geogridLinks.length > 0 || !!localPresenceForView.adviceLocalLink);
     if (!localOk) hidden.add("local");
+    // Map Tracker: only when one of the client's grids has a scan.
+    if (mapGridsForView.length === 0) hidden.add("mapTracker");
+    // Tabs that need the client's website (Jom, 2026-12-07: don't show a tab that isn't set up).
+    if (!currentClient?.website?.trim()) {
+      for (const id of ["siteHealth", "rankTracker", "backlinks", "bing"] as const) hidden.add(id);
+    }
+    if (detailedPayload && !detailedPayload.bing.configured) hidden.add("bing");
     return hidden;
   })();
 
@@ -343,21 +374,29 @@ export function AnalyticsOverviewView({
             active={activeSource}
             onChange={handleSourceChange}
             hiddenIds={hiddenTabs}
-            links={localPresenceForView?.links ?? null}
+            // Until the client's connections load, show only the tabs that don't depend on them (no flash of tabs that then vanish).
+            links={localPresenceForView?.links ?? NO_LINKS}
           />
         )}
 
         {ready && activeSource === "overview" && (
           <div className="space-y-6">
             {clientId != null ? (
-              <OverviewOneClient
-                highlights={highlights}
-                kpis={data.kpis}
-                detailed={detailedPayload}
-                loading={detailedLoading}
-                windowLabel={data.windowLabel}
-                links={localPresenceForView?.links ?? null}
-              />
+              <>
+                <OverviewOneClient
+                  highlights={highlights}
+                  kpis={data.kpis}
+                  detailed={detailedPayload}
+                  loading={detailedLoading}
+                  windowLabel={data.windowLabel}
+                  links={localPresenceForView?.links ?? null}
+                />
+                <MapGridSummary
+                  grids={mapGridsForView}
+                  more={{ onClick: () => handleSourceChange("mapTracker") }}
+                  className="an-card"
+                />
+              </>
             ) : (
               <OverviewAllClients
                 kpis={data.kpis}
@@ -411,7 +450,22 @@ export function AnalyticsOverviewView({
           </div>
         )}
 
-        {ready && activeSource !== "overview" && (
+        {ready && activeSource === "mapTracker" && (
+          <div className="source-view space-y-5">
+            <SourceHeader meta={sourceMeta} scopeLabel={scopeLabel} />
+            {mapGridsForView.length > 0 ? (
+              <div className="an-card">
+                <MapGridDetail grids={mapGridsForView} competitorsNote="Not shown to the client." />
+              </div>
+            ) : (
+              <p className="an-card py-12 text-center text-[14px] text-muted-foreground">
+                {mapGrids.forClientId === clientId ? "No map scans for this client yet." : "Loading map grids…"}
+              </p>
+            )}
+          </div>
+        )}
+
+        {ready && activeSource !== "overview" && activeSource !== "mapTracker" && (
           <div className="source-view space-y-5">
             {detailedPayload ? (
               <SourceSectionRenderer
