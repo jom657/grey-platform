@@ -4,6 +4,9 @@ import { ArrowLeft, BarChart3, ClipboardList, ExternalLink, Eye, FolderOpen, Lin
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
+import { agencyHasTasks } from "@/lib/agency-tasks/feature";
+import { listPortalBoard } from "@/actions/portal-tasks";
+import { PortalTaskBoard } from "@/components/portal/tasks/PortalTaskBoard";
 import { PortalOnboardingForm } from "@/components/portal/PortalOnboardingForm";
 import { getPortalAutomations } from "@/lib/portal/automations";
 import { PortalAutomations } from "@/components/portal/PortalAutomations";
@@ -43,7 +46,8 @@ function hasReportContent(r: NonNullable<Awaited<ReturnType<typeof getPortalRepo
   );
 }
 
-const TABS: ClientTab[] = ["this-month", "results", "setup"];
+const TABS_BASE: ClientTab[] = ["this-month", "results", "setup"];
+const TABS_WITH_TASKS: ClientTab[] = ["this-month", "tasks", "results", "setup"];
 
 export default async function PortalClientPage({
   params,
@@ -76,16 +80,18 @@ export default async function PortalClientPage({
     goal: goals?.goal ?? null,
     onboardingPct: forms?.completion.pct ?? null,
   });
-  const tab = pickClientTab(sp.tab, steps, TABS);
+  const tasksOn = await agencyHasTasks(me.agencyId);
+  const tab = pickClientTab(sp.tab, steps, tasksOn ? TABS_WITH_TASKS : TABS_BASE);
 
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
-  const [analytics, report, automations, work, rawNotes] = await Promise.all([
+  const [analytics, report, automations, work, rawNotes, taskBoard] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "results" ? getPortalReport(me.agencyId, clientId, period) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
     loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
     tab === "this-month" ? listAllReportNotes(me.agencyId, client.id) : [],
+    tab === "tasks" ? listPortalBoard(client.id) : null,
   ]);
   // The badge always counts the current month, whatever workMonth the panel shows.
   const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined);
@@ -99,6 +105,7 @@ export default async function PortalClientPage({
   const reportShown = !!report && hasReportContent(report);
   const tabRows: { key: ClientTab; label: string; badge?: string }[] = [
     { key: "this-month", label: "This month", badge: doneCount > 0 ? `${doneCount} done` : undefined },
+    ...(tasksOn ? [{ key: "tasks" as const, label: "Tasks" }] : []),
     { key: "results", label: "Results" },
     { key: "setup", label: "Setup", badge: todo > 0 ? `${todo} to do` : undefined },
   ];
@@ -166,6 +173,14 @@ export default async function PortalClientPage({
           />
           <ReportNotes clientAccountId={client.id} notes={notes} readOnly={me.preview} />
         </div>
+      )}
+
+      {tab === "tasks" && taskBoard && (
+        taskBoard.ok ? (
+          <PortalTaskBoard clientId={client.id} board={taskBoard.board} people={taskBoard.people} />
+        ) : (
+          <p className="mt-8 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">{taskBoard.error}</p>
+        )
       )}
 
       {tab === "results" && (

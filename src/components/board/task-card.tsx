@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useBoardStore } from "@/stores/board-store";
 import { useTaskSelectionStore } from "@/stores/task-selection-store";
-import { Building2, Calendar, Check, CheckSquare, MessageSquare, Paperclip } from "lucide-react";
+import { Building2, Calendar, Check, CheckSquare, Link2, MessageSquare, Paperclip } from "lucide-react";
 import { format } from "date-fns";
 import { getDepartmentColor } from "@/lib/department-colors";
 import { teamBoardActions, type BoardActions } from "./board-actions";
@@ -61,7 +61,8 @@ export function TaskCard({ task, actions = teamBoardActions }: TaskCardProps) {
 
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const totalSubtasks = task.subtasks?.length || 0;
-  const commentCount = task.comments?.length || 0;
+  const commentCount = task._count?.comments ?? (task.comments?.length || 0);
+  const linkCount = task.links?.length || 0;
   const attachmentCount = task._count?.attachments || 0;
 
   // Click handler: if shift is held OR we're already in selection mode
@@ -162,6 +163,12 @@ export function TaskCard({ task, actions = teamBoardActions }: TaskCardProps) {
               <span className="flex items-center gap-1">
                 <MessageSquare className="h-3 w-3" />
                 {commentCount}
+              </span>
+            )}
+            {linkCount > 0 && (
+              <span className="flex items-center gap-1">
+                <Link2 className="h-3 w-3" />
+                {linkCount}
               </span>
             )}
             {attachmentCount > 0 && (
