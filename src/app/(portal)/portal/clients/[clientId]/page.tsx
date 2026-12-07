@@ -18,6 +18,7 @@ import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { loadReportTab, reportReadyFor } from "@/lib/reports/monthly/tab-data";
+import { reportEmailRecipients } from "@/lib/reports/monthly/recipients";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
 import { PortalAccountsCard } from "@/components/portal/PortalAccountsCard";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
@@ -63,12 +64,13 @@ export default async function PortalClientPage({
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
     loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined),
     reportReadyFor(me.agencyId, client.id),
+    tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
   ]);
   // The badge always counts the current month, whatever workMonth the panel shows.
   const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined);
@@ -149,7 +151,7 @@ export default async function PortalClientPage({
 
       {tab === "report" && reportTab && (
         <div className="mt-8">
-          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={!!client.contactEmail} recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []} />
+          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={!!client.contactEmail} recipients={recipients} />
         </div>
       )}
 

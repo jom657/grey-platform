@@ -11,6 +11,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { expireOtherLinksLocked, issueReportLink, revokeReportLinkById } from "@/lib/reports/links";
 import { monthName } from "@/components/client-report/format";
 import { findBlockedRecipients } from "@/lib/agencies/recipients";
+import { dedupeRecipients, filterBlockedRecipients } from "./recipients";
 import { claimSend, getMonthlyReport, markSent, releaseSend } from "./store";
 
 export type SendReportResult = { ok: true; to: string[] } | { ok: false; reason: string };
@@ -51,9 +52,10 @@ export async function sendMonthlyReport(
 
   if (report.status !== "PUBLISHED") return { ok: false, reason: "Publish the report first" };
   if (report.sentAt) return { ok: false, reason: "This report was already emailed" };
-  const contact = client.contactEmail?.trim();
+  // The same list the send dialog shows (recipients.ts).
+  const wanted = dedupeRecipients(client.contactEmail, client.ccEmails);
+  const contact = wanted.contact;
   if (!contact) return { ok: false, reason: NO_CONTACT_EMAIL_REASON };
-  const cc = (client.ccEmails ?? []).map((e: string) => e.trim()).filter((e: string) => e && e.toLowerCase() !== contact.toLowerCase());
 
   const context = { clientAccountId };
 
@@ -72,15 +74,15 @@ export async function sendMonthlyReport(
   };
 
   // Leave out addresses sendEmail would drop (another agency's clients), so sentTo is who really got it.
-  let blocked: Set<string>;
+  let ccSent: string[];
   try {
-    blocked = await findBlockedRecipients([contact, ...cc], agencyId);
+    const checked = await filterBlockedRecipients(agencyId, wanted, findBlockedRecipients);
+    if (checked.contactBlocked) return fail(refusalReason({ blocked: true }));
+    ccSent = checked.cc;
   } catch (e) {
     console.error("[monthly-report] recipient check failed:", e instanceof Error ? e.message : e);
     return fail("Couldn't send the email");
   }
-  if (blocked.has(contact.toLowerCase())) return fail(refusalReason({ blocked: true }));
-  const ccSent = cc.filter((e: string) => !blocked.has(e.toLowerCase()));
 
   let link;
   try {

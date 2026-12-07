@@ -11,6 +11,7 @@ import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
 import { loadReportTab, reportReadyFor } from "@/lib/reports/monthly/tab-data";
+import { reportEmailRecipients } from "@/lib/reports/monthly/recipients";
 import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
@@ -58,10 +59,11 @@ export default async function AgencyClientPage({
   const steps = clientSetupSteps({ linkedIds, reportDay: client.reportDay, links, goal: goals?.goal ?? null, onboardingPct: null });
   const tab = pickClientTab(sp?.tab ?? (focus ? "setup" : undefined), steps, TABS);
 
-  const [work, reportTab, reportReady] = await Promise.all([
+  const [work, reportTab, reportReady, recipients] = await Promise.all([
     loadWorkPanelData(agencyId, client.id, tab === "this-month" ? sp?.workMonth : undefined),
     tab === "report" ? loadReportTab(agencyId, client.id, sp?.reportMonth) : null,
     reportReadyFor(agencyId, client.id),
+    tab === "report" ? reportEmailRecipients(agencyId, client) : [],
   ]);
   // The badge always counts the current month, whatever workMonth the panel shows.
   const badgeWork = work.month === work.current ? work : await loadWorkPanelData(agencyId, client.id, undefined);
@@ -131,7 +133,7 @@ export default async function AgencyClientPage({
           readOnly={readOnly}
           readOnlyNote={TEAM_READ_ONLY}
           hasContactEmail={!!client.contactEmail}
-          recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []}
+          recipients={recipients}
         />
       )}
 
