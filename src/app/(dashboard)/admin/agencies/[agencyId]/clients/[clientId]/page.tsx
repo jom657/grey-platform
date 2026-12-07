@@ -132,7 +132,7 @@ export default async function AgencyClientPage({
           data={reportTab}
           readOnly={readOnly}
           readOnlyNote={TEAM_READ_ONLY}
-          hasContactEmail={!!client.contactEmail}
+          hasContactEmail={recipients.length > 0}
           recipients={recipients}
         />
       )}

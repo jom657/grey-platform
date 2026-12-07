@@ -151,7 +151,7 @@ export default async function PortalClientPage({
 
       {tab === "report" && reportTab && (
         <div className="mt-8">
-          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={!!client.contactEmail} recipients={recipients} />
+          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={recipients.length > 0} recipients={recipients} />
         </div>
       )}
 

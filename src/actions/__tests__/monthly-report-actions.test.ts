@@ -15,7 +15,6 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/agency-workspace/load-add-clients", () => ({ computeRows: jest.fn(), loadAddClientsData: jest.fn() }));
 jest.mock("@/lib/agency-workspace/create-and-link", () => ({ createAndLinkClients: jest.fn() }));
 jest.mock("@/lib/reports/links", () => ({ issueReportLink: jest.fn(), getReportLinkOwner: jest.fn(), revokeReportLinkById: jest.fn() }));
-jest.mock("@/lib/reports/notes", () => ({ addReportNote: jest.fn(), deleteReportNoteFor: jest.fn() }));
 jest.mock("@/lib/reports/work-items", () => ({ addWorkItem: jest.fn(), deleteWorkItemFor: jest.fn(), setHidden: jest.fn(), setPlan: jest.fn() }));
 jest.mock("@/lib/reports/goals", () => ({ normalizeGoalFields: jest.fn(), setGoals: jest.fn() }));
 
