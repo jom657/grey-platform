@@ -154,7 +154,9 @@ export async function moveAgencyTaskToSubproject(agencyId: string, taskId: strin
     const cur = await tx.task.findFirst({ where: { id: taskId, subprojectId: place.subprojectId }, select: { title: true, position: true, columnId: true } });
     if (!cur) throw new AgencyTaskNotFound();
     await tx.task.updateMany({ where: { columnId: cur.columnId, subprojectId: place.subprojectId, position: { gt: cur.position } }, data: { position: { decrement: 1 } } });
-    const at = await tx.task.count({ where: { columnId: firstCol.id, subprojectId: toSubprojectId } });
+    // Last position + 1, not a count: team-side deletes can leave gaps in a shared column.
+    const last = await tx.task.aggregate({ where: { columnId: firstCol.id, subprojectId: toSubprojectId }, _max: { position: true } });
+    const at = (last._max.position ?? -1) + 1;
     await tx.task.updateMany({ where: { id: taskId, subprojectId: place.subprojectId }, data: { columnId: firstCol.id, subprojectId: toSubprojectId, position: at } });
     return cur;
   });

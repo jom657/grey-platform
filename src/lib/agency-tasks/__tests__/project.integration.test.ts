@@ -173,10 +173,18 @@ run("client project scope against canary data", () => {
     expect(await prisma.task.findUniqueOrThrow({ where: { id: ids.m2 } })).toMatchObject({ subprojectId: sub.id, columnId: col.id, projectId });
     expect(await prisma.activityLog.count({ where: { taskId: ids.m2, type: "TASK_MOVED" } })).toBeGreaterThan(0);
 
+    // A target column with a gap (team-side deletes leave them): the task still lands after the last one.
+    const gap = await teamSub(projectId, "gap");
+    await prisma.task.create({ data: { title: `${P}g0`, position: 0, columnId: gap.col.id, projectId, subprojectId: gap.sub.id, creatorId: u } });
+    await prisma.task.create({ data: { title: `${P}g2`, position: 2, columnId: gap.col.id, projectId, subprojectId: gap.sub.id, creatorId: u } });
+    await t.moveAgencyTaskToSubproject(A, ids.m3, gap.sub.id, u);
+    expect(await order(gap.col.id)).toEqual(["0:g0", "2:g2", "3:m3"]);
+    expect(await order(todo.id)).toEqual(["0:m1"]);
+
     // Another client's sub-project (same agency) is refused, and nothing moves.
     const other = await pr.ensureClientProject(A, aOther, u);
     await expect(t.moveAgencyTaskToSubproject(A, ids.m1, other.firstSubprojectId, u)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    expect(await order(todo.id)).toEqual(["0:m1", "1:m3"]);
+    expect(await order(todo.id)).toEqual(["0:m1"]);
   });
 
   it("system is set for client requests, email tasks and meeting notes sub-projects", async () => {
