@@ -231,6 +231,12 @@ describe("MonthlyReportEditor markup", () => {
     expect(h).toContain('href="/portal/clients/c1?tab=report&amp;reportMonth=2026-10"');
   });
 
+  it("a draft says what the link shows until it is published; a published report doesn't", () => {
+    const note = "Until you publish, the link shows the automatic report for this month.";
+    expect(text(render())).toContain(note);
+    expect(text(render({ data: data(row({ status: "PUBLISHED", publishedAt: "2026-12-05T12:00:00.000Z" })) }))).not.toContain(note);
+  });
+
   it("aiError shows the template line", () => {
     expect(text(render({ data: data(row({ aiError: "sidecar unavailable" })) }))).toContain("Written from a template; the AI draft wasn't available");
     expect(text(render())).not.toContain("Written from a template");

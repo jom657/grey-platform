@@ -47,6 +47,7 @@ const EMAIL_ACTIONS = { publishAndEmail: publishAndEmailReport, email: emailRepo
 
 const PREVIEW_NOTE = "Preview is read-only";
 const AI_FALLBACK = "Written from a template; the AI draft wasn't available";
+const UNPUBLISHED_NOTE = "Until you publish, the link shows the automatic report for this month.";
 const VERDICT_MAX = 140;
 const SUMMARY_MAX = 600;
 const IMPROVED_MAX = 160;
@@ -342,6 +343,7 @@ function ReportEditorBody({
           <span className="text-sm text-muted-foreground">{periodLabel(row.periodStart, row.periodEnd)}</span>
           {dirty && <span className="text-sm font-medium text-foreground">Unsaved changes</span>}
         </div>
+        {row.status === "DRAFT" && <p className="mt-2 text-sm text-muted-foreground">{UNPUBLISHED_NOTE}</p>}
         {row.aiError && <p className="mt-2 text-sm text-muted-foreground">{AI_FALLBACK}</p>}
         {conflict && (
           <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted px-3 py-2 text-sm text-foreground">
