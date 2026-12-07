@@ -18,6 +18,7 @@ import { addReportNote as addNote, deleteReportNoteFor } from "@/lib/reports/not
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
 import { normalizeGoalFields, setGoals } from "@/lib/reports/goals";
 import { tenantDb } from "@/lib/tenant/db";
+import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import type { WorkKind } from "@prisma/client";
 
 // Every action takes the host it is called from. "team" (the team console's agency pages) skips the
@@ -271,6 +272,8 @@ export async function setWorkItemHidden(
 ): Promise<void> {
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
+  // Hiding a task needs the agency's tasks feature, like every other task path.
+  if (kind === "TASK" && !(await agencyHasTasks(client.agencyId))) throw new Error("Forbidden");
   if (!(await ownsWorkRef(client.agencyId, client.id, kind, String(refId)))) throw new Error("Forbidden");
   await setHidden(client.agencyId, client.id, kind, String(refId), !!hidden, caller.userId);
   revalidateClientPages(client.agencyId, client.id);

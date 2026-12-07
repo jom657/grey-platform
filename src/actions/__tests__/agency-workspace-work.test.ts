@@ -19,6 +19,8 @@ const authFn = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth, auth: authFn, agencyAuth: jest.fn() }));
 jest.mock("@/lib/agencies/google-oauth", () => ({ buildReportingLoginAuthUrl: jest.fn(), signReportingLoginState: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+const agencyHasTasks = jest.fn(async () => true);
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks }));
 jest.mock("@/lib/agency-workspace/load-add-clients", () => ({ computeRows: jest.fn(), loadAddClientsData: jest.fn() }));
 jest.mock("@/lib/agency-workspace/create-and-link", () => ({ createAndLinkClients: jest.fn() }));
 jest.mock("@/lib/reports/links", () => ({ issueReportLink: jest.fn(), getReportLinkOwner: jest.fn(), revokeReportLinkById: jest.fn() }));
@@ -125,6 +127,18 @@ describe("client page work actions", () => {
     await expect(setWorkItemHidden("cA", "TASK", "foreignTask", true)).rejects.toThrow("Forbidden");
     await expect(setWorkItemHidden("cA2", "TASK", "t1", true)).rejects.toThrow("Forbidden");
     expect(setHidden).not.toHaveBeenCalled();
+  });
+
+  it("hiding a task is refused when the agency's tasks feature is off", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    agencyHasTasks.mockResolvedValueOnce(false);
+    await expect(setWorkItemHidden("cA", "TASK", "t1", true)).rejects.toThrow("Forbidden");
+    expect(setHidden).not.toHaveBeenCalled();
+    // Other kinds don't need the tasks feature.
+    agencyHasTasks.mockResolvedValue(false);
+    await setWorkItemHidden("cA", "BLOG_POST", "bp1", true);
+    expect(setHidden).toHaveBeenCalledTimes(1);
+    agencyHasTasks.mockResolvedValue(true);
   });
 
   it("a preview is read-only", async () => {
