@@ -34,10 +34,9 @@ export async function copyReportLink(deps: {
     try {
       await clipboard.write([makeItem(blob)]);
       return { status: "copied" };
-    } catch (e) {
+    } catch {
       const r = await load();
       if (!r.url) return { status: "preview" };
-      void e;
       return { status: "manual", url: r.url };
     }
   }

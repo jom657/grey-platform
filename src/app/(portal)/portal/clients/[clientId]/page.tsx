@@ -11,7 +11,6 @@ import { getPortalClientAnalytics, parsePortalWindow } from "@/lib/portal/analyt
 import { PortalClientSummary } from "@/components/portal/PortalClientSummary";
 import { PortalWindowToggle } from "@/components/portal/PortalWindowToggle";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
-import { emailReport, publishAndEmailReport } from "@/actions/agency-workspace";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
@@ -150,7 +149,7 @@ export default async function PortalClientPage({
 
       {tab === "report" && reportTab && (
         <div className="mt-8">
-          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={!!client.contactEmail} recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []} emailActions={{ publishAndEmail: publishAndEmailReport, email: emailReport }} />
+          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={!!client.contactEmail} recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []} />
         </div>
       )}
 

@@ -132,8 +132,6 @@ export async function saveDraftContent(
   return toRow(await ownReport(agencyId, id));
 }
 
-export const saveContent = saveDraftContent;
-
 /**
  * Replaces a DRAFT's content and AI meta after a (re)draft. DRAFT only: a published report is never
  * overwritten by a redraft. No stale check: the redraft is the newer write by design.
@@ -212,11 +210,6 @@ export async function markSent(agencyId: string, id: string, to: string[]): Prom
     where: { id, status: "PUBLISHED" },
     data: { sentAt: row.sentAt ?? new Date(), sentTo: to, sendError: null },
   });
-}
-
-export async function markSendError(agencyId: string, id: string, reason: string): Promise<void> {
-  await ownPublished(agencyId, id);
-  await tenantDb(agencyId).clientMonthlyReport.updateMany({ where: { id, status: "PUBLISHED" }, data: { sendError: reason.slice(0, 500) } });
 }
 
 export async function latestPublished(agencyId: string, clientAccountId: string): Promise<{ month: string } | null> {

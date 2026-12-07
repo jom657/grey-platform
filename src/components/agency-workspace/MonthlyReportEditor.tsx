@@ -23,7 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { draftReport, publishReport, refreshReportNumbers, saveReport, unpublishReport } from "@/actions/agency-workspace";
+import { draftReport, emailReport, publishAndEmailReport, publishReport, refreshReportNumbers, saveReport, unpublishReport } from "@/actions/agency-workspace";
 import { OverviewView } from "@/components/client-report/OverviewView";
 import { WorkView } from "@/components/client-report/WorkView";
 import { fmtDay, monthLabel, previousMonth } from "@/components/client-report/format";
@@ -43,9 +43,7 @@ import {
 import { confirmLeave, setUnsavedChanges } from "./unsaved-changes";
 
 type Scope = "portal" | "team";
-type SendResult = { ok: true; to: string[] } | { ok: false; reason: string };
-type EmailAction = (clientAccountId: string, id: string, scope: Scope) => Promise<SendResult>;
-type EmailActions = { publishAndEmail: EmailAction; email: EmailAction };
+const EMAIL_ACTIONS = { publishAndEmail: publishAndEmailReport, email: emailReport };
 
 const PREVIEW_NOTE = "Preview is read-only";
 const AI_FALLBACK = "Written from a template; the AI draft wasn't available";
@@ -74,7 +72,6 @@ export function MonthlyReportEditor({
   readOnlyNote = PREVIEW_NOTE,
   hasContactEmail,
   recipients = [],
-  emailActions,
 }: {
   scope: Scope;
   clientAccountId: string;
@@ -85,8 +82,6 @@ export function MonthlyReportEditor({
   hasContactEmail: boolean;
   /** Who the email goes to: the contact email, then the cc emails. */
   recipients?: string[];
-  /** The email actions (Task 11). Missing: the email buttons are shown disabled. */
-  emailActions?: EmailActions;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -136,7 +131,6 @@ export function MonthlyReportEditor({
           readOnlyNote={readOnlyNote}
           hasContactEmail={hasContactEmail}
           recipients={recipients}
-          emailActions={emailActions}
         />
       ) : (
         <DraftForm scope={scope} clientAccountId={clientAccountId} month={data.month} defaultPeriod={data.defaultPeriod} readOnly={readOnly} readOnlyNote={readOnlyNote} />
@@ -218,7 +212,6 @@ function ReportEditorBody({
   readOnlyNote,
   hasContactEmail,
   recipients,
-  emailActions,
 }: {
   scope: Scope;
   clientAccountId: string;
@@ -228,7 +221,6 @@ function ReportEditorBody({
   readOnlyNote: string;
   hasContactEmail: boolean;
   recipients: string[];
-  emailActions?: EmailActions;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -303,11 +295,10 @@ function ReportEditorBody({
 
   /** Saves pending edits, then publishes (when asked) and emails. A refusal shows its reason inline. */
   function send(kind: "publishAndEmail" | "email") {
-    if (!emailActions) return;
     start(async () => {
       try {
         if (dirty && !(await saveNow())) return;
-        const res = await emailActions[kind](clientAccountId, row.id, scope);
+        const res = await EMAIL_ACTIONS[kind](clientAccountId, row.id, scope);
         if (res.ok) {
           setSendReason(null);
           toast.success(`Report emailed to ${res.to.join(", ")}`);
@@ -331,7 +322,7 @@ function ReportEditorBody({
     unpublish: () => act(() => unpublishReport(clientAccountId, row.id, scope), "Report unpublished", "Couldn't unpublish the report."),
     email: () => setConfirmSend("email"),
   };
-  const buttons = reportButtons({ status: row.status, sent: !!row.sentAt, readOnly, pending, hasContactEmail, emailReady: !!emailActions });
+  const buttons = reportButtons({ status: row.status, sent: !!row.sentAt, readOnly, pending, hasContactEmail });
   const reasons = [...new Set(buttons.map((b) => b.reason).filter((r): r is string => !!r))];
   const status = row.status === "DRAFT" ? "Draft" : row.sentAt ? `Sent ${fmtDay(row.sentAt)}` : row.publishedAt ? `Published ${fmtDay(row.publishedAt)}` : "Published";
 

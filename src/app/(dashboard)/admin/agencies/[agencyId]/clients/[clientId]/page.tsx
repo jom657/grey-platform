@@ -4,7 +4,6 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { prisma } from "@/lib/prisma";
 import { ReportLinkPanel } from "@/components/agency-workspace/ReportLinkPanel";
-import { emailReport, publishAndEmailReport } from "@/actions/agency-workspace";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
@@ -133,7 +132,6 @@ export default async function AgencyClientPage({
           readOnlyNote={TEAM_READ_ONLY}
           hasContactEmail={!!client.contactEmail}
           recipients={client.contactEmail ? [client.contactEmail, ...client.ccEmails] : []}
-          emailActions={{ publishAndEmail: publishAndEmailReport, email: emailReport }}
         />
       )}
 

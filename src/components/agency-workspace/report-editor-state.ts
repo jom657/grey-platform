@@ -6,7 +6,6 @@ import type { HeadlineKey } from "@/lib/reports/report-core";
 
 export const CONFLICT_MESSAGE = "This report changed. Reload to see the latest.";
 export const NO_CONTACT_EMAIL = "Add the client's email on the Clients page";
-export const EMAIL_NEXT_STEP = "Email comes in the next step";
 export const IMPROVED_LINES = 5;
 
 export type EditorState = { content: ReportContentV1; dirty: boolean };
@@ -91,12 +90,11 @@ export function reportButtons(input: {
   readOnly: boolean;
   pending: boolean;
   hasContactEmail: boolean;
-  emailReady: boolean;
 }): ReportButton[] {
   const off = input.readOnly || input.pending;
   const plain = (key: ReportButtonKey, label: string): ReportButton => ({ key, label, disabled: off });
   const email = (key: ReportButtonKey, label: string): ReportButton => {
-    const reason = !input.hasContactEmail ? NO_CONTACT_EMAIL : !input.emailReady ? EMAIL_NEXT_STEP : undefined;
+    const reason = !input.hasContactEmail ? NO_CONTACT_EMAIL : undefined;
     return { key, label, disabled: off || !!reason, ...(reason ? { reason } : {}) };
   };
   if (input.status === "DRAFT") {

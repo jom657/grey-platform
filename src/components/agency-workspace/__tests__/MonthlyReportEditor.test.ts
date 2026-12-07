@@ -18,6 +18,8 @@ jest.mock("@/actions/agency-workspace", () => ({
   refreshReportNumbers: jest.fn(),
   publishReport: jest.fn(),
   unpublishReport: jest.fn(),
+  publishAndEmailReport: jest.fn(),
+  emailReport: jest.fn(),
 }));
 
 import { MonthlyReportEditor } from "../MonthlyReportEditor";
@@ -184,7 +186,7 @@ describe("editorReducer", () => {
 });
 
 describe("reportButtons", () => {
-  const ctx = { readOnly: false, pending: false, hasContactEmail: true, emailReady: true };
+  const ctx = { readOnly: false, pending: false, hasContactEmail: true };
   const keys = (b: ReturnType<typeof reportButtons>) => b.map((x) => x.label);
   it("per status", () => {
     expect(keys(reportButtons({ ...ctx, status: "DRAFT", sent: false }))).toEqual(["Refresh numbers", "Redraft with AI", "Publish", "Publish and email client"]);
@@ -192,9 +194,7 @@ describe("reportButtons", () => {
     expect(keys(reportButtons({ ...ctx, status: "PUBLISHED", sent: true }))).toEqual([]);
     expect(reportButtons({ ...ctx, status: "DRAFT", sent: false }).every((b) => !b.disabled)).toBe(true);
   });
-  it("email waits for the next step, then for the client's email", () => {
-    const notReady = reportButtons({ ...ctx, emailReady: false, status: "DRAFT", sent: false }).find((b) => b.key === "publishAndEmail");
-    expect(notReady).toMatchObject({ disabled: true, reason: "Email comes in the next step" });
+  it("email waits for the client's email", () => {
     const noEmail = reportButtons({ ...ctx, hasContactEmail: false, status: "PUBLISHED", sent: false }).find((b) => b.key === "email");
     expect(noEmail).toMatchObject({ disabled: true, reason: "Add the client's email on the Clients page" });
   });
@@ -246,18 +246,11 @@ describe("MonthlyReportEditor markup", () => {
   });
 
   it("email button disabled with the contact-email copy when hasContactEmail is false", () => {
-    const fn = jest.fn();
-    const h = render({ hasContactEmail: false, emailActions: { publishAndEmail: fn, email: fn } });
+    const h = render({ hasContactEmail: false });
     expect(buttons(h).find((b) => b.label === "Publish and email client")?.disabled).toBe(true);
     expect(text(h)).toContain("Add the client's email on the Clients page");
-    const pub = render({ data: data(row({ status: "PUBLISHED", publishedAt: "2026-12-05T12:00:00.000Z" })), hasContactEmail: false, emailActions: { publishAndEmail: fn, email: fn } });
+    const pub = render({ data: data(row({ status: "PUBLISHED", publishedAt: "2026-12-05T12:00:00.000Z" })), hasContactEmail: false });
     expect(buttons(pub).find((b) => b.label === "Email client")?.disabled).toBe(true);
     expect(text(pub)).toContain("Add the client's email on the Clients page");
-  });
-
-  it("without emailActions the email buttons say it comes in the next step", () => {
-    const h = render();
-    expect(buttons(h).find((b) => b.label === "Publish and email client")?.disabled).toBe(true);
-    expect(h).toContain("Email comes in the next step");
   });
 });
