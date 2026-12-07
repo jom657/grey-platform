@@ -88,8 +88,7 @@ async function readOrCreate(agencyId: string, clientAccountId: string, userId: s
     const already = await tx.subproject.findFirst({ where: { projectId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
     if (already) return already.id;
     const sub = await tx.subproject.create({
-      // isAgencyBoard stays until the column is dropped (shared client projects, Task 9).
-      data: { name: FIRST_SUBPROJECT_NAME, projectId, position: 0, showOnReport: true, isAgencyBoard: true },
+      data: { name: FIRST_SUBPROJECT_NAME, projectId, position: 0, showOnReport: true },
       select: { id: true },
     });
     await tx.column.createMany({

@@ -7,7 +7,7 @@ paths:
 
 - **User** - id, email, name, password, role (ADMIN / MANAGER / MEMBER / CLIENT)
 - **Project** - id, name, description, ownerId, googleDriveFolderId, **`magnetClientId` (nullable Int — FK-by-value into the external magnet DB's `clients.id`, used by Analytics)**
-- **Subproject** - name, projectId, position, **`isAgencyBoard`** (bool, default false): the one board per project the agency portal sees; partial unique index, one per project. See `.claude/rules/agency-tasks.md`.
+- **Subproject** - name, projectId, position, **`showOnReport`** (bool): shown to the client on their report. See `.claude/rules/agency-tasks.md`.
 - **Column** - id, name, position, color, projectId
 - **Task** - id, title, description, position, priority, dueDate, columnId, assigneeId
 - **Dashboard Pulse** (`src/lib/dashboard/pulse.ts`): aggregate SQL scoped by `Project.agencyId`; day/week/month trend buckets are UTC (weeks start Monday), zero-filled in JS.
