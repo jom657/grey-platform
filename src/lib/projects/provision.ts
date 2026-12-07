@@ -270,9 +270,20 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
         clientEmail: true,
         clientDedupKey: true,
         clientAccount: { select: { agencyId: true } },
+        owner: { select: { role: true } },
       },
     });
     if (!existing) return null;
+    // A lazily made project has the agency user as owner and no team members: hand it to this
+    // call's owner and add the requested members and departments, so the team can open it.
+    await prisma.project.update({
+      where: { id: existing.id },
+      data: {
+        ...(existing.owner?.role === "AGENCY" && { ownerId }),
+        members: { connect: allMemberIds.map((id) => ({ id })) },
+        ...(departmentIds.length > 0 && { departments: { connect: departmentIds.map((id) => ({ id })) } }),
+      },
+    });
     const data: { clientEmail?: string; clientDedupKey?: string } = {};
     if (clientEmail && !existing.clientEmail) data.clientEmail = clientEmail;
     if (clientDedupKey && !existing.clientDedupKey) data.clientDedupKey = clientDedupKey;

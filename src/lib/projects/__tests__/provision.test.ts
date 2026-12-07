@@ -182,7 +182,7 @@ describe("provisionProject: a project the portal made lazily (agency tasks)", ()
     expect(db.project.create).not.toHaveBeenCalled();
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ projectId: "pLazy", created: false, adopted: true, clientAccountId: "c1" });
-    const set = db.project.update.mock.calls[0][0];
+    const set = db.project.update.mock.calls.map((c) => c[0]).find((a) => a.data.clientEmail)!;
     expect(set.where).toEqual({ id: "pLazy" });
     expect(set.data.clientEmail).toBe("jane@acme.com");
     expect(typeof set.data.clientDedupKey).toBe("string");
@@ -194,5 +194,28 @@ describe("provisionProject: a project the portal made lazily (agency tasks)", ()
     db.project.create.mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
     const r = await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
     expect(r.data).toMatchObject({ projectId: "pLazy", adopted: true });
+  });
+
+  it("hands an agency-owned project to the team owner and adds the members, so the team can open it", async () => {
+    db.project.findUnique.mockImplementation(async ({ where }: { where: Record<string, string> }) =>
+      where.clientAccountId === "c1" ? { ...lazy, owner: { role: "AGENCY" } } : null,
+    );
+    db.user.findMany.mockResolvedValue([{ id: "u3" }]);
+    await provisionProject({ name: "Acme", ownerId: "u1", memberIds: ["u2"], departmentIds: ["d1"], clientEmail: "jane@acme.com", agencyId: "kogan" });
+    const team = db.project.update.mock.calls.map((c) => c[0]).find((a) => a.data.members)!;
+    expect(team.where).toEqual({ id: "pLazy" });
+    expect(team.data.ownerId).toBe("u1");
+    expect(team.data.members.connect).toEqual(expect.arrayContaining([{ id: "u1" }, { id: "u2" }, { id: "u3" }]));
+    expect(team.data.departments).toEqual({ connect: [{ id: "d1" }] });
+  });
+
+  it("keeps a team owner on an adopted project", async () => {
+    db.project.findUnique.mockImplementation(async ({ where }: { where: Record<string, string> }) =>
+      where.clientAccountId === "c1" ? { ...lazy, owner: { role: "MEMBER" } } : null,
+    );
+    await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
+    const team = db.project.update.mock.calls.map((c) => c[0]).find((a) => a.data.members)!;
+    expect(team.data.ownerId).toBeUndefined();
+    expect(team.data.members.connect).toEqual([{ id: "u1" }]);
   });
 });
