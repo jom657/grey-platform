@@ -702,6 +702,14 @@ describe("loadClientLinkReport", () => {
     expect(r.verdict).toBe("Published verdict for 2026-09");
   });
 
+  it("a published month is served frozen: the live work readers are not consulted", async () => {
+    storedReports = [pub("2026-11")];
+    readWorkDone.mockClear();
+    const r = await loadClientLinkReport("A", "c1", "2026-11", DEC10);
+    expect(r.published).not.toBeNull();
+    expect(readWorkDone).not.toHaveBeenCalled(); // the report-switch on a sub-project can't change a published month
+  });
+
   it("with a past month without a published report uses getClientReport", async () => {
     storedReports = [pub("2026-11"), { month: "2026-10", status: "DRAFT", content: publishedContent("2026-10"), publishedAt: null }];
     const r = await loadClientLinkReport("A", "c1", "2026-10", DEC10);

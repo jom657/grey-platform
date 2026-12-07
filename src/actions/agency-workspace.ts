@@ -248,7 +248,7 @@ async function ownsWorkRef(agencyId: string, clientAccountId: string, kind: Work
       row = await db.photoCandidate.findFirst({ where, select });
       break;
     case "TASK":
-      row = await db.task.findFirst({ where: { id: refId, subproject: { isAgencyBoard: true }, project: { clientAccountId } }, select });
+      row = await db.task.findFirst({ where: { id: refId, project: { clientAccountId } }, select });
       break;
   }
   return !!row;

@@ -18,7 +18,7 @@ export async function readComingUpTasks(agencyId: string, clientAccountId: strin
     tenantDb(agencyId).task.findMany({
       where: {
         completedAt: null,
-        subproject: { isAgencyBoard: true },
+        subproject: { showOnReport: true },
         project: { clientAccountId },
         dueDate: { gte: today, lt: after },
       },
