@@ -91,7 +91,8 @@ const LIST_CHANGED_MESSAGE = "The list has changed. Refresh and try again";
 const DEFAULT_COLUMN_COLOR = "#6366f1";
 const DEFAULT_COLUMN_COLORS = ["#6366f1", "#f59e0b", "#22c55e"] as const;
 
-function subprojectName(name: string): string {
+/** A sub-project name, trimmed, 1–80 characters; else StructureError. */
+export function cleanSubprojectName(name: string): string {
   const clean = (name ?? "").trim();
   if (!clean || clean.length > SUBPROJECT_NAME_MAX) throw new StructureError(SUBPROJECT_NAME_MESSAGE);
   return clean;
@@ -140,7 +141,7 @@ export async function createSubprojectWithColumns(
   db: StructureDb,
   input: { projectId: string; name: string; showOnReport: boolean },
 ): Promise<{ id: string }> {
-  const name = subprojectName(input.name);
+  const name = cleanSubprojectName(input.name);
   const { projectId } = input;
   return db.$transaction(async (tx) => {
     const siblings = await tx.subproject.findMany({ where: { projectId }, select: SUB_LIST_SELECT });
@@ -168,7 +169,7 @@ export async function createSubprojectWithColumns(
 
 /** Renames a sub-project: trimmed, 1–80 characters. */
 export async function renameSubproject(db: StructureDb, id: string, name: string): Promise<{ projectId: string }> {
-  const clean = subprojectName(name);
+  const clean = cleanSubprojectName(name);
   const sub = await findSubproject(db, id);
   await db.subproject.update({ where: { id: sub.id }, data: { name: clean } });
   return { projectId: sub.projectId };

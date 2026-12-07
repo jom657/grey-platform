@@ -167,6 +167,9 @@ describe("PortalTaskSheetBody", () => {
     links: [],
     assignees: people.t1,
     staff: [{ id: "u1", name: "Pat Agency", image: null }],
+    subproject: { id: "s1", name: "Agency tasks" },
+    siblings: [{ id: "s1", name: "Agency tasks" }],
+    extras: { attachments: 0, subtasks: 0 },
   };
   it("shows Show on report checked by default", () => {
     const html = renderToStaticMarkup(h(PortalTaskSheetBody, { detail, onChanged: jest.fn(), onClose: jest.fn() }));

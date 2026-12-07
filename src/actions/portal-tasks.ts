@@ -12,7 +12,10 @@ import { tenantDb } from "@/lib/tenant/db";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { AgencyTaskNotFound, type AgencyBoard, type AgencyTaskRow } from "@/lib/agency-tasks/board";
 import { assertProjectTask, loadClientProject, loadSubprojectBoard } from "@/lib/agency-tasks/project";
-import { readAgencyTaskDetail } from "@/lib/agency-tasks/detail";
+import { readAgencyTaskDetail, type AgencyTaskDetail } from "@/lib/agency-tasks/detail";
+import { scrubBoard, scrubName, scrubTitle } from "@/lib/agency-tasks/display";
+import { sanitizeHouseName } from "@/lib/platform/report-text";
+import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import {
   AgencyTaskInputError,
   addAgencyTaskComment,
@@ -22,6 +25,7 @@ import {
   deleteAgencyTaskComment,
   listAgencyTasks,
   moveAgencyTask,
+  moveAgencyTaskToSubproject,
   removeAgencyTaskLink,
   updateAgencyTask,
   type AgencyTaskListRow,
@@ -65,7 +69,10 @@ async function act<T extends object>(fn: () => Promise<T>): Promise<T | Fail> {
 }
 
 function refresh(clientAccountId?: string | null) {
-  if (clientAccountId) revalidatePath(`/portal/clients/${clientAccountId}`);
+  if (clientAccountId) {
+    revalidatePath(`/portal/clients/${clientAccountId}`);
+    revalidatePath(`/portal/projects/${clientAccountId}`);
+  }
   revalidatePath("/portal/tasks");
 }
 
@@ -84,10 +91,10 @@ export async function listPortalBoard(
     // The client's first sub-project (position order), or the virtual one with no project yet.
     // Kept for the client page's Tasks tab until the Projects page replaces it.
     const project = await loadClientProject(agencyId, clientId);
-    const board = await loadSubprojectBoard(agencyId, project.subprojects[0].id, clientId);
+    const [board, brand] = await Promise.all([loadSubprojectBoard(agencyId, project.subprojects[0].id, clientId), getAgencyBrand(agencyId)]);
     const ids = board.columns.flatMap((c) => c.tasks.map((t) => t.id));
     const [people, staff] = await Promise.all([peopleForTasks(agencyId, ids), listAssignableStaff(agencyId)]);
-    return { ok: true as const, board, people, staff };
+    return { ok: true as const, board: scrubBoard(board, brand.name), people, staff };
   });
 }
 
@@ -108,13 +115,18 @@ export async function listPortalTasks(filters: {
       due: f.due === "overdue" || f.due === "week" || f.due === "none" ? f.due : undefined,
       includeDone: f.includeDone === true,
     };
-    const tasks = await listAgencyTasks(agencyId, clean);
+    const [tasks, brand] = await Promise.all([listAgencyTasks(agencyId, clean), getAgencyBrand(agencyId)]);
     const [people, staff, clientRows] = await Promise.all([
       peopleForTasks(agencyId, tasks.map((t) => t.id)),
       listAssignableStaff(agencyId),
       tenantDb(agencyId).clientAccount.findMany({ where: { status: "ACTIVE" }, orderBy: { businessName: "asc" }, select: { id: true, businessName: true } }),
     ]);
-    return { ok: true as const, tasks, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })) };
+    const shown = tasks.map((t) => ({
+      ...scrubTitle(t, brand.name),
+      subprojectName: sanitizeHouseName(t.subprojectName, brand.name),
+      columnName: sanitizeHouseName(t.columnName, brand.name),
+    }));
+    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })) };
   });
 }
 
@@ -126,20 +138,24 @@ export async function getPortalTask(taskId: string): Promise<
       links: { id: string; url: string; title: string | null }[];
       assignees: (Person & { fromAgency: boolean })[];
       staff: Person[];
+      subproject: AgencyTaskDetail["subproject"];
+      siblings: AgencyTaskDetail["siblings"];
+      extras: AgencyTaskDetail["extras"];
     }
   | Fail
 > {
   return act(async () => {
     const { agencyId, userId } = await readerAgencyId();
     const detail = await readAgencyTaskDetail(agencyId, taskId);
-    const [authors, people, staff] = await Promise.all([
+    const [authors, people, staff, brand] = await Promise.all([
       commentAuthors(agencyId, detail.comments.map((c) => c.id)),
       peopleForTasks(agencyId, [taskId]),
       listAssignableStaff(agencyId),
+      getAgencyBrand(agencyId),
     ]);
     return {
       ok: true as const,
-      task: detail.task,
+      task: scrubTitle(detail.task, brand.name),
       comments: detail.comments.map((c) => ({
         id: c.id,
         body: c.body,
@@ -150,6 +166,9 @@ export async function getPortalTask(taskId: string): Promise<
       links: detail.links,
       assignees: people[taskId] ?? [],
       staff,
+      subproject: scrubName(detail.subproject, brand.name),
+      siblings: detail.siblings.map((s) => scrubName(s, brand.name)),
+      extras: detail.extras,
     };
   });
 }
@@ -191,6 +210,16 @@ export async function movePortalTask(taskId: string, columnId: string, position:
     const place = await assertProjectTask(agencyId, taskId);
     const index = Number.isFinite(position) ? Math.max(0, Math.floor(position)) : 0;
     await moveAgencyTask(agencyId, taskId, columnId, index, userId);
+    refresh(place.clientAccountId);
+    return { ok: true as const };
+  });
+}
+
+export async function movePortalTaskToSubproject(taskId: string, subprojectId: string): Promise<{ ok: true } | Fail> {
+  return act(async () => {
+    const { agencyId, userId } = await writerAgencyId();
+    const place = await assertProjectTask(agencyId, taskId);
+    await moveAgencyTaskToSubproject(agencyId, taskId, subprojectId, userId);
     refresh(place.clientAccountId);
     return { ok: true as const };
   });
