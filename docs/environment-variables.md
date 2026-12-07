@@ -27,6 +27,7 @@ PLATFORM_URL=""
 PLATFORM_LOGO_LIGHT_URL=""
 PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
+PLATFORM_DEMO_URL=""              # landing page "Book a demo" link (booking page). Unset = mailto PLATFORM_SUPPORT_EMAIL; neither = "Sign in" becomes the main button
 PLATFORM_GOOGLE_CLIENT_ID=""      # grey account (info@team.marketing) OAuth client
 PLATFORM_GOOGLE_CLIENT_SECRET=""
 PLATFORM_GBP_CLIENT_ID=""         # optional: OAuth client in the Cloud project with Business Profile API access. Set = every GBP sign-in (agency, client link, platform GBP account card) and refresh uses it; GBP grants on the other client show "reconnect needed". Redirect URIs: /api/integrations/google/oauth/callback and /api/integrations/platform-google/callback
