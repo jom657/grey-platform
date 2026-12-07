@@ -294,10 +294,9 @@ function ClientRow({
                 href={projectHref}
                 title="Open project"
                 aria-label={`Open ${c.businessName || "client"} project`}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
               >
                 <FolderKanban className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Project</span>
               </Link>
             )}
             {host === "portal" && rowHref && (
