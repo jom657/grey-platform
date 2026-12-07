@@ -86,6 +86,14 @@ OPENAI_API_KEY="sk-..."        # fallback — text-embedding-3-small @ 1024 dim
 TRANSCRIBE_SERVICE_URL="https://transcribe.magnetos.io"
 TRANSCRIBE_SERVICE_TOKEN="..."
 
+# Claude Code sidecar: every LLM text call in Automations and Tools runs here (Max subscription).
+# CLAUDE_SIDECAR_URL must be https (plain http only for localhost). CLAUDE_SIDECAR_TOKEN is the
+# platform's OWN caller secret on the sidecar (its SIDECAR_CALLERS "platform=" entry), not MagnetOS's.
+# Every request is signed with it (src/lib/agents/skills/sidecar-request.ts); the sidecar refuses
+# unsigned platform requests, replays and changed bodies, and rate-limits each caller (429).
+CLAUDE_SIDECAR_URL="https://api.magnetos.io"
+CLAUDE_SIDECAR_TOKEN="..."
+
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
 
