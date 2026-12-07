@@ -90,8 +90,8 @@ export function HealthAgencies({ active, empty }: { active: AgencySummary[]; emp
           <span className={withProblems ? "font-medium text-bad" : "text-muted-foreground"}>
             {withProblems === 0 ? "No agency has problems" : `${withProblems} with problems`}
           </span>
-          <Link href="/health/onboarding" className="font-medium text-primary hover:underline">
-            Onboarding matrix
+          <Link href="/admin/agencies" className="font-medium text-primary hover:underline">
+            Onboarding by agency
           </Link>
         </div>
       </header>

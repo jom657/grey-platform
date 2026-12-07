@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import {
   Bot, Building, Building2, Settings, MessageSquareMore, Key, BookOpen, Zap, Workflow, ListTodo,
   KeyRound, MapPin, Images, Clapperboard, Newspaper, Wrench, HelpCircle, Globe, BarChart3, Plug,
-  CreditCard, ClipboardList, Megaphone, Star, Users, HeartPulse, ListChecks, CheckSquare, FolderKanban, LayoutTemplate,
+  CreditCard, ClipboardList, Megaphone, Star, Users, HeartPulse, CheckSquare, FolderKanban, LayoutTemplate,
 } from "lucide-react";
 import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
 
@@ -126,7 +126,6 @@ export function buildSidebarNav({
   const companyItems: NavItemDef[] = [
     { title: "Health", href: "/health", icon: HeartPulse },
     { title: "Agencies", href: "/admin/agencies", icon: Building },
-    { title: "Onboarding", href: "/health/onboarding", icon: ListChecks },
   ];
 
   // Agency view (Jom, 2026-12-05): that agency's Clients and Analytics only.

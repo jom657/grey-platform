@@ -51,7 +51,7 @@ it("ADMIN and MANAGER add a service without duplicates and revalidate", async ()
     expect(await setServiceUnused("c1", "GOOGLE_ADS", true)).toEqual({ ok: true });
   }
   expect(p.clientAccount.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { unusedServices: ["LSA", "GOOGLE_ADS"] } });
-  expect(revalidatePath).toHaveBeenCalledWith("/health/onboarding");
+  expect(revalidatePath).toHaveBeenCalledWith("/admin/agencies");
 });
 
 it("removes a service when unused is false, and reports an unknown client", async () => {

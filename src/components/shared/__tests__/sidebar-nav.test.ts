@@ -18,7 +18,7 @@ const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 describe("agency-first sidebar (team roles)", () => {
   it("MEMBER gets Health, Agencies and Onboarding first, and no settings group", () => {
     const nav = build("MEMBER");
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies"]);
     expect(nav.settings).toEqual([]);
     expect(hrefs(nav.troubleshoot)).toEqual(expect.arrayContaining(["/tools/content", "/tools/seo-fixes", "/projects", "/my-tasks"]));
     expect(hrefs(nav.troubleshoot)).not.toContain("/tools/gbp");
@@ -27,19 +27,18 @@ describe("agency-first sidebar (team roles)", () => {
 
   it("MANAGER also gets Analytics (no Clients in the all-agencies view), still no settings", () => {
     const nav = build("MANAGER");
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/analytics"]);
     expect(nav.settings).toEqual([]);
   });
 
   it("ADMIN gets the primary, troubleshoot and settings groups in the planned order", () => {
     const nav = build("ADMIN");
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding", "/analytics"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/analytics"]);
     expect(hrefs(nav.troubleshoot)).toEqual([
       "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/my-tasks",
     ]);
     expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding"]);
     expect(nav.settings.find((i) => i.href === "/admin/onboarding")?.title).toBe("Onboarding templates");
-    expect(nav.primary.find((i) => i.href === "/health/onboarding")?.title).toBe("Onboarding");
   });
 
   it("hidden modules stay hidden for ADMIN and come back when enabled", () => {
@@ -71,7 +70,7 @@ describe("agency-first sidebar (team roles)", () => {
 
   it("agency view: a MEMBER keeps Health, Agencies and Onboarding, nothing else", () => {
     const nav = build("MEMBER", [], { agencyView: true });
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/health/onboarding"]);
+    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies"]);
     expect(nav.troubleshoot).toEqual([]);
   });
 });
