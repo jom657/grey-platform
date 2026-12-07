@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   FileText,
+  FolderKanban,
   FolderOpen,
   Globe,
   LayoutDashboard,
@@ -31,6 +32,7 @@ import Link from "next/link";
 import {
   CLIENTS_COLUMNS,
   CLIENTS_COL_SPAN,
+  clientProjectHref,
   clientRowHref,
   clientsFeatureVisible,
   type ClientsHost,
@@ -157,7 +159,8 @@ function ClientRow({
   host: ClientsHost;
 }) {
   const router = useRouter();
-  const rowHref = clientRowHref(host, c.id);
+  const rowHref = clientRowHref(host, c.id, c.agency?.id);
+  const projectHref = clientProjectHref(host, c);
   const showBrain = clientsFeatureVisible(host, "brain");
   const showMuse = clientsFeatureVisible(host, "muse");
   const [expanded, setExpanded] = useState(false);
@@ -184,10 +187,15 @@ function ClientRow({
 
   return (
     <Fragment>
-      {/* Row-wide click is a mouse convenience; the real, keyboard-focusable
-          toggle is the chevron button in the Actions cell (aria-expanded). */}
+      {/* Row-wide click is a mouse convenience that opens the client's page (or toggles the
+          details when there is none). The keyboard paths are the client-name link and the
+          chevron button in the Actions cell (aria-expanded). */}
       <tr
-        onClick={() => setExpanded((v) => !v)}
+        onClick={(e) => {
+          if (!rowHref) return setExpanded((v) => !v);
+          if (e.metaKey || e.ctrlKey) window.open(rowHref, "_blank", "noopener");
+          else router.push(rowHref);
+        }}
         className={cn(
           "group cursor-pointer border-b border-border/40 transition-colors",
           expanded ? "bg-card/60" : "hover:bg-muted/20"
@@ -210,7 +218,7 @@ function ClientRow({
                   <Link
                     href={rowHref}
                     onClick={stop}
-                    className="font-semibold text-[13.5px] truncate hover:text-primary hover:underline"
+                    className="rounded-sm font-semibold text-[13.5px] truncate outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/50"
                   >
                     {c.businessName || "Unnamed client"}
                   </Link>
@@ -281,12 +289,23 @@ function ClientRow({
         {/* Actions */}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center justify-end gap-0.5" onClick={stop}>
-            {rowHref && (
+            {projectHref && (
+              <Link
+                href={projectHref}
+                title="Open project"
+                aria-label={`Open ${c.businessName || "client"} project`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+              >
+                <FolderKanban className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Project</span>
+              </Link>
+            )}
+            {host === "portal" && rowHref && (
               <IconBtn title="Open client report" onClick={() => router.push(rowHref)}>
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            {!rowHref && c.status === "ACTIVE" && (
+            {host === "team" && c.status === "ACTIVE" && (
               <IconBtn
                 title="View on dashboard"
                 onClick={() => router.push(`/analytics?clientId=${encodeURIComponent(c.id)}`)}
