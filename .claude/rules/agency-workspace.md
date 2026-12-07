@@ -60,7 +60,7 @@ Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The po
   - Months come from `lastMonths()`: complete months only. Comparisons are calendar month over calendar month.
   - It also returns three optional sections, built in `sections.ts`:
     - `rankings`: top 100 GSC queries, full 7-day weeks, read from `analytics_api.gsc_query_page_day`.
-    - `mapGrid`: SEO Utils grid runs, house clients only, no URL yet.
+    - `mapGrid`: platform grids when the agency has `tool:map-grids` (read-only heatmaps, no competitors; a past month shows that month's scan), then SEO Utils links.
     - `aiVisibility`: the cached `llm-visibility` snapshot, at most 90 days old.
   - Each section has its own try, so one failure sets only that section to null. Readers use stored or cached data only, never a live fetch, and never the magnet DB.
   - Missing numbers show "—" with the reason, never 0. A missing section isn't rendered.
