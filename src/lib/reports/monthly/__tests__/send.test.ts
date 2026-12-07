@@ -1,6 +1,6 @@
 // sendMonthlyReport with email, links, store and tenant data mocked.
 // @react-email/components does not resolve in this worktree, so it is mocked with plain elements.
-/* eslint-disable @typescript-eslint/no-require-imports, react/display-name, @typescript-eslint/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-require-imports, react/display-name */
 jest.mock("@react-email/components", () => {
   const React = require("react");
   const el = (tag: string) => ({ children, href, alt }: { children?: unknown; href?: string; alt?: string }) => React.createElement(tag, { href, alt }, children);

@@ -48,7 +48,7 @@ jest.mock("@/lib/tenant/db", () => ({
     clientMonthlyReport: { findFirst: async ({ where }: { where: { id: string; clientAccountId: string } }) => (agencyId === "A" && where.id === "r1" && where.clientAccountId === "cA" ? { month: "2026-11" } : null) },
   }),
 }));
-const published = { id: "r1", clientAccountId: "cA", month: "2026-11", status: "PUBLISHED", sentAt: null, content: { v: 1, headline: [], verdict: "", work: [] } };
+const published = { id: "r1", clientAccountId: "cA", month: "2026-11", periodStart: "2026-11-01", periodEnd: "2026-11-30", status: "PUBLISHED", sentAt: null, content: { v: 1, headline: [], verdict: "", work: [] } };
 const publish = jest.fn(async () => ({}));
 const markSent = jest.fn(async () => undefined);
 jest.mock("@/lib/reports/monthly/store", () => ({

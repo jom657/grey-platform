@@ -1,5 +1,5 @@
 // @react-email/components does not resolve in this worktree: plain elements stand in for it.
-/* eslint-disable @typescript-eslint/no-require-imports, react/display-name, @typescript-eslint/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-require-imports */
 jest.mock("@react-email/components", () => {
   const R = require("react");
   const el = (tag: string) => ({ children, href, alt }: { children?: unknown; href?: string; alt?: string }) => R.createElement(tag, { href, alt }, children);
