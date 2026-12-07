@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Link2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -298,18 +298,21 @@ export function PortalTaskSheet({ onChanged }: { onChanged: () => void }) {
   const close = useBoardStore((s) => s.closeTaskModal);
   const [detail, setDetail] = useState<DetailData | null>(null);
 
-  const load = useCallback(async (id: string) => {
-    const res = await getPortalTask(id);
-    if (res.ok) setDetail(res);
-    else {
-      reportResult(res);
-      close();
-    }
-  }, [close]);
-
   useEffect(() => {
-    if (isOpen && selectedTaskId) void load(selectedTaskId);
-  }, [isOpen, selectedTaskId, load]);
+    if (!isOpen || !selectedTaskId) return;
+    let live = true;
+    getPortalTask(selectedTaskId).then((res) => {
+      if (!live) return;
+      if (res.ok) setDetail(res);
+      else {
+        reportResult(res);
+        close();
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [isOpen, selectedTaskId, close]);
 
   return (
     <Sheet open={isOpen} onOpenChange={(o) => !o && close()}>
