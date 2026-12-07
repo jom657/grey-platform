@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { logActivity, ActivityTypes } from "@/lib/activity";
+import {
+  StructureError,
+  deleteSubprojectChecked,
+  renameSubproject,
+  reorderSubprojectsIn,
+  setShowOnReport,
+} from "@/lib/projects/structure";
 
 export interface SubprojectState {
   error?: string;
@@ -16,6 +23,13 @@ const DEFAULT_COLUMNS = [
   { name: "In Progress", position: 1, color: "#f59e0b" },
   { name: "Done", position: 2, color: "#22c55e", isDone: true },
 ];
+
+// The structural writes (rename, delete, reorder, report switch) live in
+// src/lib/projects/structure.ts, shared with the portal. The team may delete system groups
+// (allowSystem). createSubproject stays here: templates, members and departments are team-only.
+function structureError(e: unknown, fallback: string): SubprojectState {
+  return { error: e instanceof StructureError ? e.message : fallback };
+}
 
 async function getProjectAccess(projectId: string, userId: string) {
   const user = await prisma.user.findUnique({
@@ -339,10 +353,10 @@ export async function updateSubproject(
     if (!hasAccess) return { error: "Access denied" };
     if (!isManager) return { error: "Only managers and admins can update subprojects" };
 
+    await renameSubproject(prisma, subprojectId, name);
     await prisma.subproject.update({
       where: { id: subprojectId },
       data: {
-        name: name.trim(),
         description: description?.trim() || null,
         departmentId: departmentId || null,
         ...(memberIds !== undefined
@@ -354,8 +368,37 @@ export async function updateSubproject(
     revalidatePath(`/projects/${subproject.projectId}`);
     revalidatePath(`/projects/${subproject.projectId}/${subprojectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to update subproject" };
+  } catch (e) {
+    return structureError(e, "Failed to update subproject");
+  }
+}
+
+/** The sub-project's "Show on client report" switch. Same access as updateSubproject. */
+export async function setSubprojectShowOnReport(
+  subprojectId: string,
+  on: boolean
+): Promise<SubprojectState> {
+  const session = await auth();
+  if (!session?.user) return { error: "Unauthorized" };
+
+  try {
+    const subproject = await prisma.subproject.findUnique({
+      where: { id: subprojectId },
+      select: { projectId: true },
+    });
+    if (!subproject) return { error: "Subproject not found" };
+
+    const { hasAccess, isManager } = await getProjectAccess(subproject.projectId, session.user.id);
+    if (!hasAccess) return { error: "Access denied" };
+    if (!isManager) return { error: "Only managers and admins can update subprojects" };
+
+    await setShowOnReport(prisma, subprojectId, on === true);
+
+    revalidatePath(`/projects/${subproject.projectId}`);
+    revalidatePath(`/projects/${subproject.projectId}/${subprojectId}`);
+    return { success: true };
+  } catch (e) {
+    return structureError(e, "Failed to update subproject");
   }
 }
 
@@ -374,12 +417,12 @@ export async function deleteSubproject(subprojectId: string): Promise<Subproject
     if (!hasAccess) return { error: "Access denied" };
     if (!isManager) return { error: "Only managers and admins can delete subprojects" };
 
-    await prisma.subproject.delete({ where: { id: subprojectId } });
+    await deleteSubprojectChecked(prisma, subprojectId, { allowSystem: true });
 
     revalidatePath(`/projects/${subproject.projectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to delete subproject" };
+  } catch (e) {
+    return structureError(e, "Failed to delete subproject");
   }
 }
 
@@ -395,18 +438,11 @@ export async function reorderSubprojects(
   if (!isManager) return { error: "Only managers and admins can reorder subprojects" };
 
   try {
-    await Promise.all(
-      orderedIds.map((id, index) =>
-        prisma.subproject.update({
-          where: { id },
-          data: { position: index },
-        })
-      )
-    );
+    await reorderSubprojectsIn(prisma, projectId, orderedIds);
 
     revalidatePath(`/projects/${projectId}`);
     return { success: true };
-  } catch {
-    return { error: "Failed to reorder subprojects" };
+  } catch (e) {
+    return structureError(e, "Failed to reorder subprojects");
   }
 }

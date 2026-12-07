@@ -10,8 +10,12 @@ import { portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
-import { AgencyTaskNotFound, assertAgencyBoardTask, loadAgencyBoard, type AgencyBoard, type AgencyTaskRow } from "@/lib/agency-tasks/board";
-import { readAgencyTaskDetail } from "@/lib/agency-tasks/detail";
+import { AgencyTaskNotFound, type AgencyTaskRow } from "@/lib/agency-tasks/board";
+import { assertProjectTask, loadClientProject } from "@/lib/agency-tasks/project";
+import { readAgencyTaskDetail, type AgencyTaskDetail } from "@/lib/agency-tasks/detail";
+import { scrubName, scrubTitle } from "@/lib/agency-tasks/display";
+import { sanitizeHouseName } from "@/lib/platform/report-text";
+import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import {
   AgencyTaskInputError,
   addAgencyTaskComment,
@@ -21,6 +25,7 @@ import {
   deleteAgencyTaskComment,
   listAgencyTasks,
   moveAgencyTask,
+  moveAgencyTaskToSubproject,
   removeAgencyTaskLink,
   updateAgencyTask,
   type AgencyTaskListRow,
@@ -64,7 +69,10 @@ async function act<T extends object>(fn: () => Promise<T>): Promise<T | Fail> {
 }
 
 function refresh(clientAccountId?: string | null) {
-  if (clientAccountId) revalidatePath(`/portal/clients/${clientAccountId}`);
+  if (clientAccountId) {
+    revalidatePath(`/portal/clients/${clientAccountId}`);
+    revalidatePath(`/portal/projects/${clientAccountId}`);
+  }
   revalidatePath("/portal/tasks");
 }
 
@@ -75,31 +83,41 @@ function parseDue(v: unknown): Date | null {
   return d;
 }
 
-export async function listPortalBoard(
-  clientId: string,
-): Promise<{ ok: true; board: AgencyBoard; people: Assignees; staff: Person[] } | Fail> {
-  return act(async () => {
-    const { agencyId } = await readerAgencyId();
-    const board = await loadAgencyBoard(agencyId, clientId);
-    const ids = board.columns.flatMap((c) => c.tasks.map((t) => t.id));
-    const [people, staff] = await Promise.all([peopleForTasks(agencyId, ids), listAssignableStaff(agencyId)]);
-    return { ok: true as const, board, people, staff };
-  });
-}
-
 export async function listPortalTasks(filters: {
   clientAccountId?: string;
+  subprojectId?: string;
   assigneeId?: string;
   due?: "overdue" | "week" | "none";
   includeDone?: boolean;
 }): Promise<
-  { ok: true; tasks: AgencyTaskListRow[]; people: Assignees; staff: Person[]; clients: { id: string; name: string }[] } | Fail
+  | {
+      ok: true;
+      tasks: AgencyTaskListRow[];
+      people: Assignees;
+      staff: Person[];
+      clients: { id: string; name: string }[];
+      /** The chosen client's sub-projects (scrubbed); empty with no client or no project yet. */
+      subprojects: { id: string; name: string }[];
+      /** The sub-project filter that was applied (unknown ids are dropped). */
+      subprojectId: string | null;
+    }
+  | Fail
 > {
   return act(async () => {
     const { agencyId } = await readerAgencyId();
     const f = filters ?? {};
+    const clientAccountId = typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined;
+    const brand = await getAgencyBrand(agencyId);
+    const subprojects =
+      clientAccountId
+        ? (await loadClientProject(agencyId, clientAccountId)).subprojects
+            .filter((s) => s.id !== "virtual")
+            .map((s) => ({ id: s.id, name: sanitizeHouseName(s.name, brand.name) }))
+        : [];
+    const subprojectId = typeof f.subprojectId === "string" && subprojects.some((s) => s.id === f.subprojectId) ? f.subprojectId : undefined;
     const clean = {
-      clientAccountId: typeof f.clientAccountId === "string" && f.clientAccountId ? f.clientAccountId : undefined,
+      clientAccountId,
+      subprojectId,
       assigneeId: typeof f.assigneeId === "string" && f.assigneeId ? f.assigneeId : undefined,
       due: f.due === "overdue" || f.due === "week" || f.due === "none" ? f.due : undefined,
       includeDone: f.includeDone === true,
@@ -110,7 +128,12 @@ export async function listPortalTasks(filters: {
       listAssignableStaff(agencyId),
       tenantDb(agencyId).clientAccount.findMany({ where: { status: "ACTIVE" }, orderBy: { businessName: "asc" }, select: { id: true, businessName: true } }),
     ]);
-    return { ok: true as const, tasks, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })) };
+    const shown = tasks.map((t) => ({
+      ...scrubTitle(t, brand.name),
+      subprojectName: sanitizeHouseName(t.subprojectName, brand.name),
+      columnName: sanitizeHouseName(t.columnName, brand.name),
+    }));
+    return { ok: true as const, tasks: shown, people, staff, clients: clientRows.map((c) => ({ id: c.id, name: c.businessName })), subprojects, subprojectId: subprojectId ?? null };
   });
 }
 
@@ -122,20 +145,24 @@ export async function getPortalTask(taskId: string): Promise<
       links: { id: string; url: string; title: string | null }[];
       assignees: (Person & { fromAgency: boolean })[];
       staff: Person[];
+      subproject: AgencyTaskDetail["subproject"];
+      siblings: AgencyTaskDetail["siblings"];
+      extras: AgencyTaskDetail["extras"];
     }
   | Fail
 > {
   return act(async () => {
     const { agencyId, userId } = await readerAgencyId();
     const detail = await readAgencyTaskDetail(agencyId, taskId);
-    const [authors, people, staff] = await Promise.all([
+    const [authors, people, staff, brand] = await Promise.all([
       commentAuthors(agencyId, detail.comments.map((c) => c.id)),
       peopleForTasks(agencyId, [taskId]),
       listAssignableStaff(agencyId),
+      getAgencyBrand(agencyId),
     ]);
     return {
       ok: true as const,
-      task: detail.task,
+      task: scrubTitle(detail.task, brand.name),
       comments: detail.comments.map((c) => ({
         id: c.id,
         body: c.body,
@@ -146,6 +173,9 @@ export async function getPortalTask(taskId: string): Promise<
       links: detail.links,
       assignees: people[taskId] ?? [],
       staff,
+      subproject: scrubName(detail.subproject, brand.name),
+      siblings: detail.siblings.map((s) => scrubName(s, brand.name)),
+      extras: detail.extras,
     };
   });
 }
@@ -174,7 +204,7 @@ export async function updatePortalTask(
       clean.priority = p.priority;
     }
     if (p.dueDate !== undefined) clean.dueDate = parseDue(p.dueDate);
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     await updateAgencyTask(agencyId, taskId, clean, userId);
     refresh(place.clientAccountId);
     return { ok: true as const };
@@ -184,9 +214,19 @@ export async function updatePortalTask(
 export async function movePortalTask(taskId: string, columnId: string, position: number): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId, userId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     const index = Number.isFinite(position) ? Math.max(0, Math.floor(position)) : 0;
     await moveAgencyTask(agencyId, taskId, columnId, index, userId);
+    refresh(place.clientAccountId);
+    return { ok: true as const };
+  });
+}
+
+export async function movePortalTaskToSubproject(taskId: string, subprojectId: string): Promise<{ ok: true } | Fail> {
+  return act(async () => {
+    const { agencyId, userId } = await writerAgencyId();
+    const place = await assertProjectTask(agencyId, taskId);
+    await moveAgencyTaskToSubproject(agencyId, taskId, subprojectId, userId);
     refresh(place.clientAccountId);
     return { ok: true as const };
   });
@@ -195,7 +235,7 @@ export async function movePortalTask(taskId: string, columnId: string, position:
 export async function deletePortalTask(taskId: string): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId, userId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     await deleteAgencyTask(agencyId, taskId, userId);
     refresh(place.clientAccountId);
     return { ok: true as const };
@@ -205,7 +245,7 @@ export async function deletePortalTask(taskId: string): Promise<{ ok: true } | F
 export async function setPortalTaskAssignees(taskId: string, userIds: string[]): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     const ids = Array.isArray(userIds) ? userIds.filter((x): x is string => typeof x === "string" && !!x) : [];
     await setAgencyTaskAssignees(agencyId, taskId, ids);
     refresh(place.clientAccountId);
@@ -216,7 +256,7 @@ export async function setPortalTaskAssignees(taskId: string, userIds: string[]):
 export async function addPortalTaskComment(taskId: string, body: string): Promise<{ ok: true; id: string } | Fail> {
   return act(async () => {
     const { agencyId, userId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     const row = await addAgencyTaskComment(agencyId, taskId, body, userId);
     refresh(place.clientAccountId);
     return { ok: true as const, id: row.id };
@@ -235,7 +275,7 @@ export async function deletePortalTaskComment(commentId: string): Promise<{ ok: 
 export async function addPortalTaskLink(taskId: string, url: string, title: string | null): Promise<{ ok: true; id: string } | Fail> {
   return act(async () => {
     const { agencyId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     const row = await addAgencyTaskLink(agencyId, taskId, url, title ?? null);
     refresh(place.clientAccountId);
     return { ok: true as const, id: row.id };
@@ -254,7 +294,7 @@ export async function removePortalTaskLink(linkId: string): Promise<{ ok: true }
 export async function setPortalTaskOnReport(taskId: string, onReport: boolean): Promise<{ ok: true } | Fail> {
   return act(async () => {
     const { agencyId, userId } = await writerAgencyId();
-    const place = await assertAgencyBoardTask(agencyId, taskId);
+    const place = await assertProjectTask(agencyId, taskId);
     await setHidden(agencyId, place.clientAccountId, "TASK", taskId, !onReport, userId);
     refresh(place.clientAccountId);
     return { ok: true as const };

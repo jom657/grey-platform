@@ -33,14 +33,14 @@ export async function workDone(
   clientAccountId: string | null,
   start: Date,
   end: Date,
-  // Portal reports: only the agency's own board, and not the tasks the agency hid ("TASK:<id>").
-  opts: { agencyBoardOnly?: boolean; hidden?: Set<string>; skipTasks?: boolean } = {},
+  // Portal reports: only sub-projects with the report switch on, and not the tasks the agency hid ("TASK:<id>").
+  opts: { reportGroupsOnly?: boolean; hidden?: Set<string>; skipTasks?: boolean } = {},
 ): Promise<WorkDone> {
   const range = { gte: start, lt: end };
   const taskWhere = {
     projectId,
     completedAt: range,
-    ...(opts.agencyBoardOnly ? { subproject: { isAgencyBoard: true } } : {}),
+    ...(opts.reportGroupsOnly ? { subproject: { showOnReport: true } } : {}),
     ...(opts.hidden?.size ? { id: { notIn: [...opts.hidden].filter((k) => k.startsWith("TASK:")).map((k) => k.slice(5)) } } : {}),
   };
   const [doneTasks, doneCount, blogPosts, photosPublished, seoFixesDone, reviewReplies] = await Promise.all([

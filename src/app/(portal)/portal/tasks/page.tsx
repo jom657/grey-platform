@@ -14,6 +14,7 @@ export default async function PortalTasksPage({ searchParams }: { searchParams: 
   const filters = parseTaskFilters(await searchParams);
   const res = await listPortalTasks({
     clientAccountId: filters.client,
+    subprojectId: filters.sp,
     assigneeId: filters.assignee,
     due: filters.due,
     includeDone: filters.done,
@@ -29,7 +30,8 @@ export default async function PortalTasksPage({ searchParams }: { searchParams: 
         people={res.people}
         staff={res.staff}
         clients={res.clients}
-        filters={filters}
+        subprojects={res.subprojects}
+        filters={{ ...filters, sp: res.subprojectId ?? undefined }}
         meId={me.preview ? null : me.userId}
       />
     </div>

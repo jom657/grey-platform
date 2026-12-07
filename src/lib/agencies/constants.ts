@@ -78,7 +78,7 @@ export const TOOL_FEATURE_LABELS: Record<ToolFeature, string> = {
   "tool:video": "Video editor",
   "tool:vault": "Vault",
   "tool:analytics": "Analytics",
-  "tool:tasks": "Tasks",
+  "tool:tasks": "Projects",
   "tool:map-grids": "Map rank grids",
 };
 

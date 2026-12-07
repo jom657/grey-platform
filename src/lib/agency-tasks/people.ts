@@ -1,9 +1,13 @@
 // The one agency-tasks file that reads User through the unscoped client. Each function proves
-// ownership through tenantDb (assertAgencyBoardTask or a tenant comment read) first, and selects
+// ownership through tenantDb (assertProjectTask or a tenant read scoped to client projects) first, and selects
 // only id, name, image.
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
-import { AgencyTaskNotFound, assertAgencyBoardTask } from "./board";
+import { AgencyTaskNotFound } from "./board";
+import { assertProjectTask } from "./project";
+
+/** Only tasks in projects linked to a client are the agency's (never a house project). */
+const CLIENT_PROJECT = { clientAccountId: { not: null } } as const;
 
 export type Person = { id: string; name: string | null; image: string | null };
 const PERSON = { id: true, name: true, image: true } as const;
@@ -16,7 +20,7 @@ export async function listAssignableStaff(agencyId: string): Promise<Person[]> {
 export async function peopleForTasks(agencyId: string, taskIds: string[]): Promise<Record<string, (Person & { fromAgency: boolean })[]>> {
   const out: Record<string, (Person & { fromAgency: boolean })[]> = {};
   if (!taskIds.length) return out;
-  const owned = await tenantDb(agencyId).task.findMany({ where: { id: { in: taskIds }, subproject: { isAgencyBoard: true } }, select: { id: true } });
+  const owned = await tenantDb(agencyId).task.findMany({ where: { id: { in: taskIds }, project: CLIENT_PROJECT }, select: { id: true } });
   const ids = owned.map((t) => t.id);
   if (!ids.length) return out;
   const tasks = await prisma.task.findMany({
@@ -33,7 +37,7 @@ export async function commentAuthors(agencyId: string, commentIds: string[]): Pr
   const out: Record<string, Person> = {};
   if (!commentIds.length) return out;
   const owned = await tenantDb(agencyId).comment.findMany({
-    where: { id: { in: commentIds }, task: { subproject: { isAgencyBoard: true } } },
+    where: { id: { in: commentIds }, task: { project: CLIENT_PROJECT } },
     select: { id: true, authorId: true },
   });
   if (!owned.length) return out;
@@ -47,7 +51,7 @@ export async function commentAuthors(agencyId: string, commentIds: string[]): Pr
 }
 
 export async function setAgencyTaskAssignees(agencyId: string, taskId: string, userIds: string[]): Promise<void> {
-  await assertAgencyBoardTask(agencyId, taskId);
+  await assertProjectTask(agencyId, taskId);
   const wanted = [...new Set(userIds)];
   const current = await prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { assignees: { select: { id: true, role: true, agencyId: true } } } });
   const isOwnAgency = (u: { role: string; agencyId: string | null }) => u.role === "AGENCY" && u.agencyId === agencyId;

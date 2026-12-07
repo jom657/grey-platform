@@ -5,23 +5,24 @@ import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 const URL_ = process.env.TENANT_TEST_DATABASE_URL;
 const run = URL_ ? describe : describe.skip;
 const P = "CANARY_T6_TEST_";
+const SP = "CANARY_SP_TEST_rep-";
 jest.setTimeout(120000);
 
 run("tasks on the client report against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
-  let prisma: any, wd: typeof import("../work-done"), t: typeof import("@/lib/agency-tasks/tasks"), b: typeof import("@/lib/agency-tasks/board");
+  let prisma: any, wd: typeof import("../work-done"), t: typeof import("@/lib/agency-tasks/tasks"), pr: typeof import("@/lib/agency-tasks/project");
   let cu: typeof import("../coming-up-tasks");
   let A: string, B: string, aClient: string, bClient: string, u: string;
   let bFeatures: string[] | null = null;
   const NOW = new Date("2026-12-10T12:00:00Z");
 
   async function cleanup() {
-    const tasks = await prisma.task.findMany({ where: { title: { contains: P } }, select: { id: true } });
+    const tasks = await prisma.task.findMany({ where: { OR: [{ title: { contains: P } }, { title: { contains: SP } }] }, select: { id: true } });
     const ids = tasks.map((x: { id: string }) => x.id);
     await prisma.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: { in: ids } } });
     await prisma.activityLog.deleteMany({ where: { OR: [{ taskId: { in: ids } }, { metadata: { contains: P } }] } });
     await prisma.task.deleteMany({ where: { id: { in: ids } } });
-    // Everything ensureAgencyBoard made for any client with this test's prefix, children first (leftovers from failed runs too).
+    // Everything ensureClientProject made for any client with this test's prefix, children first (leftovers from failed runs too).
     const clients = await prisma.clientAccount.findMany({ where: { businessName: { startsWith: P } }, select: { id: true } });
     const cids = clients.map((c: { id: string }) => c.id);
     const projects = await prisma.project.findMany({ where: { clientAccountId: { in: cids } }, select: { id: true } });
@@ -39,7 +40,7 @@ run("tasks on the client report against canary data", () => {
     prisma = (await import("@/lib/prisma")).default;
     wd = await import("../work-done");
     t = await import("@/lib/agency-tasks/tasks");
-    b = await import("@/lib/agency-tasks/board");
+    pr = await import("@/lib/agency-tasks/project");
     cu = await import("../coming-up-tasks");
     A = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary A" } })).id;
     B = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary B" } })).id;
@@ -60,12 +61,17 @@ run("tasks on the client report against canary data", () => {
     }
   });
 
+  // The client's "Agency tasks" sub-project (made by the first createAgencyTask on virtual:0).
+  const agencyTasks = async (agency: string, client: string) => {
+    const e = await pr.ensureClientProject(agency, client, u);
+    return { projectId: e.projectId, subprojectId: e.firstSubprojectId };
+  };
   const doneCol = async (agency: string, client: string) => {
-    const board = (await b.findAgencyBoard(agency, client))!;
+    const board = await agencyTasks(agency, client);
     return prisma.column.findFirstOrThrow({ where: { subprojectId: board.subprojectId, isDone: true } });
   };
   const todoCol = async (agency: string, client: string) => {
-    const board = (await b.findAgencyBoard(agency, client))!;
+    const board = await agencyTasks(agency, client);
     return prisma.column.findFirstOrThrow({ where: { subprojectId: board.subprojectId, name: "To do" } });
   };
   async function finished(agency: string, client: string, title: string, at: string) {
@@ -93,12 +99,60 @@ run("tasks on the client report against canary data", () => {
     expect(all.find((i) => i.text === `${P}hidden`)).toMatchObject({ hidden: true });
   });
 
-  it("a team-only subproject task never shows", async () => {
-    const board = (await b.findAgencyBoard(B, bClient))!;
-    const sub = await prisma.subproject.create({ data: { name: `${P}team`, projectId: board.projectId, position: 5 } });
+  // A done task in a second sub-project of the client's project; `on` sets its report switch.
+  async function otherSubTask(agency: string, client: string, title: string, on: boolean) {
+    const board = await agencyTasks(agency, client);
+    const sub = await prisma.subproject.create({ data: { name: `${SP}sub`, projectId: board.projectId, position: 5, showOnReport: on } });
     const col = await prisma.column.create({ data: { name: "Done", isDone: true, position: 0, projectId: board.projectId, subprojectId: sub.id } });
-    await prisma.task.create({ data: { title: `${P}team-only`, position: 0, columnId: col.id, projectId: board.projectId, subprojectId: sub.id, creatorId: u, completedAt: new Date("2026-12-07T10:00:00Z") } });
-    expect((await taskItems(B, bClient)).map((i) => i.text)).not.toContain(`${P}team-only`);
+    const task = await prisma.task.create({ data: { title, position: 0, columnId: col.id, projectId: board.projectId, subprojectId: sub.id, creatorId: u, completedAt: new Date("2026-12-07T10:00:00Z"), dueDate: new Date("2026-12-14T00:00:00Z") } });
+    await prisma.task.update({ where: { id: task.id }, data: { completedAt: null } }); // open copy for coming up
+    return { sub: sub.id, task: task.id };
+  }
+  const inCu = async (agency: string, client: string, id: string) => (await cu.readComingUpTasks(agency, client, NOW)).some((r) => r.id === id);
+
+  it("a done task in a sub-project with the switch on shows; one in an off sub-project doesn't", async () => {
+    const on = await otherSubTask(B, bClient, `${SP}on`, true);
+    const off = await otherSubTask(B, bClient, `${SP}off`, false);
+    for (const x of [on, off]) await prisma.task.update({ where: { id: x.task }, data: { completedAt: new Date("2026-12-07T10:00:00Z") } });
+    const texts = (await taskItems(B, bClient)).map((i) => i.text);
+    const all = (await wd.readWorkDone(B, bClient, "2026-12", { now: NOW })).items.map((i) => i.text);
+    expect(all).toContain(`${SP}on`);
+    expect(all).not.toContain(`${SP}off`);
+    expect(texts).not.toContain(`${SP}off`);
+  });
+
+  it("turning the sub-project off removes its tasks from work done and coming up; a hidden one stays hidden after turning it back on", async () => {
+    const x = await otherSubTask(B, bClient, `${SP}toggle-open`, true); // open, due soon
+    const done = await prisma.task.create({ data: { title: `${SP}toggle-done`, position: 1, columnId: (await prisma.column.findFirstOrThrow({ where: { subprojectId: x.sub } })).id, projectId: (await prisma.task.findUniqueOrThrow({ where: { id: x.task } })).projectId, subprojectId: x.sub, creatorId: u, completedAt: new Date("2026-12-07T10:00:00Z") } });
+    const work = async () => (await wd.readWorkDone(B, bClient, "2026-12", { now: NOW })).items.some((i) => i.ref?.refId === done.id);
+    // 1. switch on, nothing hidden: both readers list the tasks
+    expect(await work()).toBe(true);
+    expect(await inCu(B, bClient, x.task)).toBe(true);
+    // 2. switch off: both drop them (no hidden rows involved)
+    await prisma.subproject.update({ where: { id: x.sub }, data: { showOnReport: false } });
+    expect(await work()).toBe(false);
+    expect(await inCu(B, bClient, x.task)).toBe(false);
+    // 3. hide each one by one, switch back on: still hidden
+    for (const id of [done.id, x.task]) await prisma.clientWorkHidden.create({ data: { clientAccountId: bClient, kind: "TASK", refId: id, hiddenById: u } });
+    await prisma.subproject.update({ where: { id: x.sub }, data: { showOnReport: true } });
+    expect(await work()).toBe(false);
+    expect(await inCu(B, bClient, x.task)).toBe(false);
+  });
+
+  it("tasks of a house project with no client never appear", async () => {
+    const proj = await prisma.project.create({ data: { name: `${SP}house`, owner: { connect: { id: u } }, kind: "INTERNAL", agency: { connect: { id: B } } } });
+    const sub = await prisma.subproject.create({ data: { name: `${SP}house-sub`, projectId: proj.id, position: 0, showOnReport: true } });
+    const col = await prisma.column.create({ data: { name: "Done", isDone: true, position: 0, projectId: proj.id, subprojectId: sub.id } });
+    const task = await prisma.task.create({ data: { title: `${SP}house-task`, position: 0, columnId: col.id, projectId: proj.id, subprojectId: sub.id, creatorId: u, completedAt: new Date("2026-12-07T10:00:00Z"), dueDate: new Date("2026-12-14T00:00:00Z") } });
+    try {
+      expect((await wd.readWorkDone(B, bClient, "2026-12", { now: NOW })).items.map((i) => i.text)).not.toContain(`${SP}house-task`);
+      expect(await inCu(B, bClient, task.id)).toBe(false);
+    } finally {
+      await prisma.task.deleteMany({ where: { projectId: proj.id } });
+      await prisma.column.deleteMany({ where: { projectId: proj.id } });
+      await prisma.subproject.deleteMany({ where: { projectId: proj.id } });
+      await prisma.project.delete({ where: { id: proj.id } });
+    }
   });
 
   it("moving it back out of Done removes it", async () => {

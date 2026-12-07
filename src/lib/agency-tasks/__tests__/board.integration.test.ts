@@ -1,4 +1,5 @@
-// Agency board core against a real platform_* database with the canary agencies.
+// Client project core (ensure, load a sub-project board, asserts) against a real platform_* database
+// with the canary agencies.
 // Runs only when TENANT_TEST_DATABASE_URL is set; skipped otherwise.
 import { assertPlatformDatabase } from "@/lib/platform/db-guard";
 
@@ -9,7 +10,7 @@ jest.setTimeout(60000); // remote database over a tunnel
 
 run("agency board core against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
-  let prisma: any, b: typeof import("../board");
+  let prisma: any, b: typeof import("../board"), pr: typeof import("../project");
   let A: string, B: string, aClient: string, userId: string;
   // Projects/subprojects that existed before the tests; never deleted.
   const createdProjects: string[] = [];
@@ -17,8 +18,8 @@ run("agency board core against canary data", () => {
   let preexistingProjectIds = new Set<string>();
 
   async function wipeBoardsOf(clientId: string) {
-    // Boards (and their tasks/columns, by cascade) on this client's project; never the project itself unless we made it.
-    if (clientId) await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, project: { clientAccountId: clientId } } });
+    // Sub-projects (and their tasks/columns, by cascade) on projects this test made; never a project it didn't make.
+    if (clientId && createdProjects.length) await prisma.subproject.deleteMany({ where: { projectId: { in: createdProjects }, project: { clientAccountId: clientId } } });
     await prisma.subproject.deleteMany({ where: { name: { startsWith: PREFIX } } });
     for (const id of createdProjects.filter(Boolean)) await prisma.project.deleteMany({ where: { id } });
   }
@@ -38,6 +39,7 @@ run("agency board core against canary data", () => {
     process.env.DATABASE_URL = URL_;
     prisma = (await import("@/lib/prisma")).default;
     b = await import("../board");
+    pr = await import("../project");
     A = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary A" } })).id;
     B = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary B" } })).id;
     userId = (await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } })).id;
@@ -61,9 +63,13 @@ run("agency board core against canary data", () => {
   });
 
   let board: { projectId: string; subprojectId: string };
+  const ensure = async (agency: string, client: string) => {
+    const e = await pr.ensureClientProject(agency, client, userId);
+    return { projectId: e.projectId, subprojectId: e.firstSubprojectId };
+  };
 
-  it("creates project and Tasks board with To do, Doing, Done once", async () => {
-    const [x, y] = await Promise.all([b.ensureAgencyBoard(A, aClient, userId), b.ensureAgencyBoard(A, aClient, userId)]);
+  it("creates project and Agency tasks sub-project with To do, Doing, Done once", async () => {
+    const [x, y] = await Promise.all([ensure(A, aClient), ensure(A, aClient)]);
     expect(x).toEqual(y);
     board = x;
     if (!preexistingProjectIds.has(x.projectId)) createdProjects.push(x.projectId);
@@ -71,22 +77,24 @@ run("agency board core against canary data", () => {
     expect(cols.map((c: { name: string; isDone: boolean }) => [c.name, c.isDone])).toEqual([["To do", false], ["Doing", false], ["Done", true]]);
     const project = await prisma.project.findUniqueOrThrow({ where: { id: x.projectId } });
     expect(project).toMatchObject({ status: "IN_PROGRESS", kind: "CLIENT", agencyId: A });
-    expect(await prisma.subproject.count({ where: { projectId: x.projectId, isAgencyBoard: true } })).toBe(1);
-    expect(await b.findAgencyBoard(A, aClient)).toEqual(x);
+    expect(await prisma.subproject.count({ where: { projectId: x.projectId } })).toBe(1);
+    expect(await prisma.subproject.findUniqueOrThrow({ where: { id: x.subprojectId } })).toMatchObject({ name: "Agency tasks", showOnReport: true });
+    expect((await pr.loadClientProject(A, aClient)).subprojects.map((s) => s.id)).toEqual([x.subprojectId]);
   });
 
-  it("agency B can't reach agency A's board, column or task", async () => {
+  it("agency B can't reach agency A's sub-project, column or task", async () => {
     const col = await prisma.column.findFirstOrThrow({ where: { subprojectId: board.subprojectId } });
     const t = await addTask(board.projectId, board.subprojectId, col.id, "a-task");
-    await expect(b.assertAgencyBoardTask(B, t.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    await expect(b.assertAgencyBoardColumn(B, col.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    await expect(b.ensureAgencyBoard(B, aClient, userId)).rejects.toThrow();
-    expect(await b.findAgencyBoard(B, aClient)).toBeNull();
-    expect(await b.assertAgencyBoardTask(A, t.id)).toEqual({ taskId: t.id, projectId: board.projectId, subprojectId: board.subprojectId, clientAccountId: aClient, columnId: col.id });
-    expect(await b.assertAgencyBoardColumn(A, col.id)).toEqual({ columnId: col.id, projectId: board.projectId, subprojectId: board.subprojectId, clientAccountId: aClient });
+    await expect(pr.assertProjectTask(B, t.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.assertProjectColumn(B, col.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.assertProjectSubproject(B, board.subprojectId)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.ensureClientProject(B, aClient, userId)).rejects.toThrow();
+    await expect(pr.loadClientProject(B, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    expect(await pr.assertProjectTask(A, t.id)).toEqual({ projectId: board.projectId, subprojectId: board.subprojectId, clientAccountId: aClient });
+    expect(await pr.assertProjectColumn(A, col.id)).toEqual({ projectId: board.projectId, subprojectId: board.subprojectId, clientAccountId: aClient });
   });
 
-  it("loadAgencyBoard returns columns with tasks, counts and onReport", async () => {
+  it("loadSubprojectBoard returns columns with tasks, counts and onReport", async () => {
     const cols = await prisma.column.findMany({ where: { subprojectId: board.subprojectId }, orderBy: { position: "asc" } });
     const t1 = await addTask(board.projectId, board.subprojectId, cols[0].id, "hidden");
     await prisma.comment.create({ data: { content: "hi", taskId: t1.id, authorId: userId } });
@@ -94,43 +102,51 @@ run("agency board core against canary data", () => {
     await prisma.taskLink.create({ data: { url: "https://y.test", taskId: t1.id } });
     hiddenRefIds.push(t1.id);
     await prisma.clientWorkHidden.create({ data: { clientAccountId: aClient, kind: "TASK", refId: t1.id, hiddenById: userId } });
-    const loaded = await b.loadAgencyBoard(A, aClient);
+    const loaded = await pr.loadSubprojectBoard(A, board.subprojectId, aClient);
     expect(loaded.projectId).toBe(board.projectId);
     expect(loaded.columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
     const row = loaded.columns[0].tasks.find((t) => t.id === t1.id)!;
     expect(row).toMatchObject({ commentCount: 1, linkCount: 2, onReport: false, columnId: cols[0].id });
   });
 
-  it("a task on a team-only subproject is not reachable", async () => {
+  it("a team-made sub-project is shared: reachable, but its tasks stay on its own board", async () => {
     const sub = await prisma.subproject.create({ data: { name: `${PREFIX}team`, projectId: board.projectId, position: 5 } });
     const col = await prisma.column.create({ data: { name: "Team col", position: 0, projectId: board.projectId, subprojectId: sub.id } });
     const t = await addTask(board.projectId, sub.id, col.id, "team-task");
-    await expect(b.assertAgencyBoardTask(A, t.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    await expect(b.assertAgencyBoardColumn(A, col.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    const loaded = await b.loadAgencyBoard(A, aClient);
+    expect(await pr.assertProjectTask(A, t.id)).toEqual({ projectId: board.projectId, subprojectId: sub.id, clientAccountId: aClient });
+    expect(await pr.assertProjectColumn(A, col.id)).toEqual({ projectId: board.projectId, subprojectId: sub.id, clientAccountId: aClient });
+    const loaded = await pr.loadSubprojectBoard(A, board.subprojectId, aClient);
     expect(loaded.columns.flatMap((c) => c.tasks).some((x) => x.id === t.id)).toBe(false);
+    const own = await pr.loadSubprojectBoard(A, sub.id, aClient);
+    expect(own.columns.flatMap((c) => c.tasks).map((x) => x.id)).toEqual([t.id]);
+    await prisma.subproject.delete({ where: { id: sub.id } });
   });
 
-  it("a board the team deleted is recreated on the next ensure", async () => {
+  it("a project whose only sub-project the team deleted gets a new one on the next ensure", async () => {
     const col = await prisma.column.findFirstOrThrow({ where: { subprojectId: board.subprojectId } });
     const old = await addTask(board.projectId, board.subprojectId, col.id, "old");
     await prisma.subproject.delete({ where: { id: board.subprojectId } });
-    await expect(b.assertAgencyBoardTask(A, old.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    expect(await b.findAgencyBoard(A, aClient)).toBeNull();
-    const again = await b.ensureAgencyBoard(A, aClient, userId);
+    await expect(pr.assertProjectTask(A, old.id)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    expect((await pr.loadClientProject(A, aClient)).subprojects.map((s) => s.id)).toEqual(["virtual"]);
+    const again = await ensure(A, aClient);
     expect(again.projectId).toBe(board.projectId);
     expect(again.subprojectId).not.toBe(board.subprojectId);
+    board = again;
   });
 
-  it("loadAgencyBoard refuses another agency's client and a made-up id", async () => {
-    await expect(b.loadAgencyBoard(B, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
-    await expect(b.loadAgencyBoard(A, "no-such-client")).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+  it("loadSubprojectBoard refuses another agency's client and a made-up id", async () => {
+    await expect(pr.loadSubprojectBoard(B, board.subprojectId, aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.loadSubprojectBoard(B, "virtual", aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.loadSubprojectBoard(A, "virtual", "no-such-client")).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    await expect(pr.loadSubprojectBoard(A, "no-such-subproject", aClient)).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
   });
 
-  it("loadAgencyBoard shows three virtual columns before any task", async () => {
-    await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, projectId: board.projectId } });
+  it("a project with no sub-project shows the virtual one with three virtual columns", async () => {
+    await prisma.subproject.deleteMany({ where: { projectId: board.projectId } });
     const before = await prisma.subproject.count({ where: { projectId: board.projectId } });
-    const loaded = await b.loadAgencyBoard(A, aClient);
+    const project = await pr.loadClientProject(A, aClient);
+    expect(project.subprojects).toEqual([{ id: "virtual", name: "Agency tasks", position: 0, showOnReport: true, system: null }]);
+    const loaded = await pr.loadSubprojectBoard(A, project.subprojects[0].id, aClient);
     expect(loaded.projectId).toBeNull();
     expect(loaded.subprojectId).toBeNull();
     expect(loaded.columns.map((c) => [c.id, c.name, c.isDone, c.tasks.length])).toEqual([
@@ -141,16 +157,14 @@ run("agency board core against canary data", () => {
     expect(await prisma.subproject.count({ where: { projectId: board.projectId } })).toBe(before);
   });
 
-  it("reuses a team-made project and adds only the board", async () => {
+  it("reuses a team-made project and its first sub-project, adding nothing", async () => {
     // A second client of A with a team-made project and a team subproject.
     const client = await prisma.clientAccount.create({ data: { businessName: `${PREFIX}client`, agencyId: A } });
     const project = await prisma.project.create({ data: { name: `${PREFIX}teamproj`, ownerId: userId, kind: "CLIENT", status: "IN_PROGRESS", clientAccountId: client.id, agencyId: A } });
     createdProjects.push(project.id);
-    await prisma.subproject.create({ data: { name: `${PREFIX}team2`, projectId: project.id, position: 0 } });
-    const got = await b.ensureAgencyBoard(A, client.id, userId);
-    expect(got.projectId).toBe(project.id);
-    const subs = await prisma.subproject.findMany({ where: { projectId: project.id } });
-    expect(subs).toHaveLength(2);
-    expect(subs.filter((s: { isAgencyBoard: boolean }) => s.isAgencyBoard)).toHaveLength(1);
+    const team = await prisma.subproject.create({ data: { name: `${PREFIX}team2`, projectId: project.id, position: 0 } });
+    const got = await ensure(A, client.id);
+    expect(got).toEqual({ projectId: project.id, subprojectId: team.id });
+    expect(await prisma.subproject.count({ where: { projectId: project.id } })).toBe(1);
   });
 });

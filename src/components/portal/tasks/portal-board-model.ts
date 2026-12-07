@@ -3,6 +3,8 @@ import type { AgencyBoard } from "@/lib/agency-tasks/board";
 import type { Person } from "@/lib/agency-tasks/people";
 import type { ColumnWithTasks, TaskWithDetails } from "@/types";
 
+export { editedText } from "@/components/board/board-model";
+
 export type PortalPerson = Person & { fromAgency: boolean };
 export type PortalPeople = Record<string, PortalPerson[]>;
 
@@ -15,7 +17,7 @@ export function toColumnsWithTasks(board: AgencyBoard, people: PortalPeople): Co
     id: col.id,
     name: col.name,
     position: col.position,
-    color: "var(--muted-foreground)",
+    color: col.color,
     isDone: col.isDone,
     projectId,
     subprojectId,
@@ -52,4 +54,16 @@ export function agencyAssigneeIds(assignees: PortalPerson[]): string[] {
 
 export function toggleAgencyAssignee(current: string[], id: string): string[] {
   return current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
+}
+
+function countOf(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** "Has 2 attachments and 3 subtasks" for team-side extras; null when the task has neither. */
+export function extrasLine(extras: { attachments: number; subtasks: number }): string | null {
+  const parts: string[] = [];
+  if (extras.attachments > 0) parts.push(countOf(extras.attachments, "attachment"));
+  if (extras.subtasks > 0) parts.push(countOf(extras.subtasks, "subtask"));
+  return parts.length ? `Has ${parts.join(" and ")}` : null;
 }

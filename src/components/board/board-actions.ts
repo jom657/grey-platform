@@ -20,6 +20,20 @@ export type BoardActions = {
     remove: typeof deleteColumn;
     setDone: typeof setColumnDone;
   };
+  /**
+   * Simple column editing by id (the agency portal): add, rename, recolour, mark Done, delete, reorder. Used
+   * only when `columns` is absent; it brings its own column menu and add-column control. Each call
+   * resolves true when saved and reports its own failure. Absent on the team board.
+   */
+  columnEdit?: {
+    create(name: string): Promise<boolean>;
+    rename(columnId: string, name: string): Promise<boolean>;
+    /** `color` is `#rrggbb`. */
+    recolor(columnId: string, color: string): Promise<boolean>;
+    setDone(columnId: string, isDone: boolean): Promise<boolean>;
+    remove(columnId: string): Promise<boolean>;
+    reorder(orderedIds: string[]): Promise<boolean>;
+  };
   /** Team-only card extras: bulk select, department chips. */
   teamExtras: boolean;
 };

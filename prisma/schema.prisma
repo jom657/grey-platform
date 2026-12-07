@@ -346,6 +346,8 @@ model Subproject {
   isMeetingNotes   Boolean  @default(false)
   // The one board per client project that the agency portal sees (agency tasks).
   isAgencyBoard    Boolean  @default(false)
+  // Shown to the client on their report (shared client projects). Backfilled true for agency boards.
+  showOnReport     Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
