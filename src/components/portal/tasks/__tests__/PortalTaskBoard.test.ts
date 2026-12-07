@@ -24,7 +24,7 @@ jest.mock("@/actions/columns", () => ({ reorderColumns: jest.fn(), deleteColumn:
 import { toast } from "sonner";
 import * as actions from "@/actions/portal-tasks";
 import { PortalTaskBoard } from "../PortalTaskBoard";
-import { PortalTaskSheetBody, changeOnReport, settledValue } from "../PortalTaskSheet";
+import { PortalTaskSheetBody, changeOnReport, settleSave } from "../PortalTaskSheet";
 import { portalBoardActions, reportResult } from "../portal-board-actions";
 import { agencyAssigneeIds, toColumnsWithTasks, toggleAgencyAssignee } from "../portal-board-model";
 
@@ -182,9 +182,17 @@ describe("PortalTaskSheetBody", () => {
     // The agency user is the only pressable assignee chip.
     expect(html.match(/aria-pressed/g)).toHaveLength(1);
   });
-  it("settledValue keeps the new value when saved and reverts when refused", () => {
-    expect(settledValue(true, "HIGH", "LOW")).toBe("HIGH");
-    expect(settledValue(false, "HIGH", "LOW")).toBe("LOW");
+  it("settleSave: latest success keeps the screen and advances saved", () => {
+    expect(settleSave({ ok: true, isLatest: true, attempted: "HIGH", lastSaved: "LOW" })).toEqual({ show: undefined, saved: "HIGH" });
+  });
+  it("settleSave: latest refusal reverts to the last saved value", () => {
+    expect(settleSave({ ok: false, isLatest: true, attempted: "HIGH", lastSaved: "LOW" })).toEqual({ show: "LOW", saved: "LOW" });
+  });
+  it("settleSave: a newer edit pending means no revert", () => {
+    expect(settleSave({ ok: false, isLatest: false, attempted: "HIGH", lastSaved: "LOW" })).toEqual({ show: undefined, saved: "LOW" });
+  });
+  it("settleSave: a stale success does not regress or advance saved", () => {
+    expect(settleSave({ ok: true, isLatest: false, attempted: "HIGH", lastSaved: "URGENT" })).toEqual({ show: undefined, saved: "URGENT" });
   });
   it("switching it off calls setPortalTaskOnReport(id, false)", async () => {
     (actions.setPortalTaskOnReport as jest.Mock).mockResolvedValue({ ok: true });

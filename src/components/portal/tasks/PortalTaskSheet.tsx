@@ -44,9 +44,16 @@ export async function changeOnReport(taskId: string, onReport: boolean): Promise
   return reportResult(await setPortalTaskOnReport(taskId, onReport));
 }
 
-/** The value a field should show after a save: the new one when saved, the last saved one when refused. */
-export function settledValue<T>(saved: boolean, attempted: T, lastSaved: T): T {
-  return saved ? attempted : lastSaved;
+/**
+ * What to do when a save resolves. Only the latest request for a field may change anything: a stale
+ * response (a newer edit is pending) leaves both the screen and the last-saved value alone. For the
+ * latest request, success keeps what is on screen and advances the last-saved value; a refusal puts
+ * the last-saved value back (show = undefined means leave the field as it is).
+ */
+export function settleSave<T>(input: { ok: boolean; isLatest: boolean; attempted: T; lastSaved: T }): { show: T | undefined; saved: T } {
+  const { ok, isLatest, attempted, lastSaved } = input;
+  if (!isLatest) return { show: undefined, saved: lastSaved };
+  return ok ? { show: undefined, saved: attempted } : { show: lastSaved, saved: lastSaved };
 }
 
 const FIELD = "min-h-[44px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground";
@@ -79,6 +86,17 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
     due: dateInput(task.dueDate),
   });
 
+  const seq = useRef({ title: 0, description: 0, priority: 0, due: 0 });
+  type Field = keyof typeof savedRef.current;
+  // Runs a save for one field and settles the screen and last-saved value by settleSave.
+  const saveField = async (field: Field, attempted: string, patch: Parameters<typeof updatePortalTask>[1], set: (v: string) => void) => {
+    const mine = ++seq.current[field];
+    const ok = await save(patch);
+    const r = settleSave({ ok, isLatest: mine === seq.current[field], attempted, lastSaved: savedRef.current[field] });
+    savedRef.current[field] = r.saved;
+    if (r.show !== undefined) set(r.show);
+  };
+
   const save = async (patch: Parameters<typeof updatePortalTask>[1]): Promise<boolean> => {
     const ok = reportResult(await updatePortalTask(task.id, patch));
     if (ok) onChanged();
@@ -101,9 +119,7 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
         <Input className="min-h-[44px]" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={async () => {
             if (!title.trim()) return setTitle(savedRef.current.title);
             if (title === savedRef.current.title) return;
-            const ok = await save({ title });
-            savedRef.current.title = settledValue(ok, title, savedRef.current.title);
-            setTitle(savedRef.current.title);
+            await saveField("title", title, { title }, setTitle);
           }}
         />
       </label>
@@ -115,9 +131,7 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
           onChange={(e) => setDescription(e.target.value)}
           onBlur={async () => {
             if (description === savedRef.current.description) return;
-            const ok = await save({ description: description.trim() ? description : null });
-            savedRef.current.description = settledValue(ok, description, savedRef.current.description);
-            setDescription(savedRef.current.description);
+            await saveField("description", description, { description: description.trim() ? description : null }, setDescription);
           }}
         />
       </label>
@@ -130,9 +144,7 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
             onChange={async (e) => {
               const next = e.target.value;
               setPriority(next);
-              const ok = await save({ priority: next as (typeof PRIORITIES)[number] });
-              savedRef.current.priority = settledValue(ok, next, savedRef.current.priority);
-              setPriority(savedRef.current.priority);
+              await saveField("priority", next, { priority: next as (typeof PRIORITIES)[number] }, setPriority);
             }}
           >
             {PRIORITIES.map((p) => (
@@ -151,9 +163,7 @@ export function PortalTaskSheetBody({ detail, onChanged, onClose }: { detail: De
             onChange={async (e) => {
               const next = e.target.value;
               setDue(next);
-              const ok = await save({ dueDate: next || null });
-              savedRef.current.due = settledValue(ok, next, savedRef.current.due);
-              setDue(savedRef.current.due);
+              await saveField("due", next, { dueDate: next || null }, setDue);
             }}
           />
         </label>
