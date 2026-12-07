@@ -172,3 +172,27 @@ describe("provisionProject: adopting a keyless project", () => {
     expect(db.project.update).not.toHaveBeenCalled();
   });
 });
+
+describe("provisionProject: a project the portal made lazily (agency tasks)", () => {
+  const lazy = { id: "pLazy", agencyId: "kogan", clientAccountId: "c1", clientEmail: null, clientDedupKey: null, clientAccount: { agencyId: "kogan" } };
+
+  it("adopts the client's existing project instead of failing on clientAccountId", async () => {
+    db.project.findUnique.mockImplementation(async ({ where }: { where: Record<string, string> }) => (where.clientAccountId === "c1" ? lazy : null));
+    const r = await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
+    expect(db.project.create).not.toHaveBeenCalled();
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ projectId: "pLazy", created: false, adopted: true, clientAccountId: "c1" });
+    const set = db.project.update.mock.calls[0][0];
+    expect(set.where).toEqual({ id: "pLazy" });
+    expect(set.data.clientEmail).toBe("jane@acme.com");
+    expect(typeof set.data.clientDedupKey).toBe("string");
+  });
+
+  it("adopts on a clientAccountId clash at create (race)", async () => {
+    let calls = 0;
+    db.project.findUnique.mockImplementation(async ({ where }: { where: Record<string, string> }) => (where.clientAccountId === "c1" && ++calls > 1 ? lazy : null));
+    db.project.create.mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
+    const r = await provisionProject({ name: "Acme", ownerId: "u1", clientEmail: "jane@acme.com", agencyId: "kogan" });
+    expect(r.data).toMatchObject({ projectId: "pLazy", adopted: true });
+  });
+});

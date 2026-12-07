@@ -255,6 +255,43 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
     clientAccountId = ensured.id;
   }
 
+  /**
+   * A client has at most one project (clientAccountId is unique). A bare one may already exist, made lazily
+   * by the portal's first task (agency tasks); adopt it instead of colliding. Sets the email and dedup key
+   * when unset and the key is free.
+   */
+  const adoptClientProject = async (linkedClientId: string): Promise<ProvisionResult | null> => {
+    const existing = await prisma.project.findUnique({
+      where: { clientAccountId: linkedClientId },
+      select: {
+        id: true,
+        agencyId: true,
+        clientAccountId: true,
+        clientEmail: true,
+        clientDedupKey: true,
+        clientAccount: { select: { agencyId: true } },
+      },
+    });
+    if (!existing) return null;
+    const data: { clientEmail?: string; clientDedupKey?: string } = {};
+    if (clientEmail && !existing.clientEmail) data.clientEmail = clientEmail;
+    if (clientDedupKey && !existing.clientDedupKey) data.clientDedupKey = clientDedupKey;
+    if (Object.keys(data).length > 0) {
+      try {
+        await prisma.project.update({ where: { id: existing.id }, data });
+      } catch (e) {
+        // The key went to another project in a race: still adopt, without the key.
+        if ((e as { code?: string })?.code !== "P2002") throw e;
+        if (data.clientEmail) await prisma.project.update({ where: { id: existing.id }, data: { clientEmail: data.clientEmail } });
+      }
+    }
+    return mergeInto(existing.id, { adopted: true }, existing);
+  };
+  if (clientAccountId) {
+    const adopted = await adoptClientProject(clientAccountId);
+    if (adopted) return adopted;
+  }
+
   let project: { id: string };
   try {
     project = await prisma.project.create({
@@ -277,6 +314,11 @@ export async function provisionProject(input: ProvisionInput): Promise<Provision
     if (clientDedupKey && (e as { code?: string })?.code === "P2002") {
       const winner = await prisma.project.findUnique({ where: { clientDedupKey }, select: { id: true } });
       if (winner) return mergeInto(winner.id);
+    }
+    // Race: a project for this client appeared (portal task, or a parallel call) after the check above.
+    if (clientAccountId && (e as { code?: string })?.code === "P2002") {
+      const adopted = await adoptClientProject(clientAccountId);
+      if (adopted) return adopted;
     }
     throw e;
   }
