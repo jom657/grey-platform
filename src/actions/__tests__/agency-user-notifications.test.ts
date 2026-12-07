@@ -84,8 +84,9 @@ describe("team notifications skip agency users", () => {
 
   it("createRoleFilteredNotification drops agency ids", async () => {
     await createRoleFilteredNotification("TASK_ASSIGNED" as never, ["agency", "team"], "t1", "CUSTOM" as never, "a", "b");
-    const rows = m.notifCreateMany.mock.calls[0]?.[0].data ?? [];
-    expect(rows.map((d: { userId: string }) => d.userId)).not.toContain("agency");
+    expect(m.notifCreateMany).toHaveBeenCalledTimes(1);
+    const rows = m.notifCreateMany.mock.calls[0][0].data;
+    expect(rows.map((d: { userId: string }) => d.userId)).toEqual(["team"]);
   });
 
   it("createReminder refuses an AGENCY session", async () => {

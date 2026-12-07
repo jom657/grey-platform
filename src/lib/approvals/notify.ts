@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { EmailType } from "@prisma/client";
 import { queueEmailWithRoleCheck } from "@/actions/email";
 
@@ -43,7 +44,7 @@ export async function notifyDecision(opts: {
 
   const linkUrl = `/projects/${opts.projectId}?tab=approvals&board=${opts.boardId}&item=${encodeURIComponent(opts.itemRef)}`;
 
-  for (const userId of opts.recipientIds) {
+  for (const userId of await withoutAgencyUsers(opts.recipientIds)) {
     await prisma.notification.create({
       data: { userId, type: "TASK_UPDATED", title, message, linkUrl },
     });

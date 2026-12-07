@@ -46,17 +46,10 @@ run("team access to an agency-owned project", () => {
 
   it("shows the project in the team list with the agency user as owner", async () => {
     const { loadProjectsPage } = await import("@/actions/projects-list");
-    const page = await loadProjectsPage({ q: PREFIX });
-    const owner = (await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).ownerId;
-    expect(owner).toBe(agencyUserId);
-    const all = await loadProjectsPage({});
-    const found = [...page.items, ...all.items].some((p: { id: string }) => p.id === projectId);
-    if (!found) {
-      // The project may sit beyond the first page of a big list; confirm by name search.
-      const name = (await prisma.project.findUniqueOrThrow({ where: { id: projectId } })).name;
-      const byName = await loadProjectsPage({ q: name });
-      expect(byName.items.some((p: { id: string }) => p.id === projectId)).toBe(true);
-    }
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    expect(project.ownerId).toBe(agencyUserId);
+    const page = await loadProjectsPage({ q: project.name });
+    expect(page.items.some((p: { id: string }) => p.id === projectId)).toBe(true);
   });
 
   it("getProjectForSettings works for an admin", async () => {

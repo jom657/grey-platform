@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { Priority, EmailType } from "@prisma/client";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { requireClientTicketAccess, canModifyClientTicket } from "@/lib/role-guards";
@@ -111,7 +112,7 @@ export async function submitClientTicket(
       const descriptionPreview =
         description.length > 280 ? description.slice(0, 280) + "…" : description;
 
-      for (const userId of recipientIds) {
+      for (const userId of await withoutAgencyUsers([...recipientIds])) {
         await queueEmailWithRoleCheck(
           userId,
           EmailType.CLIENT_REQUEST_SUBMITTED,
