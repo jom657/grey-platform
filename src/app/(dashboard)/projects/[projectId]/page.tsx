@@ -3,10 +3,8 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSubprojectsForProject } from "@/actions/subprojects";
 import { getProjectActivity } from "@/actions/activity";
-import { getProjectMessages, getChatUnreadCount } from "@/actions/chat";
 import { getOnboardingSummary, getClientPlan } from "@/actions/onboarding";
 import { ProjectPageTabs } from "@/components/project/project-page-tabs";
-import { FloatingChat } from "@/components/chat/floating-chat";
 
 interface ProjectPageProps {
   params: Promise<{ projectId: string }>;
@@ -101,11 +99,9 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
 
   const canManage = isAdmin || isManager || isOwner;
 
-  const [subprojects, initialActivity, initialMessages, chatUnreadCount] = await Promise.all([
+  const [subprojects, initialActivity] = await Promise.all([
     getSubprojectsForProject(projectId),
     getProjectActivity(projectId),
-    getProjectMessages(projectId),
-    getChatUnreadCount(projectId),
   ]);
 
   // Combine owner + members + linked CLIENT users as selectable assignees (deduplicated).
@@ -141,15 +137,6 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
         services={services}
         clientCancelled={clientCancelled}
         clientName={project.clientAccount?.businessName ?? null}
-      />
-      <FloatingChat
-        projectId={projectId}
-        projectMembers={projectMembers}
-        initialMessages={initialMessages}
-        initialUnreadCount={chatUnreadCount}
-        currentUserId={session.user.id}
-        currentUserRole={currentUser?.role}
-        hasDriveFolder={!!project.googleDriveFolderId}
       />
     </div>
   );
