@@ -91,6 +91,8 @@ TRANSCRIBE_SERVICE_TOKEN="..."
 # platform's OWN caller secret on the sidecar (its SIDECAR_CALLERS "platform=" entry), not MagnetOS's.
 # Every request is signed with it (src/lib/agents/skills/sidecar-request.ts); the sidecar refuses
 # unsigned platform requests, replays and changed bodies, and rate-limits each caller (429).
+# The URL is the sidecar's origin (no path): the platform's calls go to its own endpoint under it,
+# /platform/run (MagnetOS uses /magnetos/run), and the sidecar refuses this key on any other path.
 CLAUDE_SIDECAR_URL="https://api.magnetos.io"
 CLAUDE_SIDECAR_TOKEN="..."
 

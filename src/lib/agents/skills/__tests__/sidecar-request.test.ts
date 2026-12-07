@@ -31,7 +31,8 @@ describe("sidecarPost", () => {
     await sidecarPost("/run", { runId: "r1", prompt: "p" }, new Date("2026-12-07T00:00:00Z"));
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Record<string, string>; body: string }];
-    expect(url).toBe("https://api.example.com/run");
+    // The platform's own endpoint on the shared sidecar; the signature covers that path.
+    expect(url).toBe("https://api.example.com/platform/run");
     const h = init.headers;
     expect(h.Authorization).toBe("Bearer platform-secret");
     expect(h["X-Sidecar-Timestamp"]).toBe(String(Date.UTC(2026, 11, 7) / 1000));
@@ -40,10 +41,10 @@ describe("sidecarPost", () => {
     const bodyHash = crypto.createHash("sha256").update(init.body).digest("hex");
     const expected = crypto
       .createHmac("sha256", "platform-secret")
-      .update(`${h["X-Sidecar-Timestamp"]}\n${h["X-Sidecar-Nonce"]}\nPOST\n/run\n${bodyHash}`)
+      .update(`${h["X-Sidecar-Timestamp"]}\n${h["X-Sidecar-Nonce"]}\nPOST\n/platform/run\n${bodyHash}`)
       .digest("hex");
     expect(h["X-Sidecar-Signature"]).toBe(expected);
-    expect(signSidecarRequest("platform-secret", h["X-Sidecar-Timestamp"], h["X-Sidecar-Nonce"], "POST", "/run", init.body + " ")).not.toBe(expected);
+    expect(signSidecarRequest("platform-secret", h["X-Sidecar-Timestamp"], h["X-Sidecar-Nonce"], "POST", "/platform/run", init.body + " ")).not.toBe(expected);
   });
 
   it("uses a new nonce each time", async () => {

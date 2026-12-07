@@ -1,5 +1,4 @@
-import { getProvider } from '@/lib/agents/providers'
-import { getComposerLLMConfig } from './composer-agent'
+import { sidecarText } from '@/lib/agents/skills/sidecar-text'
 import type { TaskCategory } from './types'
 
 const VALID_CATEGORIES: ReadonlyArray<TaskCategory> = ['completed', 'ongoing', 'issue', 'skip']
@@ -57,22 +56,16 @@ export async function categorizeColumns(
   // Dedupe (a project can have multiple subprojects with same column name)
   const unique = Array.from(new Set(columnNames))
   try {
-    const config = await getComposerLLMConfig()
-    const provider = await getProvider(config.provider)
-    const result = await provider.chat({
-      model: config.model,
+    const content = await sidecarText({
+      label: 'client-update-columns',
       system:
         'You map kanban column names to ONE of these categories for client reporting: completed, ongoing, issue, skip. ' +
         'Use "completed" only for columns clearly meaning done/shipped. Use "ongoing" for active work. ' +
         'Use "issue" for blocked/stuck. Use "skip" for not-yet-started, backlog, archived, cancelled. ' +
         'Return JSON only — an object mapping each column name to a category. No prose, no code fences.',
-      messages: [{ role: 'user', content: `Columns: ${JSON.stringify(unique)}` }],
-      maxTokens: 512,
-      temperature: 0,
-      enablePromptCaching: false,
-      signal: AbortSignal.timeout(30_000),
+      user: `Columns: ${JSON.stringify(unique)}`,
     })
-    const parsed = parseCategorizerResponse(result.content, unique)
+    const parsed = parseCategorizerResponse(content, unique)
     return applyCategoryDefaults(parsed, unique)
   } catch {
     return applyCategoryDefaults(null, unique)
