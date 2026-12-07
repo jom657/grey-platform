@@ -85,7 +85,7 @@ Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The po
   - Rule: no "Reporting CEO", "Agency SEO", "Magnet", "MagnetOS", `info@team.marketing` or brand red on these pages. Only the agency accent may colour them (`.client-report` / `.client-surface` CSS in `globals.css`).
   - Tests: `src/app/r/__tests__/no-platform-brand.test.ts` and `root-layout-neutral.test.ts`, `src/lib/platform/__tests__/proxy-client-surface.test.ts`, `src/lib/__tests__/client-role-routes.test.ts`.
 
-Tasks tie-in: with `tool:tasks` on, the client's agency-board tasks show on the report. Finished ones appear in "What we did" (kind `TASK`, hideable like other items), open ones due within 30 days appear under "Coming up" above the plan text. The client page has a Tasks tab and the portal has `/portal/tasks`. Details in `.claude/rules/agency-tasks.md`.
+Projects tie-in: with `tool:tasks` (label "Projects") on, tasks from the client's sub-projects that have "Show on client report" on appear on the report. Finished ones appear in "What we did" (kind `TASK`, hideable like other items), open ones due within 30 days appear under "Coming up" above the plan text. The client page's Tasks tab was replaced by an "Open project" link to `/portal/projects/[clientId]`, and the portal has `/portal/projects` and `/portal/tasks`. Details in `.claude/rules/agency-tasks.md`.
 
 ## Tenancy
 

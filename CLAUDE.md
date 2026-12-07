@@ -87,7 +87,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Muse connector | `.claude/rules/muse.md` |
 | Platform health (Health, Onboarding, problems, Discord digest, team nav) | `.claude/rules/platform-health.md` |
 | Agency workspace (client board, Add clients, reporting login), client reports (`/r/[token]`, `/my-report`), client surfaces | `.claude/rules/agency-workspace.md` |
-| Agency tasks (portal board, Tasks page) | `.claude/rules/agency-tasks.md` |
+| Agency projects (shared client projects, portal Projects page) | `.claude/rules/agency-tasks.md` |
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 
