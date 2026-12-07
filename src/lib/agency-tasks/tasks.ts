@@ -3,7 +3,7 @@
 import type { Priority } from "@prisma/client";
 import { tenantDb } from "@/lib/tenant/db";
 import { normalizeWorkUrl } from "@/lib/reports/work-items";
-import { ActivityTypes } from "@/lib/activity";
+import { ActivityTypes } from "@/lib/activity-types";
 import {
   AgencyTaskNotFound,
   assertAgencyBoardColumn,
@@ -121,15 +121,15 @@ export async function moveAgencyTask(agencyId: string, taskId: string, toColumnI
   }
 }
 
-export async function deleteAgencyTask(agencyId: string, taskId: string, userId?: string): Promise<void> {
+export async function deleteAgencyTask(agencyId: string, taskId: string, userId: string): Promise<void> {
   const place = await assertAgencyBoardTask(agencyId, taskId);
   const db = tenantDb(agencyId);
-  const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true, creatorId: true } });
+  const task = await db.task.findFirst({ where: { id: taskId }, select: { title: true } });
   await db.$transaction(async (tx) => {
     await tx.clientWorkHidden.deleteMany({ where: { kind: "TASK", refId: taskId } });
     await tx.task.deleteMany({ where: { id: taskId } });
   });
-  await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId: null, userId: userId ?? task?.creatorId ?? "", type: ActivityTypes.TASK_DELETED, metadata: { taskTitle: task?.title ?? "" } });
+  await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId: null, userId, type: ActivityTypes.TASK_DELETED, metadata: { taskTitle: task?.title ?? "" } });
 }
 
 export async function addAgencyTaskComment(agencyId: string, taskId: string, body: string, userId: string): Promise<{ id: string }> {

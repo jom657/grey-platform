@@ -18,9 +18,9 @@ run("agency board core against canary data", () => {
 
   async function wipeBoardsOf(clientId: string) {
     // Boards (and their tasks/columns, by cascade) on this client's project; never the project itself unless we made it.
-    await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, project: { clientAccountId: clientId } } });
+    if (clientId) await prisma.subproject.deleteMany({ where: { isAgencyBoard: true, project: { clientAccountId: clientId } } });
     await prisma.subproject.deleteMany({ where: { name: { startsWith: PREFIX } } });
-    for (const id of createdProjects) await prisma.project.deleteMany({ where: { id } });
+    for (const id of createdProjects.filter(Boolean)) await prisma.project.deleteMany({ where: { id } });
   }
 
   async function cleanup() {

@@ -49,12 +49,17 @@ export async function commentAuthors(agencyId: string, commentIds: string[]): Pr
 export async function setAgencyTaskAssignees(agencyId: string, taskId: string, userIds: string[]): Promise<void> {
   await assertAgencyBoardTask(agencyId, taskId);
   const wanted = [...new Set(userIds)];
-  if (wanted.length) {
-    const ok = await prisma.user.count({ where: { id: { in: wanted }, role: "AGENCY", agencyId, isActive: true } });
-    if (ok !== wanted.length) throw new AgencyTaskNotFound();
-  }
   const current = await prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { assignees: { select: { id: true, role: true, agencyId: true } } } });
-  // Team users on the task stay; agency users (and any other agency's) follow the request.
-  const keep = current.assignees.filter((u) => !(u.role === "AGENCY" && u.agencyId === agencyId)).map((u) => u.id);
+  const isOwnAgency = (u: { role: string; agencyId: string | null }) => u.role === "AGENCY" && u.agencyId === agencyId;
+  // Already-assigned users of this agency stay selectable even when deactivated;
+  // anyone new must be an active AGENCY user of this agency.
+  const already = new Set(current.assignees.filter(isOwnAgency).map((u) => u.id));
+  const added = wanted.filter((id) => !already.has(id));
+  if (added.length) {
+    const ok = await prisma.user.count({ where: { id: { in: added }, role: "AGENCY", agencyId, isActive: true } });
+    if (ok !== added.length) throw new AgencyTaskNotFound();
+  }
+  // Team users on the task stay; agency users of this agency follow the request.
+  const keep = current.assignees.filter((u) => !isOwnAgency(u)).map((u) => u.id);
   await prisma.task.update({ where: { id: taskId }, data: { assignees: { set: [...new Set([...keep, ...wanted])].map((id) => ({ id })) } } });
 }

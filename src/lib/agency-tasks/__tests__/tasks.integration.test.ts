@@ -11,8 +11,6 @@ run("agency task writes against canary data", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loaded after the env is set
   let prisma: any, t: typeof import("../tasks"), b: typeof import("../board");
   let A: string, B: string, aClient: string, bClient: string, u: string, other: string;
-  const createdProjects: string[] = [];
-  let preexisting = new Set<string>();
   const NOW = new Date("2026-12-10T12:00:00Z");
 
   async function cleanup() {
@@ -33,7 +31,6 @@ run("agency task writes against canary data", () => {
     A = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary A" } })).id;
     B = (await prisma.agency.findUniqueOrThrow({ where: { name: "Canary B" } })).id;
     u = (await prisma.user.findFirstOrThrow({ where: { role: "ADMIN" } })).id;
-    preexisting = new Set((await prisma.project.findMany({ select: { id: true } })).map((p: { id: string }) => p.id));
     // Own clients (never shared with other suites running in parallel); removed in afterAll.
     aClient = (await prisma.clientAccount.create({ data: { businessName: `${P}client-a`, agencyId: A } })).id;
     bClient = (await prisma.clientAccount.create({ data: { businessName: `${P}client-b`, agencyId: B } })).id;
@@ -48,11 +45,7 @@ run("agency task writes against canary data", () => {
     await prisma.$disconnect();
   });
 
-  async function track(agency: string, client: string) {
-    const x = await b.ensureAgencyBoard(agency, client, u);
-    if (!preexisting.has(x.projectId) && !createdProjects.includes(x.projectId)) createdProjects.push(x.projectId);
-    return x;
-  }
+  const track = (agency: string, client: string) => b.ensureAgencyBoard(agency, client, u);
   const cols = async (sub: string) => prisma.column.findMany({ where: { subprojectId: sub }, orderBy: { position: "asc" } });
   const positions = async (colId: string) => (await prisma.task.findMany({ where: { columnId: colId }, orderBy: { position: "asc" }, select: { title: true, position: true } }));
 
@@ -72,7 +65,7 @@ run("agency task writes against canary data", () => {
   it("moves keep positions dense and Done sets completedAt", async () => {
     const board = await track(A, aClient);
     const [todo, , done] = await cols(board.subprojectId);
-    const t1 = await t.createAgencyTask(A, aClient, todo.id, { title: `${P}m1` }, u);
+    await t.createAgencyTask(A, aClient, todo.id, { title: `${P}m1` }, u);
     const t2 = await t.createAgencyTask(A, aClient, todo.id, { title: `${P}m2` }, u);
     const t3 = await t.createAgencyTask(A, aClient, todo.id, { title: `${P}m3` }, u);
     // todo now holds "one", m1, m2, m3 -> move m2 to Done at 0; remaining dense 0..2
@@ -90,7 +83,6 @@ run("agency task writes against canary data", () => {
     expect(re[0].title).toBe(`${P}m3`);
     expect(re.map((x: { position: number }) => x.position)).toEqual([0, 1, 2, 3]);
     expect(await positions(done.id)).toEqual([]);
-    expect(t1.id).toBeTruthy();
   });
 
   it("refuses a move to another board's column", async () => {
@@ -132,7 +124,7 @@ run("agency task writes against canary data", () => {
     await expect(t.updateAgencyTask(B, task.id, { title: "hacked" }, u)).rejects.toBeInstanceOf(nf);
     await expect(t.moveAgencyTask(B, task.id, bTodo.id, 0, u)).rejects.toBeInstanceOf(nf);
     await expect(t.moveAgencyTask(B, task.id, aDone.id, 0, u)).rejects.toBeInstanceOf(nf);
-    await expect(t.deleteAgencyTask(B, task.id)).rejects.toBeInstanceOf(nf);
+    await expect(t.deleteAgencyTask(B, task.id, u)).rejects.toBeInstanceOf(nf);
     await expect(t.addAgencyTaskComment(B, task.id, "x", u)).rejects.toBeInstanceOf(nf);
     await expect(t.addAgencyTaskLink(B, task.id, "https://example.com", null)).rejects.toBeInstanceOf(nf);
     await expect(t.deleteAgencyTaskComment(B, c.id, u)).rejects.toBeInstanceOf(nf);
@@ -155,7 +147,7 @@ run("agency task writes against canary data", () => {
     await t.addAgencyTaskComment(A, task.id, "c", u);
     await expect(t.addAgencyTaskComment(A, task.id, "  ", u)).rejects.toThrow();
     await prisma.clientWorkHidden.create({ data: { clientAccountId: aClient, kind: "TASK", refId: task.id, hiddenById: u } });
-    await t.deleteAgencyTask(A, task.id);
+    await t.deleteAgencyTask(A, task.id, u);
     expect(await prisma.task.count({ where: { id: task.id } })).toBe(0);
     expect(await prisma.clientWorkHidden.count({ where: { kind: "TASK", refId: task.id } })).toBe(0);
     expect(await prisma.comment.count({ where: { taskId: task.id } })).toBe(0);
@@ -190,10 +182,10 @@ run("agency task writes against canary data", () => {
       return r.id;
     };
     const late = await mk(aTodo.id, aClient, "late", "2026-12-09");
-    const today = await mk(aTodo.id, aClient, "today", "2026-12-10");
-    const week = await mk(aTodo.id, aClient, "week", "2026-12-17");
-    const far = await mk(aTodo.id, aClient, "far", "2026-12-18");
-    const nodue = await mk(oTodo.id, other, "nodue", null);
+    await mk(aTodo.id, aClient, "today", "2026-12-10");
+    await mk(aTodo.id, aClient, "week", "2026-12-17");
+    await mk(aTodo.id, aClient, "far", "2026-12-18");
+    await mk(oTodo.id, other, "nodue", null);
     const doneT = await mk(aTodo.id, aClient, "done", "2026-12-01");
     await t.moveAgencyTask(A, doneT, aDone.id, 0, u);
     const foreign = await mk(bTodo.id, bClient, "foreign", "2026-12-09", B);
@@ -213,6 +205,15 @@ run("agency task writes against canary data", () => {
     // A B-side listing never sees A's tasks, and foreign client filter finds nothing.
     expect(mine(await t.listAgencyTasks(B, {}, NOW))).toEqual([name("foreign")]);
     expect(await t.listAgencyTasks(B, { clientAccountId: aClient }, NOW)).toEqual([]);
-    expect([today, week, far, nodue].length).toBe(4);
+    // Assignee filter.
+    const staff = await prisma.user.create({ data: { email: `${P}staff@example.test`, name: `${P}staff`, password: "x", role: "AGENCY", agencyId: A, agencyRole: "STAFF" } });
+    try {
+      await (await import("../people")).setAgencyTaskAssignees(A, late, [staff.id]);
+      const mineAssigned = await t.listAgencyTasks(A, { assigneeId: staff.id }, NOW);
+      expect(mineAssigned.map((r) => r.id)).toEqual([late]);
+      expect(await t.listAgencyTasks(B, { assigneeId: staff.id }, NOW)).toEqual([]);
+    } finally {
+      await prisma.user.delete({ where: { id: staff.id } });
+    }
   });
 });

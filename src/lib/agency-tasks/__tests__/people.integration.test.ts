@@ -36,21 +36,22 @@ run("agency task people against canary data", () => {
 
   afterAll(async () => {
     if (!prisma) return;
-    await prisma.activityLog.deleteMany({ where: { OR: [{ taskId }, { metadata: { contains: P } }] } });
+    await prisma.activityLog.deleteMany({ where: { OR: [...(taskId ? [{ taskId }] : []), { metadata: { contains: P } }] } });
     await prisma.task.deleteMany({ where: { title: { startsWith: P } } });
-    await prisma.project.deleteMany({ where: { clientAccountId: client } });
+    if (client) await prisma.project.deleteMany({ where: { clientAccountId: client } });
     await prisma.user.deleteMany({ where: { email: { startsWith: P } } });
     await prisma.clientAccount.deleteMany({ where: { businessName: `${P}client` } });
     await prisma.$disconnect();
   });
 
   it("listAssignableStaff has only active staff of this agency", async () => {
-    const ids = (await pe.listAssignableStaff(A)).map((p) => p.id);
+    const staff = await pe.listAssignableStaff(A);
+    const ids = staff.map((p) => p.id);
     expect(ids).toEqual(expect.arrayContaining([aStaff, aStaff2]));
     expect(ids).not.toContain(aOff);
     expect(ids).not.toContain(bStaff);
     expect(ids).not.toContain(team);
-    expect(Object.keys((await pe.listAssignableStaff(A))[0]).sort()).toEqual(["id", "image", "name"]);
+    expect(Object.keys(staff[0]).sort()).toEqual(["id", "image", "name"]);
   });
 
   it("rejects other agency's staff, team users and deactivated users; foreign tasks", async () => {
@@ -75,10 +76,18 @@ run("agency task people against canary data", () => {
     expect(await pe.peopleForTasks(B, [taskId])).toEqual({});
   });
 
-  it("a deactivated agency user already assigned stays visible", async () => {
+  it("a deactivated agency user already assigned stays visible and survives a resend; a new one is refused", async () => {
+    await pe.setAgencyTaskAssignees(A, taskId, []);
     await prisma.task.update({ where: { id: taskId }, data: { assignees: { connect: [{ id: aOff }] } } });
-    const people = (await pe.peopleForTasks(A, [taskId]))[taskId];
+    let people = (await pe.peopleForTasks(A, [taskId]))[taskId];
     expect(people.find((p) => p.id === aOff)).toMatchObject({ fromAgency: true });
+    await pe.setAgencyTaskAssignees(A, taskId, [aOff, aStaff]); // the UI resends the current list
+    people = (await pe.peopleForTasks(A, [taskId]))[taskId];
+    expect(people.map((p) => p.id).sort()).toEqual([team, aOff, aStaff].sort());
+    await pe.setAgencyTaskAssignees(A, taskId, []);
+    await expect(pe.setAgencyTaskAssignees(A, taskId, [aOff])).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
+    // B staff and team users not already on the task stay refused even in a mixed list.
+    await expect(pe.setAgencyTaskAssignees(A, taskId, [aStaff, bStaff])).rejects.toBeInstanceOf(b.AgencyTaskNotFound);
   });
 
   it("commentAuthors resolves own comments only", async () => {
