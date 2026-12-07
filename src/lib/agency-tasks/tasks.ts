@@ -12,14 +12,22 @@ import {
   type AgencyTaskRow,
 } from "./board";
 
+/** A user-readable validation failure: safe to show as-is. Anything else is an internal error. */
+export class AgencyTaskInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AgencyTaskInputError";
+  }
+}
+
 const TITLE_MAX = 200;
 const TEXT_MAX = 5000;
 const VIRTUAL_RE = /^virtual:([0-2])$/;
 
 function cleanTitle(title: string): string {
   const t = typeof title === "string" ? title.trim() : "";
-  if (!t) throw new Error("Give the task a title");
-  if (t.length > TITLE_MAX) throw new Error("Titles can be at most 200 characters");
+  if (!t) throw new AgencyTaskInputError("Give the task a title");
+  if (t.length > TITLE_MAX) throw new AgencyTaskInputError("Titles can be at most 200 characters");
   return t;
 }
 
@@ -76,7 +84,7 @@ export async function updateAgencyTask(
   if (patch.title !== undefined) data.title = cleanTitle(patch.title);
   if (patch.description !== undefined) {
     const d = patch.description === null ? null : patch.description.trim() || null;
-    if (d && d.length > TEXT_MAX) throw new Error("Descriptions can be at most 5,000 characters");
+    if (d && d.length > TEXT_MAX) throw new AgencyTaskInputError("Descriptions can be at most 5,000 characters");
     data.description = d;
   }
   if (patch.priority !== undefined) data.priority = patch.priority;
@@ -135,8 +143,8 @@ export async function deleteAgencyTask(agencyId: string, taskId: string, userId:
 export async function addAgencyTaskComment(agencyId: string, taskId: string, body: string, userId: string): Promise<{ id: string }> {
   const place = await assertAgencyBoardTask(agencyId, taskId);
   const content = typeof body === "string" ? body.trim() : "";
-  if (!content) throw new Error("Write a comment first");
-  if (content.length > TEXT_MAX) throw new Error("Comments can be at most 5,000 characters");
+  if (!content) throw new AgencyTaskInputError("Write a comment first");
+  if (content.length > TEXT_MAX) throw new AgencyTaskInputError("Comments can be at most 5,000 characters");
   const row = await tenantDb(agencyId).comment.create({ data: { content, taskId, authorId: userId }, select: { id: true } });
   await log(agencyId, { projectId: place.projectId, subprojectId: place.subprojectId, taskId, userId, type: ActivityTypes.COMMENT_ADDED, metadata: {} });
   return row;
@@ -152,9 +160,9 @@ export async function deleteAgencyTaskComment(agencyId: string, commentId: strin
 export async function addAgencyTaskLink(agencyId: string, taskId: string, url: string, title: string | null): Promise<{ id: string }> {
   await assertAgencyBoardTask(agencyId, taskId);
   const clean = normalizeWorkUrl(url);
-  if (!clean) throw new Error("Links must start with http:// or https://");
+  if (!clean) throw new AgencyTaskInputError("Links must start with http:// or https://");
   const label = title?.trim() || null;
-  if (label && label.length > TITLE_MAX) throw new Error("Link titles can be at most 200 characters");
+  if (label && label.length > TITLE_MAX) throw new AgencyTaskInputError("Link titles can be at most 200 characters");
   const db = tenantDb(agencyId);
   const last = await db.taskLink.aggregate({ where: { taskId }, _max: { position: true } });
   return db.taskLink.create({ data: { taskId, url: clean, title: label, position: (last._max.position ?? -1) + 1 }, select: { id: true } });

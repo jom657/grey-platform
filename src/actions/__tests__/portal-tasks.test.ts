@@ -1,0 +1,170 @@
+import fs from "fs";
+import path from "path";
+
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+
+class AgencyTaskNotFound extends Error {}
+class AgencyTaskInputError extends Error {}
+const assertAgencyBoardTask = jest.fn();
+const loadAgencyBoard = jest.fn();
+jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound, assertAgencyBoardTask, loadAgencyBoard }));
+const t = {
+  createAgencyTask: jest.fn(),
+  updateAgencyTask: jest.fn(),
+  moveAgencyTask: jest.fn(),
+  deleteAgencyTask: jest.fn(),
+  addAgencyTaskComment: jest.fn(),
+  deleteAgencyTaskComment: jest.fn(),
+  addAgencyTaskLink: jest.fn(),
+  removeAgencyTaskLink: jest.fn(),
+  listAgencyTasks: jest.fn(),
+};
+jest.mock("@/lib/agency-tasks/tasks", () => ({ AgencyTaskInputError, ...t }));
+const people = {
+  listAssignableStaff: jest.fn(),
+  peopleForTasks: jest.fn(),
+  commentAuthors: jest.fn(),
+  setAgencyTaskAssignees: jest.fn(),
+};
+jest.mock("@/lib/agency-tasks/people", () => people);
+const agencyHasTasks = jest.fn();
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks }));
+const readAgencyTaskDetail = jest.fn();
+jest.mock("@/lib/agency-tasks/detail", () => ({ readAgencyTaskDetail }));
+const setHidden = jest.fn();
+jest.mock("@/lib/reports/work-items", () => ({ setHidden }));
+const clientFindMany = jest.fn();
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: () => ({ clientAccount: { findMany: clientFindMany } }) }));
+
+import * as actions from "../portal-tasks";
+import { revalidatePath } from "next/cache";
+
+const owner = { userId: "u1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+const preview = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
+
+const writes: [string, () => Promise<unknown>][] = [
+  ["createPortalTask", () => actions.createPortalTask("c1", "virtual:0", "x")],
+  ["updatePortalTask", () => actions.updatePortalTask("t1", { title: "y" })],
+  ["movePortalTask", () => actions.movePortalTask("t1", "col", 0)],
+  ["deletePortalTask", () => actions.deletePortalTask("t1")],
+  ["setPortalTaskAssignees", () => actions.setPortalTaskAssignees("t1", ["u2"])],
+  ["addPortalTaskComment", () => actions.addPortalTaskComment("t1", "hi")],
+  ["deletePortalTaskComment", () => actions.deletePortalTaskComment("cm1")],
+  ["addPortalTaskLink", () => actions.addPortalTaskLink("t1", "https://a.com", null)],
+  ["removePortalTaskLink", () => actions.removePortalTaskLink("l1")],
+  ["setPortalTaskOnReport", () => actions.setPortalTaskOnReport("t1", false)],
+];
+const reads: [string, () => Promise<unknown>][] = [
+  ["listPortalBoard", () => actions.listPortalBoard("c1")],
+  ["listPortalTasks", () => actions.listPortalTasks({})],
+  ["getPortalTask", () => actions.getPortalTask("t1")],
+];
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  portalAuth.mockResolvedValue(owner);
+  agencyHasTasks.mockResolvedValue(true);
+  assertAgencyBoardTask.mockResolvedValue({ taskId: "t1", clientAccountId: "c1" });
+  loadAgencyBoard.mockResolvedValue({ projectId: null, subprojectId: null, columns: [] });
+  people.listAssignableStaff.mockResolvedValue([]);
+  people.peopleForTasks.mockResolvedValue({});
+  people.commentAuthors.mockResolvedValue({});
+  t.createAgencyTask.mockResolvedValue({ id: "t9" });
+  t.addAgencyTaskComment.mockResolvedValue({ id: "cm9" });
+  t.addAgencyTaskLink.mockResolvedValue({ id: "l9" });
+  t.listAgencyTasks.mockResolvedValue([]);
+  clientFindMany.mockResolvedValue([]);
+  readAgencyTaskDetail.mockResolvedValue({
+    task: { id: "t1", clientAccountId: "c1" },
+    comments: [
+      { id: "cm1", body: "a", createdAt: new Date(), authorId: "u1" },
+      { id: "cm2", body: "b", createdAt: new Date(), authorId: "u2" },
+    ],
+    links: [],
+  });
+});
+
+describe("portal task actions", () => {
+  it.each(writes)("every write refuses in preview: %s", async (_n, call) => {
+    portalAuth.mockResolvedValue(preview);
+    expect(await call()).toEqual({ ok: false, error: "Preview is read-only" });
+    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it.each([...writes, ...reads])("every action refuses when tool:tasks is off: %s", async (_n, call) => {
+    agencyHasTasks.mockResolvedValue(false);
+    expect(await call()).toEqual({ ok: false, error: "Tasks aren't turned on for your agency." });
+    for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden, loadAgencyBoard]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it.each(reads)("reads work in preview: %s", async (_n, call) => {
+    portalAuth.mockResolvedValue(preview);
+    expect(await call()).toMatchObject({ ok: true });
+  });
+
+  it.each([...writes, ...reads])("signed-out refuses: %s", async (_n, call) => {
+    portalAuth.mockResolvedValue(null);
+    expect(await call()).toMatchObject({ ok: false });
+  });
+
+  it("a foreign id returns Not found", async () => {
+    assertAgencyBoardTask.mockRejectedValue(new AgencyTaskNotFound());
+    for (const fn of Object.values(t)) fn.mockRejectedValue(new AgencyTaskNotFound());
+    readAgencyTaskDetail.mockRejectedValue(new AgencyTaskNotFound());
+    for (const [, call] of [...writes, ...reads.filter(([n]) => n === "getPortalTask")]) {
+      expect(await call()).toEqual({ ok: false, error: "Not found" });
+    }
+  });
+
+  it("validation errors show their message, other errors stay generic", async () => {
+    t.createAgencyTask.mockRejectedValueOnce(new AgencyTaskInputError("Give the task a title"));
+    expect(await actions.createPortalTask("c1", "virtual:0", "")).toEqual({ ok: false, error: "Give the task a title" });
+    t.createAgencyTask.mockRejectedValueOnce(new Error("prisma blew up at table Task"));
+    expect(await actions.createPortalTask("c1", "virtual:0", "x")).toEqual({ ok: false, error: "Something went wrong." });
+  });
+
+  it("agencyId comes from the session, never the arguments", async () => {
+    const r = await actions.createPortalTask("c1", "virtual:0", "Hello");
+    expect(r).toMatchObject({ ok: true, id: "t9" });
+    expect(t.createAgencyTask).toHaveBeenCalledWith("agA", "c1", "virtual:0", { title: "Hello" }, "u1");
+    expect(agencyHasTasks).toHaveBeenCalledWith("agA");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/tasks");
+  });
+
+  it("task-id writes derive the client from the task for revalidation and the report toggle", async () => {
+    await actions.setPortalTaskOnReport("t1", false);
+    expect(setHidden).toHaveBeenCalledWith("agA", "c1", "TASK", "t1", true, "u1");
+    await actions.setPortalTaskOnReport("t1", true);
+    expect(setHidden).toHaveBeenLastCalledWith("agA", "c1", "TASK", "t1", false, "u1");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/c1");
+  });
+
+  it("update parses a due date string and rejects a bad priority", async () => {
+    await actions.updatePortalTask("t1", { dueDate: "2026-12-10" });
+    expect(t.updateAgencyTask).toHaveBeenCalledWith("agA", "t1", { dueDate: new Date("2026-12-10T00:00:00Z") }, "u1");
+    const bad = await actions.updatePortalTask("t1", { priority: "NOPE" as never });
+    expect(bad).toMatchObject({ ok: false });
+  });
+
+  it("getPortalTask marks only the session user's comments as mine (none in preview)", async () => {
+    const r = await actions.getPortalTask("t1");
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok) expect(r.comments.map((c) => c.mine)).toEqual([true, false]);
+    portalAuth.mockResolvedValue(preview);
+    const p = await actions.getPortalTask("t1");
+    if (p.ok) expect(p.comments.map((c) => c.mine)).toEqual([false, false]);
+  });
+
+  it("portal task code never queues email or notifications", () => {
+    const root = path.resolve(__dirname, "../../..");
+    const files = [
+      path.join(root, "src/actions/portal-tasks.ts"),
+      ...fs.readdirSync(path.join(root, "src/lib/agency-tasks"), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(root, "src/lib/agency-tasks", e.name)),
+    ];
+    expect(files.length).toBeGreaterThan(4);
+    for (const f of files) expect([f, /queueEmail|createNotification|createReminder|sendEmail|whatsapp/i.test(fs.readFileSync(f, "utf8"))]).toEqual([f, false]);
+  });
+});

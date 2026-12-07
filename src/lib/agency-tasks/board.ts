@@ -50,7 +50,7 @@ export async function findAgencyBoard(agencyId: string, clientAccountId: string)
 async function readOrCreate(agencyId: string, clientAccountId: string, userId: string): Promise<Ids> {
   const db = tenantDb(agencyId);
   const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true, businessName: true } });
-  if (!client) throw new Error("Client not found");
+  if (!client) throw new AgencyTaskNotFound();
 
   let project = await db.project.findFirst({ where: { clientAccountId }, select: { id: true } });
   if (!project) {
