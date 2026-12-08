@@ -116,9 +116,9 @@ export function ClientBrainSheet({
       return
     }
     setBrain((cur) => {
-      const merged: ClientBrain = { ...cur, core: { ...cur.core }, extended: { ...cur.extended } }
+      const merged: ClientBrain = { ...cur, core: { ...cur.core }, extended: { ...cur.extended }, marketing: { ...cur.marketing } }
       for (const s of BRAIN_SECTIONS) {
-        const v = (res.brain[s.group] as Record<string, string | undefined>)[s.key]
+        const v = (res.brain[s.group] as Record<string, string | undefined> | undefined)?.[s.key]
         if (!v || !v.trim()) continue
         const current = ((merged[s.group] as Record<string, string | undefined>)[s.key] ?? '').trim()
         // In "fill empty only" mode, never touch a section that already has content.

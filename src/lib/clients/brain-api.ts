@@ -50,7 +50,7 @@ function view(clientAccountId: string, businessName: string, brain: ClientBrain)
       key: s.key,
       label: s.label,
       group: s.group,
-      content: ((brain[s.group] as Record<string, string | undefined>)[s.key] ?? '').trim(),
+      content: ((brain[s.group] as Record<string, string | undefined> | undefined)?.[s.key] ?? '').trim(),
     })),
     custom: (brain.custom ?? []).filter((c) => c.label.trim()),
     imported: brain.legacy?.trim() || null,
@@ -75,6 +75,7 @@ export function applyBrainEdits(brain: ClientBrain, edits: BrainEdit[]): ClientB
     ...brain,
     core: { ...brain.core },
     extended: { ...brain.extended },
+    marketing: { ...brain.marketing },
     custom: (brain.custom ?? []).map((c) => ({ ...c })),
   }
   for (const edit of edits) {

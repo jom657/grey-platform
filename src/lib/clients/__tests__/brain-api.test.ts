@@ -40,6 +40,14 @@ describe('applyBrainEdits', () => {
     ])
   })
 
+  it('edits a marketing section on a v1 brain that has no marketing bucket', () => {
+    const input = base()
+    expect(input.marketing).toBeUndefined()
+    const out = applyBrainEdits(input, [{ section: 'offers', mode: 'replace', content: '10% off' }])
+    expect(out.marketing?.offers).toBe('10% off')
+    expect(input.marketing).toBeUndefined()
+  })
+
   it('preserves credentials and legacy, and does not mutate the input', () => {
     const input = base()
     const out = applyBrainEdits(input, [{ section: 'voiceTone', mode: 'replace', content: 'x' }])
