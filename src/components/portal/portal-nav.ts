@@ -1,4 +1,4 @@
-import { BarChart3, FolderKanban, Users } from "lucide-react";
+import { BarChart3, FolderKanban, Settings, UserCog, Users } from "lucide-react";
 
 export type PortalNavItem = {
   title: string;
@@ -6,11 +6,18 @@ export type PortalNavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
-export function portalNav(opts?: { tasks?: boolean }): PortalNavItem[] {
+export function portalNav(opts?: { tasks?: boolean; team?: { canManage: boolean } }): PortalNavItem[] {
   return [
     { title: "Clients", href: "/portal", icon: Users },
     ...(opts?.tasks ? [{ title: "Projects", href: "/portal/projects", icon: FolderKanban }] : []),
     { title: "Analytics", href: "/portal/analytics", icon: BarChart3 },
+    // Our team, working in this agency: its connected accounts and settings.
+    ...(opts?.team?.canManage
+      ? [
+          { title: "Accounts", href: "/portal/accounts", icon: UserCog },
+          { title: "Settings", href: "/portal/settings", icon: Settings },
+        ]
+      : []),
   ];
 }
 

@@ -1,8 +1,8 @@
 "use client";
 
 import { useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { Building, Check, ChevronsUpDown, Settings } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Building, Check, ChevronsUpDown } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,15 +19,13 @@ export function AgencySwitcher({
   agencies,
   current,
   collapsed = false,
-  canOpenSettings = false,
 }: {
   agencies: SwitcherAgency[];
   current: string | null;
   collapsed?: boolean;
-  /** The team can jump to the selected agency's page. */
-  canOpenSettings?: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [pending, start] = useTransition();
 
   // Shown from the first agency: the team still needs it to open the agency view.
@@ -35,20 +33,16 @@ export function AgencySwitcher({
 
   const label = agencies.find((a) => a.id === current)?.name ?? "All agencies";
 
+  // An agency opens that agency's own portal. "All agencies" leaves the portal
+  // for the agency list, and elsewhere just refreshes the team page.
   function choose(id: string | null) {
     start(async () => {
       await setAgencyScope(id);
-      router.refresh();
+      if (id) router.push("/portal");
+      else if (pathname === "/portal" || pathname?.startsWith("/portal/")) router.push("/admin/agencies");
+      else router.refresh();
     });
   }
-
-  // Opens the chosen agency's page and keeps the view on that agency, so the
-  // banner names the agency actually in scope (final review I5).
-  function openSettings(id: string) {
-    router.push(`/admin/agencies/${id}`);
-  }
-
-  const selected = current && agencies.some((a) => a.id === current) ? current : null;
 
   return (
     <DropdownMenu>
@@ -84,15 +78,6 @@ export function AgencySwitcher({
             {current === a.id && <Check className="h-3.5 w-3.5" />}
           </DropdownMenuItem>
         ))}
-        {canOpenSettings && selected && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => openSettings(selected)}>
-              <Settings className="h-3.5 w-3.5" />
-              <span className="flex-1">Agency settings</span>
-            </DropdownMenuItem>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

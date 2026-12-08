@@ -1,25 +1,17 @@
 "use client";
 
 import { useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Eye } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { setAgencyScope } from "@/actions/agencies";
-import { startAgencyPreview } from "@/actions/agency-preview";
 
 /**
  * Shown on every team page while one agency is chosen in the switcher.
- * Display scope only (never access control). Preview as agency is ADMIN only
- * and re-checked in the action; it is the same action the agency page uses.
+ * Display scope only (never access control). Links to the agency's own portal.
  */
-export function AgencyWorkspaceBanner({
-  agency,
-  canPreview = false,
-}: {
-  agency: { id: string; name: string } | null;
-  canPreview?: boolean;
-}) {
+export function AgencyWorkspaceBanner({ agency }: { agency: { id: string; name: string } | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   if (!agency) return null;
@@ -28,14 +20,6 @@ export function AgencyWorkspaceBanner({
     start(async () => {
       await setAgencyScope(null);
       router.refresh();
-    });
-  }
-
-  function preview() {
-    if (!agency) return;
-    start(async () => {
-      const r = await startAgencyPreview(agency.id);
-      if (r && !r.ok) toast.error(r.error);
     });
   }
 
@@ -48,12 +32,12 @@ export function AgencyWorkspaceBanner({
         You&apos;re working in <span className="font-semibold">{agency.name}</span>
       </p>
       <div className="flex items-center gap-2">
-        {canPreview && (
-          <Button type="button" variant="outline" size="sm" onClick={preview} disabled={pending}>
-            <Eye className="h-4 w-4" />
-            Preview as agency
-          </Button>
-        )}
+        <Button asChild variant="outline" size="sm">
+          <Link href="/portal">
+            <ExternalLink className="h-4 w-4" />
+            Open agency view
+          </Link>
+        </Button>
         <Button type="button" variant="outline" size="sm" onClick={back} disabled={pending}>
           <ArrowLeft className="h-4 w-4" />
           Back to all agencies
