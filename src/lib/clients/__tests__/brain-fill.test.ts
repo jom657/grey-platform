@@ -196,8 +196,8 @@ describe('fillBrainsFromWebsite', () => {
   const AT = '2026-12-01T00:00:00.000Z'
   const mkDb = (rows: Record<string, unknown>) => {
     const findFirst = jest.fn(async ({ where }: { where: { id: string } }) => rows[where.id] ?? null)
-    const update = jest.fn(async () => ({}))
-    return { db: { clientAccount: { findFirst, update } }, findFirst, update }
+    const update = jest.fn<Promise<{ count: number }>, [unknown]>(async () => ({ count: 1 }))
+    return { db: { clientAccount: { findFirst, updateMany: update } }, findFirst, update }
   }
   const row = (over: Record<string, unknown> = {}) => ({
     id: 'c1',
@@ -206,6 +206,7 @@ describe('fillBrainsFromWebsite', () => {
     serviceArea: null,
     brain: null,
     aiContext: null,
+    updatedAt: new Date('2026-12-01T00:00:00Z'),
     ...over,
   })
   const draftJson = JSON.stringify({
@@ -290,5 +291,41 @@ describe('fillBrainsFromWebsite', () => {
     expect(res.filled).toEqual([])
     expect(res.skipped).toHaveLength(1)
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('flags a drafted serviceList with serviceListSource website, even when it is the only change', async () => {
+    const b: ClientBrain = { ...emptyBrain(), version: 2, core: { businessSnapshot: 'A', voiceTone: 'B' }, serviceAreas: ['X'] }
+    const { db, update } = mkDb({ c1: row({ brain: b }) })
+    runSidecarPrompt.mockResolvedValue(JSON.stringify({ serviceList: ['Drain Cleaning'] }))
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res.filled).toEqual(['c1'])
+    const saved = (update.mock.calls[0] as unknown as [{ data: { brain: ClientBrain } }])[0].data.brain
+    expect(saved.serviceList).toEqual(['Drain Cleaning'])
+    expect(saved.serviceListSource).toBe('website')
+  })
+
+  it('keeps an edit saved while the draft ran, and writes with a compare-and-set on updatedAt', async () => {
+    const t0 = new Date('2026-12-01T00:00:00Z')
+    const t1 = new Date('2026-12-01T00:05:00Z')
+    const before: ClientBrain = { ...emptyBrain(), version: 2, core: { businessSnapshot: '', voiceTone: '' } }
+    const during: ClientBrain = { ...emptyBrain(), version: 2, core: { businessSnapshot: 'Edited meanwhile', voiceTone: '' }, credentials: 'new secret' }
+    const { db, findFirst, update } = mkDb({})
+    findFirst.mockResolvedValueOnce(row({ brain: before, updatedAt: t0 })).mockResolvedValueOnce(row({ brain: during, updatedAt: t1 }))
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res.filled).toEqual(['c1'])
+    const arg = (update.mock.calls[0] as unknown as [{ where: unknown; data: { brain: ClientBrain } }])[0]
+    expect(arg.where).toEqual({ id: 'c1', updatedAt: t1 })
+    expect(arg.data.brain.core.businessSnapshot).toBe('Edited meanwhile')
+    expect(arg.data.brain.core.voiceTone).toBe('Drafted tone')
+    expect(arg.data.brain.credentials).toBe('new secret')
+  })
+
+  it('skips with a reason when the row changed between the re-read and the write (count 0)', async () => {
+    const { db, update } = mkDb({ c1: row() })
+    update.mockResolvedValue({ count: 0 })
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res).toEqual({ filled: [], skipped: [{ id: 'c1', reason: 'Changed while drafting, try again' }] })
   })
 })

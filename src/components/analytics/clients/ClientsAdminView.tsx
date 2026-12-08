@@ -112,6 +112,7 @@ export function ClientsAdminView({
     const n = targets.length;
     if (!n || fillProgress) return;
     let filled = 0;
+    let refused: string | null = null;
     const skipped: string[] = [];
     for (let i = 0; i < n; i++) {
       setFillProgress({ i: i + 1, n });
@@ -121,19 +122,23 @@ export function ClientsAdminView({
           ? await fillPortalClientBrainsFromWebsite([c.id])
           : await fillClientBrainsFromWebsite([c.id]);
         if ("error" in res) {
-          skipped.push(`${c.businessName}: ${res.error}`);
           // A refused run (preview, signed out) would refuse every client; stop here.
+          refused = res.error;
           break;
         }
         filled += res.filled.length;
         for (const s of res.skipped) skipped.push(`${c.businessName}: ${s.reason}`);
       } catch {
-        skipped.push(`${c.businessName}: Couldn't draft from the website. Fill it in by hand.`);
+        // A thrown action (signed out, auth failure) would throw for every client too; stop here.
+        refused = "Something went wrong. Please sign in again and retry.";
+        break;
       }
     }
     setFillProgress(null);
     setPicked(new Set());
-    toast.success(`Drafted ${filled} Brains. Check the sections marked for review.`);
+    if (refused) toast.error(refused);
+    else if (filled === 0) toast.message("No Brains were drafted.");
+    else toast.success(`Drafted ${filled} ${filled === 1 ? "Brain" : "Brains"}. Check the sections marked for review.`);
     if (skipped.length) toast.error(`Skipped ${skipped.length}: ${skipped.join("; ")}`, { duration: 15000 });
     refresh();
   };

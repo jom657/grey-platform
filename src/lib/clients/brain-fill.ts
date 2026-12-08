@@ -89,6 +89,7 @@ export async function draftBrainFromWebsite(clientAccountId: string): Promise<Br
 export const FILL_MAX_CLIENTS = 25
 export const FILL_OVER_LIMIT = 'Over the 25 limit'
 export const FILL_CORRUPT = 'This Brain needs a team fix before it can be filled.'
+export const FILL_CHANGED_MEANWHILE = 'Changed while drafting, try again'
 export const FILL_NOTHING_NEW = 'Every section the website could fill already has content.'
 
 /** The two calls the bulk fill needs; both `prisma` and `tenantDb(agencyId)` satisfy it. */
@@ -97,7 +98,7 @@ export type BrainFillDb = {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     findFirst(args: any): Promise<any>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    update(args: any): Promise<any>
+    updateMany(args: any): Promise<{ count: number }>
   }
 }
 
@@ -119,28 +120,48 @@ export async function fillBrainsFromWebsite(
 
   for (const id of ids) {
     try {
-      const row = await store.clientAccount.findFirst({
-        where: { id },
-        select: { id: true, businessName: true, website: true, serviceArea: true, brain: true, aiContext: true },
+      const select = {
+        id: true,
+        businessName: true,
+        website: true,
+        serviceArea: true,
+        brain: true,
+        aiContext: true,
+        updatedAt: true,
+      }
+      const readBrain = (r: { brain: unknown; aiContext: string | null }) => {
+        if (r.brain !== null && r.brain !== undefined) {
+          const stored = clientBrainSchema.safeParse(r.brain)
+          return stored.success ? stored.data : null
+        }
+        return migrateAiContextToBrain(r.aiContext ?? null)
+      }
+      const first = await store.clientAccount.findFirst({ where: { id }, select })
+      if (!first) {
+        skipped.push({ id, reason: 'Client not found' })
+        continue
+      }
+      if (!readBrain(first)) {
+        skipped.push({ id, reason: FILL_CORRUPT })
+        continue
+      }
+      const draft = await draftBrainFromFacts({
+        businessName: first.businessName,
+        website: first.website,
+        serviceArea: first.serviceArea,
       })
+      // The draft took minutes: merge into the Brain as it is now, not as it was, and write only if the
+      // row is still the one we read (compare-and-set on ClientAccount.updatedAt).
+      const row = await store.clientAccount.findFirst({ where: { id }, select })
       if (!row) {
         skipped.push({ id, reason: 'Client not found' })
         continue
       }
-      let prev = migrateAiContextToBrain(row.aiContext ?? null)
-      if (row.brain !== null && row.brain !== undefined) {
-        const stored = clientBrainSchema.safeParse(row.brain)
-        if (!stored.success) {
-          skipped.push({ id, reason: FILL_CORRUPT })
-          continue
-        }
-        prev = stored.data
+      const prev = readBrain(row)
+      if (!prev) {
+        skipped.push({ id, reason: FILL_CORRUPT })
+        continue
       }
-      const draft = await draftBrainFromFacts({
-        businessName: row.businessName,
-        website: row.website,
-        serviceArea: row.serviceArea,
-      })
       const merged = mergeDraft(prev, draft, { emptyOnly: true })
       const at = new Date().toISOString()
       const stamped = stampBrainChanges(prev, merged, by, at, 'website')
@@ -153,15 +174,24 @@ export async function fillBrainsFromWebsite(
           changed++
         }
       }
+      const next = { ...stamped, sectionMeta: meta }
+      // serviceList is not tracked by stampBrainChanges; its review mechanism is serviceListSource.
+      if (JSON.stringify(prev.serviceList ?? []) !== JSON.stringify(merged.serviceList ?? [])) {
+        next.serviceListSource = 'website'
+        changed++
+      }
       if (!changed) {
         skipped.push({ id, reason: FILL_NOTHING_NEW })
         continue
       }
-      const next = { ...stamped, sectionMeta: meta }
-      await store.clientAccount.update({
-        where: { id },
+      const res = await store.clientAccount.updateMany({
+        where: { id, updatedAt: row.updatedAt },
         data: { brain: next as unknown as Prisma.InputJsonValue, aiContext: renderBrainToMarkdown(next) },
       })
+      if (res.count === 0) {
+        skipped.push({ id, reason: FILL_CHANGED_MEANWHILE })
+        continue
+      }
       filled.push(id)
     } catch (e) {
       skipped.push({ id, reason: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE })

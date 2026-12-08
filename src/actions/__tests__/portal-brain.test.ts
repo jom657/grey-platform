@@ -4,7 +4,8 @@ jest.mock("@/lib/auth", () => ({ portalAuth, baseAuth }));
 const findFirst = jest.fn();
 const findMany = jest.fn();
 const update = jest.fn();
-const tenant = { clientAccount: { findFirst, findMany, update } };
+const updateMany = jest.fn();
+const tenant = { clientAccount: { findFirst, findMany, update, updateMany } };
 const tenantDb = jest.fn<typeof tenant, [string]>(() => tenant);
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
 const revalidatePath = jest.fn();
@@ -48,6 +49,7 @@ beforeEach(() => {
   baseAuth.mockResolvedValue({ user: { name: "Sam Agency", email: "sam@agency.test" } });
   findFirst.mockResolvedValue({ id: "cB", brain: stored(), aiContext: null });
   update.mockResolvedValue({});
+  updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("getPortalClientBrain", () => {
@@ -250,8 +252,8 @@ describe("fillPortalClientBrainsFromWebsite", () => {
     expect(tenantDb).toHaveBeenCalledWith("B");
     expect(runSidecarPrompt).toHaveBeenCalledTimes(1);
     expect(runSidecarPrompt.mock.calls[0][0].prompt).toContain("Acme");
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update.mock.calls[0][0].where).toEqual({ id: "cB" });
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany.mock.calls[0][0].where).toMatchObject({ id: "cB" });
   });
 
   it("refuses in preview", async () => {
