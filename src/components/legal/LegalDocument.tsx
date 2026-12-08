@@ -13,6 +13,18 @@ const markdownComponents: Components = {
   p: ({ children }) => <p className="my-3 leading-7 text-foreground/80">{children}</p>,
   ul: ({ children }) => <ul className="my-3 list-disc space-y-2 pl-6 text-foreground/80">{children}</ul>,
   li: ({ children }) => <li className="leading-7 [overflow-wrap:anywhere]">{children}</li>,
+  table: ({ children }) => (
+    <div className="my-5 overflow-x-auto rounded-xl border border-border">
+      <table className="w-full min-w-[560px] border-collapse text-left text-sm">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-muted/50">{children}</thead>,
+  th: ({ children }) => (
+    <th className="border-b border-border px-3 py-2 align-top font-semibold text-foreground">{children}</th>
+  ),
+  td: ({ children }) => (
+    <td className="border-b border-border/60 px-3 py-2.5 align-top leading-6 text-foreground/80">{children}</td>
+  ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: ({ href, children }) => {
     const external = href?.startsWith("http");

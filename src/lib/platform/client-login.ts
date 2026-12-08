@@ -167,13 +167,37 @@ async function clientStep(t: LoginTarget): Promise<Picked | null> {
   };
 }
 
+/**
+ * GA and Search Console have no AgencyConnection (agency services are GBP, Ads,
+ * Gmail, Drive): the agency's own login for them is its reporting login, the
+ * "Google Analytics and Search Console" row on its Accounts tab.
+ */
+export const REPORTING_LOGIN_SERVICES: readonly LoginService[] = ["GOOGLE_GA", "GOOGLE_GSC"];
+
+/**
+ * The agency step for GA/GSC on a data source not tied to one login: the
+ * agency's oldest working reporting login. None at all: null (the walk goes on
+ * to grey). Some, but none working: broken (never a drop to grey).
+ */
+async function agencyReportingStep(t: LoginTarget): Promise<Picked | null> {
+  const rows = await prisma.agencyGoogleLogin.findMany({
+    where: { agencyId: t.agencyId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, status: true, accountEmail: true, oauthClientId: true },
+  });
+  if (rows.length === 0) return null;
+  const row = rows.find((r) => r.status === "CONNECTED" && isPlatformGrant(r.oauthClientId));
+  if (!row) throw stop("broken", t, "AGENCY");
+  return { kind: "AGENCY", rowId: row.id, accountEmail: row.accountEmail, agencyLoginId: row.id, credentialKey: `AGENCY_LOGIN:${row.id}` };
+}
+
 async function agencyStep(t: LoginTarget): Promise<Picked | null> {
   // Read fresh: a stale miss would mean using the grey account.
   const row = await prisma.agencyConnection.findUnique({
     where: { agencyId_service: { agencyId: t.agencyId, service: t.service } },
     select: { id: true, status: true, oauthClientId: true },
   });
-  if (!row) return null;
+  if (!row) return REPORTING_LOGIN_SERVICES.includes(t.service) ? agencyReportingStep(t) : null;
   if (row.status !== "CONNECTED") throw stop("broken", t, "AGENCY");
   // Made on another OAuth client (Magnet's old ones, or before B4): reconnect
   // needed. It stops the walk like BROKEN, so nothing silently uses an old grant
@@ -550,6 +574,11 @@ export async function forgetClientLogin(clientAccountId: string, service: Google
   if (client) dropAgencyLoginToken(client.agencyId, service);
   const loginId = client?.dataSources?.[0]?.agencyLoginId;
   if (loginId) tokens.delete(`agencylogin:${loginId}`);
+  if (client && !loginId && REPORTING_LOGIN_SERVICES.includes(service)) {
+    // The agency step may have used any of its reporting logins.
+    const logins = await prisma.agencyGoogleLogin.findMany({ where: { agencyId: client.agencyId }, select: { id: true } });
+    for (const l of logins) tokens.delete(`agencylogin:${l.id}`);
+  }
   if (GREY_SERVICES.includes(service)) dropPlatformGoogleToken();
   if (service === "GOOGLE_GBP") dropPlatformGbpToken();
 }

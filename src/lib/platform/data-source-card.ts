@@ -4,10 +4,11 @@
 // Callers authorize; nothing here does.
 import prisma from "@/lib/prisma";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { googleReconnectNeeded } from "@/lib/agencies/google-oauth";
+import { googleReconnectNeeded, isPlatformGrant } from "@/lib/agencies/google-oauth";
 import { clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import {
   CLIENT_GOOGLE_SERVICES,
+  REPORTING_LOGIN_SERVICES,
   checkClientLogin,
   dropClientLoginToken,
   type ClientLoginErrorCode,
@@ -48,7 +49,12 @@ export type DataSourceView = {
   login: LoginState;
   pinned: LoginKind | null;
   /** The agency reporting login this service is tied to (it wins over any pin), by its Google address. */
-  reportingLogin: { email: string | null } | null;
+  reportingLogin: { id: string; email: string | null } | null;
+  /**
+   * The client's agency's reporting logins this service may be tied to (GA and
+   * Search Console only; empty for the others). Team only: the portal gets [].
+   */
+  agencyLogins: AgencyLoginOption[];
   /**
    * The client's own login for this service, whether or not it's the one in use
    * (a pin can point elsewhere). Null when there is none. Team only: the portal
@@ -61,6 +67,11 @@ export type DataSourceView = {
   /** Removed (inactive) ids that weren't released: they still belong to this client. */
   removed: VisibleProperty[];
 };
+
+export type AgencyLoginOption = { id: string; email: string; working: boolean };
+
+/** A reporting login can be used: CONNECTED and made on the platform client (else it needs signing in again). */
+const loginWorks = (l: { status: string; oauthClientId: string | null }) => l.status === "CONNECTED" && isPlatformGrant(l.oauthClientId);
 
 export const ERROR_LABEL: Record<ClientLoginErrorCode, string> = {
   not_connected: "Not connected",
@@ -106,7 +117,16 @@ export async function mirrorLegacyColumn(
 export async function loadDataSources(
   clientAccountId: string,
 ): Promise<{ ok: true; services: DataSourceView[]; accessEmail: string | null } | { ok: false; error: string }> {
-  if (!(await clientExists(clientAccountId))) return { ok: false, error: "Client not found" };
+  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { agencyId: true } });
+  if (!client) return { ok: false, error: "Client not found" };
+  // Only the client's own agency's logins: never another agency's.
+  const agencyLogins: AgencyLoginOption[] = (
+    await prisma.agencyGoogleLogin.findMany({
+      where: { agencyId: client.agencyId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, accountEmail: true, status: true, oauthClientId: true },
+    })
+  ).map((l) => ({ id: l.id, email: l.accountEmail, working: loginWorks(l) }));
   const sources = await prisma.clientDataSource.findMany({
     where: { clientAccountId },
     select: {
@@ -139,7 +159,8 @@ export async function loadDataSources(
         service,
         login: check.ok ? { ok: true, kind: check.kind } : { ok: false, code: check.code, label: ERROR_LABEL[check.code] },
         pinned,
-        reportingLogin: src?.agencyLoginId ? { email: src.agencyLogin?.accountEmail ?? null } : null,
+        reportingLogin: src?.agencyLoginId ? { id: src.agencyLoginId, email: src.agencyLogin?.accountEmail ?? null } : null,
+        agencyLogins: REPORTING_LOGIN_SERVICES.includes(service) ? agencyLogins : [],
         clientLogin: mine
           ? {
               email: mine.accountEmail,
@@ -236,6 +257,34 @@ export async function loadVisibleProperties(
     match: client ? pickerMatch(service, i, { website: client.website ?? null, businessName: client.businessName ?? "" }) : null,
   }));
   return { kind: listed.kind, items: sortByMatch(items) };
+}
+
+/**
+ * Tie the client's GA or Search Console to one of its agency's reporting logins:
+ * the walk then uses that login alone (agencyLoginStep). Replaces any pin. The
+ * login must be the client's own agency's and working.
+ */
+export async function tieToAgencyLogin(clientAccountId: string, service: GoogleService, loginId: string): Promise<Result> {
+  if (!REPORTING_LOGIN_SERVICES.includes(service)) {
+    return { ok: false, error: "Only Analytics and Search Console can use a reporting login here" };
+  }
+  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { agencyId: true } });
+  if (!client) return { ok: false, error: "Client not found" };
+  const login = await prisma.agencyGoogleLogin.findUnique({
+    where: { id: String(loginId ?? "") },
+    select: { agencyId: true, status: true, oauthClientId: true },
+  });
+  if (!login || login.agencyId !== client.agencyId) return { ok: false, error: "Login not found" };
+  if (!loginWorks(login)) return { ok: false, error: "That login needs signing in again on the agency's Accounts tab" };
+  await prisma.clientDataSource.upsert({
+    where: { clientAccountId_service: { clientAccountId, service } },
+    create: { clientAccountId, service, agencyLoginId: loginId },
+    update: { agencyLoginId: loginId, pinned: null },
+    select: { id: true },
+  });
+  clearAgencyGoogleCache();
+  await reconcileAfterFix(clientFixSelectors(clientAccountId));
+  return { ok: true };
 }
 
 /** Make the client's ids for this service exactly these (others are deactivated, never deleted). */

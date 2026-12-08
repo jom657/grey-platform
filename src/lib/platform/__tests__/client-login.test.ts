@@ -53,6 +53,8 @@ jest.mock("@/lib/prisma", () => ({
     agency: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => state.agencies[where.id] ?? null),
     },
+    // No agency reporting logins here (GA/GSC reporting fallback: client-login-reporting-fallback.test.ts).
+    agencyGoogleLogin: { findMany: jest.fn(async () => []) },
     agencyConnection: {
       findUnique: jest.fn(async ({ where }: { where: { agencyId_service: { agencyId: string; service: string } } }) => {
         const { agencyId, service } = where.agencyId_service;

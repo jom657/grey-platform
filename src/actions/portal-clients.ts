@@ -81,17 +81,24 @@ function revalidate() {
 }
 
 /** The agency's own clients, A to Z. `reportReady`: last month's report is a draft waiting to be published. */
+/** The agency's own clients, A to Z. `projectOpenable`: Projects is on, so every client's project page opens. */
 export async function listPortalClientAccounts(): Promise<(ClientAccountWithProject & { reportReady: boolean })[]> {
   const agencyId = await readerAgencyId();
   const rows = await tenantDb(agencyId).clientAccount.findMany({ select: { id: true } });
   const ids = rows.map((r) => r.id);
   // A failed report read only leaves the pills off; the list still loads.
-  const [shaped, ready, projects] = await Promise.all([
+  const [shaped, ready, projects, tasksOn] = await Promise.all([
     shapeOf(agencyId, ids),
     readyDraftClientIds(agencyId, ids, lastMonths()[0]).catch(() => new Set<string>()),
     clientProjects(agencyId, ids),
+    agencyHasTasks(agencyId).catch(() => false),
   ]);
-  return shaped.map((c) => ({ ...c, linkedProject: projects.get(c.id) ?? null, reportReady: ready.has(c.id) }));
+  return shaped.map((c) => ({
+    ...c,
+    linkedProject: projects.get(c.id) ?? null,
+    reportReady: ready.has(c.id),
+    projectOpenable: tasksOn,
+  }));
 }
 
 // Each client's project, for the row's Project link. Only when the agency has tasks (the portal
@@ -170,6 +177,8 @@ export async function getPortalDataSources(
         services: r.services.map((v) => ({
           ...v,
           clientLogin: null,
+          // The login choice is team only.
+          agencyLogins: [],
           history: withoutQueuePositions({ [v.service]: v.history })[v.service] ?? {},
         })),
       }

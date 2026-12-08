@@ -30,4 +30,11 @@ describe("Clients page host", () => {
     expect(clientProjectHref("team", { id: "c1", linkedProject: null })).toBeNull();
     expect(clientProjectHref("portal", { id: "c1", linkedProject: null })).toBeNull();
   });
+
+  it("portal opens a client's project page before the project exists when Projects is on; team never does", () => {
+    expect(clientProjectHref("portal", { id: "c1", linkedProject: null, projectOpenable: true })).toBe("/portal/projects/c1");
+    expect(clientProjectHref("portal", { id: "c1", linkedProject: null, projectOpenable: false })).toBeNull();
+    // Team: no project means "Create project" instead of a link.
+    expect(clientProjectHref("team", { id: "c1", linkedProject: null, projectOpenable: true })).toBeNull();
+  });
 });

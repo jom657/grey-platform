@@ -5,6 +5,7 @@ const db = {
   clientConnection: { deleteMany: jest.fn(), findMany: jest.fn() },
   clientDataSource: { findMany: jest.fn() },
   clientDataSourceId: { findMany: jest.fn() },
+  agencyGoogleLogin: { findMany: jest.fn(async () => []) },
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: db }));
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
@@ -17,6 +18,7 @@ const dropClientLoginToken = jest.fn();
 const checkClientLogin = jest.fn();
 jest.mock("@/lib/platform/client-login", () => ({
   CLIENT_GOOGLE_SERVICES: ["GOOGLE_GBP", "GOOGLE_ADS", "GOOGLE_GA", "GOOGLE_GSC"],
+  REPORTING_LOGIN_SERVICES: ["GOOGLE_GA", "GOOGLE_GSC"],
   checkClientLogin: (...a: unknown[]) => checkClientLogin(...a),
   dropClientLoginToken: (...a: unknown[]) => dropClientLoginToken(...a),
 }));
@@ -24,6 +26,7 @@ const listVisibleFor = jest.fn();
 jest.mock("@/lib/platform/visible-properties", () => ({ listVisibleProperties: (...a: unknown[]) => listVisibleFor(...a) }));
 jest.mock("@/lib/agencies/google-oauth", () => ({
   googleReconnectNeeded: (_s: string, id: string | null) => id !== "plat-id",
+  isPlatformGrant: (id: string | null) => id === "plat-id",
 }));
 
 import { loadDataSources, loadSourceHistory, loadVisibleProperties, removeClientLogin, withoutQueuePositions } from "../data-source-card";

@@ -70,6 +70,8 @@ export type ClientAccountWithProject = ClientAccount & {
   billingStatusCoarse: CoarseBillingStatus | null;
   /** Portal only: last month's report is a draft waiting to be published ("Report ready"). */
   reportReady?: boolean;
+  /** Portal only: Projects is on, so the project page opens even before the project exists (made on the agency's first write). */
+  projectOpenable?: boolean;
 };
 
 type ProjectServiceRow = {

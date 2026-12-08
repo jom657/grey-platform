@@ -19,6 +19,7 @@ import {
   listVisibleProperties,
   sendAdsLinkRequestAction,
   sendClientSignInLink,
+  setAgencyLogin,
   setDataSourceIds,
   setPinned,
   type DataSourceView,
@@ -37,6 +38,7 @@ import { clientsFeatureVisible, type ClientsHost } from "@/components/analytics/
 import type { GoogleService, LoginKind } from "@/lib/platform/client-login";
 import type { VisibleProperty } from "@/lib/platform/visible-properties";
 import { intakeAccessSteps } from "@/lib/intake/access-steps";
+import { loginIdOf, loginSelect } from "./login-select";
 
 const SERVICE_LABEL: Record<GoogleService, string> = {
   GOOGLE_GBP: "Google Business Profile",
@@ -468,6 +470,27 @@ function ServiceRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when first shown focused
   }, [focused]);
 
+  const loginChoice = loginSelect(view);
+
+  function chooseLogin(value: string) {
+    const loginId = loginIdOf(value);
+    if (loginId) tieLogin(loginId);
+    else pin(value);
+  }
+
+  /** Tie this service to one agency reporting login, then list what that account can see. */
+  function tieLogin(loginId: string) {
+    start(async () => {
+      const r = await setAgencyLogin(clientAccountId, service, loginId);
+      if (!r.ok) toast.error(r.error);
+      await onChanged();
+      if (!r.ok) return;
+      const listed = await listVisibleProperties(clientAccountId, service);
+      setVisible(listed.ok ? listed.items : null);
+      setVisibleError(listed.ok ? null : listed.error);
+    });
+  }
+
   function pin(value: string) {
     start(async () => {
       const r = await setPinned(clientAccountId, service, value ? (value as LoginKind) : null);
@@ -566,14 +589,24 @@ function ServiceRow({
             Login
             <select
               aria-label={`${SERVICE_LABEL[service]} login`}
-              value={view.pinned ?? ""}
-              onChange={(e) => pin(e.target.value)}
+              value={loginChoice.value}
+              onChange={(e) => chooseLogin(e.target.value)}
               disabled={pending}
               className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
             >
               <option value="">Automatic</option>
               <option value="CLIENT">Client&apos;s own</option>
               <option value="AGENCY">Agency&apos;s</option>
+              {loginChoice.logins.length > 0 && (
+                <optgroup label="Agency reporting login">
+                  {loginChoice.logins.map((l) => (
+                    <option key={l.id} value={l.value} disabled={l.disabled}>
+                      {l.email}
+                      {l.working ? "" : " (sign in again)"}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               <option value="GREY">Platform account</option>
             </select>
           </label>
@@ -583,9 +616,9 @@ function ServiceRow({
       {showPin && view.reportingLogin && !featureOff && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
           <span className="min-w-0 flex-1 text-muted-foreground">
-            Tied to the agency&apos;s reporting login{" "}
-            <span className="font-medium text-foreground">{view.reportingLogin.email ?? "(address unknown)"}</span>. It wins over
-            the login choice; choosing one replaces it.
+            Reads through the agency&apos;s reporting login{" "}
+            <span className="font-medium text-foreground">{view.reportingLogin.email ?? "(address unknown)"}</span> only. Choose
+            another login above to change it.
           </span>
           <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => pin("")} disabled={pending}>
             Use automatic order
