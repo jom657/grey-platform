@@ -1,8 +1,10 @@
 "use client";
 
-// Overview for one client: six KPI cards, Before vs after, the search trend, top searches,
-// leads against the previous period, Keyword rankings, Business Profile actions and ad spend.
-import type { ClientHighlights } from "@/actions/analytics";
+// Overview for one client: six KPI cards, Before vs after, the search trend, top searches and
+// leads, reviews and unanswered Local Services messages, Keyword positions, close to page 1 and
+// top pages, visits by channel and the latest leads, Business Profile actions and ad spend, then
+// the work done and the map grid nudge (team and agency).
+import type { ClientActivity, ClientHighlights } from "@/actions/analytics";
 import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
 import type { OverviewKpis, PlatformLinks } from "@/lib/analytics/types";
 import { AreaSparkline } from "../charts";
@@ -15,6 +17,15 @@ import { BeforeAfterCard } from "./BeforeAfterCard";
 import { KeywordRankingsCard } from "./KeywordRankingsCard";
 import { NOT_CONNECTED, kpiCards } from "./kpi-cards";
 import { LoadingBlock } from "./LoadingBlock";
+import { LsaAwaitingCard, MapGridSetupCard, ReviewsCard, WorkDoneCard } from "./ClientActionCards";
+import { ChannelsCard, CloseToPageOneCard, LatestLeadsCard, TopPagesCard } from "./SearchAndLeadCards";
+
+/** Two cards side by side on wide screens, or the one there is at full width. */
+function Pair({ children }: { children: React.ReactNode[] }) {
+  const shown = children.filter(Boolean);
+  if (shown.length === 0) return null;
+  return <div className={`grid grid-cols-1 gap-4 ${shown.length > 1 ? "min-[1100px]:grid-cols-2" : ""}`}>{shown}</div>;
+}
 
 function LeadsCard({ kpis }: { kpis: OverviewKpis }) {
   const { current, prior } = kpis.leads;
@@ -90,6 +101,7 @@ export function OneClientBody({
   loading = false,
   windowLabel,
   highlights,
+  activity = null,
   links = null,
   clientFacing = false,
 }: {
@@ -99,6 +111,8 @@ export function OneClientBody({
   loading?: boolean;
   windowLabel: string;
   highlights: ClientHighlights | null;
+  /** Reviews, unanswered LSA messages, work done; null while loading or on the client's report. */
+  activity?: ClientActivity | null;
   /** The client's connected sources; unconnected cards read "—". Null while loading. */
   links?: PlatformLinks | null;
   /** The client's report link: cards for sources the client hasn't connected are left out (no
@@ -114,6 +128,16 @@ export function OneClientBody({
     .map((q) => ({ label: q.query, value: q.clicks }));
   const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0 || kpis.spend.lsa > 0;
   const gbp = detailed?.gbp.connected ? detailed.gbp : null;
+  const ready = !loading && detailed != null;
+  const striking = ready ? detailed.gsc.strikingKeywords ?? [] : [];
+  const pages = ready ? (detailed.gsc.topPages ?? []).filter((p) => p.clicks > 0) : [];
+  const channels = ready ? (detailed.ga.sessionsByChannel ?? []).filter((c) => c.sessions > 0) : [];
+  const leads = ready ? detailed.ghlForms.recent ?? [] : [];
+  const reviews = activity?.reviews ?? null;
+  const lsa = activity?.lsaAwaiting ?? null;
+  const w = activity?.workDone ?? null;
+  // Nothing finished in the period: no card of zeros.
+  const work = w && w.taskCount + w.blogPosts.length + w.photosPublished + w.seoFixesDone + w.reviewReplies > 0 ? w : null;
 
   return (
     <div className="an-stagger space-y-4">
@@ -142,13 +166,27 @@ export function OneClientBody({
         </ChartCard>
         <LeadsCard kpis={kpis} />
       </div>
+      <Pair>
+        {reviews && <ReviewsCard key="reviews" reviews={reviews} />}
+        {lsa && links?.lsa && <LsaAwaitingCard key="lsa" rows={lsa} />}
+      </Pair>
       {highlights?.rankings && <KeywordRankingsCard data={highlights.rankings} />}
+      <Pair>
+        {striking.length > 0 && <CloseToPageOneCard key="striking" rows={striking} />}
+        {pages.length > 0 && <TopPagesCard key="pages" rows={pages} />}
+      </Pair>
+      <Pair>
+        {channels.length > 0 && <ChannelsCard key="channels" rows={channels} />}
+        {leads.length > 0 && <LatestLeadsCard key="leads" rows={leads} />}
+      </Pair>
       {(gbp || hasSpend) && (
         <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           {gbp && <ProfileActionsCard gbp={gbp} />}
           {hasSpend && <AdSpendDonut kpis={kpis} />}
         </div>
       )}
+      {work && <WorkDoneCard work={work} />}
+      {activity?.mapGridSetupHref && <MapGridSetupCard href={activity.mapGridSetupHref} />}
     </div>
   );
 }
@@ -161,9 +199,11 @@ export function OverviewOneClient({
   loading = false,
   windowLabel,
   highlights,
+  activity = null,
   links = null,
 }: {
   highlights: ClientHighlights | null;
+  activity?: ClientActivity | null;
   kpis: OverviewKpis;
   detailed: DetailedAnalytics | null;
   loading?: boolean;
@@ -171,6 +211,6 @@ export function OverviewOneClient({
   links?: PlatformLinks | null;
 }) {
   return (
-    <OneClientBody kpis={kpis} detailed={detailed} loading={loading} windowLabel={windowLabel} highlights={highlights} links={links} />
+    <OneClientBody kpis={kpis} detailed={detailed} loading={loading} windowLabel={windowLabel} highlights={highlights} activity={activity} links={links} />
   );
 }
