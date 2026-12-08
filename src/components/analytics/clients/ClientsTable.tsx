@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -10,6 +10,7 @@ import {
   FileText,
   FolderKanban,
   FolderOpen,
+  FolderPlus,
   Globe,
   LayoutDashboard,
   Link2,
@@ -28,6 +29,8 @@ import { ConnectionDots } from "./ConnectionDots";
 import { CopyReportLinkButton } from "@/components/agency-workspace/CopyReportLinkButton";
 import { ReportReadyPill } from "@/components/agency-workspace/StatusPill";
 import Link from "next/link";
+import { toast } from "sonner";
+import { createProjectForClient } from "@/actions/projects";
 import {
   CLIENTS_COLUMNS,
   CLIENTS_COL_SPAN,
@@ -295,6 +298,7 @@ function ClientRow({
                 <FolderKanban className="h-3.5 w-3.5" />
               </Link>
             )}
+            {!projectHref && host === "team" && <CreateProjectButton clientAccountId={c.id} businessName={c.businessName} />}
             {host === "portal" && rowHref && (
               <IconBtn title="Open client report" onClick={() => router.push(rowHref)}>
                 <BarChart3 className="h-3.5 w-3.5" />
@@ -444,6 +448,33 @@ function ClientRow({
         </tr>
       )}
     </Fragment>
+  );
+}
+
+/** Team only: a client with no project gets one here, then opens it. Always visible, like the Project link. */
+function CreateProjectButton({ clientAccountId, businessName }: { clientAccountId: string; businessName: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      title="Create project"
+      aria-label={`Create a project for ${businessName || "this client"}`}
+      onClick={() =>
+        start(async () => {
+          const r = await createProjectForClient(clientAccountId);
+          if ("error" in r) {
+            toast.error(r.error);
+            return;
+          }
+          router.push(`/projects/${encodeURIComponent(r.projectId)}`);
+        })
+      }
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 disabled:opacity-50"
+    >
+      <FolderPlus className={cn("h-3.5 w-3.5", pending && "animate-pulse")} />
+    </button>
   );
 }
 

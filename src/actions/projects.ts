@@ -28,6 +28,36 @@ export interface ProjectState {
   duplicate?: { id: string; name: string };
 }
 
+/**
+ * "Create project" from a client (the team's Clients list): a blank client project
+ * named after the business, in the client's agency. One write path: it goes through
+ * createProject (same checks: ADMIN or MANAGER, one project per client, the name
+ * guard, portal invite only when the client has an email), then returns the new id.
+ */
+export async function createProjectForClient(
+  clientAccountId: string,
+): Promise<{ projectId: string } | { error: string }> {
+  if (!(await canManageProjects())) return { error: "Only Admins and Managers can create projects" };
+  const client = await prisma.clientAccount.findUnique({
+    where: { id: clientAccountId },
+    select: { businessName: true, project: { select: { id: true } } },
+  });
+  if (!client) return { error: "Client not found" };
+  if (client.project) return { projectId: client.project.id };
+  const fd = new FormData();
+  fd.set("name", client.businessName);
+  fd.set("kind", "CLIENT");
+  fd.set("clientAccountId", clientAccountId);
+  const result = await createProject({}, fd);
+  if (result.duplicate) {
+    return { error: `A project called "${result.duplicate.name}" already exists. Rename it, or open it and link this client.` };
+  }
+  if (!result.success) return { error: result.error ?? "Failed to create project" };
+  const made = await prisma.project.findUnique({ where: { clientAccountId }, select: { id: true } });
+  if (!made) return { error: "Failed to create project" };
+  return { projectId: made.id };
+}
+
 // Check if current user can manage projects (ADMIN or MANAGER)
 export async function canManageProjects(): Promise<boolean> {
   const session = await auth();
@@ -493,7 +523,8 @@ export async function createProject(
     revalidatePath("/portal");
     revalidatePath("/analytics/clients");
     return { success: true };
-  } catch {
+  } catch (err) {
+    console.error("[createProject] failed:", err instanceof Error ? err.message : err);
     return { error: "Failed to create project" };
   }
 }

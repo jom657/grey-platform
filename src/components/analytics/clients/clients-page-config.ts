@@ -76,12 +76,14 @@ export function clientRowHref(host: ClientsHost, clientId: string, agencyId?: st
  */
 export function clientProjectHref(
   host: ClientsHost,
-  client: { id: string; linkedProject: { id: string } | null },
+  client: { id: string; linkedProject: { id: string } | null; projectOpenable?: boolean },
 ): string | null {
-  if (!client.linkedProject) return null;
-  return host === "portal"
-    ? `/portal/projects/${encodeURIComponent(client.id)}`
-    : `/projects/${encodeURIComponent(client.linkedProject.id)}`;
+  // Portal: the page makes the project on the agency's first write, so it opens for every
+  // client once Projects is on. Team: only a project that exists (else "Create project").
+  if (host === "portal") {
+    return client.linkedProject || client.projectOpenable ? `/portal/projects/${encodeURIComponent(client.id)}` : null;
+  }
+  return client.linkedProject ? `/projects/${encodeURIComponent(client.linkedProject.id)}` : null;
 }
 
 export const PORTAL_ADD_FROM_GOOGLE_HREF = "/portal/add-clients";

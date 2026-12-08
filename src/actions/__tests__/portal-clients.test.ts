@@ -114,10 +114,12 @@ describe("listPortalClientAccounts", () => {
       ["cb2", null],
     ]);
     expect(agencyHasTasks).toHaveBeenCalledWith("B");
+    // The project page makes the project on the first write, so every client's opens.
+    expect(rows.every((r) => r.projectOpenable === true)).toBe(true);
   });
   it("links no projects when tasks are off", async () => {
     const rows = await listPortalClientAccounts();
-    expect(rows.every((r) => r.linkedProject === null)).toBe(true);
+    expect(rows.every((r) => r.linkedProject === null && r.projectOpenable === false)).toBe(true);
   });
   it("needs a session", async () => {
     portalAuth.mockResolvedValue(null);
