@@ -2,8 +2,9 @@ const portalAuth = jest.fn();
 const baseAuth = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth, baseAuth }));
 const findFirst = jest.fn();
+const findMany = jest.fn();
 const update = jest.fn();
-const tenant = { clientAccount: { findFirst, update } };
+const tenant = { clientAccount: { findFirst, findMany, update } };
 const tenantDb = jest.fn<typeof tenant, [string]>(() => tenant);
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
 const revalidatePath = jest.fn();
@@ -14,6 +15,11 @@ jest.mock("@/lib/clients/brain-fill", () => ({
   ...jest.requireActual("@/lib/clients/brain-fill"),
   draftBrainFromFacts: (...a: unknown[]) => draftFacts(...a),
 }));
+
+// The bulk fill calls the sidecar inside brain-fill, so mock the sidecar itself too.
+const runSidecarPrompt = jest.fn();
+jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: (...a: unknown[]) => runSidecarPrompt(...a) }));
+jest.mock("@/lib/agents/skills/sidecar-request", () => ({ sidecarConfigured: () => true }));
 
 import { getPortalClientBrain, updatePortalClientBrain } from "../portal-brain";
 import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
@@ -227,5 +233,47 @@ describe("draftPortalClientBrainFromWebsite", () => {
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({
       error: "Couldn't draft from the website. Fill it in by hand.",
     });
+  });
+});
+
+describe("fillPortalClientBrainsFromWebsite", () => {
+  it("portal bulk skips another agency's client and never calls the sidecar for it", async () => {
+    const { fillPortalClientBrainsFromWebsite } = await import("../portal-brain");
+    // The agency owns cB only; cA belongs to agency A.
+    findMany.mockResolvedValue([{ id: "cB" }]);
+    findFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "cB" ? { id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null, brain: null, aiContext: null } : null
+    );
+    runSidecarPrompt.mockResolvedValue(JSON.stringify({ serviceAreas: ["Austin"] }));
+    const res = await fillPortalClientBrainsFromWebsite(["cA", "cB"]);
+    expect(res).toEqual({ filled: ["cB"], skipped: [{ id: "cA", reason: "Not your client" }] });
+    expect(tenantDb).toHaveBeenCalledWith("B");
+    expect(runSidecarPrompt).toHaveBeenCalledTimes(1);
+    expect(runSidecarPrompt.mock.calls[0][0].prompt).toContain("Acme");
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0].where).toEqual({ id: "cB" });
+  });
+
+  it("refuses in preview", async () => {
+    const { fillPortalClientBrainsFromWebsite } = await import("../portal-brain");
+    portalAuth.mockResolvedValue({ ...staffB, preview: true });
+    await expect(fillPortalClientBrainsFromWebsite(["cB"])).resolves.toEqual({ error: PREVIEW_READ_ONLY });
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("updatePortalClientBrain clears review flags (R12)", () => {
+  it("drops needsReview from every stored sectionMeta entry on save, keeping by/at/source", async () => {
+    const s = stored();
+    s.sectionMeta = {
+      businessSnapshot: { at: AT, by: "Team Person", source: "website", needsReview: true },
+      voiceTone: { at: AT, by: "Team Person", source: "website", needsReview: true },
+    };
+    findFirst.mockResolvedValue({ id: "cB", brain: s, aiContext: null });
+    const input = { ...stored(), core: { ...stored().core, voiceTone: "bold" } };
+    await expect(updatePortalClientBrain("cB", input, AT)).resolves.toEqual({ ok: true });
+    const saved = update.mock.calls[0][0].data.brain as ClientBrain;
+    expect(saved.sectionMeta?.businessSnapshot).toEqual({ at: AT, by: "Team Person", source: "website" });
+    expect(saved.sectionMeta?.voiceTone?.needsReview).toBeUndefined();
   });
 });

@@ -1,5 +1,12 @@
-import { BRAIN_SECTIONS } from '@/lib/clients/brain'
-import { type BrainDraft, parseFillResult } from '@/lib/clients/brain-draft'
+import type { Prisma } from '@prisma/client'
+import {
+  BRAIN_SECTIONS,
+  clientBrainSchema,
+  migrateAiContextToBrain,
+  renderBrainToMarkdown,
+  stampBrainChanges,
+} from '@/lib/clients/brain'
+import { type BrainDraft, mergeDraft, parseFillResult } from '@/lib/clients/brain-draft'
 
 // Client code imports from brain-draft.ts (no Node, Prisma or sidecar); these re-exports keep one name for callers.
 export { type BrainDraft, mergeDraft, parseFillResult } from '@/lib/clients/brain-draft'
@@ -77,4 +84,88 @@ export async function draftBrainFromWebsite(clientAccountId: string): Promise<Br
   })
   if (!row) throw new Error('Client not found')
   return draftBrainFromFacts(row)
+}
+
+export const FILL_MAX_CLIENTS = 25
+export const FILL_OVER_LIMIT = 'Over the 25 limit'
+export const FILL_CORRUPT = 'This Brain needs a team fix before it can be filled.'
+export const FILL_NOTHING_NEW = 'Every section the website could fill already has content.'
+
+/** The two calls the bulk fill needs; both `prisma` and `tenantDb(agencyId)` satisfy it. */
+export type BrainFillDb = {
+  clientAccount: {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    findFirst(args: any): Promise<any>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    update(args: any): Promise<any>
+  }
+}
+
+/**
+ * Bulk "Draft Brains from websites": one client at a time (each sidecar call takes minutes), at most 25 per call.
+ * Fills only empty sections and lists (never filled ones, credentials or legacy), stamps them as `website`
+ * and flags exactly those keys needsReview. A failure on one client is that client's skip reason.
+ */
+export async function fillBrainsFromWebsite(
+  clientAccountIds: string[],
+  by: string,
+  db?: BrainFillDb
+): Promise<{ filled: string[]; skipped: { id: string; reason: string }[] }> {
+  const store: BrainFillDb = db ?? ((await import('@/lib/prisma')).default as unknown as BrainFillDb)
+  const filled: string[] = []
+  const skipped: { id: string; reason: string }[] = []
+  const ids = clientAccountIds.slice(0, FILL_MAX_CLIENTS)
+  for (const id of clientAccountIds.slice(FILL_MAX_CLIENTS)) skipped.push({ id, reason: FILL_OVER_LIMIT })
+
+  for (const id of ids) {
+    try {
+      const row = await store.clientAccount.findFirst({
+        where: { id },
+        select: { id: true, businessName: true, website: true, serviceArea: true, brain: true, aiContext: true },
+      })
+      if (!row) {
+        skipped.push({ id, reason: 'Client not found' })
+        continue
+      }
+      let prev = migrateAiContextToBrain(row.aiContext ?? null)
+      if (row.brain !== null && row.brain !== undefined) {
+        const stored = clientBrainSchema.safeParse(row.brain)
+        if (!stored.success) {
+          skipped.push({ id, reason: FILL_CORRUPT })
+          continue
+        }
+        prev = stored.data
+      }
+      const draft = await draftBrainFromFacts({
+        businessName: row.businessName,
+        website: row.website,
+        serviceArea: row.serviceArea,
+      })
+      const merged = mergeDraft(prev, draft, { emptyOnly: true })
+      const at = new Date().toISOString()
+      const stamped = stampBrainChanges(prev, merged, by, at, 'website')
+      const meta = { ...(stamped.sectionMeta ?? {}) }
+      let changed = 0
+      for (const [k, m] of Object.entries(meta)) {
+        // stampBrainChanges makes a new entry for each key this fill changed; the rest keep the stored object.
+        if (m !== prev.sectionMeta?.[k]) {
+          meta[k] = { ...m, needsReview: true }
+          changed++
+        }
+      }
+      if (!changed) {
+        skipped.push({ id, reason: FILL_NOTHING_NEW })
+        continue
+      }
+      const next = { ...stamped, sectionMeta: meta }
+      await store.clientAccount.update({
+        where: { id },
+        data: { brain: next as unknown as Prisma.InputJsonValue, aiContext: renderBrainToMarkdown(next) },
+      })
+      filled.push(id)
+    } catch (e) {
+      skipped.push({ id, reason: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE })
+    }
+  }
+  return { filled, skipped }
 }

@@ -12,13 +12,22 @@ import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import {
   BrainConflictError,
+  clearReviewFlags,
   clientBrainSchema,
   migrateAiContextToBrain,
   renderBrainToMarkdown,
   stampBrainChanges,
   type ClientBrain,
 } from "@/lib/clients/brain";
-import { FILL_MESSAGES, FILL_UNUSABLE, draftBrainFromFacts, type BrainDraft } from "@/lib/clients/brain-fill";
+import {
+  FILL_MAX_CLIENTS,
+  FILL_MESSAGES,
+  FILL_OVER_LIMIT,
+  FILL_UNUSABLE,
+  draftBrainFromFacts,
+  fillBrainsFromWebsite,
+  type BrainDraft,
+} from "@/lib/clients/brain-fill";
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -101,7 +110,7 @@ export async function updatePortalClientBrain(
   if (prev.sectionMeta === undefined) delete next.sectionMeta;
   if (prev.updatedAt === undefined) delete next.updatedAt;
 
-  const stamped = stampBrainChanges(prev, next, await actorName(), new Date().toISOString());
+  const stamped = clearReviewFlags(stampBrainChanges(prev, next, await actorName(), new Date().toISOString()));
   await tenantDb(agencyId).clientAccount.update({
     where: { id: clientAccountId },
     data: {
@@ -136,4 +145,39 @@ export async function draftPortalClientBrainFromWebsite(
     // Only our own messages reach the agency; a sidecar failure's text stays in the server.
     return { error: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE };
   }
+}
+
+// Bulk fill: the agency's own clients only. Ids are cut to 25 and filtered through tenantDb first;
+// another agency's id is skipped as "Not your client" and never reaches the sidecar.
+export async function fillPortalClientBrainsFromWebsite(
+  ids: string[]
+): Promise<{ filled: string[]; skipped: { id: string; reason: string }[] } | { error: string }> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  const agencyId = gate.me.agencyId;
+  const list = Array.isArray(ids) ? ids.filter((i): i is string => typeof i === "string" && !!i) : [];
+  const skipped: { id: string; reason: string }[] = list
+    .slice(FILL_MAX_CLIENTS)
+    .map((id) => ({ id, reason: FILL_OVER_LIMIT }));
+  const db = tenantDb(agencyId);
+  const owned = new Set(
+    (
+      await db.clientAccount.findMany({
+        where: { id: { in: list.slice(0, FILL_MAX_CLIENTS) } },
+        select: { id: true },
+      })
+    ).map((r: { id: string }) => r.id)
+  );
+  const mine: string[] = [];
+  for (const id of list.slice(0, FILL_MAX_CLIENTS)) {
+    if (owned.has(id)) mine.push(id);
+    else skipped.push({ id, reason: "Not your client" });
+  }
+  const res = await fillBrainsFromWebsite(mine, await actorName(), db);
+  try {
+    revalidatePath("/portal");
+  } catch {
+    // Outside a request scope.
+  }
+  return { filled: res.filled, skipped: [...skipped, ...res.skipped] };
 }

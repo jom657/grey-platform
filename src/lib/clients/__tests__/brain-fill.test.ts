@@ -9,6 +9,7 @@ import {
   buildFillPrompt,
   draftBrainFromFacts,
   draftBrainFromWebsite,
+  fillBrainsFromWebsite,
   mergeDraft,
   parseFillResult,
 } from '@/lib/clients/brain-fill'
@@ -188,5 +189,106 @@ describe('draftBrainFromWebsite', () => {
   it('throws when the client does not exist', async () => {
     prismaMock.clientAccount.findUnique.mockResolvedValue(null)
     await expect(draftBrainFromWebsite('nope')).rejects.toThrow('Client not found')
+  })
+})
+
+describe('fillBrainsFromWebsite', () => {
+  const AT = '2026-12-01T00:00:00.000Z'
+  const mkDb = (rows: Record<string, unknown>) => {
+    const findFirst = jest.fn(async ({ where }: { where: { id: string } }) => rows[where.id] ?? null)
+    const update = jest.fn(async () => ({}))
+    return { db: { clientAccount: { findFirst, update } }, findFirst, update }
+  }
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: 'c1',
+    businessName: 'Acme',
+    website: 'acme.test',
+    serviceArea: null,
+    brain: null,
+    aiContext: null,
+    ...over,
+  })
+  const draftJson = JSON.stringify({
+    core: { businessSnapshot: 'Drafted snapshot', voiceTone: 'Drafted tone' },
+    serviceAreas: ['Austin'],
+  })
+
+  it('bulk fill only fills empty sections and flags needsReview', async () => {
+    const filledBrain: ClientBrain = {
+      ...emptyBrain(),
+      version: 2,
+      core: { businessSnapshot: 'Mine', voiceTone: '' },
+      credentials: 'wifi: secret',
+      legacy: 'old blob',
+      sectionMeta: { businessSnapshot: { at: AT, by: 'Sam', source: 'manual' } },
+    }
+    const { db, update } = mkDb({ c1: row({ brain: filledBrain }) })
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res).toEqual({ filled: ['c1'], skipped: [] })
+    const saved = (update.mock.calls[0] as unknown as [{ data: { brain: ClientBrain; aiContext: string } }])[0].data
+    expect(saved.brain.core.businessSnapshot).toBe('Mine')
+    expect(saved.brain.core.voiceTone).toBe('Drafted tone')
+    expect(saved.brain.serviceAreas).toEqual(['Austin'])
+    expect(saved.brain.credentials).toBe('wifi: secret')
+    expect(saved.brain.legacy).toBe('old blob')
+    expect(saved.brain.sectionMeta?.voiceTone).toMatchObject({ by: 'Ann', source: 'website', needsReview: true })
+    expect(saved.brain.sectionMeta?.serviceAreas).toMatchObject({ source: 'website', needsReview: true })
+    expect(saved.brain.sectionMeta?.businessSnapshot).toEqual({ at: AT, by: 'Sam', source: 'manual' })
+    expect(saved.aiContext).toContain('Drafted tone')
+  })
+
+  it('bulk fill skips clients without a website with a reason', async () => {
+    const { db, update } = mkDb({ c1: row({ website: null }), c2: row({ id: 'c2' }) })
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1', 'c2', 'nope'], 'Ann', db as never)
+    expect(res.filled).toEqual(['c2'])
+    expect(res.skipped).toEqual([
+      { id: 'c1', reason: "Add the client's website first." },
+      { id: 'nope', reason: 'Client not found' },
+    ])
+    expect(runSidecarPrompt).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('bulk fill caps at 25', async () => {
+    const ids = Array.from({ length: 27 }, (_, i) => `c${i}`)
+    const rows = Object.fromEntries(ids.map((id) => [id, row({ id })]))
+    const { db } = mkDb(rows)
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(ids, 'Ann', db as never)
+    expect(res.filled).toHaveLength(25)
+    expect(res.skipped).toEqual([
+      { id: 'c25', reason: 'Over the 25 limit' },
+      { id: 'c26', reason: 'Over the 25 limit' },
+    ])
+    expect(runSidecarPrompt).toHaveBeenCalledTimes(25)
+  })
+
+  it('bulk fill skips a stored brain that fails the schema and never overwrites it', async () => {
+    const { db, update } = mkDb({ c1: row({ brain: { version: 2, core: 'junk' } }) })
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res.filled).toEqual([])
+    expect(res.skipped[0].id).toBe('c1')
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('a sidecar error on one client skips it and the run continues', async () => {
+    const { db } = mkDb({ c1: row(), c2: row({ id: 'c2' }) })
+    runSidecarPrompt.mockRejectedValueOnce(new Error('sidecar 502 at http://internal')).mockResolvedValueOnce(draftJson)
+    const res = await fillBrainsFromWebsite(['c1', 'c2'], 'Ann', db as never)
+    expect(res.filled).toEqual(['c2'])
+    expect(res.skipped).toEqual([{ id: 'c1', reason: "Couldn't draft from the website. Fill it in by hand." }])
+  })
+
+  it('skips a client whose drafted sections are all filled already and writes nothing', async () => {
+    const b: ClientBrain = { ...emptyBrain(), version: 2, core: { businessSnapshot: 'A', voiceTone: 'B' }, serviceAreas: ['X'] }
+    const { db, update } = mkDb({ c1: row({ brain: b }) })
+    runSidecarPrompt.mockResolvedValue(draftJson)
+    const res = await fillBrainsFromWebsite(['c1'], 'Ann', db as never)
+    expect(res.filled).toEqual([])
+    expect(res.skipped).toHaveLength(1)
+    expect(update).not.toHaveBeenCalled()
   })
 })

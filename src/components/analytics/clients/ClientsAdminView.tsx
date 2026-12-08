@@ -9,8 +9,23 @@ import {
   Search,
   Users,
   Plug,
+  Sparkles,
+  Loader2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { fillClientBrainsFromWebsite } from "@/actions/clients";
+import { fillPortalClientBrainsFromWebsite } from "@/actions/portal-brain";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -47,12 +62,15 @@ export function ClientsAdminView({
   agencies = [],
   defaultAgencyId = null,
   host = "team",
+  readOnly = false,
 }: {
   clients: ClientAccountWithProject[];
   /** Team only: the portal's agency is the session's. */
   agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   defaultAgencyId?: string | null;
   host?: ClientsHost;
+  /** Portal preview: no writes, so no bulk actions. */
+  readOnly?: boolean;
 }) {
   const portal = host === "portal";
   const router = useRouter();
@@ -80,6 +98,45 @@ export function ClientsAdminView({
   const [aiCtxClient, setAiCtxClient] = useState<ClientAccountWithProject | null>(null);
 
   const refresh = () => startTransition(() => router.refresh());
+
+  // Bulk "Draft Brains from websites": one client per request, in order (each takes minutes).
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmFill, setConfirmFill] = useState(false);
+  const [fillProgress, setFillProgress] = useState<{ i: number; n: number } | null>(null);
+  const bulkAllowed = !readOnly;
+  const pickedClients = clients.filter((c) => picked.has(c.id));
+
+  const runBulkFill = async () => {
+    setConfirmFill(false);
+    const targets = pickedClients;
+    const n = targets.length;
+    if (!n || fillProgress) return;
+    let filled = 0;
+    const skipped: string[] = [];
+    for (let i = 0; i < n; i++) {
+      setFillProgress({ i: i + 1, n });
+      const c = targets[i];
+      try {
+        const res = portal
+          ? await fillPortalClientBrainsFromWebsite([c.id])
+          : await fillClientBrainsFromWebsite([c.id]);
+        if ("error" in res) {
+          skipped.push(`${c.businessName}: ${res.error}`);
+          // A refused run (preview, signed out) would refuse every client; stop here.
+          break;
+        }
+        filled += res.filled.length;
+        for (const s of res.skipped) skipped.push(`${c.businessName}: ${s.reason}`);
+      } catch {
+        skipped.push(`${c.businessName}: Couldn't draft from the website. Fill it in by hand.`);
+      }
+    }
+    setFillProgress(null);
+    setPicked(new Set());
+    toast.success(`Drafted ${filled} Brains. Check the sections marked for review.`);
+    if (skipped.length) toast.error(`Skipped ${skipped.length}: ${skipped.join("; ")}`, { duration: 15000 });
+    refresh();
+  };
 
   // "/" focuses the search (unless already typing in a field).
   const searchRef = useRef<HTMLInputElement>(null);
@@ -243,6 +300,20 @@ export function ClientsAdminView({
           options={CLIENTS_STATUS_OPTIONS}
         />
 
+        {bulkAllowed && (picked.size > 0 || fillProgress) && (
+          <Button
+            variant="outline"
+            className="gap-1.5"
+            disabled={!!fillProgress}
+            onClick={() => setConfirmFill(true)}
+          >
+            {fillProgress ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {fillProgress
+              ? `Drafting ${fillProgress.i} of ${fillProgress.n}…`
+              : `Draft Brains from websites (${picked.size})`}
+          </Button>
+        )}
+
         <span className="ml-auto inline-flex items-center rounded-full border border-border/60 bg-card/40 px-2.5 py-1 text-[11.5px] text-muted-foreground tabular-nums">
           {filtered.length}
           <span className="text-muted-foreground/40 mx-1">/</span>
@@ -257,6 +328,22 @@ export function ClientsAdminView({
           onEdit={onEdit}
           onEditAiContext={onEditAiContext}
           host={host}
+          selectedIds={bulkAllowed ? picked : undefined}
+          onToggle={
+            bulkAllowed
+              ? (id) =>
+                  setPicked((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(id)) next.add(id);
+                    return next;
+                  })
+              : undefined
+          }
+          onToggleAll={
+            bulkAllowed
+              ? (checked) => setPicked(checked ? new Set(filtered.map((c) => c.id)) : new Set())
+              : undefined
+          }
         />
       </div>
 
@@ -275,6 +362,23 @@ export function ClientsAdminView({
           refresh();
         }}
       />
+
+      <AlertDialog open={confirmFill} onOpenChange={setConfirmFill}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Draft Brains from websites?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Claude will read the websites of {pickedClients.length} {pickedClients.length === 1 ? "client" : "clients"} and
+              draft their empty Brain sections. This may take a few minutes per client. Filled sections are left as they are,
+              and drafted ones are marked for review.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={runBulkFill}>Start</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <ClientBrainSheet
         host={host}

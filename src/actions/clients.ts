@@ -28,13 +28,14 @@ import {
   BrainConflictError,
   migrateAiContextToBrain,
   emptyBrain,
+  clearReviewFlags,
   type ClientBrain,
 } from "@/lib/clients/brain";
 import {
   buildOrganizePrompt,
   parseOrganizedBrain,
 } from "@/lib/clients/brain-organize";
-import { draftBrainFromWebsite, type BrainDraft } from "@/lib/clients/brain-fill";
+import { draftBrainFromWebsite, fillBrainsFromWebsite, type BrainDraft } from "@/lib/clients/brain-fill";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -483,7 +484,7 @@ export async function updateClientBrain(
   }
   const session = await auth();
   const by = session?.user?.name || session?.user?.email || "Team";
-  const stamped = stampBrainChanges(prev, parsed.data, by, new Date().toISOString());
+  const stamped = clearReviewFlags(stampBrainChanges(prev, parsed.data, by, new Date().toISOString()));
   await prisma.clientAccount.update({
     where: { id },
     data: {
@@ -503,4 +504,17 @@ export async function draftClientBrainFromWebsite(id: string): Promise<{ draft: 
   } catch (e) {
     return { error: e instanceof Error && e.message ? e.message : "Couldn't draft from the website. Fill it in by hand." };
   }
+}
+
+// Bulk fill (team): drafts the Brains of up to 25 clients from their websites, empty sections only, flagged for review.
+export async function fillClientBrainsFromWebsite(
+  ids: string[]
+): Promise<{ filled: string[]; skipped: { id: string; reason: string }[] }> {
+  await requireAdminOrManager();
+  const list = Array.isArray(ids) ? ids.filter((i): i is string => typeof i === "string" && !!i) : [];
+  const session = await auth();
+  const by = session?.user?.name || session?.user?.email || "Team";
+  const res = await fillBrainsFromWebsite(list, by, prisma);
+  revalidatePath("/analytics/clients");
+  return res;
 }

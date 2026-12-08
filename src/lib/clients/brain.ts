@@ -381,3 +381,15 @@ export function stampBrainChanges(
   }
   return { ...next, version: BRAIN_VERSION, updatedAt: at, sectionMeta: meta }
 }
+
+/** Saving by hand clears every "check this" flag, edited section or not (only the bulk fill sets them). Keeps by/at/source. */
+export function clearReviewFlags(brain: ClientBrain): ClientBrain {
+  if (!brain.sectionMeta) return brain
+  const meta: NonNullable<ClientBrain['sectionMeta']> = {}
+  for (const [k, m] of Object.entries(brain.sectionMeta)) {
+    const { needsReview: _drop, ...rest } = m
+    void _drop
+    meta[k] = rest
+  }
+  return { ...brain, sectionMeta: meta }
+}

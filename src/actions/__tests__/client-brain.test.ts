@@ -7,9 +7,13 @@ jest.mock('@/lib/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { id:
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
 const draftFromWebsite = jest.fn()
-jest.mock('@/lib/clients/brain-fill', () => ({ draftBrainFromWebsite: (...a: unknown[]) => draftFromWebsite(...a) }))
+const fillMany = jest.fn()
+jest.mock('@/lib/clients/brain-fill', () => ({
+  draftBrainFromWebsite: (...a: unknown[]) => draftFromWebsite(...a),
+  fillBrainsFromWebsite: (...a: unknown[]) => fillMany(...a),
+}))
 
-import { getClientBrain, updateClientBrain, draftClientBrainFromWebsite } from '@/actions/clients'
+import { getClientBrain, updateClientBrain, draftClientBrainFromWebsite, fillClientBrainsFromWebsite } from '@/actions/clients'
 import { requireAdminOrManager } from '@/lib/agents/auth'
 import { emptyBrain, type ClientBrain } from '@/lib/clients/brain'
 
@@ -92,5 +96,31 @@ describe('draftClientBrainFromWebsite', () => {
     ;(requireAdminOrManager as jest.Mock).mockRejectedValueOnce(new Error('Forbidden'))
     await expect(draftClientBrainFromWebsite('c1')).rejects.toThrow('Forbidden')
     expect(draftFromWebsite).not.toHaveBeenCalled()
+  })
+})
+
+describe('review flags and the bulk fill action', () => {
+  it('save drops needsReview from every stored sectionMeta entry, keeping by/at/source', async () => {
+    const AT = '2026-12-01T00:00:00.000Z'
+    const stored: ClientBrain = {
+      ...full(),
+      version: 2,
+      sectionMeta: {
+        businessSnapshot: { at: AT, by: 'x@team.test', source: 'website', needsReview: true },
+        voiceTone: { at: AT, by: 'x@team.test', source: 'website', needsReview: true },
+      },
+    }
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: stored, aiContext: null })
+    prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
+    await updateClientBrain('c1', { ...stored, core: { ...stored.core, voiceTone: 'Bold' } })
+    const saved = prismaMock.clientAccount.update.mock.calls[0][0].data.brain
+    expect(saved.sectionMeta.businessSnapshot).toEqual({ at: AT, by: 'x@team.test', source: 'website' })
+    expect(saved.sectionMeta.voiceTone.needsReview).toBeUndefined()
+  })
+  it('fillClientBrainsFromWebsite is team-only and passes the signed-in name', async () => {
+    fillMany.mockResolvedValue({ filled: ['c1'], skipped: [] })
+    await expect(fillClientBrainsFromWebsite(['c1'])).resolves.toEqual({ filled: ['c1'], skipped: [] })
+    expect(requireAdminOrManager).toHaveBeenCalled()
+    expect(fillMany).toHaveBeenCalledWith(['c1'], 'Ann', prismaMock)
   })
 })
