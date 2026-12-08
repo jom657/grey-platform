@@ -30,6 +30,7 @@ import {
   mirrorLegacyColumn,
   removeClientLogin,
   saveDataSourceIds,
+  tieToAgencyLogin,
   type DataSourceView,
   type PickerItem,
   type Result,
@@ -39,7 +40,7 @@ import { AdsLinkError, getAdsLinkStatus, sendAdsLinkRequest, type AdsLinkStatus 
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 
 const PAGE = "/analytics/clients";
-export type { DataSourceView, IdHistory, LoginState, PickerItem, SourceHistoryMap } from "@/lib/platform/data-source-card";
+export type { AgencyLoginOption, DataSourceView, IdHistory, LoginState, PickerItem, SourceHistoryMap } from "@/lib/platform/data-source-card";
 
 function loginError(err: unknown): { ok: false; code?: ClientLoginErrorCode; error: string } {
   if (err instanceof ClientLoginError) {
@@ -131,6 +132,18 @@ export async function setPinned(clientAccountId: string, service: GoogleService,
   await reconcileAfterFix(clientFixSelectors(clientAccountId));
   revalidate();
   return { ok: true };
+}
+
+/**
+ * Tie GA or Search Console to one of the client's agency's reporting logins (by
+ * id), for an agency with several: that login alone is read. Replaces any pin.
+ */
+export async function setAgencyLogin(clientAccountId: string, service: GoogleService, loginId: string): Promise<Result> {
+  await requireAdminOrManager();
+  checkService(service);
+  const r = await tieToAgencyLogin(clientAccountId, service, loginId);
+  if (r.ok) revalidate();
+  return r;
 }
 
 /**

@@ -172,7 +172,7 @@ async function clientStep(t: LoginTarget): Promise<Picked | null> {
  * Gmail, Drive): the agency's own login for them is its reporting login, the
  * "Google Analytics and Search Console" row on its Accounts tab.
  */
-const REPORTING_LOGIN_SERVICES: readonly LoginService[] = ["GOOGLE_GA", "GOOGLE_GSC"];
+export const REPORTING_LOGIN_SERVICES: readonly LoginService[] = ["GOOGLE_GA", "GOOGLE_GSC"];
 
 /**
  * The agency step for GA/GSC on a data source not tied to one login: the

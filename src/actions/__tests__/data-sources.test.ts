@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => {
     user: { findUnique: jest.fn() },
     clientAccount: { findUnique: jest.fn(), update: jest.fn() },
     clientDataSource: { findMany: jest.fn(), upsert: jest.fn() },
+    agencyGoogleLogin: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     clientConnection: { findMany: jest.fn(async () => []), deleteMany: jest.fn() },
     clientDataSourceId: {
       findFirst: jest.fn(),
@@ -71,6 +72,7 @@ import {
   sendAdsLinkRequestAction,
   sendClientSignInLink,
   setDataSourceIds,
+  setAgencyLogin,
   setPinned,
 } from "@/actions/data-sources";
 
@@ -78,6 +80,7 @@ const db = prisma as unknown as {
   user: { findUnique: jest.Mock };
   clientAccount: { findUnique: jest.Mock; update: jest.Mock };
   clientDataSource: { findMany: jest.Mock; upsert: jest.Mock };
+  agencyGoogleLogin: { findMany: jest.Mock; findUnique: jest.Mock };
   clientConnection: { findMany: jest.Mock; deleteMany: jest.Mock };
   clientDataSourceId: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
 };
@@ -116,6 +119,7 @@ describe("team roles only", () => {
     ["listVisibleProperties", () => listVisibleProperties("B5_client_a", "GOOGLE_GA")],
     ["setDataSourceIds", () => setDataSourceIds("B5_client_a", "GOOGLE_GA", [{ id: "123" }])],
     ["setPinned", () => setPinned("B5_client_a", "GOOGLE_GA", "GREY")],
+    ["setAgencyLogin", () => setAgencyLogin("B5_client_a", "GOOGLE_GA", "agl_a1")],
     ["sendClientSignInLink", () => sendClientSignInLink("B5_client_a", "GOOGLE_GA")],
     ["sendAdsLinkRequestAction", () => sendAdsLinkRequestAction("B5_client_a", "1234567890")],
     ["getAdsLinkStatusAction", () => getAdsLinkStatusAction("B5_client_a", "1234567890")],
@@ -313,6 +317,63 @@ describe("setPinned", () => {
   });
 });
 
+describe("setAgencyLogin", () => {
+  const ENV = { ...process.env };
+  beforeEach(() => {
+    signInAs("MANAGER");
+    process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+    process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
+    db.agencyGoogleLogin.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      ({
+        agl_a1: { id: "agl_a1", agencyId: "B5_agency_a", status: "CONNECTED", oauthClientId: "plat-id" },
+        agl_broken: { id: "agl_broken", agencyId: "B5_agency_a", status: "BROKEN", oauthClientId: "plat-id" },
+        agl_old: { id: "agl_old", agencyId: "B5_agency_a", status: "CONNECTED", oauthClientId: "old-client" },
+        agl_b1: { id: "agl_b1", agencyId: "B5_agency_b", status: "CONNECTED", oauthClientId: "plat-id" },
+      })[where.id] ?? null,
+    );
+  });
+  afterAll(() => {
+    process.env = ENV;
+  });
+
+  it.each(["GOOGLE_GA", "GOOGLE_GSC"] as const)("ties %s to one of the client's agency's working reporting logins, replacing any pin", async (service) => {
+    expect(await setAgencyLogin("B5_client_a", service, "agl_a1")).toEqual({ ok: true });
+    expect(db.clientDataSource.upsert).toHaveBeenCalledWith({
+      where: { clientAccountId_service: { clientAccountId: "B5_client_a", service } },
+      create: { clientAccountId: "B5_client_a", service, agencyLoginId: "agl_a1" },
+      update: { agencyLoginId: "agl_a1", pinned: null },
+      select: { id: true },
+    });
+    expect(revalidatePath).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another agency's login", "agl_b1"],
+    ["a login that doesn't exist", "agl_nope"],
+  ])("refuses %s and names nothing", async (_what, id) => {
+    expect(await setAgencyLogin("B5_client_a", "GOOGLE_GA", id)).toEqual({ ok: false, error: "Login not found" });
+    expect(db.clientDataSource.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each(["agl_broken", "agl_old"])("refuses a login that needs signing in again (%s)", async (id) => {
+    const r = await setAgencyLogin("B5_client_a", "GOOGLE_GSC", id);
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/sign/i) });
+    expect(db.clientDataSource.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each(["GOOGLE_GBP", "GOOGLE_ADS"] as const)("refuses %s (they use the agency's own connection)", async (service) => {
+    const r = await setAgencyLogin("B5_client_a", service, "agl_a1");
+    expect(r.ok).toBe(false);
+    expect(db.clientDataSource.upsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown client", async () => {
+    db.clientAccount.findUnique.mockResolvedValue(null);
+    expect(await setAgencyLogin("B5_nope", "GOOGLE_GA", "agl_a1")).toEqual({ ok: false, error: "Client not found" });
+    expect(db.clientDataSource.upsert).not.toHaveBeenCalled();
+  });
+});
+
 describe("sendClientSignInLink", () => {
   beforeEach(() => signInAs("MEMBER"));
 
@@ -420,6 +481,33 @@ describe("getDataSources", () => {
     expect(db.clientDataSource.findMany.mock.calls[0][0].select.ids.where).toEqual({
       OR: [{ active: true }, { releasedAt: null }],
     });
+  });
+
+  it("lists the client's agency's reporting logins for GA and Search Console only, and the tied one", async () => {
+    process.env.PLATFORM_GOOGLE_CLIENT_ID = "plat-id";
+    process.env.PLATFORM_GOOGLE_CLIENT_SECRET = "plat-secret";
+    (checkClientLogin as jest.Mock).mockResolvedValue({ ok: true, kind: "AGENCY" });
+    db.agencyGoogleLogin.findMany.mockResolvedValue([
+      { id: "agl_a1", accountEmail: "one@agency.test", status: "CONNECTED", oauthClientId: "plat-id" },
+      { id: "agl_a2", accountEmail: "two@agency.test", status: "BROKEN", oauthClientId: "plat-id" },
+    ]);
+    db.clientDataSource.findMany.mockResolvedValue([
+      { service: "GOOGLE_GSC", pinned: null, agencyLoginId: "agl_a1", agencyLogin: { accountEmail: "one@agency.test" }, ids: [] },
+    ]);
+    const r = await getDataSources("B5_client_a");
+    if (!r.ok) throw new Error("expected ok");
+    const by = Object.fromEntries(r.services.map((s) => [s.service, s]));
+    expect(db.agencyGoogleLogin.findMany.mock.calls[0][0].where).toEqual({ agencyId: "B5_agency_a" });
+    const logins = [
+      { id: "agl_a1", email: "one@agency.test", working: true },
+      { id: "agl_a2", email: "two@agency.test", working: false },
+    ];
+    expect(by.GOOGLE_GA.agencyLogins).toEqual(logins);
+    expect(by.GOOGLE_GSC.agencyLogins).toEqual(logins);
+    expect(by.GOOGLE_GBP.agencyLogins).toEqual([]);
+    expect(by.GOOGLE_ADS.agencyLogins).toEqual([]);
+    expect(by.GOOGLE_GSC.reportingLogin).toEqual({ id: "agl_a1", email: "one@agency.test" });
+    expect(by.GOOGLE_GA.reportingLogin).toBeNull();
   });
 });
 

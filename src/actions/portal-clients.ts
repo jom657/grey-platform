@@ -177,6 +177,8 @@ export async function getPortalDataSources(
         services: r.services.map((v) => ({
           ...v,
           clientLogin: null,
+          // The login choice is team only.
+          agencyLogins: [],
           history: withoutQueuePositions({ [v.service]: v.history })[v.service] ?? {},
         })),
       }

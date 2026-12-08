@@ -48,7 +48,13 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     agency: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: `Agency ${where.id}`, kind: "WHITE_LABEL" })) },
-    clientAccount: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => (CLIENTS.some((c) => c.id === where.id) ? { id: where.id } : null)) },
+    clientAccount: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+        const c = CLIENTS.find((x) => x.id === where.id);
+        return c ? { id: c.id, agencyId: c.agencyId } : null;
+      }),
+    },
+    agencyGoogleLogin: { findMany: jest.fn(async () => []) },
     clientDataSourceId: { findMany: jest.fn(async () => []) },
     clientDataSource: { findMany: jest.fn(async () => []) },
     clientConnection: { findMany: jest.fn(async () => []) },
@@ -269,5 +275,15 @@ describe("preview as agency", () => {
     if (!r.ok) throw new Error(r.error);
     expect(r.services.every((v) => v.clientLogin === null)).toBe(true);
     expect(JSON.stringify(r)).not.toContain("owner@client.test");
+  });
+
+  it("never lists the agency's reporting logins (the login choice is team only)", async () => {
+    (prisma.agencyGoogleLogin.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: "agl1", accountEmail: "reports@agency.test", status: "CONNECTED", oauthClientId: "x" },
+    ]);
+    const r = await getPortalDataSources("cb1");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.services.every((v) => v.agencyLogins.length === 0)).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("reports@agency.test");
   });
 });
