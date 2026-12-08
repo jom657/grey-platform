@@ -321,6 +321,23 @@ function ClientLoginLine({
 }
 
 /** The id's 60-day history: loading now, waiting its turn, or just loaded. */
+// After "What this login can see": whether a chosen id is in that list. A chosen id the login
+// can't reach is what the nightly fetch reports as "access denied".
+function ReachChip({ reachable }: { reachable: boolean }) {
+  return reachable ? (
+    <span className="shrink-0 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-medium text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:text-emerald-400">
+      This login can see it
+    </span>
+  ) : (
+    <span
+      className="shrink-0 rounded-full bg-destructive/12 px-2 py-0.5 text-[10.5px] font-medium text-destructive ring-1 ring-inset ring-destructive/25"
+      title="Give this login access to it, or remove it if it isn't this client's"
+    >
+      This login can&apos;t see it
+    </span>
+  );
+}
+
 function HistoryChip({ history, loaded }: { history?: IdHistory; loaded: boolean }) {
   const chip = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1";
   if (history?.state === "running") {
@@ -649,6 +666,7 @@ function ServiceRow({
                   {i.label !== i.id ? `${i.label} ` : ""}
                   <span className="font-mono text-muted-foreground">{i.id}</span>
                 </span>
+                {visible && <ReachChip reachable={visible.some((v) => v.id === i.id)} />}
                 <HistoryChip history={history[i.id]} loaded={!history[i.id] && loadedNow(i.id)} />
                 {showAdsLink && (
                   <>
