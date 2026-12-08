@@ -18,6 +18,7 @@ import {
   stampBrainChanges,
   type ClientBrain,
 } from "@/lib/clients/brain";
+import { FILL_MESSAGES, FILL_UNUSABLE, draftBrainFromFacts, type BrainDraft } from "@/lib/clients/brain-fill";
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -114,4 +115,25 @@ export async function updatePortalClientBrain(
     // Outside a request scope.
   }
   return { ok: true };
+}
+
+// Fill from website: Claude drafts the Brain from the client's site. Nothing is saved here; the
+// editor shows the draft for review. Spends the agency's sidecar run, so it needs the write guard.
+export async function draftPortalClientBrainFromWebsite(
+  clientAccountId: string
+): Promise<{ draft: BrainDraft } | { error: string }> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  if (typeof clientAccountId !== "string" || !clientAccountId) throw new Error(FORBIDDEN);
+  const row = await tenantDb(gate.me.agencyId).clientAccount.findFirst({
+    where: { id: clientAccountId },
+    select: { id: true, businessName: true, website: true, serviceArea: true },
+  });
+  if (!row) throw new Error(FORBIDDEN);
+  try {
+    return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }) };
+  } catch (e) {
+    // Only our own messages reach the agency; a sidecar failure's text stays in the server.
+    return { error: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE };
+  }
 }

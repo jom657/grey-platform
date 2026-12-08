@@ -6,7 +6,11 @@ jest.mock('@/lib/agents/auth', () => ({
 jest.mock('@/lib/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { id: 'u', name: 'Ann', email: 'a@x.com' } }) }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
-import { getClientBrain, updateClientBrain } from '@/actions/clients'
+const draftFromWebsite = jest.fn()
+jest.mock('@/lib/clients/brain-fill', () => ({ draftBrainFromWebsite: (...a: unknown[]) => draftFromWebsite(...a) }))
+
+import { getClientBrain, updateClientBrain, draftClientBrainFromWebsite } from '@/actions/clients'
+import { requireAdminOrManager } from '@/lib/agents/auth'
 import { emptyBrain, type ClientBrain } from '@/lib/clients/brain'
 
 beforeEach(() => jest.clearAllMocks())
@@ -71,5 +75,22 @@ describe('updateClientBrain', () => {
     const res = await updateClientBrain('c1', { version: 2 } as unknown as ClientBrain)
     expect('error' in res).toBe(true)
     expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('draftClientBrainFromWebsite', () => {
+  it('returns the draft and saves nothing', async () => {
+    draftFromWebsite.mockResolvedValue({ serviceAreas: ['Austin'] })
+    expect(await draftClientBrainFromWebsite('c1')).toEqual({ draft: { serviceAreas: ['Austin'] } })
+    expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+  it('turns a thrown message into { error }', async () => {
+    draftFromWebsite.mockRejectedValue(new Error("Add the client's website first."))
+    expect(await draftClientBrainFromWebsite('c1')).toEqual({ error: "Add the client's website first." })
+  })
+  it('is refused for a non-admin before anything runs', async () => {
+    ;(requireAdminOrManager as jest.Mock).mockRejectedValueOnce(new Error('Forbidden'))
+    await expect(draftClientBrainFromWebsite('c1')).rejects.toThrow('Forbidden')
+    expect(draftFromWebsite).not.toHaveBeenCalled()
   })
 })

@@ -1,0 +1,153 @@
+const prismaMock = { clientAccount: { findUnique: jest.fn(), update: jest.fn() } }
+jest.mock('@/lib/prisma', () => ({ __esModule: true, default: prismaMock }))
+const runSidecarPrompt = jest.fn()
+jest.mock('@/lib/agents/skills/sidecar', () => ({ runSidecarPrompt: (...a: unknown[]) => runSidecarPrompt(...a) }))
+const sidecarConfigured = jest.fn()
+jest.mock('@/lib/agents/skills/sidecar-request', () => ({ sidecarConfigured: () => sidecarConfigured() }))
+
+import {
+  buildFillPrompt,
+  draftBrainFromFacts,
+  draftBrainFromWebsite,
+  mergeDraft,
+  parseFillResult,
+} from '@/lib/clients/brain-fill'
+import { emptyBrain, type ClientBrain } from '@/lib/clients/brain'
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  sidecarConfigured.mockReturnValue(true)
+})
+
+describe('parseFillResult', () => {
+  it('reads fenced JSON', () => {
+    const out = '```json\n{"core":{"businessSnapshot":"Plumber in Austin"},"serviceAreas":["Austin","Round Rock"]}\n```'
+    expect(parseFillResult(out)).toEqual({
+      core: { businessSnapshot: 'Plumber in Austin' },
+      serviceAreas: ['Austin', 'Round Rock'],
+    })
+  })
+
+  it('drops invalid list entries', () => {
+    const out = JSON.stringify({
+      targetKeywords: [{ url: 'https://x.test' }, { keyword: 'drain cleaning', url: 'https://x.test/d' }, 'junk', { keyword: 'x'.repeat(200) }],
+    })
+    expect(parseFillResult(out)).toEqual({ targetKeywords: [{ keyword: 'drain cleaning', url: 'https://x.test/d' }] })
+  })
+
+  it('returns null for prose', () => {
+    expect(parseFillResult("Sorry, I couldn't read that site.")).toBeNull()
+  })
+
+  it('returns null when nothing usable remains', () => {
+    expect(parseFillResult('{"core":{"businessSnapshot":"  "},"serviceAreas":[]}')).toBeNull()
+  })
+
+  it('never lets credentials, sectionMeta, legacy or updatedAt through', () => {
+    const out = JSON.stringify({
+      core: { businessSnapshot: 'Ok' },
+      credentials: 'root:pw',
+      legacy: 'x',
+      updatedAt: '2020',
+      sectionMeta: { core: { at: 'a', by: 'b' } },
+    })
+    const d = parseFillResult(out)!
+    expect(Object.keys(d)).toEqual(['core'])
+  })
+
+  it('caps list lengths and trims strings to the schema limits', () => {
+    const areas = Array.from({ length: 80 }, (_, i) => `Town ${i}`)
+    const d = parseFillResult(JSON.stringify({ serviceAreas: areas, core: { voiceTone: 'v'.repeat(9000) } }))!
+    expect(d.serviceAreas).toHaveLength(50)
+    expect(d.core).toBeUndefined()
+  })
+})
+
+describe('mergeDraft', () => {
+  const base = (): ClientBrain => ({
+    ...emptyBrain(),
+    version: 2,
+    core: { businessSnapshot: 'Mine' },
+    credentials: 'secret',
+    legacy: 'old',
+    sectionMeta: { voiceTone: { at: 'a', by: 'b' } },
+    serviceAreas: ['Dallas'],
+  })
+  const draft = { core: { businessSnapshot: 'Theirs', voiceTone: 'Warm' }, serviceAreas: ['Austin'], targetKeywords: [{ keyword: 'k' }] }
+
+  it('emptyOnly keeps filled sections', () => {
+    const out = mergeDraft(base(), draft, { emptyOnly: true })
+    expect(out.core.businessSnapshot).toBe('Mine')
+    expect(out.core.voiceTone).toBe('Warm')
+    expect(out.serviceAreas).toEqual(['Dallas'])
+    expect(out.targetKeywords).toEqual([{ keyword: 'k' }])
+  })
+
+  it('replace overwrites', () => {
+    const out = mergeDraft(base(), draft, { emptyOnly: false })
+    expect(out.core.businessSnapshot).toBe('Theirs')
+    expect(out.serviceAreas).toEqual(['Austin'])
+  })
+
+  it('never touches credentials, sectionMeta or legacy', () => {
+    const out = mergeDraft(base(), draft, { emptyOnly: false })
+    expect(out.credentials).toBe('secret')
+    expect(out.legacy).toBe('old')
+    expect(out.sectionMeta).toEqual({ voiceTone: { at: 'a', by: 'b' } })
+  })
+})
+
+describe('buildFillPrompt', () => {
+  it('names the site and forbids inventing facts', () => {
+    const p = buildFillPrompt({ businessName: 'Acme', website: 'https://acme.test', serviceArea: 'Austin' })
+    expect(p).toContain('https://acme.test')
+    expect(p).toMatch(/never invent/i)
+    expect(p).toContain('businessSnapshot')
+  })
+})
+
+describe('draftBrainFromFacts', () => {
+  const c = { businessName: 'Acme', website: 'acme.test', serviceArea: null }
+
+  it('throws without a website', async () => {
+    await expect(draftBrainFromFacts({ ...c, website: null })).rejects.toThrow("Add the client's website first.")
+    expect(runSidecarPrompt).not.toHaveBeenCalled()
+  })
+
+  it("throws without the sidecar", async () => {
+    sidecarConfigured.mockReturnValue(false)
+    await expect(draftBrainFromFacts(c)).rejects.toThrow("The Claude Code sidecar isn't set up.")
+  })
+
+  it('throws the fallback message on unusable output', async () => {
+    runSidecarPrompt.mockResolvedValue('no json here')
+    await expect(draftBrainFromFacts(c)).rejects.toThrow("Couldn't draft from the website. Fill it in by hand.")
+  })
+
+  it('calls the sidecar as brain-fill with a scheme-prefixed site and returns the draft', async () => {
+    runSidecarPrompt.mockResolvedValue('{"core":{"audience":"Homeowners"}}')
+    await expect(draftBrainFromFacts(c)).resolves.toEqual({ core: { audience: 'Homeowners' } })
+    const arg = runSidecarPrompt.mock.calls[0][0]
+    expect(arg.skillName).toBe('brain-fill')
+    expect(arg.prompt).toContain('https://acme.test')
+  })
+})
+
+describe('draftBrainFromWebsite', () => {
+  it('throws without a website', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ businessName: 'A', website: null, serviceArea: null })
+    await expect(draftBrainFromWebsite('c1')).rejects.toThrow("Add the client's website first.")
+  })
+
+  it('throws on a sidecar error and leaves the stored brain untouched', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ businessName: 'A', website: 'a.test', serviceArea: null })
+    runSidecarPrompt.mockRejectedValue(new Error('boom'))
+    await expect(draftBrainFromWebsite('c1')).rejects.toThrow()
+    expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+
+  it('throws when the client does not exist', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue(null)
+    await expect(draftBrainFromWebsite('nope')).rejects.toThrow('Client not found')
+  })
+})

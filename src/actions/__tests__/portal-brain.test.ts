@@ -9,6 +9,12 @@ jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }))
 const revalidatePath = jest.fn();
 jest.mock("next/cache", () => ({ revalidatePath }));
 
+const draftFacts = jest.fn();
+jest.mock("@/lib/clients/brain-fill", () => ({
+  ...jest.requireActual("@/lib/clients/brain-fill"),
+  draftBrainFromFacts: (...a: unknown[]) => draftFacts(...a),
+}));
+
 import { getPortalClientBrain, updatePortalClientBrain } from "../portal-brain";
 import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
 import type { ClientBrain } from "@/lib/clients/brain";
@@ -184,5 +190,42 @@ describe("updatePortalClientBrain", () => {
   it("revalidates the client page", async () => {
     await updatePortalClientBrain("cB", edit(), AT);
     expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/cB");
+  });
+});
+
+describe("draftPortalClientBrainFromWebsite", () => {
+  it("is Forbidden for another agency's client and never calls the sidecar", async () => {
+    const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
+    findFirst.mockResolvedValue(null);
+    await expect(draftPortalClientBrainFromWebsite("cA")).rejects.toThrow("Forbidden");
+    expect(tenantDb).toHaveBeenCalledWith("B");
+    expect(draftFacts).not.toHaveBeenCalled();
+  });
+
+  it("refuses in preview", async () => {
+    const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
+    portalAuth.mockResolvedValue({ ...staffB, preview: true });
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: PREVIEW_READ_ONLY });
+    expect(draftFacts).not.toHaveBeenCalled();
+  });
+
+  it("returns the draft for an owned client and saves nothing", async () => {
+    const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
+    findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null });
+    draftFacts.mockResolvedValue({ serviceAreas: ["Austin"] });
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ draft: { serviceAreas: ["Austin"] } });
+    expect(draftFacts).toHaveBeenCalledWith({ businessName: "Acme", website: "acme.test", serviceArea: null });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("returns our own messages and hides other failure text", async () => {
+    const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
+    findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: null, serviceArea: null });
+    draftFacts.mockRejectedValueOnce(new Error("Add the client's website first."));
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: "Add the client's website first." });
+    draftFacts.mockRejectedValueOnce(new Error("sidecar 502 at http://internal:9000"));
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({
+      error: "Couldn't draft from the website. Fill it in by hand.",
+    });
   });
 });

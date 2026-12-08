@@ -34,6 +34,7 @@ import {
   buildOrganizePrompt,
   parseOrganizedBrain,
 } from "@/lib/clients/brain-organize";
+import { draftBrainFromWebsite, type BrainDraft } from "@/lib/clients/brain-fill";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -492,4 +493,14 @@ export async function updateClientBrain(
   });
   revalidatePath("/analytics/clients");
   return { ok: true };
+}
+
+// Fill from website (team): Claude drafts the Brain from the client's site; nothing is saved here.
+export async function draftClientBrainFromWebsite(id: string): Promise<{ draft: BrainDraft } | { error: string }> {
+  await requireAdminOrManager();
+  try {
+    return { draft: await draftBrainFromWebsite(id) };
+  } catch (e) {
+    return { error: e instanceof Error && e.message ? e.message : "Couldn't draft from the website. Fill it in by hand." };
+  }
 }

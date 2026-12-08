@@ -23,8 +23,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { getClientBrain, updateClientBrain, organizeBrainFromText } from '@/actions/clients'
-import { getPortalClientBrain, updatePortalClientBrain } from '@/actions/portal-brain'
+import { getClientBrain, updateClientBrain, organizeBrainFromText, draftClientBrainFromWebsite } from '@/actions/clients'
+import { getPortalClientBrain, updatePortalClientBrain, draftPortalClientBrainFromWebsite } from '@/actions/portal-brain'
 import {
   BRAIN_SECTIONS,
   computeCompleteness,
@@ -34,6 +34,7 @@ import {
   parseServiceLines,
   type ClientBrain,
 } from '@/lib/clients/brain'
+import { mergeDraft, type BrainDraft } from '@/lib/clients/brain-fill'
 
 type Mode = 'autofill' | 'sections'
 type Group = 'core' | 'extended' | 'marketing'
@@ -55,10 +56,12 @@ function MetaLine({ meta }: { meta: Meta | undefined }) {
   const date = formatDate(meta.at)
   return (
     <p className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-      <span>
-        Updated by {meta.by}
-        {date ? ` on ${date}` : ''}
-      </span>
+      {!meta.needsReview && (
+        <span>
+          Updated by {meta.by}
+          {date ? ` on ${date}` : ''}
+        </span>
+      )}
       {meta.needsReview && (
         <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
           Check this — drafted from website
@@ -105,6 +108,11 @@ export function ClientBrainSheet({
   const [saving, setSaving] = useState(false)
   const [distributing, setDistributing] = useState(false)
   const [fillEmptyOnly, setFillEmptyOnly] = useState(false)
+  // Fill from website: runs once per click; "Replace filled sections too" overwrites instead of only filling empty ones.
+  const [filling, setFilling] = useState(false)
+  const [fillReplace, setFillReplace] = useState(false)
+  // The saved history as loaded. The local "Check this" marks are never sent: Save sends this back and the server stamps what changed.
+  const [loadedMeta, setLoadedMeta] = useState<ClientBrain['sectionMeta']>(undefined)
   const [confirmOpen, setConfirmOpen] = useState(false)
   // "Services we perform" is a list; edited as one service per line.
   const [serviceText, setServiceText] = useState('')
@@ -131,6 +139,8 @@ export function ClientBrainSheet({
     setServiceText('')
     setListText({ areas: '', keywords: '', pages: '', competitors: '' })
     setLoadedAt(null)
+    setLoadedMeta(undefined)
+    setFilling(false)
     setInitialLists({ areas: '', keywords: '', pages: '', competitors: '' })
     setLoadFailed(false)
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -142,6 +152,7 @@ export function ClientBrainSheet({
         if (!active) return
         setBrain(r.brain)
         setLoadedAt(r.brain.updatedAt ?? null)
+        setLoadedMeta(r.brain.sectionMeta)
         setServiceText((r.brain.serviceList ?? []).join('\n'))
         const texts = listTextsOf(r.brain)
         setListText(texts)
@@ -234,11 +245,64 @@ export function ClientBrainSheet({
     void runDistribute(fillEmptyOnly)
   }
 
+  const runFill = async () => {
+    if (!clientId || loadFailed || filling) return
+    setFilling(true)
+    setError(null)
+    let res: { draft: BrainDraft } | { error: string }
+    try {
+      res = portal ? await draftPortalClientBrainFromWebsite(clientId) : await draftClientBrainFromWebsite(clientId)
+    } catch (e) {
+      res = { error: e instanceof Error && e.message ? e.message : "Couldn't draft from the website. Fill it in by hand." }
+    }
+    setFilling(false)
+    if ('error' in res) {
+      setError(res.error)
+      toast.error(res.error)
+      return
+    }
+    const emptyOnly = !fillReplace
+    const before = brain
+    // Sections merge into the Brain; the lists live in the text boxes, so merge those the same way.
+    const { serviceAreas, targetKeywords, priorityPages, competitorList, serviceList, ...sectionsOnly } = res.draft
+    const merged = mergeDraft(before, sectionsOnly, { emptyOnly })
+    const draftTexts = listTextsOf({ ...emptyBrain(), serviceAreas, targetKeywords, priorityPages, competitorList })
+    const touched: string[] = []
+    for (const sec of BRAIN_SECTIONS) {
+      const get = (b: ClientBrain) => ((b[sec.group] as Record<string, string | undefined> | undefined)?.[sec.key] ?? '').trim()
+      if (get(merged) !== get(before)) touched.push(sec.key)
+    }
+    const nextLists = { ...listText }
+    const listFields = [
+      ['serviceAreas', 'areas', serviceAreas?.length],
+      ['targetKeywords', 'keywords', targetKeywords?.length],
+      ['priorityPages', 'pages', priorityPages?.length],
+      ['competitorList', 'competitors', competitorList?.length],
+    ] as const
+    for (const [key, field, n] of listFields) {
+      if (!n || (emptyOnly && listText[field].trim()) || draftTexts[field] === listText[field]) continue
+      nextLists[field] = draftTexts[field]
+      touched.push(key)
+    }
+    if (serviceList?.length && !(emptyOnly && serviceText.trim())) setServiceText(serviceList.join('\n'))
+    setListText(nextLists)
+    const now = new Date().toISOString()
+    const marks = Object.fromEntries(
+      touched.map((k) => [k, { at: now, by: 'Website draft', source: 'website' as const, needsReview: true }])
+    )
+    setBrain({ ...merged, sectionMeta: { ...(merged.sectionMeta ?? {}), ...marks } })
+    setMode('sections')
+    toast.success(touched.length ? 'Drafted from the website. Check it, then save.' : 'Nothing new to fill in.')
+  }
+
   const save = async () => {
     if (!clientId || loadFailed) return
     setSaving(true)
     setError(null)
     const next: ClientBrain = { ...brain }
+    // Drop the local "Check this" marks: unchanged keys keep their stored history, changed keys get stamped fresh.
+    if (loadedMeta) next.sectionMeta = loadedMeta
+    else delete next.sectionMeta
     const list = parseServiceLines(serviceText)
     if (list.join('\n') !== (brain.serviceList ?? []).join('\n')) {
       next.serviceList = list.length ? list : undefined
@@ -306,6 +370,26 @@ export function ClientBrainSheet({
               />
             </div>
           </div>
+
+          {!loading && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button size="sm" variant="secondary" onClick={() => void runFill()} disabled={filling || loading || loadFailed || saving}>
+                {filling ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the website…
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-3.5 w-3.5" /> Fill from website
+                  </>
+                )}
+              </Button>
+              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <Checkbox checked={fillReplace} onCheckedChange={(c) => setFillReplace(c === true)} disabled={filling} />
+                Replace filled sections too
+              </label>
+            </div>
+          )}
 
           {/* Mode toggle (team only: auto-fill works from the imported text) */}
           {!portal && (
