@@ -71,6 +71,7 @@ export function ClientBoard({
   today = new Date(),
   canAdd = true,
   showSummary = true,
+  inPortal = false,
 }: {
   board: AgencyBoard;
   host: "portal" | "team";
@@ -81,10 +82,16 @@ export function ClientBoard({
   canAdd?: boolean;
   /** False on the team's agency page, where the setup checklist above takes their place. */
   showSummary?: boolean;
+  /** Team working inside the agency's portal: links stay in the portal (client pages, Add clients, and the tabs under `/portal?view=board`); the team behaviours stay. */
+  inPortal?: boolean;
 }) {
-  const base = host === "portal" ? "/portal" : `/admin/agencies/${agencyId}`;
-  const clientHref = (id: string) => (host === "portal" ? `/portal/clients/${id}` : `${base}/clients/${id}`);
+  const portalLinks = host === "portal" || inPortal;
+  const base = portalLinks ? "/portal" : `/admin/agencies/${agencyId}`;
+  const clientHref = (id: string) => `${base}/clients/${id}`;
   const addHref = `${base}/add-clients`;
+  // The board's own tabs: the portal home, the old team page, or the Board tab of the portal's Clients page.
+  const tabBase = inPortal ? "/portal?view=board" : base;
+  const tabHref = (t: BoardTab) => (t === "all" ? tabBase : `${tabBase}${tabBase.includes("?") ? "&" : "?"}tab=${t}`);
   // Team only: the client page opens on that account's picker (or the report day field).
   const focusHref = (id: string, focus: string | null) =>
     host === "team" && focus ? `${clientHref(id)}?focus=${focus}` : clientHref(id);
@@ -118,9 +125,9 @@ export function ClientBoard({
     tab === "setup" ? board.rows.filter((r) => r.setup !== "full") : tab === "due" ? board.rows.filter((r) => isDue(r.nextReport, today)) : board.rows;
   const pct = (n: number) => `${(n / total) * 100}%`;
   const tabs: { key: BoardTab; label: string; count: number; href: string }[] = [
-    { key: "all", label: "All", count: total, href: base === "/portal" ? "/portal" : base },
-    { key: "setup", label: "Needs setup", count: needsSetup, href: `${base}?tab=setup` },
-    { key: "due", label: "Report due", count: dueCount, href: `${base}?tab=due` },
+    { key: "all", label: "All", count: total, href: tabHref("all") },
+    { key: "setup", label: "Needs setup", count: needsSetup, href: tabHref("setup") },
+    { key: "due", label: "Report due", count: dueCount, href: tabHref("due") },
   ];
 
   return (
@@ -160,7 +167,7 @@ export function ClientBoard({
                       {ACTION_LABEL[n.action]}
                     </Link>
                   ) : (
-                    <Link href={`${base}?tab=due`} className="shrink-0 font-medium text-primary hover:underline">
+                    <Link href={tabHref("due")} className="shrink-0 font-medium text-primary hover:underline">
                       {ACTION_LABEL[n.action]}
                     </Link>
                   )}

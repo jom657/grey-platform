@@ -137,9 +137,9 @@ describe("state", () => {
     const out = await submitSelections("agA", [matched], initialState([matched]), create);
     expect(out).toEqual({ ok: false, message: "Couldn't create and link these clients. Try again." });
     const ro = jest.fn(async () => {
-      throw new Error("Preview is read-only");
+      throw new Error("Only admins and managers can change this");
     });
-    expect((await submitSelections("agA", [matched], initialState([matched]), ro)).message).toBe("Preview is read-only");
+    expect((await submitSelections("agA", [matched], initialState([matched]), ro)).message).toBe("Only admins and managers can change this");
   });
 });
 
@@ -201,9 +201,9 @@ describe("markup", () => {
     expect(html).not.toContain('aria-label="Business Profile for Cove"');
     expect(html).toContain('aria-label="Search Console for Acme Plumbing"'); // >1 property: a picker
   });
-  it("disables the buttons in preview", () => {
+  it("disables the buttons when read-only", () => {
     const html = render({ readOnly: true });
-    expect(html).toContain("Preview is read-only");
+    expect(html).toContain("Only admins and managers can change this");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*Create and link/);
   });
 });

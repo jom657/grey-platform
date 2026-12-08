@@ -222,11 +222,11 @@ describe("PortalProjectOverview", () => {
     expect(html).toContain("New sub-project");
   });
 
-  it("preview is read-only: no edit controls", () => {
+  it("read-only: no edit controls", () => {
     const html = overview({ readOnly: true });
     expect(html).not.toContain("Options for");
     expect(html).not.toContain("New sub-project");
-    expect(html).toContain("Preview is read-only");
+    expect(html).toContain("Only admins and managers can change this");
   });
 
   it("nothing renders Magnet, and there is no tab strip", () => {
@@ -273,12 +273,12 @@ describe("PortalProjectView (one sub-project's board)", () => {
     expect(html).toContain("Add task");
   });
 
-  it("preview is read-only: no edit controls", () => {
+  it("read-only: no edit controls", () => {
     const html = view({ readOnly: true });
     expect(html).not.toContain("Options for");
     expect(html).not.toContain("Add column");
     expect(html).not.toContain("Add task");
-    expect(html).toContain("Preview is read-only");
+    expect(html).toContain("Only admins and managers can change this");
   });
 
   it("nothing renders Magnet", () => {

@@ -1,8 +1,9 @@
 "use server";
 
 // Agency workspace actions. startReportingLogin begins connecting an extra
-// Google reporting login: the agency's own staff (portal, never a preview) or
-// the team's admins and managers. The callback re-checks who is signed in.
+// Google reporting login: the agency's own staff (portal) or the team's admins
+// and managers (team console, or working in the agency's portal). The callback
+// re-checks who is signed in.
 import { revalidatePath } from "next/cache";
 import { auth, portalAuth } from "@/lib/auth";
 import { computeRows, loadAddClientsData, type AddClientsData } from "@/lib/agency-workspace/load-add-clients";
@@ -11,7 +12,7 @@ import type { ServiceKey } from "@/lib/agency-workspace/board";
 import { normalizeExternalId } from "@/lib/platform/data-source-ids";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { buildReportingLoginAuthUrl, signReportingLoginState } from "@/lib/agencies/google-oauth";
-import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 import prisma from "@/lib/prisma";
 import { currentReportLink, ensureCurrentReportLink, getReportLinkOwner, revokeReportLinkById, rotateReportLinkLocked } from "@/lib/reports/links";
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
@@ -25,9 +26,10 @@ import { cleanEdits, refreshContent } from "@/lib/reports/monthly/content";
 import { getMonthlyReport, publish, ReportConflictError, saveDraftContent, unpublish } from "@/lib/reports/monthly/store";
 
 // Every action takes the host it is called from. "team" (the team console's agency pages) skips the
-// portal session entirely, so an admin's portal-preview cookie can't refuse team writes; it then
-// admits only an active team ADMIN or MANAGER. Anything else is "portal": requirePortalWrite, where a
-// preview stays read-only. An agency user calling with "team" is refused (auth() is null for them).
+// portal session entirely and admits only an active team ADMIN or MANAGER. Anything else is "portal":
+// requirePortalWrite, where a team MEMBER stays read-only and a team ADMIN/MANAGER working in the
+// picked agency's portal gets the team behaviour. An agency user calling with "team" is refused
+// (auth() is null for them).
 type Scope = "portal" | "team";
 const isTeam = (scope: unknown) => scope === "team";
 
@@ -38,9 +40,10 @@ export async function startReportingLogin(agencyId: string, scope: Scope = "port
   if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
     userId = portal.me.userId;
-    host = "portal";
-  } else if (portal && portal.error === "Preview is read-only") {
-    throw new Error("Preview is read-only");
+    // A team viewer connects through the team path of the OAuth callback.
+    host = portal.me.viewer === "team" ? "admin" : "portal";
+  } else if (portal && portal.error === TEAM_READ_ONLY) {
+    throw new Error(TEAM_READ_ONLY);
   } else {
     // No portal session: only an active team ADMIN or MANAGER (not MEMBER), by the database role.
     const session = await auth();
@@ -53,8 +56,8 @@ export async function startReportingLogin(agencyId: string, scope: Scope = "port
 }
 
 // ---- Add clients -------------------------------------------------------------------------
-// Same auth as startReportingLogin: the agency's own staff (never a preview) or an active team
-// ADMIN or MANAGER. The viewer decides what the grey login may show.
+// Same auth as startReportingLogin: the agency's own staff or an active team ADMIN or MANAGER
+// (a team MEMBER is read-only). The viewer decides what the grey login may show.
 type Caller = { userId: string; viewer: "agency" | "team" };
 
 // null: the team host (no portal session read at all).
@@ -63,9 +66,9 @@ type PortalWrite = Awaited<ReturnType<typeof requirePortalWrite>> | null;
 async function authorizeAddClients(agencyId: string, portal: PortalWrite): Promise<Caller> {
   if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
-    return { userId: portal.me.userId, viewer: "agency" };
+    return { userId: portal.me.userId, viewer: portal.me.viewer };
   }
-  if (portal && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && !portal.ok && portal.error === TEAM_READ_ONLY) throw new Error(TEAM_READ_ONLY);
   const session = await auth();
   const id = session?.user?.id;
   if (!id || !(await teamMayConnectReportingLogin(id))) throw new Error("Forbidden");
@@ -112,23 +115,22 @@ export async function createAndLink(agencyId: string, selections: Selection[], s
 // ---- Report links ---------------------------------------------------------------------
 // Agency ids are never caller input: they come from the client (or link) row, and the
 // caller must belong to that agency (or be an active team ADMIN/MANAGER).
-function revalidateClientPages(agencyId: string, clientId: string) {
+function revalidateClientPages(clientId: string) {
   revalidatePath(`/portal/clients/${clientId}`);
-  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientId}`);
 }
 
-// A missing target looks like any other refusal; a preview still says it is read-only.
+// A missing target looks like any other refusal; a read-only team MEMBER still says it is read-only.
 function missingTarget(portal: PortalWrite): never {
-  if (portal && !portal.ok && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && !portal.ok && portal.error === TEAM_READ_ONLY) throw new Error(TEAM_READ_ONLY);
   throw new Error("Forbidden");
 }
 
-// The standing link is kept encrypted, so the panel can show and copy it again. Reading it is allowed in a
-// portal preview (copying only); making one needs write access.
+// The standing link is kept encrypted, so the panel can show and copy it again. Reading it is allowed for a
+// read-only portal viewer (copying only); making one needs write access.
 export async function getReportLinkUrl(
   clientAccountId: string,
   scope: Scope = "portal",
-): Promise<{ url: string; created: boolean } | { url: null; reason: "preview" }> {
+): Promise<{ url: string; created: boolean } | { url: null; reason: "read-only" }> {
   const id = String(clientAccountId);
   let portal: PortalWrite = null;
   if (!isTeam(scope)) {
@@ -136,16 +138,16 @@ export async function getReportLinkUrl(
     if (!me) throw new Error("Forbidden");
     const client = await prisma.clientAccount.findUnique({ where: { id }, select: { id: true, agencyId: true } });
     if (!client || client.agencyId !== me.agencyId) throw new Error("Forbidden");
-    if (me.preview) {
+    if (!me.canWrite) {
       const current = await currentReportLink(client.agencyId, client.id);
-      return current ? { url: current.url, created: false } : { url: null, reason: "preview" };
+      return current ? { url: current.url, created: false } : { url: null, reason: "read-only" };
     }
     portal = await requirePortalWrite(); // the write gate, for a link that has to be made
   }
   const { client, caller } = await authorizeForClient(id, portal);
   // One transaction under the client's link lock: two staff copying at once get the same link.
   const link = await ensureCurrentReportLink(client.agencyId, client.id, caller.userId);
-  if (link.created) revalidateClientPages(client.agencyId, client.id);
+  if (link.created) revalidateClientPages(client.id);
   return { url: link.url, created: link.created };
 }
 
@@ -154,7 +156,7 @@ export async function rotateReportLink(clientAccountId: string, scope: Scope = "
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const link = await rotateReportLinkLocked(client.agencyId, client.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return { url: link.url };
 }
 
@@ -166,7 +168,7 @@ export async function revokeReportLink(linkId: string, scope: Scope = "portal"):
   }
   await authorizeAddClients(link.agencyId, portal);
   await revokeReportLinkById(String(linkId));
-  revalidateClientPages(link.agencyId, link.clientAccountId);
+  revalidateClientPages(link.clientAccountId);
 }
 
 // ---- Client page: work added by hand, "Coming up" plan, hidden automatic items --------------------
@@ -185,7 +187,7 @@ export async function addWorkItem(
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const item = await addWork(client.agencyId, client.id, { doneOn: input?.doneOn, title: input?.title, url: input?.url }, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return item;
 }
 
@@ -196,14 +198,14 @@ export async function deleteWorkItem(itemId: string, scope: Scope = "portal"): P
   const agencyId = item.clientAccount.agencyId;
   await authorizeAddClients(agencyId, portal);
   if (!(await deleteWorkItemFor(agencyId, item.id))) throw new Error("Forbidden");
-  revalidateClientPages(agencyId, item.clientAccountId);
+  revalidateClientPages(item.clientAccountId);
 }
 
 export async function saveClientPlan(clientAccountId: string, body: string, scope: Scope = "portal"): Promise<void> {
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   await setPlan(client.agencyId, client.id, body, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 export async function saveClientGoals(
@@ -215,7 +217,7 @@ export async function saveClientGoals(
     const portal = isTeam(scope) ? null : await requirePortalWrite();
     const { client, caller } = await authorizeForClient(clientAccountId, portal);
     await setGoals(client.agencyId, client.id, normalizeGoalFields(fields), caller.userId);
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not save" };
@@ -267,7 +269,7 @@ export async function setWorkItemHidden(
   if (kind === "TASK" && !(await agencyHasTasks(client.agencyId))) throw new Error("Forbidden");
   if (!(await ownsWorkRef(client.agencyId, client.id, kind, String(refId)))) throw new Error("Forbidden");
   await setHidden(client.agencyId, client.id, kind, String(refId), !!hidden, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 // ---- Monthly reports ---------------------------------------------------------------------------
@@ -289,7 +291,7 @@ export async function draftReport(
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const res = await draftMonthlyReport(client.agencyId, client.id, String(month), { period: period ? { start: String(period.start), end: String(period.end) } : undefined, userId: caller.userId });
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }
 
@@ -305,7 +307,7 @@ export async function saveReport(
   const row = await ownedReport(client.agencyId, client.id, id);
   try {
     const saved = await saveDraftContent(client.agencyId, row.id, cleanEdits(edits, row.content), caller.userId, String(expectedUpdatedAt));
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { updatedAt: saved.updatedAt };
   } catch (e) {
     if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
@@ -321,7 +323,7 @@ export async function refreshReportNumbers(clientAccountId: string, id: string, 
   const snap = await buildSnapshot(client.agencyId, client.id, { start: row.periodStart, end: row.periodEnd });
   try {
     const saved = await saveDraftContent(client.agencyId, row.id, refreshContent(row.content, snap), caller.userId, row.updatedAt);
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { updatedAt: saved.updatedAt };
   } catch (e) {
     if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
@@ -334,7 +336,7 @@ export async function publishReport(clientAccountId: string, id: string, scope: 
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const row = await ownedReport(client.agencyId, client.id, id);
   await publish(client.agencyId, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 export async function unpublishReport(clientAccountId: string, id: string, scope: Scope = "portal"): Promise<void> {
@@ -342,7 +344,7 @@ export async function unpublishReport(clientAccountId: string, id: string, scope
   const { client } = await authorizeForClient(clientAccountId, portal);
   const row = await ownedReport(client.agencyId, client.id, id);
   await unpublish(client.agencyId, row.id);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 // Publishes (if needed) and emails the report with a fresh link. A refusal comes back as
@@ -358,7 +360,7 @@ export async function publishAndEmailReport(
   await publish(client.agencyId, row.id, caller.userId);
   const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
   const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }
 
@@ -372,6 +374,6 @@ export async function emailReport(
   const row = await ownedReport(client.agencyId, client.id, id);
   const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
   const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }

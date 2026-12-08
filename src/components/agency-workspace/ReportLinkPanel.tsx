@@ -1,7 +1,7 @@
 "use client";
 
 // The client's standing report link. The server keeps it encrypted, so it is shown and can be copied
-// any time. A new link keeps the old ones working for 30 days. A preview can copy and open, nothing else.
+// any time. A new link keeps the old ones working for 30 days. A read-only viewer can copy and open, nothing else.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -19,10 +19,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { getReportLinkUrl, revokeReportLink, rotateReportLink } from "@/actions/agency-workspace";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
 export type ReportLinkRow = { id: string; createdAt: string; expiresAt: string | null; revokedAt: string | null; expired: boolean };
 
-const PREVIEW_NOTE = "Preview is read-only";
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 
 export function ReportLinkPanel({
@@ -30,7 +30,7 @@ export function ReportLinkPanel({
   current,
   links,
   readOnly,
-  readOnlyNote = PREVIEW_NOTE,
+  readOnlyNote = TEAM_READ_ONLY,
   scope = "portal",
 }: {
   clientAccountId: string;
@@ -38,7 +38,7 @@ export function ReportLinkPanel({
   links: ReportLinkRow[];
   readOnly: boolean;
   readOnlyNote?: string;
-  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  /** Which host calls the actions: "team" on the team console. */
   scope?: "portal" | "team";
 }) {
   const router = useRouter();

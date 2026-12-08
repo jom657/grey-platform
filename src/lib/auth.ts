@@ -1,9 +1,10 @@
+import { cache } from "react";
 import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
-import { cookies } from "next/headers";
 import prisma from "./prisma";
-import { PREVIEW_COOKIE, verifyPreviewToken } from "./agencies/preview-token";
+import { getAgencyScope } from "./agencies/scope";
+import { teamMayConnectReportingLogin } from "./agency-workspace/team-access";
 
 type AgencyUserRole = "OWNER" | "STAFF";
 
@@ -147,7 +148,7 @@ export const { handlers, signIn, signOut } = nextAuth;
 
 /**
  * NextAuth's own `auth`, which also sees AGENCY and CLIENT sessions. Only
- * src/proxy.ts, agencyAuth(), clientAuth() and the portal preview may use it;
+ * src/proxy.ts, agencyAuth(), clientAuth() and portalAuth() may use it;
  * everything else uses `auth()`.
  */
 export const baseAuth = nextAuth.auth;
@@ -198,35 +199,56 @@ export async function agencyAuth(): Promise<{ userId: string; agencyId: string; 
   return { userId: user.id, agencyId: user.agencyId, agencyRole: user.agencyRole };
 }
 
+/**
+ * The display name of an agency user, for "updated by" stamps. Takes the id
+ * from portalAuth()/requirePortalWrite() so portal code never calls baseAuth().
+ * Null when the user has no name (callers use a label, never the email).
+ */
+export async function agencyUserName(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+  return user?.name?.trim() || null;
+}
+
 /** What every portal entry point (pages, layout, actions) acts as. */
 export type PortalContext =
-  | { userId: string; agencyId: string; agencyRole: AgencyUserRole; preview: false }
-  | { agencyId: string; agencyRole: "OWNER"; preview: true; actorUserId: string };
+  | { viewer: "agency"; userId: string; agencyId: string; agencyRole: AgencyUserRole; canWrite: true }
+  | { viewer: "team"; userId: string; agencyId: string; teamRole: TeamRole; canWrite: boolean };
+
+type TeamRole = "ADMIN" | "MANAGER" | "MEMBER";
+const TEAM_ROLES: readonly string[] = ["ADMIN", "MANAGER", "MEMBER"];
 
 /**
  * The portal's one auth call. A real AGENCY user gets their own agency, as
- * agencyAuth() returns it. Otherwise, a platform ADMIN previewing an agency
- * ("Preview as agency") gets that agency as its OWNER, read-only (portal writes
- * refuse through requirePortalWrite), and only when all hold: the session is an
- * active ADMIN in the database, the preview cookie verifies and hasn't expired,
- * and the cookie was signed for this same admin. Anything else is null.
+ * agencyAuth() returns it (never the switcher's cookie). Otherwise an active
+ * team user (ADMIN / MANAGER / MEMBER, re-read from the database with the same
+ * role as the session) works in the agency picked in the sidebar switcher
+ * (getAgencyScope(), which checks the agency exists). They may write only if
+ * teamMayConnectReportingLogin() says so (active ADMIN or MANAGER); a MEMBER
+ * is read-only (portal writes refuse through requirePortalWrite). No agency
+ * picked, or anything else, is null.
  */
-export async function portalAuth(): Promise<PortalContext | null> {
+export async function portalAuthUncached(): Promise<PortalContext | null> {
   const me = await agencyAuth();
-  if (me) return { ...me, preview: false };
-  return previewAuth();
+  if (me) return { viewer: "agency", ...me, canWrite: true };
+  return teamPortalAuth();
 }
 
-async function previewAuth(): Promise<PortalContext | null> {
+/**
+ * portalAuthUncached(), memoised per server request with React cache(): the layout, the page and
+ * its sections call it many times per render and should share one set of reads. (Outside a React
+ * server request, e.g. Jest, cache() does not memoise.)
+ */
+export const portalAuth: () => Promise<PortalContext | null> = cache(portalAuthUncached);
+
+async function teamPortalAuth(): Promise<PortalContext | null> {
   const session = await baseAuth();
-  const sessionUserId = session?.user?.id;
-  if (session?.user?.role !== "ADMIN" || !sessionUserId) return null;
-  const token = (await cookies()).get(PREVIEW_COOKIE)?.value;
-  const preview = verifyPreviewToken(token);
-  if (!preview || preview.adminUserId !== sessionUserId) return null;
-  const user = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, isActive: true } });
-  if (!user || user.role !== "ADMIN" || !user.isActive) return null;
-  const agency = await prisma.agency.findUnique({ where: { id: preview.agencyId }, select: { id: true } });
-  if (!agency) return null;
-  return { agencyId: agency.id, agencyRole: "OWNER", preview: true, actorUserId: sessionUserId };
+  const role = session?.user?.role;
+  const userId = session?.user?.id;
+  if (!userId || !role || !TEAM_ROLES.includes(role)) return null;
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+  if (!user || !user.isActive || user.role !== role) return null;
+  const agencyId = await getAgencyScope();
+  if (!agencyId) return null;
+  const canWrite = await teamMayConnectReportingLogin(userId);
+  return { viewer: "team", userId, agencyId, teamRole: role as TeamRole, canWrite };
 }

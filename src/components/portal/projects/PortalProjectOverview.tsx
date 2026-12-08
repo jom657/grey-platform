@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 import { ArrowLeft, Eye, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,7 @@ export type PortalProjectOverviewProps = {
   client: { id: string; name: string };
   project: { projectId: string | null; subprojects: ProjectTab[] };
   summaries: SubprojectSummary[];
-  /** Admin preview: no edit controls (the server refuses writes anyway). */
+  /** Read-only team MEMBER: no edit controls (the server refuses writes anyway). */
   readOnly: boolean;
 };
 
@@ -57,7 +58,7 @@ export function PortalProjectOverview({ client, project, summaries, readOnly }: 
         {readOnly ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
             <Eye className="h-3.5 w-3.5" />
-            Preview is read-only
+            {TEAM_READ_ONLY}
           </span>
         ) : (
           !adding && (

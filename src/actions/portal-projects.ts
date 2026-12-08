@@ -2,8 +2,8 @@
 
 // Agency portal project actions (shared client projects design): the client's one project, its
 // sub-projects and their columns. The agency always comes from the portal session, never from an
-// argument. Reads use portalAuth() (a previewing admin may read); every write calls
-// requirePortalWrite() first (preview is read-only). Both check the agency's tool:tasks switch.
+// argument. Reads use portalAuth() (a team MEMBER may read); every write calls
+// requirePortalWrite() first (a team MEMBER is read-only). Both check the agency's tool:tasks switch.
 // Writes prove the id is in one of this agency's client projects (assertProject*), then run the
 // shared structure helper (src/lib/projects/structure.ts) with tenantDb(agencyId). These actions
 // only touch project structure: nobody is emailed, messaged or pinged.
@@ -52,7 +52,7 @@ const GENERIC = "Something went wrong.";
 const BAD_COLOR = "That color isn't valid";
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-// A refusal the caller should see as-is (sign-in, preview, feature off).
+// A refusal the caller should see as-is (sign-in, read-only, feature off).
 class Refusal extends Error {}
 
 async function readerAgencyId(): Promise<{ agencyId: string }> {

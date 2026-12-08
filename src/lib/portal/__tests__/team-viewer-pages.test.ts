@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  */
-// Preview reads take the same path as the owner's: the portal pages read
-// through tenantDb(<preview agency>). Two agencies, A and B: a preview of A
+// A team viewer's reads take the same path as the owner's: the portal pages read
+// through tenantDb(<picked agency>). Two agencies, A and B: a team MEMBER in A
 // lists only A's clients and B's client id is "not found".
 import type { ReactElement } from "react";
 
@@ -58,11 +58,20 @@ jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) })
 jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "A Agency", logoUrl: null })) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
+// A team viewer's extras on the Clients page (Health, checklist, board) are team-only platform
+// reads by design (src/lib/agencies/team-portal.ts); stubbed so the client list's own path shows.
+const teamExtras = jest.fn(async () => ({
+  clientEmail: { state: "ON", startsAt: new Date("2026-11-01T00:00:00Z") },
+  health: { openCount: 0, needsAttention: [], agencies: [] },
+  board: { rows: [], counts: { full: 0, partial: 0, none: 0 } },
+  steps: [],
+}));
+jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamClientsExtras: () => teamExtras() }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
-const previewA = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
+const memberInA = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
 
 /** Names of the function components in an (unrendered) element tree. */
 function componentNames(node: unknown): string[] {
@@ -87,16 +96,16 @@ beforeEach(() => {
   tenantCalls.length = 0;
 });
 
-it("a preview of agency A lists only A's clients, read through tenantDb(A)", async () => {
-  portalAuth.mockResolvedValue(previewA);
+it("a team MEMBER in agency A lists only A's clients, read through tenantDb(A)", async () => {
+  portalAuth.mockResolvedValue(memberInA);
   const names = boardNames(await PortalHome());
   expect(names).toEqual(["A Plumbing"]);
   expect(new Set(tenantCalls)).toEqual(new Set(["agA"]));
   expect(prismaTouched).not.toHaveBeenCalled();
 });
 
-it("a preview of agency A can't open agency B's client by id", async () => {
-  portalAuth.mockResolvedValue(previewA);
+it("a team MEMBER in agency A can't open agency B's client by id", async () => {
+  portalAuth.mockResolvedValue(memberInA);
   await expect(
     PortalClientPage({ params: Promise.resolve({ clientId: "b1" }), searchParams: Promise.resolve({}) }),
   ).rejects.toThrow("notFound");
@@ -104,7 +113,7 @@ it("a preview of agency A can't open agency B's client by id", async () => {
 });
 
 it("a real owner of B sees B's clients exactly as before", async () => {
-  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agB", agencyRole: "OWNER", preview: false });
+  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agB", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   const names = boardNames(await PortalHome());
   expect(names).toEqual(["B Roofing"]);
 });
@@ -117,7 +126,7 @@ it("no portal context sends the visitor to sign-in", async () => {
 it("an analytics store outage still renders the client list and the client page", async () => {
   const analytics = jest.requireMock("@/lib/portal/analytics") as Record<string, jest.Mock>;
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
-  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
+  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   expect(boardNames(await PortalHome())).toEqual(["A Plumbing"]);
   const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({ tab: "results" }) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");

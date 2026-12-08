@@ -35,6 +35,7 @@ import {
   updatePortalTask,
 } from "@/actions/portal-tasks";
 import { reportResult } from "./portal-board-actions";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 import { agencyAssigneeIds, descriptionPatch, editedText, extrasLine, toggleAgencyAssignee } from "./portal-board-model";
 
 type Detail = Extract<Awaited<ReturnType<typeof getPortalTask>>, { ok: true }>;
@@ -144,7 +145,7 @@ export function PortalTaskSheetBody({
   return (
     <div className="flex-1 overflow-y-auto px-4 pb-6">
       <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-5 border-0 p-0">
-      {readOnly && <p className="rounded-xl border border-border/60 bg-muted/50 px-3 py-2 text-sm text-muted-foreground">Preview is read-only.</p>}
+      {readOnly && <p className="rounded-xl border border-border/60 bg-muted/50 px-3 py-2 text-sm text-muted-foreground">{TEAM_READ_ONLY}</p>}
       <label className="block space-y-1.5 text-sm font-medium text-foreground">
         Title
         <Input

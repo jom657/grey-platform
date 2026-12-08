@@ -9,11 +9,11 @@ const tenantDb = jest.fn(() => ({ clientAccount: { findFirst, update } }));
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (...a: unknown[]) => (tenantDb as (...x: unknown[]) => unknown)(...a) }));
 
 import { setPortalClientReportDay } from "../client-report-day";
-import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 
 beforeEach(() => {
   jest.clearAllMocks();
-  portalAuth.mockResolvedValue({ userId: "u1", agencyId: "B", agencyRole: "OWNER", preview: false });
+  portalAuth.mockResolvedValue({ userId: "u1", agencyId: "B", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   update.mockResolvedValue({});
 });
 
@@ -24,9 +24,9 @@ it("refuses another agency's client", async () => {
   expect(update).not.toHaveBeenCalled();
 });
 
-it("refuses a preview", async () => {
-  portalAuth.mockResolvedValue({ userId: "u1", agencyId: "B", preview: true });
-  await expect(setPortalClientReportDay("c1", "5")).resolves.toEqual({ ok: false, error: PREVIEW_READ_ONLY });
+it("refuses a read-only team MEMBER", async () => {
+  portalAuth.mockResolvedValue({ userId: "u1", agencyId: "B", viewer: "team", teamRole: "MEMBER", canWrite: false });
+  await expect(setPortalClientReportDay("c1", "5")).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   expect(update).not.toHaveBeenCalled();
 });
 

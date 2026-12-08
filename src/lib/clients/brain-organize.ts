@@ -22,7 +22,7 @@ export function buildOrganizePrompt(rawText: string): { system: string; user: st
     '- Every part of the source must appear exactly once — in a section or in unsorted.',
     '',
     'OUTPUT: Return ONLY a JSON object (no markdown fences, no commentary) with this shape:',
-    '{"core":{"businessSnapshot":"","voiceTone":"","services":"","audience":"","dosDonts":""},"extended":{"differentiators":"","competitors":"","reportingPrefs":"","keyLinks":""},"unsorted":""}',
+    '{"core":{"businessSnapshot":"","voiceTone":"","services":"","audience":"","dosDonts":""},"extended":{"differentiators":"","competitors":"","reportingPrefs":"","keyLinks":""},"marketing":{"offers":"","conversionGoals":"","brandLook":"","writingSamples":""},"unsorted":""}',
     'Use "" for a section that genuinely has no content or basis for inference.',
   ].join('\n')
 
@@ -55,16 +55,17 @@ export function parseOrganizedBrain(
   const json = extractJsonObject(raw)
   const core = { ...existing.core }
   const extended = { ...existing.extended }
+  const marketing = { ...(existing.marketing ?? {}) }
 
   for (const s of BRAIN_SECTIONS) {
     const bucket = (json[s.group] ?? {}) as Record<string, unknown>
     const v = bucket[s.key]
     if (typeof v === 'string' && v.trim()) {
-      if (s.group === 'core') (core as Record<string, string>)[s.key] = v.trim()
-      else (extended as Record<string, string>)[s.key] = v.trim()
+      const target = s.group === 'core' ? core : s.group === 'marketing' ? marketing : extended
+      ;(target as Record<string, string>)[s.key] = v.trim()
     }
   }
 
   const unsorted = typeof json.unsorted === 'string' ? json.unsorted.trim() : ''
-  return { brain: { ...existing, core, extended }, unsorted }
+  return { brain: { ...existing, core, extended, marketing }, unsorted }
 }

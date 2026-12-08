@@ -2,8 +2,8 @@
 
 // The Report tab on the client pages (portal and team): month chips for the last 6 months, then either
 // "Draft report" (no report yet) or the editor with a live preview of what the client will see.
-// Edits save explicitly ("Save"); leaving with unsaved changes warns. Read-only in an admin's preview
-// and for team members who aren't admins or managers.
+// Edits save explicitly ("Save"); leaving with unsaved changes warns. Read-only for team members
+// who aren't admins or managers.
 import { useEffect, useMemo, useReducer, useState, useTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -31,6 +31,7 @@ import { publishedToReport, periodLabel } from "@/lib/reports/monthly/to-report"
 import type { ReportTabData } from "@/lib/reports/monthly/tab-data";
 import type { MonthlyReportRow } from "@/lib/reports/monthly/store";
 import { cn } from "@/lib/utils";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 import {
   CONFLICT_MESSAGE,
   IMPROVED_LINES,
@@ -45,7 +46,6 @@ import { confirmLeave, setUnsavedChanges } from "./unsaved-changes";
 type Scope = "portal" | "team";
 const EMAIL_ACTIONS = { publishAndEmail: publishAndEmailReport, email: emailReport };
 
-const PREVIEW_NOTE = "Preview is read-only";
 const AI_FALLBACK = "Written from a template; the AI draft wasn't available";
 const UNPUBLISHED_NOTE = "Until you publish, the link shows the automatic report for this month.";
 const VERDICT_MAX = 140;
@@ -70,7 +70,7 @@ export function MonthlyReportEditor({
   clientAccountId,
   data,
   readOnly,
-  readOnlyNote = PREVIEW_NOTE,
+  readOnlyNote = TEAM_READ_ONLY,
   hasContactEmail,
   recipients = [],
 }: {

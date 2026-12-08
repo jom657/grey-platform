@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { NeedsAttentionGroup } from "@/lib/platform-health/read";
+import { opensAgency } from "@/lib/agencies/constants";
 
 const KIND_LABEL: Record<string, string> = {
   GREY_NOT_CONNECTED: "Platform login",
@@ -48,7 +49,7 @@ export function NeedsAttention({ groups, total, notSetUp = 0 }: { groups: NeedsA
                 </span>
                 <span className="text-xs text-muted-foreground">{formatSince(i.since)}</span>
                 {i.fixHref && (
-                  <Link href={i.fixHref} className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted">
+                  <Link href={i.fixHref} prefetch={opensAgency(i.fixHref) ? false : undefined} className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted">
                     Fix
                   </Link>
                 )}

@@ -146,7 +146,7 @@ export function AgenciesList({
                           ) : (
                             <span aria-hidden className="-ml-1.5 w-7 shrink-0" />
                           )}
-                          <Link href={`/admin/agencies/${a.id}`} className="hover:underline">
+                          <Link href={`/admin/agencies/${a.id}`} prefetch={false} className="hover:underline">
                             {a.name}
                           </Link>
                         </div>
@@ -161,7 +161,7 @@ export function AgenciesList({
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">{a.clientCount}</td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        <Link href={`/admin/agencies/${a.id}`} aria-label={`Open ${a.name}`}>
+                        <Link href={`/admin/agencies/${a.id}`} prefetch={false} aria-label={`Open ${a.name}`}>
                           <ArrowRight className="h-4 w-4" />
                         </Link>
                       </td>

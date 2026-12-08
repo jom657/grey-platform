@@ -9,6 +9,16 @@ describe("portalNav", () => {
     for (const item of portalNav()) expect(item.icon).toBeTruthy();
   });
 
+  it("adds Accounts and Settings after the agency items for a team member who can manage", () => {
+    const base = portalNav().map((n) => n.href);
+    const team = portalNav({ team: { canManage: true } }).map(({ title, href }) => [title, href]);
+    expect(team.slice(-2)).toEqual([["Accounts", "/portal/accounts"], ["Settings", "/portal/settings"]]);
+    expect(team.slice(0, -2).map((t) => t[1])).toEqual(base);
+    expect(portalNav({ team: { canManage: false } }).map((n) => n.href)).toEqual(base);
+    expect(isPortalNavActive("/portal/accounts", "/portal/accounts/x")).toBe(true);
+    expect(isPortalNavActive("/portal/settings", "/portal/settings")).toBe(true);
+  });
+
   it("adds Projects between Clients and Analytics only with tasks: true", () => {
     expect(portalNav({ tasks: true }).map((n) => [n.title, n.href])).toEqual([
       ["Clients", "/portal"],

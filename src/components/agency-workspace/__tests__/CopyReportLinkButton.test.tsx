@@ -48,12 +48,12 @@ describe("copyReportLink", () => {
     expect(o2).toEqual({ status: "manual", url: URL_ });
   });
 
-  it("preview with no link reports preview, with no dialog url", async () => {
-    const fetchLink = async () => ({ url: null, reason: "preview" as const });
-    expect(await copyReportLink({ fetchLink, clipboard: { writeText: jest.fn() } })).toEqual({ status: "preview" });
+  it("read-only with no link reports read-only, with no dialog url", async () => {
+    const fetchLink = async () => ({ url: null, reason: "read-only" as const });
+    expect(await copyReportLink({ fetchLink, clipboard: { writeText: jest.fn() } })).toEqual({ status: "read-only" });
     expect(
       await copyReportLink({ fetchLink, clipboard: { write: async (i) => { await (i[0] as { blob: Promise<Blob> }).blob; } }, makeItem: item }),
-    ).toEqual({ status: "preview" });
+    ).toEqual({ status: "read-only" });
   });
 });
 

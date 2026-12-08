@@ -37,14 +37,14 @@ import {
   savePortalMapGrid,
   setPortalMapGridActive,
 } from "../portal-map-grids";
-import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 import { LOCATE_HOURLY_CAP, resetLocateLimitForTests, takeLocateSlot } from "@/lib/map-grids/locate-limit";
 
 const input = {
   label: "Main", businessName: "Acme", address: null, placeId: "p1", cid: null,
   centerLat: 30, centerLng: -97, gridSize: 7 as const, radiusMiles: 3, keywords: ["plumber"],
 };
-const staffB = { userId: "uB", agencyId: "B", agencyRole: "OWNER", preview: false };
+const staffB = { userId: "uB", agencyId: "B", agencyRole: "OWNER", viewer: "agency", canWrite: true };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -65,9 +65,9 @@ const writes: [string, () => Promise<unknown>][] = [
 ];
 
 describe.each(writes)("%s", (_n, fn) => {
-  it("is read-only in preview", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "B", preview: true, actorUserId: "admin" });
-    await expect(fn()).resolves.toEqual({ ok: false, error: PREVIEW_READ_ONLY });
+  it("is read-only for a team MEMBER", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
+    await expect(fn()).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
     expect(tenantDb).not.toHaveBeenCalled();
     expect(startMapGridRun).not.toHaveBeenCalled();
   });
@@ -167,11 +167,18 @@ describe("locate", () => {
 });
 
 describe("getPortalClientMapGrids", () => {
-  it("reads for the session's agency, also in preview", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "B", preview: true, actorUserId: "admin" });
+  it("reads for the session's agency; a team viewer gets the raw scan errors", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
     getPortalMapGrids.mockResolvedValue([]);
     await expect(getPortalClientMapGrids("cB")).resolves.toEqual([]);
-    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB");
+    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB", { rawErrors: true });
+  });
+
+  it("agency staff get the neutral scan errors", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", viewer: "agency", userId: "u1", agencyRole: "STAFF", canWrite: true });
+    getPortalMapGrids.mockResolvedValue([]);
+    await getPortalClientMapGrids("cB");
+    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB", { rawErrors: false });
   });
 
   it("needs a session", async () => {

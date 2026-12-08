@@ -9,7 +9,7 @@ import {
 } from "@/actions/portal-projects";
 import type { BoardActions } from "@/components/board/board-actions";
 
-/** True for an ok result; a failure shows its error as a toast (this includes "Preview is read-only"). */
+/** True for an ok result; a failure shows its error as a toast (this includes the read-only message). */
 export function reportResult(result: { ok: boolean; error?: string }): boolean {
   if (result.ok) return true;
   toast.error(result.error || "Something went wrong.");
@@ -19,7 +19,7 @@ export function reportResult(result: { ok: boolean; error?: string }): boolean {
 type Options = {
   /** The real sub-project on show; null or absent for the virtual one (no columns to edit yet). */
   subprojectId?: string | null;
-  /** Column editing on (off in preview). */
+  /** Column editing on (off when read-only). */
   editColumns?: boolean;
 };
 
