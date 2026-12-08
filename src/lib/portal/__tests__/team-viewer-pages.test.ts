@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  */
-// Preview reads take the same path as the owner's: the portal pages read
-// through tenantDb(<preview agency>). Two agencies, A and B: a preview of A
+// A team viewer's reads take the same path as the owner's: the portal pages read
+// through tenantDb(<picked agency>). Two agencies, A and B: a team MEMBER in A
 // lists only A's clients and B's client id is "not found".
 import type { ReactElement } from "react";
 
@@ -71,7 +71,7 @@ jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamClientsExtras: () => te
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
-const previewA = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
+const memberInA = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
 
 /** Names of the function components in an (unrendered) element tree. */
 function componentNames(node: unknown): string[] {
@@ -96,16 +96,16 @@ beforeEach(() => {
   tenantCalls.length = 0;
 });
 
-it("a preview of agency A lists only A's clients, read through tenantDb(A)", async () => {
-  portalAuth.mockResolvedValue(previewA);
+it("a team MEMBER in agency A lists only A's clients, read through tenantDb(A)", async () => {
+  portalAuth.mockResolvedValue(memberInA);
   const names = boardNames(await PortalHome());
   expect(names).toEqual(["A Plumbing"]);
   expect(new Set(tenantCalls)).toEqual(new Set(["agA"]));
   expect(prismaTouched).not.toHaveBeenCalled();
 });
 
-it("a preview of agency A can't open agency B's client by id", async () => {
-  portalAuth.mockResolvedValue(previewA);
+it("a team MEMBER in agency A can't open agency B's client by id", async () => {
+  portalAuth.mockResolvedValue(memberInA);
   await expect(
     PortalClientPage({ params: Promise.resolve({ clientId: "b1" }), searchParams: Promise.resolve({}) }),
   ).rejects.toThrow("notFound");

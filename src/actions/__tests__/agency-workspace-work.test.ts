@@ -140,7 +140,7 @@ describe("client page work actions", () => {
     agencyHasTasks.mockResolvedValue(true);
   });
 
-  it("a preview is read-only", async () => {
+  it("a read-only team MEMBER is refused", async () => {
     portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
     await expect(addWorkItem("cA", item)).rejects.toThrow("Only admins and managers can change this");
     await expect(saveClientPlan("cA", "x")).rejects.toThrow("Only admins and managers can change this");

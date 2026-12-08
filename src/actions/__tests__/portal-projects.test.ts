@@ -61,7 +61,7 @@ import * as actions from "../portal-projects";
 import { revalidatePath } from "next/cache";
 
 const owner = { userId: "u1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true };
-const preview = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
+const member = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
 
 const writes: [string, () => Promise<unknown>][] = [
   ["createPortalSubproject", () => actions.createPortalSubproject("c1", "SEO")],
@@ -112,8 +112,8 @@ beforeEach(() => {
 });
 
 describe("portal project actions", () => {
-  it.each(writes)("every write refuses in preview: %s", async (_n, call) => {
-    portalAuth.mockResolvedValue(preview);
+  it.each(writes)("every write refuses a team MEMBER: %s", async (_n, call) => {
+    portalAuth.mockResolvedValue(member);
     expect(await call()).toEqual({ ok: false, error: "Only admins and managers can change this" });
     for (const fn of allLib()) expect(fn).not.toHaveBeenCalled();
   });
@@ -124,8 +124,8 @@ describe("portal project actions", () => {
     for (const fn of [...allLib(), db.clientAccount.findMany, db.project.findMany]) expect(fn).not.toHaveBeenCalled();
   });
 
-  it.each(reads)("reads work in preview: %s", async (_n, call) => {
-    portalAuth.mockResolvedValue(preview);
+  it.each(reads)("reads work for a team MEMBER: %s", async (_n, call) => {
+    portalAuth.mockResolvedValue(member);
     expect(await call()).toMatchObject({ ok: true });
   });
 

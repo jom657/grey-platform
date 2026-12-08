@@ -106,7 +106,7 @@ import {
 } from "../client-access";
 
 const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, agencyRole: "STAFF", viewer: "agency", canWrite: true });
-const preview = (agencyId: string) => ({ agencyId, viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
+const member = (agencyId: string) => ({ agencyId, viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
 
 const ORIGINAL_MODE = process.env.OUTBOUND_MODE;
 beforeEach(() => {
@@ -226,8 +226,8 @@ describe("tenant isolation", () => {
     NO_WRITES();
   });
 
-  it("portal preview (requirePortalWrite refuses) can read but not write", async () => {
-    portalAuth.mockResolvedValue(preview("A"));
+  it("portal team MEMBER (requirePortalWrite refuses) can read but not write", async () => {
+    portalAuth.mockResolvedValue(member("A"));
     await expect(getPortalAccessPanel("cA")).resolves.toMatchObject({ ok: true, panel: { contactEmail: "owner@a-client.test" } });
     const ro = { ok: false, error: "Only admins and managers can change this" };
     await expect(portalNewAccessLink("cA")).resolves.toEqual(ro);
@@ -237,8 +237,8 @@ describe("tenant isolation", () => {
     NO_WRITES();
   });
 
-  it("portal preview + refresh is refused and never runs checkAccess", async () => {
-    portalAuth.mockResolvedValue(preview("A"));
+  it("portal team MEMBER + refresh is refused and never runs checkAccess", async () => {
+    portalAuth.mockResolvedValue(member("A"));
     await expect(getPortalAccessPanel("cA", true)).resolves.toEqual({ ok: false, error: "Only admins and managers can change this" });
     expect(checkAccess).not.toHaveBeenCalled();
     expect(loadAccessItems).not.toHaveBeenCalled();
@@ -253,8 +253,8 @@ describe("tenant isolation", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/admin/agencies/A/clients/cA");
   });
 
-  it("a preview read never issues a link (that is a write)", async () => {
-    portalAuth.mockResolvedValue(preview("A"));
+  it("a MEMBER read never issues a link (that is a write)", async () => {
+    portalAuth.mockResolvedValue(member("A"));
     currentAccessLink.mockResolvedValueOnce(null as never);
     await expect(getPortalAccessPanel("cA")).resolves.toMatchObject({ ok: true, panel: { link: null } });
     expect(issueAccessLink).not.toHaveBeenCalled();

@@ -131,7 +131,7 @@ function missingTarget(portal: PortalWrite): never {
 export async function getReportLinkUrl(
   clientAccountId: string,
   scope: Scope = "portal",
-): Promise<{ url: string; created: boolean } | { url: null; reason: "preview" }> {
+): Promise<{ url: string; created: boolean } | { url: null; reason: "read-only" }> {
   const id = String(clientAccountId);
   let portal: PortalWrite = null;
   if (!isTeam(scope)) {
@@ -141,7 +141,7 @@ export async function getReportLinkUrl(
     if (!client || client.agencyId !== me.agencyId) throw new Error("Forbidden");
     if (!me.canWrite) {
       const current = await currentReportLink(client.agencyId, client.id);
-      return current ? { url: current.url, created: false } : { url: null, reason: "preview" };
+      return current ? { url: current.url, created: false } : { url: null, reason: "read-only" };
     }
     portal = await requirePortalWrite(); // the write gate, for a link that has to be made
   }

@@ -24,7 +24,7 @@ it("refuses another agency's client", async () => {
   expect(update).not.toHaveBeenCalled();
 });
 
-it("refuses a preview", async () => {
+it("refuses a read-only team MEMBER", async () => {
   portalAuth.mockResolvedValue({ userId: "u1", agencyId: "B", viewer: "team", teamRole: "MEMBER", canWrite: false });
   await expect(setPortalClientReportDay("c1", "5")).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   expect(update).not.toHaveBeenCalled();

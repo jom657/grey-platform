@@ -94,7 +94,7 @@ import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
 import prisma from "@/lib/prisma";
 
 const asB = { userId: "u1", agencyId: "B", agencyRole: "OWNER", viewer: "agency", canWrite: true };
-const preview = { agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false };
+const member = { agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -248,8 +248,8 @@ describe("data sources", () => {
   });
 });
 
-describe("preview as agency", () => {
-  beforeEach(() => portalAuth.mockResolvedValue(preview));
+describe("read-only team MEMBER", () => {
+  beforeEach(() => portalAuth.mockResolvedValue(member));
 
   it("refuses every write and writes nothing", async () => {
     await expect(createPortalClient({ businessName: "X" })).rejects.toThrow("Only admins and managers can change this");

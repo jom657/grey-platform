@@ -52,9 +52,9 @@ describe("report link actions", () => {
     expect(ensureCurrentReportLink).toHaveBeenCalledWith("A", "cA", "u-A");
   });
 
-  it("getReportLinkUrl in preview with no link returns reason preview and issues nothing", async () => {
+  it("getReportLinkUrl for a team MEMBER with no link returns reason read-only and issues nothing", async () => {
     portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
-    await expect(getReportLinkUrl("cA")).resolves.toEqual({ url: null, reason: "preview" });
+    await expect(getReportLinkUrl("cA")).resolves.toEqual({ url: null, reason: "read-only" });
     expect(ensureCurrentReportLink).not.toHaveBeenCalled();
     currentReportLink.mockResolvedValue(existing);
     await expect(getReportLinkUrl("cA")).resolves.toEqual({ url: "https://x/r/old", created: false });
@@ -66,7 +66,7 @@ describe("report link actions", () => {
     expect(rotateReportLinkLocked).toHaveBeenCalledWith("A", "cA", "u-A");
   });
 
-  it("rotateReportLink is read-only in preview", async () => {
+  it("rotateReportLink is read-only for a team MEMBER", async () => {
     portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
     await expect(rotateReportLink("cA")).rejects.toThrow("Only admins and managers can change this");
   });
@@ -92,7 +92,7 @@ describe("report link actions", () => {
     expect(revokeReportLinkById).toHaveBeenCalledWith("lA");
   });
 
-  it("team scope: an admin with a portal-preview cookie can still write on the team pages; the portal stays read-only", async () => {
+  it("team scope: the team pages never read the portal session; the portal stays read-only for a MEMBER", async () => {
     portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
     authFn.mockResolvedValue({ user: { id: "admin" } });
     await expect(rotateReportLink("cA")).rejects.toThrow("Only admins and managers can change this");

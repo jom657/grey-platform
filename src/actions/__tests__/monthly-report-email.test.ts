@@ -89,7 +89,7 @@ describe("monthly report email: white label", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it("a preview session cannot send", async () => {
+  it("a read-only team MEMBER cannot send", async () => {
     portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
     await expect(emailReport("cA", "r1")).rejects.toThrow("Only admins and managers can change this");
     expect(mockSendEmail).not.toHaveBeenCalled();

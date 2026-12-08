@@ -245,7 +245,7 @@ it("the This month badge counts the current month even when workMonth is last mo
   wp.mockImplementation(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null }));
 });
 
-it("a preview is read-only on the Setup cards", async () => {
+it("a team MEMBER is read-only on the Setup cards", async () => {
   portalAuth.mockResolvedValue({ ...owner, viewer: "team", teamRole: "MEMBER", canWrite: false });
   const tree = await renderTree({ tab: "setup" });
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
@@ -291,7 +291,7 @@ it("the report link panel gets the current link (none without one)", async () =>
   expect(withLink[0].current).toEqual({ id: "l1", url: "https://example.test/r/abc" });
 });
 
-it("?tab=report renders the report editor with the month, the contact flag and preview read-only", async () => {
+it("?tab=report renders the report editor with the month, the contact flag and read-only for a MEMBER", async () => {
   const tree = await renderTree({ tab: "report", reportMonth: "2026-10" });
   expect(loadReportTab).toHaveBeenCalledWith("agA", "a1", "2026-10");
   const p = propsOf(tree, "MonthlyReportEditor")[0];

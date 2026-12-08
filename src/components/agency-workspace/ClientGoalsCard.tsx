@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { saveClientGoals } from "@/actions/agency-workspace";
 import type { GoalFields } from "@/lib/reports/goals";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
 const GOAL_MAX = 200;
 const TEXT_MAX = 4000;
@@ -29,7 +30,7 @@ export function ClientGoalsCard({
   goals,
   defaultStartedOn,
   readOnly,
-  readOnlyNote = "Preview is read-only",
+  readOnlyNote = TEAM_READ_ONLY,
   scope = "portal",
 }: {
   clientAccountId: string;

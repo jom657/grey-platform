@@ -13,10 +13,11 @@ jest.mock("@/lib/agencies/scope", () => ({
   getAgencyScope: () => mockScope(),
 }));
 const mockRole = jest.fn(() => "MANAGER");
+const mockActive = jest.fn(() => true);
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(async () => ({ role: mockRole() })) },
+    user: { findUnique: jest.fn(async () => ({ role: mockRole(), isActive: mockActive() })) },
     project: { findMany: jest.fn(async () => []) },
     agency: { findMany: jest.fn(async () => []) },
   },
@@ -82,14 +83,16 @@ import {
   getBacklinks,
   getClientMapGrids,
   getDetailedOverview,
+  getRankTracker,
   getSiteHealth,
   listAnalyticsClientsForPicker,
 } from "@/actions/analytics";
 
 const idsRead = (mock: jest.Mock) => (mock.mock.calls[0][1] as C[]).map((c) => c.id).sort();
-const asTeam = (role: string) => {
+const asTeam = (role: string, isActive = true) => {
   mockAuth.mockResolvedValue({ user: { id: "t" } });
   mockRole.mockReturnValue(role);
+  mockActive.mockReturnValue(isActive);
 };
 
 beforeEach(() => {
@@ -158,6 +161,22 @@ it("a MEMBER reads stored panels but never starts a live run", async () => {
   await expect(getSiteHealth("b1", "mobile", { refresh: true })).rejects.toThrow("Only admins and managers can change this");
   readSnapshot.mockResolvedValue(null);
   await expect(getBacklinks("b1")).rejects.toThrow("Only admins and managers can change this");
+  expect(writeSnapshot).not.toHaveBeenCalled();
+});
+
+it("a MEMBER with nothing to run gets the plain reason (no website), not the read-only refusal", async () => {
+  asTeam("MEMBER");
+  readSnapshot.mockResolvedValue(null);
+  await expect(getSiteHealth("b2", "mobile", { refresh: true })).resolves.toEqual({ configured: false, reason: "no-website" });
+  await expect(getBacklinks("b2", { refresh: true })).resolves.toEqual({ configured: false, reason: "no-website" });
+  await expect(getRankTracker("b2", { refresh: true })).resolves.toEqual({ configured: false, reason: "no-website" });
+  expect(writeSnapshot).not.toHaveBeenCalled();
+});
+
+it("a deactivated MANAGER with an agency picked is read-only: no live run", async () => {
+  asTeam("MANAGER", false);
+  await expect(getSiteHealth("b1")).resolves.toMatchObject({ configured: true, ok: true });
+  await expect(getSiteHealth("b1", "mobile", { refresh: true })).rejects.toThrow("Only admins and managers can change this");
   expect(writeSnapshot).not.toHaveBeenCalled();
 });
 

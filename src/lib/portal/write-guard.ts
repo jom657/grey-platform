@@ -6,7 +6,9 @@
 // actions and routes and fails if one doesn't call it.
 import { portalAuth, type PortalContext } from "@/lib/auth";
 
-export const TEAM_READ_ONLY = "Only admins and managers can change this";
+import { TEAM_READ_ONLY } from "./read-only";
+
+export { TEAM_READ_ONLY };
 
 type PortalWriter = PortalContext & { canWrite: true };
 

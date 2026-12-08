@@ -1,6 +1,6 @@
 // Loads everything the Add clients screen shows (spec §5.3). Shared by the loadAddClients action
 // (which authorizes first) and the portal page (which has already passed portalAuth, and reads
-// in admin preview too). Reads only; the matcher enforces what each viewer may see.
+// for a read-only team MEMBER too). Reads only; the matcher enforces what each viewer may see.
 import prisma from "@/lib/prisma";
 import { listAgencyProperties } from "./lister";
 import { domainsOverlap, matchBusinesses, normalizeDomain, overlapSearchTerms, propertyDomain, type MatchRow } from "./match";

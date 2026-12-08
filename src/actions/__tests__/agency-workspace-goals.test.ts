@@ -49,7 +49,7 @@ describe("saveClientGoals", () => {
     expect(setGoals).not.toHaveBeenCalled();
   });
 
-  it("a preview is read-only", async () => {
+  it("a read-only team MEMBER is refused", async () => {
     portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
     await expect(saveClientGoals("cA", { goal: "x" })).resolves.toEqual({ ok: false, error: "Only admins and managers can change this" });
     expect(setGoals).not.toHaveBeenCalled();

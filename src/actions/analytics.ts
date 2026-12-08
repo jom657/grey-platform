@@ -104,12 +104,13 @@ async function requireAnalyticsAccess(): Promise<AnalyticsAccess> {
     if (portal) return { kind: "agency", agencyId: portal.agencyId };
     throw new Error("Unauthorized");
   }
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true, isActive: true } });
   const role = user?.role ?? "";
   if (role === "ADMIN" || role === "MANAGER" || role === "MEMBER") {
-    // An agency picked in the switcher: that agency's clients only. MEMBERs read only there.
+    // An agency picked in the switcher: that agency's clients only. MEMBERs read only there, and
+    // only an active ADMIN/MANAGER may write (same rule as teamMayConnectReportingLogin).
     const agencyId = await getAgencyScope();
-    if (agencyId) return { kind: "teamAgency", agencyId, canWrite: role !== "MEMBER" };
+    if (agencyId) return { kind: "teamAgency", agencyId, canWrite: role !== "MEMBER" && user?.isActive === true };
     if (role !== "MEMBER") return { kind: "admin" };
   }
   if (role === "CLIENT") return { kind: "client", clientIds: await clientIdsOfUser(session.user.id) };
@@ -566,9 +567,9 @@ export async function getSiteHealth(
     const snap = await readSnapshot<SiteHealthData>(client.clientKey, "site-health", strategy);
     if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
   }
-  assertMayRunLive(access);
   const website = client.website?.trim();
   if (!website) return { configured: false, reason: "no-website" };
+  assertMayRunLive(access);
   const data = await fetchSiteHealth(website, strategy, { bypassCache: true });
   const fetchedAt = await writeSnapshot(client.clientKey, "site-health", strategy, data);
   return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
@@ -581,8 +582,8 @@ export async function getLlmVisibility(clientId: string, opts?: { refresh?: bool
     const snap = await readSnapshot<LlmVisibilityData>(client.clientKey, "llm-visibility");
     if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
   }
-  assertMayRunLive(access);
   if (!client.businessName && !client.website) return { configured: false, reason: "no-website" };
+  assertMayRunLive(access);
   try {
     const data = await buildVisibility(
       { id: client.clientKey, businessName: client.businessName, website: client.website, services: null },
@@ -603,13 +604,13 @@ export async function getRankTracker(clientId: string, opts?: { refresh?: boolea
     const snap = await readSnapshot<RankTrackerData>(client.clientKey, "rank-tracker");
     if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
   }
-  assertMayRunLive(access);
   const website = client.website?.trim();
   if (!website) return { configured: false, reason: "no-website" };
   const keywords = isStoreConfigured()
     ? await withStore(storeAccessFor([client], { team: teamRights(access) }), (q) => readTopQueries(q, client))
     : [];
   if (keywords.length === 0) return { configured: false, reason: "no-keywords" };
+  assertMayRunLive(access);
   const data = await buildRankTracker(website, keywords, { bypassCache: true, cacheKey: client.clientKey });
   const fetchedAt = await writeSnapshot(client.clientKey, "rank-tracker", "", data);
   return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
@@ -623,9 +624,9 @@ export async function getBacklinks(clientId: string, opts?: { refresh?: boolean 
     const snap = await readSnapshot<BacklinksData>(client.clientKey, "backlinks");
     if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
   }
-  assertMayRunLive(access);
   const website = client.website?.trim();
   if (!website) return { configured: false, reason: "no-website" };
+  assertMayRunLive(access);
   const data = await buildBacklinks(website, { bypassCache: true, cacheKey: client.clientKey });
   const fetchedAt = await writeSnapshot(client.clientKey, "backlinks", "", data);
   return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };

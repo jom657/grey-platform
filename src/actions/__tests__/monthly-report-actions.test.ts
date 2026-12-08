@@ -104,7 +104,7 @@ describe("monthly report actions", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it("preview gets Preview is read-only", async () => {
+  it("a team MEMBER gets the read-only message", async () => {
     portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
     for (const run of all()) await expect(run()).rejects.toThrow("Only admins and managers can change this");
   });

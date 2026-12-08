@@ -65,7 +65,7 @@ const writes: [string, () => Promise<unknown>][] = [
 ];
 
 describe.each(writes)("%s", (_n, fn) => {
-  it("is read-only in preview", async () => {
+  it("is read-only for a team MEMBER", async () => {
     portalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
     await expect(fn()).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
     expect(tenantDb).not.toHaveBeenCalled();

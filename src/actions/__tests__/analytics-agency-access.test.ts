@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-// The agency portal's analytics access: an AGENCY user (or a previewing ADMIN)
+// The agency portal's analytics access: an AGENCY user (or a team viewer)
 // reads only its own agency's clients, on the tenant login.
 const mockAuth = jest.fn();
 const mockPortalAuth = jest.fn();
