@@ -140,5 +140,25 @@ describe("runAgencyAgent", () => {
     e.name = "TimeoutError";
     post.mockRejectedValue(e);
     await expect(runAgencyAgent(base)).rejects.toThrow("Sidecar call timed out");
+    // Even when the caller's signal was aborted too: the timeout fired first.
+    const ac = new AbortController();
+    ac.abort();
+    await expect(runAgencyAgent({ ...base, signal: ac.signal })).rejects.toThrow("Sidecar call timed out");
+  });
+
+  it("maps the caller's own abort to 'Sidecar call cancelled', not a timeout", async () => {
+    const ac = new AbortController();
+    post.mockImplementation(async () => {
+      ac.abort();
+      throw new DOMException("This operation was aborted", "AbortError");
+    });
+    await expect(runAgencyAgent({ ...base, signal: ac.signal })).rejects.toThrow("Sidecar call cancelled");
+  });
+
+  it("an AbortError while the caller's signal is not aborted came from the timeout", async () => {
+    const ac = new AbortController();
+    post.mockRejectedValue(new DOMException("This operation was aborted", "AbortError"));
+    await expect(runAgencyAgent({ ...base, signal: ac.signal })).rejects.toThrow("Sidecar call timed out");
+    await expect(runAgencyAgent(base)).rejects.toThrow("Sidecar call timed out");
   });
 });

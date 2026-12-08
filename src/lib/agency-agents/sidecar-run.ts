@@ -56,7 +56,12 @@ export async function runAgencyAgent(o: {
     return await runInner(o);
   } catch (err) {
     const name = (err as { name?: string } | null)?.name;
-    if (name === "AbortError" || name === "TimeoutError") throw new Error("Sidecar call timed out");
+    if (name === "TimeoutError") throw new Error("Sidecar call timed out");
+    if (name === "AbortError") {
+      // The caller's own signal: a cancel (e.g. worker shutdown), not a timeout. Otherwise the
+      // abort can only have come from the timeout signal.
+      throw new Error(o.signal?.aborted ? "Sidecar call cancelled" : "Sidecar call timed out");
+    }
     throw err;
   }
 }
