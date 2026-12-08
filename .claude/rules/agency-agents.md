@@ -39,7 +39,7 @@ The server is built per request and stateless (JSON responses, no sessions).
 Read (`client-tools.ts`, `data-tools.ts`):
 - `list_clients`: active clients (id, name, website, service area, services). A client-level token returns just that client.
 - `get_client`: facts, the Brain sections this agent reads (`AGENT_BRAIN_SECTIONS`), the agency playbook, a ready-to-read context text, and what's missing. Never `credentials` or `legacy`.
-- `get_client_analytics`: KPIs and trends for `7d`, `30d` or `mtd` from the `analytics_api` views under RLS. HighLevel data is left out. Returns `state: "unavailable"` with a reason when nothing is connected.
+- `get_client_analytics`: KPIs and trends for `7d`, `30d` or `mtd` from the `analytics_api` views under RLS. HighLevel data is left out. Output `{ state: "ok", window, kpis, trends }`: KPIs are portal cells (`toPortalKpis`: a number, or `not_connected` / `not_available` / `no_recent_data`, never a fake 0) and `trends.series` holds only metrics whose source is linked. Returns `state: "unavailable"` with a reason, without querying, when no source is connected. Agents report "not connected", never guess. `GET /api/agent-mcp` is 405 (no SSE stream); JSON-RPC batches are 400.
 - `get_rankings`: map grid results (needs `tool:map-grids`, else `not_enabled`) plus Search Console top queries with positions from `readSearchAndProfile(...).gsc.topQueries`. Stored data only; never DataForSEO or any live paid rank check.
 - `list_tasks`: open tasks (optionally recent done). Needs `tool:tasks`.
 - `list_past_work`: earlier `AgentDeliverable` titles and published blog posts.

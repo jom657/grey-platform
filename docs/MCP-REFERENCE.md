@@ -155,7 +155,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 |---|---|
 | `list_clients` | The agency's active clients (id, name, website, service area, services) |
 | `get_client` | Client facts, the Brain sections this agent uses, the playbook, a context text, what is missing |
-| `get_client_analytics` | Stored KPIs and trends for 7d, 30d or month to date |
+| `get_client_analytics` | Stored KPIs and trends for 7d, 30d or month to date; unconnected sources read `not_connected`, never 0 |
 | `get_rankings` | Stored map grid results and Search Console query positions (no live paid check) |
 | `list_tasks` | The client's task board (needs `tool:tasks`) |
 | `list_past_work` | Earlier agent deliverables and published blog posts |

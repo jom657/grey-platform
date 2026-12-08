@@ -69,7 +69,7 @@ describe('buildAgentMcpServer', () => {
     expect(toolCallCreate).toHaveBeenCalledTimes(1)
     const data = toolCallCreate.mock.calls[0][0].data
     expect(data).toMatchObject({
-      agencyId: 'agA', clientAccountId: 'secret-arg-id', chatId: 'chat1', agentKey: 'seo', tool: 'get_client', ok: false,
+      agencyId: 'agA', clientAccountId: null, chatId: 'chat1', agentKey: 'seo', tool: 'get_client', ok: false,
     })
     expect(typeof data.ms).toBe('number')
     expect(data.error).toContain("isn't available")
@@ -93,12 +93,25 @@ describe('buildAgentMcpServer', () => {
 
   it('a thrown tool error becomes a generic error and is logged', async () => {
     clientFindMany.mockRejectedValue(new Error('SECRET internal detail'))
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
     const { client } = await connect(ctx)
     const r = await client.callTool({ name: 'list_clients', arguments: {} })
     expect(r.isError).toBe(true)
     expect(JSON.stringify(r)).not.toContain('SECRET')
     expect(JSON.stringify(r)).toContain('Something went wrong running this tool. Try again.')
-    expect(toolCallCreate.mock.calls[0][0].data).toMatchObject({ ok: false, error: 'SECRET internal detail' })
+    expect(toolCallCreate.mock.calls[0][0].data).toMatchObject({ ok: false, error: 'Unhandled error: Error' })
+    expect(JSON.stringify(toolCallCreate.mock.calls[0][0])).not.toContain('SECRET')
+    expect(spy).toHaveBeenCalledWith('[agent-mcp] tool list_clients threw:', 'SECRET internal detail')
+    spy.mockRestore()
+  })
+
+  it('a refused foreign id is logged as the token client, not the probed id', async () => {
+    const { client } = await connect({ ...ctx, token: { ...ctx.token, clientAccountId: 'cTok' } })
+    const r = await client.callTool({ name: 'get_client', arguments: { clientAccountId: 'foreign-probe' } })
+    expect(r.isError).toBe(true)
+    const data = toolCallCreate.mock.calls[0][0].data
+    expect(data.clientAccountId).toBe('cTok')
+    expect(JSON.stringify(data)).not.toContain('foreign-probe')
   })
 })
 
@@ -120,7 +133,8 @@ describe('/api/agent-mcp route', () => {
   it('401 with no token, a tampered token, an expired token or a query-string token', async () => {
     expect((await POST(rpc(null))).status).toBe(401)
     const t = sign()
-    expect((await POST(rpc(t.slice(0, -2) + 'xx'))).status).toBe(401)
+    const flipped = t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A')
+    expect((await POST(rpc(flipped))).status).toBe(401)
     expect((await POST(rpc(sign({}, { now: Date.now() - 3_600_000 })))).status).toBe(401)
     expect((await POST(rpc(null, {}, `http://localhost/api/agent-mcp?token=${t}`))).status).toBe(401)
     const res = await POST(rpc('garbage'))
@@ -166,7 +180,39 @@ describe('/api/agent-mcp route', () => {
     expect(await res.json()).toEqual({ error: 'Too many requests' })
   })
 
-  it('GET without a token is 401', async () => {
-    expect((await GET(new Request('http://localhost/api/agent-mcp'))).status).toBe(401)
+  it('GET is 405 with Allow: POST before any token, limiter or database work', async () => {
+    const res = await GET(
+      new Request('http://localhost/api/agent-mcp', { headers: { authorization: `Bearer ${sign({ chatId: 'getChat' })}` } }),
+    )
+    expect(res.status).toBe(405)
+    expect(res.headers.get('allow')).toBe('POST')
+    expect(await res.json()).toEqual({ error: 'Method not allowed' })
+    expect(agencyFindUnique).not.toHaveBeenCalled()
+  })
+
+  it('400 for a JSON-RPC batch, after auth, and does not reach the transport', async () => {
+    agencyFindUnique.mockResolvedValue({ id: 'agency_magnet', kind: 'HOUSE', name: 'House', features: [] })
+    const batch = new Request('http://localhost/api/agent-mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${sign()}` },
+      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]),
+    })
+    const res = await POST(batch)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "Batch requests aren't supported." })
+    const noAuth = new Request('http://localhost/api/agent-mcp', { method: 'POST', body: '[]' })
+    expect((await POST(noAuth)).status).toBe(401)
+  })
+
+  it('malformed JSON is left to the transport (a JSON-RPC parse error, not a 500)', async () => {
+    agencyFindUnique.mockResolvedValue({ id: 'agency_magnet', kind: 'HOUSE', name: 'House', features: [] })
+    const res = await POST(
+      new Request('http://localhost/api/agent-mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${sign()}` },
+        body: '{not json',
+      }),
+    )
+    expect(res.status).toBe(400)
   })
 })

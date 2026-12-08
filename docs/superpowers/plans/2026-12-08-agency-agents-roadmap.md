@@ -23,6 +23,13 @@ Carried from Plan 1's final review (branch `feat/agency-agents-brain-v2`):
   - Team saves and MCP edits over a Brain that fails the schema fall back to `aiContext` and drop credentials. Portal and bulk saves refuse instead; make these match.
   - `saveServiceList` writes without `stampBrainChanges`.
 
+Carried from Plan 2's final review (branch `feat/agency-agents-mcp`):
+- **Plan 5:** never show `AgentToolCall.error` from thrown failures in the agency UI (it holds only `Unhandled error: <name>`, but still internal), and always filter the call log by `agencyId`.
+- **Before Plan 3 ships:** run a real `claude -p --mcp-config` session (not curl) and watch for repeated GETs or 429s.
+- **Small follow-ups:**
+  - `get_rankings` payload size against the agent's context window.
+  - A `truncated` flag on `list_clients` past 200 clients.
+
 Known modelling question for Plan 5: only `ClientAccount` and `Project` carry `agencyId` in the tenant layer (`src/lib/tenant/model-paths.ts`). Agency-level chats have no client, so chat models either add a third carrier or live in `PLATFORM_ONLY_MODELS` behind dedicated helpers that take `agencyId` from `agencyAuth()`. Decide in Plan 5.
 
 All implementation happens in a fresh worktree off `staging`, not on `feat/reporting-sign-in-link`, which has unrelated uncommitted work.

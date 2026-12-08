@@ -40,12 +40,20 @@ const loadClients = jest.fn()
 jest.mock('@/lib/portal/analytics', () => ({
   loadPortalStoreClients: (...a: unknown[]) => loadClients(...a),
   withoutHighLevel: (c: unknown) => c,
+  toPortalKpis: (k: Record<string, unknown>, cs: { sources: { kind: string }[] }[]) => {
+    const has = (kind: string) => cs.some((c) => c.sources.some((s) => s.kind === kind))
+    return { spend: has('GOOGLE_ADS') ? k.spend : 'not_connected', gscClicks: has('GOOGLE_GSC') ? k.gscClicks : 'not_connected', leads: 'not_connected' }
+  },
 }))
 const readKpis = jest.fn()
 const readTrends = jest.fn()
 const readSearch = jest.fn()
 jest.mock('@/lib/analytics-store/read', () => ({
   withStore: (_a: unknown, fn: (q: unknown) => unknown) => fn({}),
+  platformLinks: (c: { sources: { kind: string }[] }) => {
+    const has = (kind: string) => c.sources.some((s) => s.kind === kind)
+    return { lsa: false, gbp: has('GOOGLE_GBP'), gsc: has('GOOGLE_GSC'), ga: has('GOOGLE_GA'), fb: false, googleAds: has('GOOGLE_ADS') }
+  },
   storeAccessFor: () => ({ kind: 'tenant', agencyKey: 'k' }),
   readKpis: (...a: unknown[]) => readKpis(...a),
   readTrends: (...a: unknown[]) => readTrends(...a),
@@ -106,15 +114,26 @@ describe('get_client_analytics', () => {
     expect(r).toEqual({ state: 'unavailable', reason: "Analytics isn't connected for this client yet." })
     expect(loadClients).toHaveBeenCalledWith('agency_magnet', { clientId: 'cM1' })
   })
-  it('returns kpis and trends', async () => {
+  it('returns unavailable without querying when no source is connected', async () => {
     loadClients.mockResolvedValue([{ id: 'cM1', sources: [] }])
-    readKpis.mockResolvedValue({ leads: { current: 3 } })
-    readTrends.mockResolvedValue({ series: [1] })
+    const r = body(await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1' }))
+    expect(r).toEqual({ state: 'unavailable', reason: "Analytics isn't connected for this client yet." })
+    expect(readKpis).not.toHaveBeenCalled()
+    expect(readTrends).not.toHaveBeenCalled()
+  })
+  it('a GSC-only client reads not_connected for spend, never 0, and trends keep only linked metrics', async () => {
+    loadClients.mockResolvedValue([{ id: 'cM1', sources: [{ kind: 'GOOGLE_GSC' }] }])
+    readKpis.mockResolvedValue({ spend: { current: 0 }, gscClicks: { current: 7 } })
+    readTrends.mockResolvedValue({ series: { gscClicks: [1, 2], spend: [0, 0], sessions: [0] } })
     const r = body(await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', window: '7d' }))
-    expect(r).toEqual({ state: 'ok', window: '7d', kpis: { leads: { current: 3 } }, trends: { series: [1] } })
+    expect(r.state).toBe('ok')
+    expect(r.window).toBe('7d')
+    expect(r.kpis.spend).toBe('not_connected')
+    expect(r.kpis.gscClicks).toEqual({ current: 7 })
+    expect(r.trends.series).toEqual({ gscClicks: [1, 2] })
   })
   it('does not leak store errors', async () => {
-    loadClients.mockResolvedValue([{ id: 'cM1', sources: [] }])
+    loadClients.mockResolvedValue([{ id: 'cM1', sources: [{ kind: 'GOOGLE_GSC' }] }])
     readKpis.mockRejectedValue(new Error('pg password=hunter2'))
     readTrends.mockResolvedValue({})
     const res = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1' })

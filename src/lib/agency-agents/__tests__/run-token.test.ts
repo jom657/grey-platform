@@ -61,3 +61,14 @@ it("returns null without AUTH_SECRET", () => {
   expect(signAgentRunToken(base, { now: NOW })).toBeNull();
   expect(verifyAgentRunToken(t, NOW)).toBeNull();
 });
+
+it("rejects a correctly signed token whose exp is over 30 minutes plus skew out", () => {
+  const sign = (exp: number) => {
+    const payload = Buffer.from(JSON.stringify({ ...base, exp })).toString("base64url");
+    const sig = createHmac("sha256", "test-secret").update(`agency-agent-run:${payload}`).digest("base64url");
+    return `${payload}.${sig}`;
+  };
+  expect(verifyAgentRunToken(sign(NOW + 2 * 3_600_000), NOW)).toBeNull();
+  expect(verifyAgentRunToken(sign(NOW + 1_800_000 + 60_000), NOW)).not.toBeNull();
+  expect(verifyAgentRunToken(sign(NOW + 1_800_000 + 60_001), NOW)).toBeNull();
+});

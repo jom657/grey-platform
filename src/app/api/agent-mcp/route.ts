@@ -25,13 +25,28 @@ async function handle(request: Request): Promise<Response> {
     const ctx = await loadRunContext(token)
     if ('error' in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status })
 
+    // Read the body once: JSON-RPC batches are refused so the per-chat limit counts calls.
+    const raw = await request.text()
+    let parsedBody: unknown
+    try {
+      parsedBody = raw ? JSON.parse(raw) : undefined
+    } catch {
+      parsedBody = undefined // malformed: the transport answers as before
+    }
+    if (Array.isArray(parsedBody)) {
+      return NextResponse.json({ error: "Batch requests aren't supported." }, { status: 400 })
+    }
+
     server = buildAgentMcpServer(ctx)
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined, // stateless
       enableJsonResponse: true,
     })
     await server.connect(transport)
-    return await transport.handleRequest(request)
+    return await transport.handleRequest(
+      new Request(request.url, { method: request.method, headers: request.headers, body: raw || undefined }),
+      parsedBody === undefined ? undefined : { parsedBody },
+    )
   } catch (e) {
     console.error('[agent-mcp] request error:', e instanceof Error ? e.message : e)
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })
@@ -41,4 +56,9 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const POST = handle
-export const GET = handle
+
+/** No SSE stream: the SDK client treats 405 as "server has no stream" and stops reconnecting. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Next route signature; the request is deliberately ignored
+export async function GET(_request: Request): Promise<Response> {
+  return NextResponse.json({ error: 'Method not allowed' }, { status: 405, headers: { Allow: 'POST' } })
+}

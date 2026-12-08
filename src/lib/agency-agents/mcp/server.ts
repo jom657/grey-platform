@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import prisma from '@/lib/prisma'
-import type { RunContext } from '@/lib/agency-agents/run-context'
+import { CLIENT_SCOPE_REFUSAL, type RunContext } from '@/lib/agency-agents/run-context'
 import { err, type AgentToolServer } from './tool-kit'
 import { registerAgentClientTools } from './client-tools'
 import { registerAgentDataTools } from './data-tools'
@@ -34,7 +34,9 @@ export function buildAgentMcpServer(ctx: RunContext): McpServer {
           result = (await handler(...a)) as ToolResult
           if (result?.isError) error = resultErrorText(result)
         } catch (e) {
-          error = (e instanceof Error ? e.message : String(e)).slice(0, 500)
+          // Thrown text may hold internals: only the error name is stored; the message goes to the server log.
+          error = 'Unhandled error: ' + (e instanceof Error ? e.name : 'unknown')
+          console.error(`[agent-mcp] tool ${name} threw:`, e instanceof Error ? e.message : e)
           result = err(GENERIC_FAILURE)
         }
         try {
@@ -42,7 +44,13 @@ export function buildAgentMcpServer(ctx: RunContext): McpServer {
           await prisma.agentToolCall.create({
             data: {
               agencyId: ctx.token.agencyId,
-              clientAccountId: typeof argClient === 'string' ? argClient : ctx.token.clientAccountId,
+              // A refused probe never logs the foreign id the agent supplied.
+              clientAccountId:
+                error === CLIENT_SCOPE_REFUSAL
+                  ? ctx.token.clientAccountId
+                  : typeof argClient === 'string'
+                    ? argClient
+                    : ctx.token.clientAccountId,
               chatId: ctx.token.chatId,
               agentKey: ctx.token.agentKey,
               tool: name,

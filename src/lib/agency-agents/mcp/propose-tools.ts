@@ -20,7 +20,7 @@ function realDate(s: string): boolean {
 const deliverableInput = z.object({
   clientAccountId: clientId,
   kind: z.enum(KINDS, { message: `Kind must be one of: ${KINDS.join(', ')}.` }),
-  title: z.string().min(1, 'Title is required.').max(200, 'Title is over 200 characters.'),
+  title: z.string().trim().min(1, 'Title is required.').max(200, 'Title is over 200 characters.'),
   body: z.string().min(1, 'Body is required.').max(150_000, 'Body is over 150,000 characters.'),
   files: z
     .array(
@@ -39,13 +39,13 @@ const brainInput = z.object({
     .refine((s) => !NEVER.has(s), { message: "That Brain section can't be changed by an agent." })
     .refine((s) => BRAIN_KEYS.has(s), { message: 'Unknown Brain section.' }),
   mode: z.enum(['replace', 'append'], { message: "Mode must be 'replace' or 'append'." }),
-  text: z.string().min(1, 'Text is required.').max(8000, 'Text is over 8,000 characters.'),
-  reason: z.string().min(1, 'Reason is required.').max(500, 'Reason is over 500 characters.'),
+  text: z.string().trim().min(1, 'Text is required.').max(8000, 'Text is over 8,000 characters.'),
+  reason: z.string().trim().min(1, 'Reason is required.').max(500, 'Reason is over 500 characters.'),
 })
 
 const taskInput = z.object({
   clientAccountId: clientId,
-  title: z.string().min(1, 'Title is required.').max(200, 'Title is over 200 characters.'),
+  title: z.string().trim().min(1, 'Title is required.').max(200, 'Title is over 200 characters.'),
   description: z.string().max(4000, 'Description is over 4,000 characters.').optional(),
   dueDate: z.string().refine(realDate, { message: 'Due date must be a real date as YYYY-MM-DD.' }).optional(),
 })

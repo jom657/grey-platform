@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { tenantDb } from '@/lib/tenant/db'
-import { loadPortalStoreClients, withoutHighLevel } from '@/lib/portal/analytics'
-import { readKpis, readSearchAndProfile, readTrends, storeAccessFor, withStore } from '@/lib/analytics-store/read'
+import { loadPortalStoreClients, toPortalKpis, withoutHighLevel } from '@/lib/portal/analytics'
+import { platformLinks, readKpis, readSearchAndProfile, readTrends, storeAccessFor, withStore } from '@/lib/analytics-store/read'
 import { resolveWindow } from '@/lib/analytics/window'
 import { getPortalMapGrids } from '@/lib/portal/map-grids'
 import { agencyHasMapGrids } from '@/lib/map-grids/feature'
@@ -33,15 +33,33 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
       const clients = await loadPortalStoreClients(agencyId, { clientId: scope.id })
       const client = clients?.find((c) => c.id === scope.id)
       if (!client) return ok({ state: 'unavailable', reason: NOT_CONNECTED })
+      const readable = withoutHighLevel(client)
+      // A source the client hasn't connected is never queried and never reads as 0.
+      if (readable.sources.length === 0) return ok({ state: 'unavailable', reason: NOT_CONNECTED })
       try {
         const range = resolveWindow(win)
-        const readable = withoutHighLevel(client)
         const { kpis, trends } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
           const [kpis, trends] = await Promise.all([readKpis(q, [readable], range), readTrends(q, readable, range)])
           return { kpis, trends }
         })
-        if (!kpis && !trends) return ok({ state: 'unavailable', reason: NOT_CONNECTED })
-        return ok({ state: 'ok', window: win, kpis, trends })
+        // Output shape: { state: 'ok', window, kpis, trends }. kpis are portal cells (numbers, or
+        // 'not_connected' | 'not_available' | 'no_recent_data'); trends.series only has linked metrics.
+        const l = platformLinks(readable)
+        const linked: Record<string, boolean> = {
+          leads: l.lsa,
+          calls: false,
+          profileActions: l.gbp,
+          profileViews: l.gbp,
+          gscClicks: l.gsc,
+          gscImpressions: l.gsc,
+          position: l.gsc,
+          sessions: l.ga,
+          spend: l.fb || l.googleAds,
+        }
+        const series = Object.fromEntries(
+          Object.entries((trends?.series ?? {}) as Record<string, unknown>).filter(([k]) => linked[k]),
+        )
+        return ok({ state: 'ok', window: win, kpis: toPortalKpis(kpis, [readable]), trends: { ...trends, series } })
       } catch {
         return ok({ state: 'unavailable', reason: TEMP_UNAVAILABLE })
       }

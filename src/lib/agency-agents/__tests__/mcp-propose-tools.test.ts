@@ -110,6 +110,7 @@ describe('propose_deliverable', () => {
       { kind: 'video' },
       { title: 'x'.repeat(201) },
       { title: '' },
+      { title: '   ' },
       { body: '' },
     ]) {
       const r = await h.propose_deliverable({ ...goodDel, ...bad })
@@ -164,7 +165,7 @@ describe('propose_task', () => {
   })
   it('rejects bad dates and caps', async () => {
     const h = setup('agency_magnet', null)
-    for (const bad of [{ dueDate: '2026-02-30' }, { dueDate: '12/31/2026' }, { title: '' }, { title: 'x'.repeat(201) }, { description: 'x'.repeat(4001) }]) {
+    for (const bad of [{ dueDate: '2026-02-30' }, { dueDate: '12/31/2026' }, { title: '' }, { title: '   ' }, { title: 'x'.repeat(201) }, { description: 'x'.repeat(4001) }]) {
       expect((await h.propose_task({ ...goodTask, ...bad })).isError).toBe(true)
     }
     expect(writes).toHaveLength(0)

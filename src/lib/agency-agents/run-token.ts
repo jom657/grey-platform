@@ -65,6 +65,8 @@ export function verifyAgentRunToken(token: string | null | undefined, now: numbe
     if (typeof o.chatId !== "string" || !o.chatId) return null;
     if (typeof o.agentKey !== "string" || !(AGENT_KEYS as readonly string[]).includes(o.agentKey)) return null;
     if (typeof o.exp !== "number" || o.exp <= now) return null;
+    // Verify-side cap (60 s skew): a token signed with a longer life than we ever issue is refused.
+    if (o.exp - now > AGENT_RUN_TOKEN_MAX_TTL_SECONDS * 1000 + 60_000) return null;
     return {
       agencyId: o.agencyId,
       clientAccountId: o.clientAccountId,
