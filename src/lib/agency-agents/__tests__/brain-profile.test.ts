@@ -1,5 +1,3 @@
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }))
-
 import { buildAgentContext, missingForAgent, renderClientFacts, AGENT_BRAIN_SECTIONS, type ClientFacts } from '../brain-profile'
 
 const facts: ClientFacts = {

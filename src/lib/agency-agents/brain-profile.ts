@@ -1,5 +1,5 @@
 import { BRAIN_LISTS, BRAIN_SECTIONS, clientBrainSchema, renderBrainSections, type ClientBrain } from '@/lib/clients/brain'
-import { renderPlaybook, type AgencyPlaybook } from '@/lib/agencies/playbook'
+import { renderPlaybook, type AgencyPlaybook } from '@/lib/agencies/playbook-render'
 
 export const AGENT_KEYS = ['sonic', 'seo', 'content', 'ads'] as const
 export type AgentKey = (typeof AGENT_KEYS)[number]
