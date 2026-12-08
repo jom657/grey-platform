@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAgencyDetail } from "@/actions/agencies";
 import { AgencyAccounts, AgencyHeader, AgencySettings } from "@/components/admin/agencies/AgencyDetail";
+import { AgencyPlaybookCard } from "@/components/admin/agencies/AgencyPlaybookCard";
+import { readAgencyPlaybook } from "@/lib/agencies/playbook";
 import { AgencyIntakeSection } from "@/components/admin/agencies/AgencyIntakeSection";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
 import { safeClientEmailState } from "@/lib/agencies/client-email-notice";
@@ -47,6 +49,7 @@ export default async function AgencyPage({
   // Client email in the agency's name (E2): loading this page also starts the
   // 7-day notice the first time the agency has a sender and a reply-to email.
   const clientEmail = await safeClientEmailState(agencyId);
+  const playbook = view === "settings" ? await readAgencyPlaybook(agencyId) : null;
   // Display only: startAgencyPreview re-checks ADMIN against the database.
   const session = await auth();
   const role = session?.user?.role;
@@ -125,6 +128,7 @@ export default async function AgencyPage({
           <div className="space-y-6">
             <AgencySettings agency={agency} />
             <AgencyIntakeSection agencyId={agencyId} />
+            <AgencyPlaybookCard agencyId={agencyId} initial={playbook} />
           </div>
         )}
       </div>

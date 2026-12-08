@@ -3021,6 +3021,8 @@ model Agency {
   // once by ensureClientDriveTree (drive.file). Re-made if the login can't see it.
   driveFolderId     String?
   features          String[]           @default([])
+  // Agency-wide agent playbook (house voice, rules, format, never-do); every agent run gets it.
+  agentPlaybook     Json?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   clients           ClientAccount[]
