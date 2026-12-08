@@ -128,7 +128,7 @@ export default async function AgencyPage({
           <div className="space-y-6">
             <AgencySettings agency={agency} />
             <AgencyIntakeSection agencyId={agencyId} />
-            <AgencyPlaybookCard agencyId={agencyId} initial={playbook} />
+            <AgencyPlaybookCard key={agencyId} agencyId={agencyId} initial={playbook} />
           </div>
         )}
       </div>

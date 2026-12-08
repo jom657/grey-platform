@@ -75,6 +75,26 @@ describe('updateClientBrain', () => {
     prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
     expect(await updateClientBrain('c1', full(), 'T1')).toEqual({ ok: true })
   })
+  it("treats an empty expectedUpdatedAt as a conflict with any stored updatedAt", async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: { ...full(), updatedAt: 'T2' }, aiContext: null })
+    const res = await updateClientBrain('c1', full(), '')
+    expect(res).toEqual({ error: 'This Brain changed. Reload to see the latest.' })
+    expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+  it("saves an empty expectedUpdatedAt when nothing is stored yet", async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: null, aiContext: null })
+    prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
+    expect(await updateClientBrain('c1', full(), '')).toEqual({ ok: true })
+  })
+  it("stamps 'Team', never the email, when the user has no name", async () => {
+    const { auth } = jest.requireMock('@/lib/auth')
+    auth.mockResolvedValueOnce({ user: { id: 'u', email: 'a@x.com' } })
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: full(), aiContext: null })
+    prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
+    await updateClientBrain('c1', { ...full(), core: { ...full().core, voiceTone: 'Bold' } })
+    const saved = prismaMock.clientAccount.update.mock.calls[0][0].data.brain
+    expect(saved.sectionMeta.voiceTone.by).toBe('Team')
+  })
   it('rejects an invalid brain without writing', async () => {
     const res = await updateClientBrain('c1', { version: 2 } as unknown as ClientBrain)
     expect('error' in res).toBe(true)

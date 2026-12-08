@@ -61,9 +61,9 @@ async function loadOwned(
 async function actorName(): Promise<string> {
   try {
     const session = await baseAuth();
-    return session?.user?.name || session?.user?.email || "Agency";
+    return session?.user?.name || "Agency staff";
   } catch {
-    return "Agency";
+    return "Agency staff";
   }
 }
 

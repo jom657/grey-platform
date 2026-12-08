@@ -51,6 +51,11 @@ export interface ClientBrain {
   >
 }
 
+/** Field caps for the list editors (shared by the schema and the editor's line checks). */
+export const LIST_NAME_MAX = 80
+export const LIST_URL_MAX = 500
+export const LIST_PURPOSE_MAX = 200
+
 const section = z.string().max(8000).optional()
 export const clientBrainSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]),
@@ -86,15 +91,15 @@ export const clientBrainSchema = z.object({
   serviceListSource: z.enum(['onboarding', 'website', 'ai', 'manual']).optional(),
   serviceAreas: z.array(z.string().max(80)).max(50).optional(),
   targetKeywords: z
-    .array(z.object({ keyword: z.string().max(80), url: z.string().max(500).optional() }))
+    .array(z.object({ keyword: z.string().max(LIST_NAME_MAX), url: z.string().max(LIST_URL_MAX).optional() }))
     .max(50)
     .optional(),
   priorityPages: z
-    .array(z.object({ url: z.string().max(500), purpose: z.string().max(200).optional() }))
+    .array(z.object({ url: z.string().max(LIST_URL_MAX), purpose: z.string().max(LIST_PURPOSE_MAX).optional() }))
     .max(30)
     .optional(),
   competitorList: z
-    .array(z.object({ name: z.string().max(80), website: z.string().max(500).optional() }))
+    .array(z.object({ name: z.string().max(LIST_NAME_MAX), website: z.string().max(LIST_URL_MAX).optional() }))
     .max(20)
     .optional(),
   sectionMeta: z
@@ -316,7 +321,7 @@ export function parseServiceLines(text: string): string[] {
   return out
 }
 
-const BULLET_PREFIX = /^\s*(?:[-*•–—]|\d+[.)])\s*/
+export const BULLET_PREFIX = /^\s*(?:[-*•–—]|\d+[.)])\s*/
 const MAX_ITEM_CHARS = 80
 
 /** One entry per line, split on the first `|` into { a, b }: strips bullets and

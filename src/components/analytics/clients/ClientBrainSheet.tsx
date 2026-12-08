@@ -34,7 +34,7 @@ import {
   parseServiceLines,
   type ClientBrain,
 } from '@/lib/clients/brain'
-import { mergeDraft, type BrainDraft } from '@/lib/clients/brain-draft'
+import { mergeDraft, checkPairListLines, type BrainDraft } from '@/lib/clients/brain-draft'
 
 type Mode = 'autofill' | 'sections'
 type Group = 'core' | 'extended' | 'marketing'
@@ -311,6 +311,15 @@ export function ClientBrainSheet({
 
   const save = async () => {
     if (!clientId || loadFailed || filling) return
+    const lineProblem =
+      (listText.keywords !== initialLists.keywords && checkPairListLines('keywords', listText.keywords)) ||
+      (listText.pages !== initialLists.pages && checkPairListLines('pages', listText.pages)) ||
+      (listText.competitors !== initialLists.competitors && checkPairListLines('competitors', listText.competitors))
+    if (lineProblem) {
+      setError(lineProblem)
+      toast.error(lineProblem)
+      return
+    }
     setSaving(true)
     setError(null)
     const next: ClientBrain = { ...brain }
@@ -342,7 +351,7 @@ export function ClientBrainSheet({
     try {
       res = portal
         ? await updatePortalClientBrain(clientId, next, loadedAt)
-        : await updateClientBrain(clientId, next, loadedAt)
+        : await updateClientBrain(clientId, next, loadedAt ?? '')
     } catch (e) {
       // A conflict from the team action is thrown or returned; show either, keep the sheet open.
       res = { error: e instanceof Error && e.message ? e.message : 'Could not save the Brain.' }

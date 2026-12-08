@@ -483,7 +483,7 @@ export async function updateClientBrain(
     return { error: new BrainConflictError().message };
   }
   const session = await auth();
-  const by = session?.user?.name || session?.user?.email || "Team";
+  const by = session?.user?.name || "Team";
   const stamped = clearReviewFlags(stampBrainChanges(prev, parsed.data, by, new Date().toISOString()));
   await prisma.clientAccount.update({
     where: { id },
@@ -513,7 +513,7 @@ export async function fillClientBrainsFromWebsite(
   await requireAdminOrManager();
   const list = Array.isArray(ids) ? ids.filter((i): i is string => typeof i === "string" && !!i) : [];
   const session = await auth();
-  const by = session?.user?.name || session?.user?.email || "Team";
+  const by = session?.user?.name || "Team";
   const res = await fillBrainsFromWebsite(list, by, prisma);
   revalidatePath("/analytics/clients");
   return res;

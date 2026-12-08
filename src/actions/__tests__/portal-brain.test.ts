@@ -133,13 +133,13 @@ describe("updatePortalClientBrain", () => {
     expect(update.mock.calls[0][0].data.brain.updatedAt).not.toBe("1999-01-01T00:00:00.000Z");
   });
 
-  it("falls back to the email, then 'Agency', for the stamp", async () => {
+  it("never stamps an email: no name falls back to 'Agency staff'", async () => {
     baseAuth.mockResolvedValue({ user: { email: "sam@agency.test" } });
     await updatePortalClientBrain("cB", edit(), AT);
-    expect(update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe("sam@agency.test");
+    expect(update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency staff");
     baseAuth.mockResolvedValue(null);
     await updatePortalClientBrain("cB", edit({ core: { businessSnapshot: "Plumber in Austin", voiceTone: "calm" } }), AT);
-    expect(update.mock.calls[1][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency");
+    expect(update.mock.calls[1][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency staff");
   });
 
   it("refuses a stale expectedUpdatedAt", async () => {

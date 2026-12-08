@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { BRAIN_SECTIONS, type ClientBrain } from '@/lib/clients/brain'
+import {
+  BRAIN_SECTIONS,
+  BULLET_PREFIX,
+  LIST_NAME_MAX,
+  LIST_PURPOSE_MAX,
+  LIST_URL_MAX,
+  type ClientBrain,
+} from '@/lib/clients/brain'
 
 /**
  * "Fill from website": Claude reads the client's site and drafts
@@ -145,4 +152,44 @@ export function mergeDraft(brain: ClientBrain, draft: BrainDraft, opts: { emptyO
     ;(next as unknown as Record<string, unknown>)[k] = v
   }
   return next
+}
+
+export type PairListKind = 'keywords' | 'pages' | 'competitors'
+
+const LIST_RULES: Record<PairListKind, { title: string; a: 'keyword' | 'page' | 'name'; aMax: number; aUrl: boolean; b: 'url' | 'purpose' | 'url2'; bMax: number }> = {
+  keywords: { title: 'Target keywords', a: 'keyword', aMax: LIST_NAME_MAX, aUrl: false, b: 'url', bMax: LIST_URL_MAX },
+  pages: { title: 'Priority pages', a: 'page', aMax: LIST_URL_MAX, aUrl: true, b: 'purpose', bMax: LIST_PURPOSE_MAX },
+  competitors: { title: 'Competitors', a: 'name', aMax: LIST_NAME_MAX, aUrl: false, b: 'url2', bMax: LIST_URL_MAX },
+}
+
+const WEB_ADDRESS = 'must be a web address starting with http:// or https://'
+
+/** Check the raw lines of a `a | b` list editor against the Brain's caps and the http(s) rule.
+ * Returns a message naming the list and line for the first bad line, or null when all are fine. */
+export function checkPairListLines(kind: PairListKind, text: string): string | null {
+  const r = LIST_RULES[kind]
+  const lines = text.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const stripped = lines[i].replace(BULLET_PREFIX, '')
+    const bar = stripped.indexOf('|')
+    const a = (bar === -1 ? stripped : stripped.slice(0, bar)).trim()
+    const b = bar === -1 ? '' : stripped.slice(bar + 1).trim()
+    if (!a) continue
+    const where = `${r.title}, line ${i + 1}: `
+    if (r.aUrl) {
+      if (a.length > r.aMax) return `${where}keep the ${r.a} address under ${r.aMax} characters`
+      if (!cleanUrl(a, r.aMax)) return `${where}the ${r.a} ${WEB_ADDRESS}`
+    } else if (a.length > r.aMax) {
+      return `${where}keep the ${r.a} under ${r.aMax} characters`
+    }
+    if (b) {
+      if (r.b === 'purpose') {
+        if (b.length > r.bMax) return `${where}keep the purpose under ${r.bMax} characters`
+      } else {
+        if (b.length > r.bMax) return `${where}keep the web address under ${r.bMax} characters`
+        if (!cleanUrl(b, r.bMax)) return `${where}the ${r.b === 'url' ? 'page' : 'website'} ${WEB_ADDRESS}`
+      }
+    }
+  }
+  return null
 }
