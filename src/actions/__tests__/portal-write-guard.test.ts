@@ -46,14 +46,6 @@ function portalActionFiles(): string[] {
 }
 
 /**
- * Team actions that mention the portal but don't act for a portal user. Each
- * must stay off the portal session: it may not call portalAuth()/agencyAuth().
- */
-const NOT_PORTAL_WRITES: Record<string, string> = {
-  "actions/agency-preview.ts": "ADMIN starts/stops the preview itself (auth() + database role)",
-};
-
-/**
  * Portal actions that only read: they use portalAuth() so a read-only team MEMBER can still see the
  * data. Each must not write (no requirePortalWrite needed) and must read the session itself.
  */
@@ -108,18 +100,13 @@ describe("every portal write calls the shared guard", () => {
     expect(files).toContain("actions/portal.ts");
   });
 
-  it.each(Object.keys(NOT_PORTAL_WRITES))("%s (exempt) never acts as a portal user", (file) => {
-    const src = fs.readFileSync(path.join(SRC, file), "utf8");
-    expect(src).not.toMatch(/\b(portalAuth|agencyAuth|tenantDb)\(/);
-  });
-
   it.each(Object.keys(READ_ONLY_SHARED))("%s (read-only, shared with the team) never writes", (file) => {
     const src = fs.readFileSync(path.join(SRC, file), "utf8");
     expect(src).not.toMatch(/\.(create|createMany|update|updateMany|delete|deleteMany|upsert)\(/);
     expect(src).not.toMatch(/agencyAuth\(/);
   });
 
-  it.each(portalActionFiles().filter((f) => !(rel(f) in NOT_PORTAL_WRITES) && !(rel(f) in READ_ONLY_SHARED)).map((f) => [rel(f), f]))(
+  it.each(portalActionFiles().filter((f) => !(rel(f) in READ_ONLY_SHARED)).map((f) => [rel(f), f]))(
     "%s: each exported action calls requirePortalWrite() and nothing reads agencyAuth() directly",
     (_rel, file) => {
       const src = fs.readFileSync(file as string, "utf8");
