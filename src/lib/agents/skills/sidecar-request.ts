@@ -86,5 +86,7 @@ export function sidecarRefusal(res: Response): string {
   }
   if (res.status === 401) return "The Claude Code sidecar refused this app's credentials (check CLAUDE_SIDECAR_TOKEN)";
   if (res.status === 403) return "The Claude Code sidecar refused this endpoint for this app's key (check CLAUDE_SIDECAR_TOKEN is the platform secret)";
+  if (res.status === 409) return "This chat is already running";
+  if (res.status === 503) return "The agent runner isn't configured";
   return `Sidecar responded ${res.status} ${res.statusText}`;
 }

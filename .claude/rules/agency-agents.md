@@ -3,6 +3,7 @@ paths:
   - "src/lib/agency-agents/**"
   - "src/app/api/agent-mcp/**"
   - "scripts/agent-run-token.ts"
+  - "scripts/agent-try.ts"
 ---
 
 # Agency agents (agent MCP)
@@ -67,6 +68,18 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 - Nothing an agency can read says "Magnet" or "MagnetOS" (tool descriptions and errors may show in Plan 5's tool-step UI).
 - New tools: register in the matching `mcp/*-tools.ts`, call `assertClientInScope` first, add a two-agency test (agency B's token is refused agency A's client by id), update `docs/MCP-REFERENCE.md`.
 - Feature keys `tool:agents` and `agent:sonic|seo|content|ads` are not in `DEFAULT_AGENCY_FEATURES` or the agency toggles UI until Plan 5's launch switch, so only the house agency passes today.
+
+## Sidecar runner (Plan 3)
+
+Plan: `docs/superpowers/plans/2026-12-09-agency-agents-3-sidecar-runner.md`. The sidecar side (`POST /platform/agent`) lives in the claude-sidecar repo; its env vars are in that repo's CLAUDE.md.
+
+- `runAgencyAgent` (`sidecar-run.ts`) posts `{ runId, agencyId, chatId, agentKey, channel, prompt, resume?, model?, mcp: { url, token } }` through `sidecarPost('/agent')` and reads the SSE stream (`parseSseFrames`), calling `onFrame` for every frame. `runId` must be unique per attempt. Timeout defaults to `AGENT_SIDECAR_TIMEOUT_MS` (25 min, under the token's 30); a timeout or abort throws `Sidecar call timed out`.
+- **Take the result and session id only from the `done` frame.** A resume that falls back to a fresh session forwards the failed attempt's own `system/init` and an error `result` frame before the retry's frames, so a Claude `result` frame never ends the run. An `error` frame throws its message; EOF without `done` throws `Sidecar stream ended without a result`. Returns `{ result, sessionId, files: [{name,size,base64}], skipped: [{name,reason}] }`.
+- Refusals before the stream use `sidecarRefusal` (429 busy, 401/403 credentials, 409 `This chat is already running`, 503 `The agent runner isn't configured`).
+- `agentChannelFor(agency)`: `kind` HOUSE gives `edge`, every other agency `stable`.
+- `agentMcpUrl()` reads `AGENT_MCP_URL`: a valid URL, https (http only for localhost), else null; `runAgencyAgent` throws `Agent MCP URL not configured` before any POST. The URL's origin must also be in the sidecar's `AGENT_MCP_ORIGINS`.
+- Nothing in the product calls it until Plan 5's worker.
+- Dev: `npm run agent:try -- --agency <id> [--client <id>] --agent <seo|content|ads> --prompt "<text>" [--chat <id>] [--resume <sessionId>]` mints a run token, runs the agent and prints one short line per frame (never the token or database URL), then the session id, file names and skipped list. Files go to `./agent-try-out/` (gitignored). Team only; refuses unless `DATABASE_URL` is a `platform_*` database.
 
 ## Deferred to Plan 5
 

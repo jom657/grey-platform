@@ -96,6 +96,13 @@ TRANSCRIBE_SERVICE_TOKEN="..."
 # /platform/run (MagnetOS uses /magnetos/run), and the sidecar refuses this key on any other path.
 CLAUDE_SIDECAR_URL="https://api.magnetos.io"
 CLAUDE_SIDECAR_TOKEN="..."
+# The sidecar's own agent vars (AGENT_MCP_ORIGINS, AGENT_BILLING, ...) are documented in the
+# claude-sidecar repo's CLAUDE.md.
+
+# Agency agents: the platform's public /api/agent-mcp URL that the sidecar's agent calls while it
+# works (src/lib/agency-agents/sidecar-run.ts). https (plain http only for localhost). Its origin
+# must also be listed in the sidecar's AGENT_MCP_ORIGINS or the sidecar answers 400 "mcp url not allowed".
+AGENT_MCP_URL="https://<platform host>/api/agent-mcp"
 
 # AI Agents — agency identity, used in client update emails
 AGENCY_NAME="Magnet Marketing SEO"   # appears as the email sign-off
