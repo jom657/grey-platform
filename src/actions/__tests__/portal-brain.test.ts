@@ -39,12 +39,25 @@ beforeEach(() => {
 });
 
 describe("getPortalClientBrain", () => {
-  it("returns the brain without the credentials key (legacy kept)", async () => {
+  it("returns the brain without the credentials and legacy keys", async () => {
     const { brain } = await getPortalClientBrain("cB");
     expect("credentials" in brain).toBe(false);
-    expect(brain.legacy).toBe("old blob");
+    expect("legacy" in brain).toBe(false);
     expect(brain.core.businessSnapshot).toBe("Plumber in Austin");
     expect(tenantDb).toHaveBeenCalledWith("B");
+  });
+
+  it("replaces team email addresses in sectionMeta.by with 'Platform team'", async () => {
+    const s = stored();
+    s.sectionMeta = {
+      businessSnapshot: { at: AT, by: "jom@team.test" },
+      voiceTone: { at: AT, by: "Sam Agency" },
+    };
+    findFirst.mockResolvedValue({ id: "cB", brain: s, aiContext: null });
+    const { brain } = await getPortalClientBrain("cB");
+    expect(brain.sectionMeta?.businessSnapshot.by).toBe("Platform team");
+    expect(brain.sectionMeta?.voiceTone.by).toBe("Sam Agency");
+    expect(JSON.stringify(brain)).not.toContain("@");
   });
 
   it("refuses another agency's client", async () => {
@@ -134,6 +147,20 @@ describe("updatePortalClientBrain", () => {
     const r = await updatePortalClientBrain("cB", edit(), null);
     expect(r).toEqual({ ok: true });
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to save over a stored brain that fails the schema, and writes nothing", async () => {
+    findFirst.mockResolvedValue({ id: "cB", brain: { version: 9, junk: true, credentials: "wifi: secret123" }, aiContext: null });
+    const r = await updatePortalClientBrain("cB", edit(), null);
+    expect(r).toEqual({ error: "This Brain needs a team fix before it can be edited." });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("a null stored brain still falls back to aiContext", async () => {
+    findFirst.mockResolvedValue({ id: "cB", brain: null, aiContext: "Old notes" });
+    const r = await updatePortalClientBrain("cB", edit(), null);
+    expect(r).toEqual({ ok: true });
+    expect(update.mock.calls[0][0].data.brain.legacy).toBe("Old notes");
   });
 
   it("refuses another agency's client and writes nothing", async () => {

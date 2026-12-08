@@ -28,18 +28,24 @@ async function readerAgencyId(): Promise<string> {
   return me.agencyId;
 }
 
-async function loadOwned(agencyId: string, clientAccountId: string): Promise<{ prev: ClientBrain }> {
+async function loadOwned(
+  agencyId: string,
+  clientAccountId: string
+): Promise<{ prev: ClientBrain; corrupt: boolean }> {
   if (typeof clientAccountId !== "string" || !clientAccountId) throw new Error(FORBIDDEN);
   const row = await tenantDb(agencyId).clientAccount.findFirst({
     where: { id: clientAccountId },
     select: { id: true, brain: true, aiContext: true },
   });
   if (!row) throw new Error(FORBIDDEN);
-  if (row.brain) {
+  // A stored brain that fails the schema is "corrupt": saving over it would drop what it holds
+  // (credentials included), so the editor refuses until the team fixes it.
+  if (row.brain !== null && row.brain !== undefined) {
     const stored = clientBrainSchema.safeParse(row.brain);
-    if (stored.success) return { prev: stored.data };
+    if (stored.success) return { prev: stored.data, corrupt: false };
+    return { prev: migrateAiContextToBrain(row.aiContext ?? null), corrupt: true };
   }
-  return { prev: migrateAiContextToBrain(row.aiContext ?? null) };
+  return { prev: migrateAiContextToBrain(row.aiContext ?? null), corrupt: false };
 }
 
 async function actorName(): Promise<string> {
@@ -56,6 +62,13 @@ export async function getPortalClientBrain(clientAccountId: string): Promise<{ b
   const { prev } = await loadOwned(agencyId, clientAccountId);
   const brain: ClientBrain = { ...prev };
   delete brain.credentials;
+  delete brain.legacy;
+  if (brain.sectionMeta) {
+    // Team members are shown by email in the history; agencies only see "Platform team".
+    brain.sectionMeta = Object.fromEntries(
+      Object.entries(brain.sectionMeta).map(([k, m]) => [k, m.by.includes("@") ? { ...m, by: "Platform team" } : m])
+    );
+  }
   return { brain };
 }
 
@@ -67,7 +80,8 @@ export async function updatePortalClientBrain(
   const gate = await requirePortalWrite();
   if (!gate.ok) return { error: gate.error };
   const agencyId = gate.me.agencyId;
-  const { prev } = await loadOwned(agencyId, clientAccountId);
+  const { prev, corrupt } = await loadOwned(agencyId, clientAccountId);
+  if (corrupt) return { error: "This Brain needs a team fix before it can be edited." };
 
   const parsed = clientBrainSchema.safeParse(brain);
   if (!parsed.success) return { error: "Invalid Brain data." };
