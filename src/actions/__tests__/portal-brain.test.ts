@@ -1,0 +1,161 @@
+const portalAuth = jest.fn();
+const baseAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth, baseAuth }));
+const findFirst = jest.fn();
+const update = jest.fn();
+const tenant = { clientAccount: { findFirst, update } };
+const tenantDb = jest.fn<typeof tenant, [string]>(() => tenant);
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
+const revalidatePath = jest.fn();
+jest.mock("next/cache", () => ({ revalidatePath }));
+
+import { getPortalClientBrain, updatePortalClientBrain } from "../portal-brain";
+import { PREVIEW_READ_ONLY } from "@/lib/portal/write-guard";
+import type { ClientBrain } from "@/lib/clients/brain";
+
+const staffB = { userId: "uB", agencyId: "B", agencyRole: "STAFF", preview: false };
+const AT = "2026-12-01T00:00:00.000Z";
+
+function stored(): ClientBrain {
+  return {
+    version: 2,
+    core: { businessSnapshot: "Plumber in Austin", voiceTone: "friendly" },
+    extended: {},
+    marketing: {},
+    credentials: "wifi: secret123",
+    legacy: "old blob",
+    updatedAt: AT,
+    sectionMeta: { businessSnapshot: { at: AT, by: "Team Person" } },
+  };
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  tenantDb.mockImplementation(() => tenant);
+  portalAuth.mockResolvedValue(staffB);
+  baseAuth.mockResolvedValue({ user: { name: "Sam Agency", email: "sam@agency.test" } });
+  findFirst.mockResolvedValue({ id: "cB", brain: stored(), aiContext: null });
+  update.mockResolvedValue({});
+});
+
+describe("getPortalClientBrain", () => {
+  it("returns the brain without the credentials key (legacy kept)", async () => {
+    const { brain } = await getPortalClientBrain("cB");
+    expect("credentials" in brain).toBe(false);
+    expect(brain.legacy).toBe("old blob");
+    expect(brain.core.businessSnapshot).toBe("Plumber in Austin");
+    expect(tenantDb).toHaveBeenCalledWith("B");
+  });
+
+  it("refuses another agency's client", async () => {
+    findFirst.mockResolvedValue(null);
+    await expect(getPortalClientBrain("cA")).rejects.toThrow("Forbidden");
+  });
+
+  it("falls back to the migrated aiContext when no valid brain is stored", async () => {
+    findFirst.mockResolvedValue({ id: "cB", brain: null, aiContext: "Some old notes" });
+    const { brain } = await getPortalClientBrain("cB");
+    expect("credentials" in brain).toBe(false);
+    expect(brain.version).toBeGreaterThanOrEqual(1);
+  });
+
+  it("needs a portal session", async () => {
+    portalAuth.mockResolvedValue(null);
+    await expect(getPortalClientBrain("cB")).rejects.toThrow();
+  });
+});
+
+describe("updatePortalClientBrain", () => {
+  const edit = (over: Partial<ClientBrain> = {}): ClientBrain => ({
+    version: 2,
+    core: { businessSnapshot: "Plumber in Austin", voiceTone: "bold" },
+    extended: {},
+    marketing: {},
+    ...over,
+  });
+
+  it("keeps stored credentials and legacy, whatever the input says", async () => {
+    const r = await updatePortalClientBrain("cB", edit({ credentials: "x", legacy: "forged" }), AT);
+    expect(r).toEqual({ ok: true });
+    const data = update.mock.calls[0][0].data;
+    expect(update.mock.calls[0][0].where).toEqual({ id: "cB" });
+    expect(data.brain.credentials).toBe("wifi: secret123");
+    expect(data.brain.legacy).toBe("old blob");
+    expect(data.aiContext).not.toContain("secret123");
+  });
+
+  it("keeps stored credentials when the input omits them", async () => {
+    await updatePortalClientBrain("cB", edit(), AT);
+    expect(update.mock.calls[0][0].data.brain.credentials).toBe("wifi: secret123");
+  });
+
+  it("ignores forged sectionMeta and updatedAt: stamps only what changed, as the agency user", async () => {
+    const forged = edit({
+      updatedAt: "1999-01-01T00:00:00.000Z",
+      sectionMeta: {
+        businessSnapshot: { at: "2030-01-01T00:00:00.000Z", by: "Jom (forged)" },
+        voiceTone: { at: AT, by: "Jom (forged)" },
+      },
+    });
+    const r = await updatePortalClientBrain("cB", forged, AT);
+    expect(r).toEqual({ ok: true });
+    const meta = update.mock.calls[0][0].data.brain.sectionMeta;
+    expect(meta.businessSnapshot).toEqual({ at: AT, by: "Team Person" });
+    expect(meta.voiceTone.by).toBe("Sam Agency");
+    expect(JSON.stringify(meta)).not.toContain("forged");
+    expect(update.mock.calls[0][0].data.brain.updatedAt).not.toBe("1999-01-01T00:00:00.000Z");
+  });
+
+  it("falls back to the email, then 'Agency', for the stamp", async () => {
+    baseAuth.mockResolvedValue({ user: { email: "sam@agency.test" } });
+    await updatePortalClientBrain("cB", edit(), AT);
+    expect(update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe("sam@agency.test");
+    baseAuth.mockResolvedValue(null);
+    await updatePortalClientBrain("cB", edit({ core: { businessSnapshot: "Plumber in Austin", voiceTone: "calm" } }), AT);
+    expect(update.mock.calls[1][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency");
+  });
+
+  it("refuses a stale expectedUpdatedAt", async () => {
+    const r = await updatePortalClientBrain("cB", edit(), "2020-01-01T00:00:00.000Z");
+    expect(r).toEqual({ error: "This Brain changed. Reload to see the latest." });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("treats null expectedUpdatedAt as stale when the stored brain has an updatedAt", async () => {
+    const r = await updatePortalClientBrain("cB", edit(), null);
+    expect(r).toEqual({ error: "This Brain changed. Reload to see the latest." });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("allows null expectedUpdatedAt when the stored brain has no updatedAt", async () => {
+    const s = stored();
+    delete s.updatedAt;
+    findFirst.mockResolvedValue({ id: "cB", brain: s, aiContext: null });
+    const r = await updatePortalClientBrain("cB", edit(), null);
+    expect(r).toEqual({ ok: true });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses another agency's client and writes nothing", async () => {
+    findFirst.mockResolvedValue(null);
+    await expect(updatePortalClientBrain("cA", edit(), AT)).rejects.toThrow("Forbidden");
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("preview (read-only) cannot save", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", agencyRole: "OWNER", preview: true, actorUserId: "admin" });
+    await expect(updatePortalClientBrain("cB", edit(), AT)).resolves.toEqual({ error: PREVIEW_READ_ONLY });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid input", async () => {
+    const r = await updatePortalClientBrain("cB", { nope: true } as unknown as ClientBrain, AT);
+    expect(r).toEqual({ error: "Invalid Brain data." });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("revalidates the client page", async () => {
+    await updatePortalClientBrain("cB", edit(), AT);
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/cB");
+  });
+});

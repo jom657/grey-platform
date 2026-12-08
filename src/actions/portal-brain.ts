@@ -1,0 +1,103 @@
+"use server";
+
+// Agency portal Client Brain: agency staff read and edit their own clients' Brain, which their AI
+// agents read later. The agency always comes from the portal session. Ownership is checked through
+// tenantDb(agencyId) first (another agency's id and a missing one both give "Forbidden"). The
+// stored credentials are never returned and never writable from here, and the stored sectionMeta /
+// legacy / updatedAt always win over the input, so an agency user can't forge "updated by" history.
+import { revalidatePath } from "next/cache";
+import type { Prisma } from "@prisma/client";
+import { baseAuth, portalAuth } from "@/lib/auth";
+import { requirePortalWrite } from "@/lib/portal/write-guard";
+import { tenantDb } from "@/lib/tenant/db";
+import {
+  BrainConflictError,
+  clientBrainSchema,
+  migrateAiContextToBrain,
+  renderBrainToMarkdown,
+  stampBrainChanges,
+  type ClientBrain,
+} from "@/lib/clients/brain";
+
+const FORBIDDEN = "Forbidden";
+const SIGN_IN = "Please sign in again.";
+
+async function readerAgencyId(): Promise<string> {
+  const me = await portalAuth();
+  if (!me) throw new Error(SIGN_IN);
+  return me.agencyId;
+}
+
+async function loadOwned(agencyId: string, clientAccountId: string): Promise<{ prev: ClientBrain }> {
+  if (typeof clientAccountId !== "string" || !clientAccountId) throw new Error(FORBIDDEN);
+  const row = await tenantDb(agencyId).clientAccount.findFirst({
+    where: { id: clientAccountId },
+    select: { id: true, brain: true, aiContext: true },
+  });
+  if (!row) throw new Error(FORBIDDEN);
+  if (row.brain) {
+    const stored = clientBrainSchema.safeParse(row.brain);
+    if (stored.success) return { prev: stored.data };
+  }
+  return { prev: migrateAiContextToBrain(row.aiContext ?? null) };
+}
+
+async function actorName(): Promise<string> {
+  try {
+    const session = await baseAuth();
+    return session?.user?.name || session?.user?.email || "Agency";
+  } catch {
+    return "Agency";
+  }
+}
+
+export async function getPortalClientBrain(clientAccountId: string): Promise<{ brain: ClientBrain }> {
+  const agencyId = await readerAgencyId();
+  const { prev } = await loadOwned(agencyId, clientAccountId);
+  const brain: ClientBrain = { ...prev };
+  delete brain.credentials;
+  return { brain };
+}
+
+export async function updatePortalClientBrain(
+  clientAccountId: string,
+  brain: ClientBrain,
+  expectedUpdatedAt: string | null
+): Promise<{ ok: true } | { error: string }> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  const agencyId = gate.me.agencyId;
+  const { prev } = await loadOwned(agencyId, clientAccountId);
+
+  const parsed = clientBrainSchema.safeParse(brain);
+  if (!parsed.success) return { error: "Invalid Brain data." };
+
+  // A stored updatedAt needs a matching expectedUpdatedAt; null or empty counts as stale.
+  if (prev.updatedAt && (expectedUpdatedAt ?? "") !== prev.updatedAt) {
+    return { error: new BrainConflictError().message };
+  }
+
+  // The agency can't set credentials, legacy, history or the version stamp: stored values win.
+  const next: ClientBrain = { ...parsed.data, sectionMeta: prev.sectionMeta, updatedAt: prev.updatedAt };
+  if (prev.credentials === undefined) delete next.credentials;
+  else next.credentials = prev.credentials;
+  if (prev.legacy === undefined) delete next.legacy;
+  else next.legacy = prev.legacy;
+  if (prev.sectionMeta === undefined) delete next.sectionMeta;
+  if (prev.updatedAt === undefined) delete next.updatedAt;
+
+  const stamped = stampBrainChanges(prev, next, await actorName(), new Date().toISOString());
+  await tenantDb(agencyId).clientAccount.update({
+    where: { id: clientAccountId },
+    data: {
+      brain: stamped as unknown as Prisma.InputJsonValue,
+      aiContext: renderBrainToMarkdown(stamped),
+    },
+  });
+  try {
+    revalidatePath("/portal/clients/" + clientAccountId);
+  } catch {
+    // Outside a request scope.
+  }
+  return { ok: true };
+}
