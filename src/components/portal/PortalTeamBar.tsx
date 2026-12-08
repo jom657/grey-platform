@@ -47,7 +47,7 @@ export function PortalTeamBar({
           You&apos;re working in <span className="font-semibold">{agency.name}</span>
         </p>
         <div className="w-48 shrink-0">
-          <AgencySwitcher agencies={agencies} current={agency.id} />
+          <AgencySwitcher agencies={agencies} current={agency.id} variant="bar" />
         </div>
       </div>
       <nav aria-label="Team" className="flex flex-wrap items-center gap-1">

@@ -25,7 +25,8 @@ jest.mock("@/components/ui/dropdown-menu", () => {
   return {
     DropdownMenu: pass,
     DropdownMenuContent: pass,
-    DropdownMenuTrigger: pass,
+    DropdownMenuTrigger: ({ children, className }: { children?: React.ReactNode; className?: string }) =>
+      R.createElement("button", { className }, children),
     DropdownMenuSeparator: () => null,
     DropdownMenuItem: (props: ItemProps) => {
       items.push(props);
@@ -81,4 +82,17 @@ it("All agencies elsewhere just refreshes", async () => {
   expect(setAgencyScope).toHaveBeenCalledWith(null);
   expect(refresh).toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
+});
+
+it("the bar variant uses page tokens (readable on the portal team bar); the sidebar keeps sidebar tokens", () => {
+  const bar = renderToStaticMarkup(React.createElement(AgencySwitcher, { agencies, current: "a2", variant: "bar" }));
+  expect(bar).toContain("border-border");
+  expect(bar).toContain("text-foreground");
+  expect(bar).toContain("text-muted-foreground");
+  expect(bar).toContain("hover:bg-foreground/5");
+  expect(bar).not.toContain("sidebar-");
+  // No agency picked: a picked one swaps the sidebar border for the primary one.
+  const side = renderToStaticMarkup(React.createElement(AgencySwitcher, { agencies, current: null }));
+  expect(side).toContain("border-sidebar-border");
+  expect(side).toContain("text-sidebar-foreground/90");
 });

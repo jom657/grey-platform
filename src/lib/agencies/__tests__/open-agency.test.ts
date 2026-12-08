@@ -8,7 +8,8 @@ const agencyFindUnique = jest.fn();
 const prismaMock = { user: { findUnique: userFindUnique }, agency: { findUnique: agencyFindUnique } };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
 
-import { agencyScopeCookieOptions, openAgency, portalPathFor } from "../open-agency";
+import { opensAgency } from "../constants";
+import { agencyScopeCookieOptions, isPrefetchRequest, openAgency, portalPathFor, portalPathForRole } from "../open-agency";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -114,6 +115,43 @@ describe("openAgency", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
+  it("a prefetch gets the same redirect but no cookie (an in-view link never switches the agency)", async () => {
+    auth.mockResolvedValue(session("u1", "ADMIN"));
+    userFindUnique.mockResolvedValue({ role: "ADMIN", isActive: true });
+    for (const headers of [
+      { "next-router-prefetch": "1" },
+      { "next-router-segment-prefetch": "/_tree" },
+      { "sec-purpose": "prefetch;prerender" },
+      { purpose: "prefetch" },
+    ] as Record<string, string>[]) {
+      const res = await openAgency(new Request("http://localhost:3000/admin/agencies/agA", { headers }), "agA", "/portal");
+      expect(res.status).toBe(307);
+      expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/portal");
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    // A plain click still sets it.
+    expect((await openAgency(req(), "agA", "/portal")).headers.get("set-cookie")).toMatch(/^agency-scope=agA;/);
+  });
+
+  it("isPrefetchRequest: only the prefetch headers count", () => {
+    expect(isPrefetchRequest(new Request("http://x/", { headers: { rsc: "1" } }))).toBe(false);
+    expect(isPrefetchRequest(new Request("http://x/"))).toBe(false);
+    expect(isPrefetchRequest(new Request("http://x/", { headers: { "Sec-Purpose": "Prefetch" } }))).toBe(true);
+  });
+
+  it("a MEMBER is sent to the portal home instead of Accounts or Settings, keeping the query", async () => {
+    auth.mockResolvedValue(session("u1", "MEMBER"));
+    userFindUnique.mockResolvedValue({ role: "MEMBER", isActive: true });
+    const res = await openAgency(req(), "agA", "/portal/accounts?google=ok");
+    const loc = new URL(res.headers.get("location") ?? "");
+    expect(loc.pathname + loc.search).toBe("/portal?google=ok");
+    expect(res.headers.get("set-cookie")).toMatch(/^agency-scope=agA;/);
+    expect(portalPathForRole("/portal/settings", "MEMBER")).toBe("/portal");
+    expect(portalPathForRole("/portal/clients/c1?tab=setup", "MEMBER")).toBe("/portal/clients/c1?tab=setup");
+    expect(portalPathForRole("/portal/accounts?google=ok", "MANAGER")).toBe("/portal/accounts?google=ok");
+    expect(portalPathForRole("/portal/settings", "ADMIN")).toBe("/portal/settings");
+  });
+
   it("shares the cookie options with the switcher", () => {
     expect(agencyScopeCookieOptions()).toEqual({
       httpOnly: true,
@@ -122,5 +160,15 @@ describe("openAgency", () => {
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
     });
+  });
+});
+
+describe("opensAgency (links that pass prefetch={false})", () => {
+  it("matches the old team agency URLs only", () => {
+    expect(opensAgency("/admin/agencies/agA")).toBe(true);
+    expect(opensAgency("/admin/agencies/agA/clients/c1?focus=GOOGLE_GA")).toBe(true);
+    expect(opensAgency("/admin/agencies")).toBe(false);
+    expect(opensAgency("/portal/clients/c1")).toBe(false);
+    expect(opensAgency(null)).toBe(false);
   });
 });
