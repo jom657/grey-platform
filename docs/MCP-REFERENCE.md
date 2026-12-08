@@ -144,6 +144,29 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 ---
 
+## Agent MCP (internal)
+
+`/api/agent-mcp` is a separate MCP endpoint used only by the platform's own AI agents (Sonic, SEO, Content, Ads). It is not for external access keys: `Authorization: Bearer` takes a signed **run token** (agency, optional client, chat, agent, expiry of 30 minutes at most), not an API key. Rules: `.claude/rules/agency-agents.md`.
+
+- **Auth and limits:** missing, expired or tampered token gives 401. The agency must have `tool:agents` and `agent:<key>`, checked on every request (403). 120 calls per 10 minutes per chat (429 with `Retry-After`). A token with a client reaches only that client; an agency-level token reaches any client of its agency. A client outside the agency gets "That client isn't available to this chat."
+- **Read only or propose only.** Nothing changes live client data, sends anything or spends a paid API. Credentials are never returned.
+
+| Tool | What it does |
+|---|---|
+| `list_clients` | The agency's active clients (id, name, website, service area, services) |
+| `get_client` | Client facts, the Brain sections this agent uses, the playbook, a context text, what is missing |
+| `get_client_analytics` | Stored KPIs and trends for 7d, 30d or month to date; unconnected sources read `not_connected`, never 0 |
+| `get_rankings` | Stored map grid results and Search Console query positions (no live paid check) |
+| `list_tasks` | The client's task board (needs `tool:tasks`) |
+| `list_past_work` | Earlier agent deliverables and published blog posts |
+| `propose_deliverable` | Saves a deliverable (blog post, page, ad copy, audit, plan, social, other) for staff to use |
+| `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
+| `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
+
+Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
+
+---
+
 ## Keeping this in sync
 
 When you add or remove an MCP tool, update **three** places so they never drift:

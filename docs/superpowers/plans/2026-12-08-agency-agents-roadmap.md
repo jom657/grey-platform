@@ -7,7 +7,7 @@ The spec covers five subsystems in two repos. Each gets its own plan, written wh
 | # | Plan | Repo | Depends on | Ships |
 |---|---|---|---|---|
 | 1 | **Brain v2** (`2026-12-08-agency-agents-1-brain-v2.md`) | grey-platform | — | Structured Brain, agency playbook, per-agent profiles, portal Brain editor, fill from website. Useful to automations and agencies before any agent exists. |
-| 2 | **Agent MCP** | grey-platform | 1 | `/api/agent-mcp`: run tokens, read and propose tools on `tenantDb`, cross-agency tests. |
+| 2 | **Agent MCP** | grey-platform | 1 | `/api/agent-mcp`: run tokens, read and propose tools on `tenantDb`, cross-agency tests. **Status: built** (branch `feat/agency-agents-mcp`, plan `2026-12-09-agency-agents-2-agent-mcp.md`); `generate_image` moved to Plan 5. |
 | 3 | **Sidecar agent runner + Sonic container** | claude-sidecar | 2 (token format, MCP URL) | `/platform/agent`: sandboxed `claude -p` per run, env allowlist, allowed tools, channels (edge/stable), cross-caller priority queue, `AGENT_BILLING`; `agency-sonic` container on 31.220.63.80 with redaction filter and network limits. |
 | 4 | **Skill library** | claude-sidecar | 3 (folder layout) | Scanner + CI gate, `platform-agents/{sonic,seo,content,ads}` with `AGENT.md`, ported first-wave skills with test cases, provenance check against Sonic's plugin, Magnet client knowledge collected for Magnet's Brains. Partly human work (review of each skill). |
 | 5 | **Chat** | grey-platform | 1, 2, 3 | Chat models, `agency-agent` queue and worker, `AGENTS=on` carve-out, streaming, Clients table "Chat with AI" sheet, `/portal/agents` (with the portal playbook editor), team equivalents, deliverable cards (Copy, Drive, WordPress draft), Brain suggestions, caps, usage, feature keys, launch switch. |
@@ -22,6 +22,13 @@ Carried from Plan 1's final review (branch `feat/agency-agents-brain-v2`):
   - An MCP `append` dedupes by keyword, so changing a URL needs `replace`. Say so in the tool text.
   - Team saves and MCP edits over a Brain that fails the schema fall back to `aiContext` and drop credentials. Portal and bulk saves refuse instead; make these match.
   - `saveServiceList` writes without `stampBrainChanges`.
+
+Carried from Plan 2's final review (branch `feat/agency-agents-mcp`):
+- **Plan 5:** never show `AgentToolCall.error` from thrown failures in the agency UI (it holds only `Unhandled error: <name>`, but still internal), and always filter the call log by `agencyId`.
+- **Before Plan 3 ships:** run a real `claude -p --mcp-config` session (not curl) and watch for repeated GETs or 429s.
+- **Small follow-ups:**
+  - `get_rankings` payload size against the agent's context window.
+  - A `truncated` flag on `list_clients` past 200 clients.
 
 Known modelling question for Plan 5: only `ClientAccount` and `Project` carry `agencyId` in the tenant layer (`src/lib/tenant/model-paths.ts`). Agency-level chats have no client, so chat models either add a third carrier or live in `PLATFORM_ONLY_MODELS` behind dedicated helpers that take `agencyId` from `agencyAuth()`. Decide in Plan 5.
 

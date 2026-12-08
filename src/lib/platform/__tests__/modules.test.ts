@@ -127,3 +127,9 @@ describe("sidebar menus", () => {
     expect(build("CLIENT", ["billing"]).accountItems.map((i) => i.href)).toEqual(["/plan"]);
   });
 });
+
+describe("agent MCP endpoint", () => {
+  it("is not hidden by the module proxy, even with every module off", () => {
+    expect(hiddenModuleDecision("/api/agent-mcp", [])).toBe("pass");
+  });
+});

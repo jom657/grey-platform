@@ -55,6 +55,8 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   BlogContentRun: ["clientAccount", "clientAccountId", "ClientAccount"],
   BlogKeywordResearch: ["clientAccount", "clientAccountId", "ClientAccount"],
   BlogPost: ["clientAccount", "clientAccountId", "ClientAccount"],
+  AgentDeliverable: ["clientAccount", "clientAccountId", "ClientAccount"],
+  AgentProposal: ["clientAccount", "clientAccountId", "ClientAccount"],
   YoutubeConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
   CallrailLead: ["clientAccount", "clientAccountId", "ClientAccount"],
   MetaConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
@@ -141,7 +143,7 @@ export const CATALOG_MODELS: readonly string[] = Object.freeze([
 
 export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // People, access and settings
-  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "ApiKey",
+  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "ApiKey",
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
   "Agency", "AgencySignInLink", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",
