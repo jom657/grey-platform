@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
+import { clientIntegrations, INTEGRATION_LABELS } from "@/lib/clients/integrations";
 import { CopyReportLinkButton } from "@/components/agency-workspace/CopyReportLinkButton";
 import { ReportReadyPill } from "@/components/agency-workspace/StatusPill";
 import Link from "next/link";
@@ -202,15 +203,8 @@ function ClientRow({
   const sheet = sheetUrl(c.clientSheet);
   const gmb = normUrl(c.reviewLink);
 
-  const integrationCount = [
-    c.gaId,
-    c.googleAdsId,
-    c.fbAccountId,
-    c.lsaCustomerId,
-    c.ghlLocationId,
-    c.geogrids || c.geogridLinks,
-    c.adviceLocalLink,
-  ].filter((v) => !!v?.toString().trim()).length;
+  const integrations = clientIntegrations(c);
+  const integrationCount = integrations.length;
 
   const secondary = c.contactName || hostOf(c.website);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
@@ -315,7 +309,7 @@ function ClientRow({
         <td className="px-3 py-2.5 align-middle hidden lg:table-cell text-center">
           {integrationCount > 0 ? (
             <span
-              title={`${integrationCount} platform integration${integrationCount === 1 ? "" : "s"}`}
+              title={integrations.map((k) => INTEGRATION_LABELS[k]).join(", ")}
               className="inline-flex items-center gap-1 rounded-full bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-inset ring-border/50 tabular-nums"
             >
               <Plug className="h-3 w-3" />
@@ -329,17 +323,7 @@ function ClientRow({
         {/* Actions */}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center justify-end gap-0.5" onClick={stop}>
-            {projectHref && (
-              <Link
-                href={projectHref}
-                title="Open project"
-                aria-label={`Open ${c.businessName || "client"} project`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
-              >
-                <FolderKanban className="h-3.5 w-3.5" />
-              </Link>
-            )}
-            {!projectHref && host === "team" && <CreateProjectButton clientAccountId={c.id} businessName={c.businessName} />}
+            {/* Hover-only buttons first; the always-visible Project and Report link sit at the end, by the chevron. */}
             {host === "portal" && rowHref && (
               <IconBtn title="Open client report" onClick={() => router.push(rowHref)}>
                 <BarChart3 className="h-3.5 w-3.5" />
@@ -353,13 +337,24 @@ function ClientRow({
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            <CopyReportLinkButton clientAccountId={c.id} scope={host === "team" ? "team" : "portal"} businessName={c.businessName} />
             <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
               <Sparkles className="h-3.5 w-3.5" />
             </IconBtn>
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>
+            {projectHref && (
+              <Link
+                href={projectHref}
+                title="Open project"
+                aria-label={`Open ${c.businessName || "client"} project`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+              >
+                <FolderKanban className="h-3.5 w-3.5" />
+              </Link>
+            )}
+            {!projectHref && host === "team" && <CreateProjectButton clientAccountId={c.id} businessName={c.businessName} />}
+            <CopyReportLinkButton clientAccountId={c.id} scope={host === "team" ? "team" : "portal"} businessName={c.businessName} />
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
@@ -457,16 +452,7 @@ function ClientRow({
                 {integrationCount > 0 && (
                   <section>
                     <SectionLabel icon={Plug}>Integrations</SectionLabel>
-                    <ConnectionDots
-                      ga={c.gaId}
-                      gads={c.googleAdsId}
-                      fb={c.fbAccountId}
-                      lsa={c.lsaCustomerId}
-                      ghl={c.ghlLocationId}
-                      geogrids={c.geogrids}
-                      geogridLinks={c.geogridLinks}
-                      adviceLocal={c.adviceLocalLink}
-                    />
+                    <ConnectionDots items={integrations} />
                   </section>
                 )}
               </div>

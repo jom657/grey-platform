@@ -50,6 +50,8 @@ import {
   type Catalog,
 } from "@/lib/onboarding/catalog";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { clientLinksOrEmpty } from "@/lib/clients/client-links";
+import type { PlatformLinks } from "@/lib/analytics/types";
 
 export type LinkedProject = { id: string; name: string } | null;
 
@@ -77,6 +79,8 @@ export type ClientAccountWithProject = ClientAccount & {
   reportReady?: boolean;
   /** Portal only: Projects is on, so the project page opens even before the project exists (made on the agency's first write). */
   projectOpenable?: boolean;
+  /** Linked accounts from the client's active data sources (the Integrations column). */
+  links?: PlatformLinks;
 };
 
 type ProjectServiceRow = {
@@ -164,13 +168,16 @@ export async function listClientAccounts(): Promise<ClientAccountWithProject[]> 
     include: ACCOUNT_INCLUDE,
     orderBy: { businessName: "asc" },
   });
-  const snapshot = await getAccountSnapshot();
-  const catalog = await loadCatalog();
+  const [snapshot, catalog, links] = await Promise.all([
+    getAccountSnapshot(),
+    loadCatalog(),
+    clientLinksOrEmpty(rows.map((r) => r.id), null),
+  ]);
   const now = Date.now();
   return rows.map((row) => {
     const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
     const live = snap ? deriveBillingStatus(snap, now) : null;
-    return withProject(catalog, row, live, includeFigures);
+    return { ...withProject(catalog, row, live, includeFigures), links: links.get(row.id) };
   });
 }
 
@@ -184,15 +191,12 @@ export async function getClientAccount(
     include: ACCOUNT_INCLUDE,
   });
   if (!row) return null;
-  const snapshot = await getAccountSnapshot();
-  const catalog = await loadCatalog();
+  const [snapshot, catalog, links] = await Promise.all([getAccountSnapshot(), loadCatalog(), clientLinksOrEmpty([id], null)]);
   const snap = row.stripeCustomerId ? snapshot.get(row.stripeCustomerId) : undefined;
-  return withProject(
-    catalog,
-    row,
-    snap ? deriveBillingStatus(snap, Date.now()) : null,
-    includeFigures
-  );
+  return {
+    ...withProject(catalog, row, snap ? deriveBillingStatus(snap, Date.now()) : null, includeFigures),
+    links: links.get(id),
+  };
 }
 
 async function returnWithProject(id: string): Promise<ClientAccountWithProject> {
@@ -201,8 +205,8 @@ async function returnWithProject(id: string): Promise<ClientAccountWithProject> 
     include: ACCOUNT_INCLUDE,
   });
   if (!row) throw new Error(`ClientAccount ${id} not found`);
-  const catalog = await loadCatalog();
-  return withProject(catalog, row);
+  const [catalog, links] = await Promise.all([loadCatalog(), clientLinksOrEmpty([id], null)]);
+  return { ...withProject(catalog, row), links: links.get(id) };
 }
 
 export async function createClientAccount(
