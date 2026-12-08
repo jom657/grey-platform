@@ -31,8 +31,8 @@ export async function setTeamClientReportDay(
   }
   const r = await prisma.clientAccount.updateMany({ where: { id: clientAccountId, agencyId }, data: { reportDay } });
   if (r.count === 0) return { ok: false, error: "Client not found" };
-  revalidatePath(`/admin/agencies/${agencyId}`);
-  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientAccountId}`);
+  revalidatePath("/portal");
+  revalidatePath(`/portal/clients/${clientAccountId}`);
   return { ok: true, reportDay };
 }
 

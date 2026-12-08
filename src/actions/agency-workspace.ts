@@ -115,9 +115,8 @@ export async function createAndLink(agencyId: string, selections: Selection[], s
 // ---- Report links ---------------------------------------------------------------------
 // Agency ids are never caller input: they come from the client (or link) row, and the
 // caller must belong to that agency (or be an active team ADMIN/MANAGER).
-function revalidateClientPages(agencyId: string, clientId: string) {
+function revalidateClientPages(clientId: string) {
   revalidatePath(`/portal/clients/${clientId}`);
-  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientId}`);
 }
 
 // A missing target looks like any other refusal; a read-only team MEMBER still says it is read-only.
@@ -148,7 +147,7 @@ export async function getReportLinkUrl(
   const { client, caller } = await authorizeForClient(id, portal);
   // One transaction under the client's link lock: two staff copying at once get the same link.
   const link = await ensureCurrentReportLink(client.agencyId, client.id, caller.userId);
-  if (link.created) revalidateClientPages(client.agencyId, client.id);
+  if (link.created) revalidateClientPages(client.id);
   return { url: link.url, created: link.created };
 }
 
@@ -157,7 +156,7 @@ export async function rotateReportLink(clientAccountId: string, scope: Scope = "
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const link = await rotateReportLinkLocked(client.agencyId, client.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return { url: link.url };
 }
 
@@ -169,7 +168,7 @@ export async function revokeReportLink(linkId: string, scope: Scope = "portal"):
   }
   await authorizeAddClients(link.agencyId, portal);
   await revokeReportLinkById(String(linkId));
-  revalidateClientPages(link.agencyId, link.clientAccountId);
+  revalidateClientPages(link.clientAccountId);
 }
 
 // ---- Client page: work added by hand, "Coming up" plan, hidden automatic items --------------------
@@ -188,7 +187,7 @@ export async function addWorkItem(
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const item = await addWork(client.agencyId, client.id, { doneOn: input?.doneOn, title: input?.title, url: input?.url }, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return item;
 }
 
@@ -199,14 +198,14 @@ export async function deleteWorkItem(itemId: string, scope: Scope = "portal"): P
   const agencyId = item.clientAccount.agencyId;
   await authorizeAddClients(agencyId, portal);
   if (!(await deleteWorkItemFor(agencyId, item.id))) throw new Error("Forbidden");
-  revalidateClientPages(agencyId, item.clientAccountId);
+  revalidateClientPages(item.clientAccountId);
 }
 
 export async function saveClientPlan(clientAccountId: string, body: string, scope: Scope = "portal"): Promise<void> {
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   await setPlan(client.agencyId, client.id, body, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 export async function saveClientGoals(
@@ -218,7 +217,7 @@ export async function saveClientGoals(
     const portal = isTeam(scope) ? null : await requirePortalWrite();
     const { client, caller } = await authorizeForClient(clientAccountId, portal);
     await setGoals(client.agencyId, client.id, normalizeGoalFields(fields), caller.userId);
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not save" };
@@ -270,7 +269,7 @@ export async function setWorkItemHidden(
   if (kind === "TASK" && !(await agencyHasTasks(client.agencyId))) throw new Error("Forbidden");
   if (!(await ownsWorkRef(client.agencyId, client.id, kind, String(refId)))) throw new Error("Forbidden");
   await setHidden(client.agencyId, client.id, kind, String(refId), !!hidden, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 // ---- Monthly reports ---------------------------------------------------------------------------
@@ -292,7 +291,7 @@ export async function draftReport(
   const portal = isTeam(scope) ? null : await requirePortalWrite();
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const res = await draftMonthlyReport(client.agencyId, client.id, String(month), { period: period ? { start: String(period.start), end: String(period.end) } : undefined, userId: caller.userId });
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }
 
@@ -308,7 +307,7 @@ export async function saveReport(
   const row = await ownedReport(client.agencyId, client.id, id);
   try {
     const saved = await saveDraftContent(client.agencyId, row.id, cleanEdits(edits, row.content), caller.userId, String(expectedUpdatedAt));
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { updatedAt: saved.updatedAt };
   } catch (e) {
     if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
@@ -324,7 +323,7 @@ export async function refreshReportNumbers(clientAccountId: string, id: string, 
   const snap = await buildSnapshot(client.agencyId, client.id, { start: row.periodStart, end: row.periodEnd });
   try {
     const saved = await saveDraftContent(client.agencyId, row.id, refreshContent(row.content, snap), caller.userId, row.updatedAt);
-    revalidateClientPages(client.agencyId, client.id);
+    revalidateClientPages(client.id);
     return { updatedAt: saved.updatedAt };
   } catch (e) {
     if (e instanceof ReportConflictError) throw new Error("This report changed. Reload to see the latest.");
@@ -337,7 +336,7 @@ export async function publishReport(clientAccountId: string, id: string, scope: 
   const { client, caller } = await authorizeForClient(clientAccountId, portal);
   const row = await ownedReport(client.agencyId, client.id, id);
   await publish(client.agencyId, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 export async function unpublishReport(clientAccountId: string, id: string, scope: Scope = "portal"): Promise<void> {
@@ -345,7 +344,7 @@ export async function unpublishReport(clientAccountId: string, id: string, scope
   const { client } = await authorizeForClient(clientAccountId, portal);
   const row = await ownedReport(client.agencyId, client.id, id);
   await unpublish(client.agencyId, row.id);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
 }
 
 // Publishes (if needed) and emails the report with a fresh link. A refusal comes back as
@@ -361,7 +360,7 @@ export async function publishAndEmailReport(
   await publish(client.agencyId, row.id, caller.userId);
   const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
   const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }
 
@@ -375,6 +374,6 @@ export async function emailReport(
   const row = await ownedReport(client.agencyId, client.id, id);
   const { sendMonthlyReport } = await import("@/lib/reports/monthly/send"); // lazy: loads the email stack only when sending
   const res = await sendMonthlyReport(client.agencyId, client.id, row.id, caller.userId);
-  revalidateClientPages(client.agencyId, client.id);
+  revalidateClientPages(client.id);
   return res;
 }

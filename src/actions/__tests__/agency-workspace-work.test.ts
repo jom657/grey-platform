@@ -187,7 +187,7 @@ describe("client page work actions", () => {
     expect(deleteWorkItemFor).toHaveBeenCalledWith("A", "wA");
     await saveClientPlan("cA", "x", "team");
     expect(setPlan).toHaveBeenCalledWith("A", "cA", "x", "admin");
-    expect(revalidatePath).toHaveBeenCalledWith("/admin/agencies/A/clients/cA");
+    expect(revalidatePath).not.toHaveBeenCalledWith("/admin/agencies/A/clients/cA");
     expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/cA");
   });
 });

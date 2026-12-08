@@ -29,9 +29,11 @@ function withQuery(path: string, search: URLSearchParams): string {
 
 /**
  * The portal page for an old team agency path. Every query key is kept except the ones
- * translated: on the agency page `view=accounts` / `view=settings` become /portal/accounts
- * and /portal/settings (`view=clients`, the old default, is dropped). Anything unrecognised
- * goes to the portal home.
+ * translated on the agency page: `view=accounts` / `view=settings` become /portal/accounts
+ * and /portal/settings; a Google / Meta sign-in result (`google=` / `meta=`, no view) opens
+ * /portal/accounts, where its banner shows; a board filter (`tab=`, no view or the old
+ * clients/board view) opens /portal?view=board; `view=clients` alone is dropped. Anything
+ * unrecognised goes to the portal home.
  */
 export function portalPathFor(oldPath: string, search: URLSearchParams): string {
   const parts = oldPath.replace(/\/+$/, "").split("/").filter(Boolean);
@@ -42,10 +44,21 @@ export function portalPathFor(oldPath: string, search: URLSearchParams): string 
 
   if (rest.length === 0) {
     const view = params.get("view");
-    if (view === "accounts" || view === "settings" || view === "clients") {
+    if (view === "accounts" || view === "settings") {
       params.delete("view");
-      return withQuery(view === "clients" ? "/portal" : `/portal/${view}`, params);
+      return withQuery(`/portal/${view}`, params);
     }
+    // An agency-level Google / Meta sign-in result: its banner lives on Accounts.
+    if (!view && (params.has("google") || params.has("meta"))) return withQuery("/portal/accounts", params);
+    // The old page's default view was the client board; its ?tab= filters belong to the Board.
+    if (params.has("tab") && (!view || view === "clients" || view === "board")) {
+      params.delete("view");
+      const tab = params.get("tab") ?? "";
+      params.delete("tab");
+      const others = params.toString();
+      return `/portal?view=board&tab=${encodeURIComponent(tab)}${others ? `&${others}` : ""}`;
+    }
+    if (view === "clients") params.delete("view");
     return withQuery("/portal", params);
   }
   if (rest.length === 1 && rest[0] === "add-clients") return withQuery("/portal/add-clients", params);

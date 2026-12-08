@@ -250,7 +250,8 @@ describe("tenant isolation", () => {
     expect(r).toMatchObject({ ok: true });
     expect(checkAccess).toHaveBeenCalledTimes(1);
     expect(checkAccess).toHaveBeenCalledWith("cA", { force: true });
-    expect(revalidatePath).toHaveBeenCalledWith("/admin/agencies/A/clients/cA");
+    expect(revalidatePath).toHaveBeenCalledWith("/portal/clients/cA");
+    expect(revalidatePath).not.toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/agencies/));
   });
 
   it("a MEMBER read never issues a link (that is a write)", async () => {
@@ -267,7 +268,7 @@ describe("writes", () => {
     const r = await portalNewAccessLink("cA");
     expect(issueAccessLink).toHaveBeenCalledWith("cA", "A", "u-A");
     expect(r).toMatchObject({ ok: true, link: { url: "https://app.test/access/new-cA", lastOpenedAt: null } });
-    for (const p of ["/portal/clients/cA", "/admin/agencies/A/clients/cA", "/portal", "/admin/agencies/A"]) {
+    for (const p of ["/portal/clients/cA", "/portal"]) {
       expect(revalidatePath).toHaveBeenCalledWith(p);
     }
   });

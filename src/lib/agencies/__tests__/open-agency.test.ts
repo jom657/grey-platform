@@ -15,14 +15,19 @@ const q = (s: string) => new URLSearchParams(s);
 describe("portalPathFor", () => {
   it("maps the agency page to the portal home, keeping the query", () => {
     expect(portalPathFor("/admin/agencies/agA", q(""))).toBe("/portal");
-    expect(portalPathFor("/admin/agencies/agA", q("tab=needs-setup"))).toBe("/portal?tab=needs-setup");
+    expect(portalPathFor("/admin/agencies/agA", q("tab=needs-setup"))).toBe("/portal?view=board&tab=needs-setup");
+    expect(portalPathFor("/admin/agencies/agA", q("view=clients&tab=needs-setup&x=1"))).toBe("/portal?view=board&tab=needs-setup&x=1");
+    expect(portalPathFor("/admin/agencies/agA", q("view=board&tab=all"))).toBe("/portal?view=board&tab=all");
     expect(portalPathFor("/admin/agencies/agA/", q(""))).toBe("/portal");
   });
 
   it("translates ?view=accounts and ?view=settings, keeping every other key (OAuth results too)", () => {
     expect(portalPathFor("/admin/agencies/agA", q("view=accounts"))).toBe("/portal/accounts");
     expect(portalPathFor("/admin/agencies/agA", q("view=settings"))).toBe("/portal/settings");
-    expect(portalPathFor("/admin/agencies/agA", q("google=ok"))).toBe("/portal?google=ok");
+    // Agency-level Google / Meta sign-in results: the banner is on Accounts (AgencyHeader).
+    expect(portalPathFor("/admin/agencies/agA", q("google=ok"))).toBe("/portal/accounts?google=ok");
+    expect(portalPathFor("/admin/agencies/agA", q("meta=not_configured"))).toBe("/portal/accounts?meta=not_configured");
+    expect(portalPathFor("/admin/agencies/agA", q("view=settings&google=ok"))).toBe("/portal/settings?google=ok");
     expect(portalPathFor("/admin/agencies/agA", q("view=accounts&meta=connected&x=1"))).toBe(
       "/portal/accounts?meta=connected&x=1",
     );

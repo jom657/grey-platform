@@ -29,11 +29,9 @@ type Caller = { agencyId: string; clientAccountId: string; userId: string | null
 const SAFE_MODE = "Safe mode is on, so the email wasn't sent";
 const NO_SENDER = "Email isn't set up for this agency yet: connect its Gmail or set a reply-to address";
 
-function revalidate(agencyId: string, clientAccountId: string) {
+function revalidate(clientAccountId: string) {
   revalidatePath(`/portal/clients/${clientAccountId}`);
-  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientAccountId}`);
   revalidatePath("/portal");
-  revalidatePath(`/admin/agencies/${agencyId}`);
 }
 
 const isItem = (item: unknown): item is AccessItemKey => typeof item === "string" && (ACCESS_ITEMS as string[]).includes(item);
@@ -109,13 +107,13 @@ async function safely<T extends object>(label: string, fn: () => Promise<Result<
 async function panelFor(c: Caller, refresh: unknown): Promise<Result<{ panel: AccessPanel }>> {
   const panel = await buildAccessPanel(c.agencyId, c.clientAccountId, { issueAs: c.userId, refresh: refresh === true });
   // Only the Refresh button (a click) revalidates; a plain read may run while a page renders.
-  if (refresh === true) revalidate(c.agencyId, c.clientAccountId);
+  if (refresh === true) revalidate(c.clientAccountId);
   return { ok: true, panel };
 }
 
 async function newLinkFor(c: Caller & { userId: string }): Promise<Result<{ link: AccessPanelLink }>> {
   const link = await newPanelLink(c.agencyId, c.clientAccountId, c.userId);
-  revalidate(c.agencyId, c.clientAccountId);
+  revalidate(c.clientAccountId);
   return { ok: true, link };
 }
 
@@ -129,7 +127,7 @@ async function emailFor(c: Caller & { userId: string }): Promise<Result<{ sentTo
     if (err instanceof OutboundBlockedError) return { ok: false, error: SAFE_MODE };
     throw err;
   }
-  revalidate(c.agencyId, c.clientAccountId);
+  revalidate(c.clientAccountId);
   if (r.success) {
     const client = await tenantDb(c.agencyId).clientAccount.findFirst({ where: { id: c.clientAccountId }, select: { contactEmail: true } });
     return { ok: true, sentTo: client?.contactEmail?.trim() ?? "" };
@@ -142,14 +140,14 @@ async function setOffFor(c: Caller, item: unknown, off: unknown): Promise<Result
   if (!isItem(item)) return { ok: false, error: "Unknown item" };
   if (typeof off !== "boolean") return { ok: false, error: "Invalid value" };
   await setItemSkipped(c.agencyId, c.clientAccountId, item, off, "agency");
-  revalidate(c.agencyId, c.clientAccountId);
+  revalidate(c.clientAccountId);
   return { ok: true, panel: await buildAccessPanel(c.agencyId, c.clientAccountId, { issueAs: c.userId }) };
 }
 
 async function resetFor(c: Caller, item: unknown): Promise<Result<{ panel: AccessPanel }>> {
   if (!isItem(item)) return { ok: false, error: "Unknown item" };
   await resetItem(c.agencyId, c.clientAccountId, item);
-  revalidate(c.agencyId, c.clientAccountId);
+  revalidate(c.clientAccountId);
   return { ok: true, panel: await buildAccessPanel(c.agencyId, c.clientAccountId, { issueAs: c.userId }) };
 }
 
