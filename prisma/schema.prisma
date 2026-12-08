@@ -4021,6 +4021,7 @@ model AgentProposal {
 
   @@index([clientAccountId, status])
   @@index([chatId])
+  @@index([createdAt])
 }
 
 // Platform-only log of agent MCP tool calls. No relations: a log outlives deletions.
@@ -4037,4 +4038,5 @@ model AgentToolCall {
   createdAt       DateTime @default(now())
 
   @@index([agencyId, createdAt])
+  @@index([createdAt])
 }
