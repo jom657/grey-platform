@@ -36,7 +36,6 @@ import {
   CLIENTS_COL_SPAN,
   clientProjectHref,
   clientRowHref,
-  clientsFeatureVisible,
   type ClientsHost,
 } from "./clients-page-config";
 import { BILLING_STYLE } from "@/components/analytics/billing/billing-ui";
@@ -162,7 +161,6 @@ function ClientRow({
   const router = useRouter();
   const rowHref = clientRowHref(host, c.id, c.agency?.id);
   const projectHref = clientProjectHref(host, c);
-  const showBrain = clientsFeatureVisible(host, "brain");
   const [expanded, setExpanded] = useState(false);
   const detailId = `client-detail-${c.id}`;
 
@@ -315,11 +313,9 @@ function ClientRow({
             {host === "portal" && (
               <CopyReportLinkButton clientAccountId={c.id} scope="portal" businessName={c.businessName} />
             )}
-            {showBrain && (
-              <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
-                <Sparkles className="h-3.5 w-3.5" />
-              </IconBtn>
-            )}
+            <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
+              <Sparkles className="h-3.5 w-3.5" />
+            </IconBtn>
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>

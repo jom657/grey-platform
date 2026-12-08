@@ -9,6 +9,8 @@ import { getTeamAccessPanel } from "@/actions/client-access";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { getGoals } from "@/lib/reports/goals";
+import { ClientBrainCard } from "@/components/agency-workspace/ClientBrainCard";
+import { brainForCard } from "@/lib/clients/brain-card";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
 import { currentReportLink, listReportLinks, toLinkRows } from "@/lib/reports/links";
@@ -47,7 +49,7 @@ export default async function AgencyClientPage({
   const focusService = (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
   const client = await prisma.clientAccount.findFirst({
     where: { id: clientId, agencyId },
-    select: { id: true, businessName: true, website: true, contactEmail: true, ccEmails: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
+    select: { id: true, brain: true, businessName: true, website: true, contactEmail: true, ccEmails: true, reportDay: true, createdAt: true, agency: { select: { name: true } } },
   });
   if (!client) notFound();
   const [rawLinks, currentLink, goals, linkedIds] = await Promise.all([
@@ -160,6 +162,13 @@ export default async function AgencyClientPage({
               readOnly={readOnly}
               readOnlyNote={TEAM_READ_ONLY}
               scope="team"
+            />
+            <ClientBrainCard
+              key={client.id}
+              host="team"
+              clientAccountId={client.id}
+              businessName={client.businessName}
+              brain={brainForCard(client.brain)}
             />
             <ReportDayCard
               agencyId={agencyId}

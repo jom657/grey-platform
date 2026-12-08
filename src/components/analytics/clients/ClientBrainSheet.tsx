@@ -24,23 +24,74 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { getClientBrain, updateClientBrain, organizeBrainFromText } from '@/actions/clients'
+import { getPortalClientBrain, updatePortalClientBrain } from '@/actions/portal-brain'
 import {
   BRAIN_SECTIONS,
   computeCompleteness,
   emptyBrain,
+  parseListLines,
+  parsePairLines,
   parseServiceLines,
   type ClientBrain,
 } from '@/lib/clients/brain'
 
 type Mode = 'autofill' | 'sections'
+type Group = 'core' | 'extended' | 'marketing'
+
+const GROUP_LABELS: Record<Group, string> = { core: 'Core', extended: 'Extended', marketing: 'Marketing' }
+
+// Fixed format and zone, so server and browser render the same text.
+const DATE_FORMAT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+
+function formatDate(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : DATE_FORMAT.format(d)
+}
+
+type Meta = NonNullable<ClientBrain['sectionMeta']>[string]
+
+function MetaLine({ meta }: { meta: Meta | undefined }) {
+  if (!meta) return null
+  const date = formatDate(meta.at)
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      <span>
+        Updated by {meta.by}
+        {date ? ` on ${date}` : ''}
+      </span>
+      {meta.needsReview && (
+        <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400">
+          Check this — drafted from website
+        </span>
+      )}
+    </p>
+  )
+}
+
+const pairText = (rows: { a?: string; b?: string }[] | undefined) =>
+  (rows ?? []).map((r) => (r.b ? `${r.a ?? ''} | ${r.b}` : (r.a ?? ''))).join('\n')
+
+/** The four list editors, as text (one entry per line). */
+type ListTexts = { areas: string; keywords: string; pages: string; competitors: string }
+
+function listTextsOf(b: ClientBrain): ListTexts {
+  return {
+    areas: (b.serviceAreas ?? []).join('\n'),
+    keywords: pairText((b.targetKeywords ?? []).map((e) => ({ a: e.keyword, b: e.url }))),
+    pages: pairText((b.priorityPages ?? []).map((e) => ({ a: e.url, b: e.purpose }))),
+    competitors: pairText((b.competitorList ?? []).map((e) => ({ a: e.name, b: e.website }))),
+  }
+}
 
 export function ClientBrainSheet({
+  host = 'team',
   open,
   clientId,
   businessName,
   onOpenChange,
   onSaved,
 }: {
+  host?: 'team' | 'portal'
   open: boolean
   clientId: string | null
   businessName: string
@@ -57,23 +108,49 @@ export function ClientBrainSheet({
   const [confirmOpen, setConfirmOpen] = useState(false)
   // "Services we perform" is a list; edited as one service per line.
   const [serviceText, setServiceText] = useState('')
+  // The four structured lists, edited as one entry per line and parsed on save.
+  const [listText, setListText] = useState<ListTexts>({ areas: '', keywords: '', pages: '', competitors: '' })
+  // What the lists read as when loaded: only a list the user edited is rewritten on save.
+  const [initialLists, setInitialLists] = useState<ListTexts>({ areas: '', keywords: '', pages: '', competitors: '' })
+  // The version of the Brain this sheet loaded; sent back so a stale save is refused.
+  const [loadedAt, setLoadedAt] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
+  const portal = host === 'portal'
 
   useEffect(() => {
     if (!open || !clientId) return
     let active = true
+    // Nothing from the previous client may show while this one loads.
+    /* eslint-disable react-hooks/set-state-in-effect */
     setLoading(true)
-    getClientBrain(clientId)
+    setError(null)
+    setBrain(emptyBrain())
+    setServiceText('')
+    setListText({ areas: '', keywords: '', pages: '', competitors: '' })
+    setLoadedAt(null)
+    /* eslint-enable react-hooks/set-state-in-effect */
+    const load = portal
+      ? getPortalClientBrain(clientId).then((r) => ({ brain: r.brain, advancedSummary: null }))
+      : getClientBrain(clientId)
+    load
       .then((r) => {
         if (!active) return
         setBrain(r.brain)
+        setLoadedAt(r.brain.updatedAt ?? null)
         setServiceText((r.brain.serviceList ?? []).join('\n'))
-        setAdvanced(r.advancedSummary)
+        const texts = listTextsOf(r.brain)
+        setListText(texts)
+        setInitialLists(texts)
+        if (r.advancedSummary) setAdvanced(r.advancedSummary)
         // Land on Sections when there's already structured content; otherwise
-        // start naive users on the paste-and-distribute flow.
-        setMode(computeCompleteness(r.brain).filled > 0 ? 'sections' : 'autofill')
+        // start naive users on the paste-and-distribute flow (team only).
+        setMode(portal || computeCompleteness(r.brain).filled > 0 ? 'sections' : 'autofill')
       })
       .catch(() => {
-        if (active) setBrain(emptyBrain())
+        if (!active) return
+        setBrain(emptyBrain())
+        setError('Could not load the Brain. Close this and try again.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -81,12 +158,12 @@ export function ClientBrainSheet({
     return () => {
       active = false
     }
-  }, [open, clientId])
+  }, [open, clientId, portal, reloadTick])
 
   const completeness = useMemo(() => computeCompleteness(brain), [brain])
 
-  const setSection = (group: 'core' | 'extended', key: string, value: string) =>
-    setBrain((b) => ({ ...b, [group]: { ...b[group], [key]: value } }))
+  const setSection = (group: Group, key: string, value: string) =>
+    setBrain((b) => ({ ...b, [group]: { ...(b[group] ?? {}), [key]: value } }))
 
   const setLegacy = (value: string) => setBrain((b) => ({ ...b, legacy: value }))
   const setCredentials = (value: string) => setBrain((b) => ({ ...b, credentials: value }))
@@ -155,14 +232,41 @@ export function ClientBrainSheet({
   const save = async () => {
     if (!clientId) return
     setSaving(true)
+    setError(null)
+    const next: ClientBrain = { ...brain }
     const list = parseServiceLines(serviceText)
-    const changed = list.join('\n') !== (brain.serviceList ?? []).join('\n')
-    const next: ClientBrain = changed
-      ? { ...brain, serviceList: list.length ? list : undefined, serviceListSource: list.length ? 'manual' : undefined }
-      : brain
-    const res = await updateClientBrain(clientId, next)
+    if (list.join('\n') !== (brain.serviceList ?? []).join('\n')) {
+      next.serviceList = list.length ? list : undefined
+      next.serviceListSource = list.length ? 'manual' : undefined
+    }
+    if (listText.areas !== initialLists.areas) {
+      const v = parseListLines(listText.areas, 50)
+      next.serviceAreas = v.length ? v : undefined
+    }
+    if (listText.keywords !== initialLists.keywords) {
+      const v = parsePairLines(listText.keywords, 50).map((e) => (e.b ? { keyword: e.a, url: e.b } : { keyword: e.a }))
+      next.targetKeywords = v.length ? v : undefined
+    }
+    if (listText.pages !== initialLists.pages) {
+      const v = parsePairLines(listText.pages, 30).map((e) => (e.b ? { url: e.a, purpose: e.b } : { url: e.a }))
+      next.priorityPages = v.length ? v : undefined
+    }
+    if (listText.competitors !== initialLists.competitors) {
+      const v = parsePairLines(listText.competitors, 20).map((e) => (e.b ? { name: e.a, website: e.b } : { name: e.a }))
+      next.competitorList = v.length ? v : undefined
+    }
+    let res: { ok: true } | { error: string }
+    try {
+      res = portal
+        ? await updatePortalClientBrain(clientId, next, loadedAt)
+        : await updateClientBrain(clientId, next, loadedAt)
+    } catch (e) {
+      // A conflict from the team action is thrown or returned; show either, keep the sheet open.
+      res = { error: e instanceof Error && e.message ? e.message : 'Could not save the Brain.' }
+    }
     setSaving(false)
     if ('error' in res) {
+      setError(res.error)
       toast.error(res.error)
       return
     }
@@ -198,7 +302,8 @@ export function ClientBrainSheet({
             </div>
           </div>
 
-          {/* Mode toggle */}
+          {/* Mode toggle (team only: auto-fill works from the imported text) */}
+          {!portal && (
           <div className="mt-3 inline-flex rounded-lg bg-muted/50 p-1 ring-1 ring-inset ring-border/50">
             {(
               [
@@ -219,12 +324,21 @@ export function ClientBrainSheet({
               </button>
             ))}
           </div>
+          )}
         </SheetHeader>
 
         <div className="flex-1 overflow-auto p-5">
+          {error && (
+            <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-foreground">
+              <span>{error}</span>
+              <Button size="sm" variant="secondary" onClick={() => setReloadTick((n) => n + 1)}>
+                Reload
+              </Button>
+            </div>
+          )}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : mode === 'autofill' ? (
+          ) : !portal && mode === 'autofill' ? (
             <div className="space-y-3">
               <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
                 <p className="text-[12px] font-medium text-foreground">
@@ -270,20 +384,21 @@ export function ClientBrainSheet({
             </div>
           ) : (
             <div className="space-y-6">
-              {(['core', 'extended'] as const).map((group) => (
+              {(['core', 'extended', 'marketing'] as const).map((group) => (
                 <section key={group} className="space-y-4">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {group === 'core' ? 'Core' : 'Extended'}
+                    {GROUP_LABELS[group]}
                   </h3>
                   {BRAIN_SECTIONS.filter((s) => s.group === group).map((s) => (
                     <div key={s.key} className="space-y-1.5">
                       <label className="text-[13px] font-medium text-foreground">{s.label}</label>
                       <p className="text-[11px] text-muted-foreground">{s.prompt}</p>
                       <textarea
-                        value={(brain[group] as Record<string, string | undefined>)[s.key] ?? ''}
+                        value={(brain[group] as Record<string, string | undefined> | undefined)?.[s.key] ?? ''}
                         onChange={(e) => setSection(group, s.key, e.target.value)}
                         className="min-h-[72px] w-full resize-y rounded-md border border-border/60 bg-background p-2.5 text-[13px] leading-relaxed"
                       />
+                      <MetaLine meta={brain.sectionMeta?.[s.key]} />
                     </div>
                   ))}
                 </section>
@@ -306,7 +421,33 @@ export function ClientBrainSheet({
                 />
               </section>
 
-              {/* Credentials — dedicated sensitive field, excluded from AI by default */}
+              {/* Structured lists, one entry per line */}
+              <section className="space-y-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Lists</h3>
+                {(
+                  [
+                    ['serviceAreas', 'areas', 'Service areas', 'One town or area per line (up to 50).', 'Austin\nRound Rock\nCedar Park', 'min-h-[90px]'],
+                    ['targetKeywords', 'keywords', 'Target keywords', 'One per line: keyword | page URL (the page is optional).', 'drain cleaning | https://example.com/drains', 'min-h-[110px]'],
+                    ['priorityPages', 'pages', 'Priority pages', 'One per line: URL | purpose (the purpose is optional).', 'https://example.com/water-heaters | Top lead page', 'min-h-[90px]'],
+                    ['competitorList', 'competitors', 'Competitors', 'One per line: name | website (the website is optional).', 'Acme Plumbing | https://acme.example', 'min-h-[90px]'],
+                  ] as const
+                ).map(([key, field, label, hint, placeholder, height]) => (
+                  <div key={key} className="space-y-1.5">
+                    <label className="text-[13px] font-medium text-foreground">{label}</label>
+                    <p className="text-[11px] text-muted-foreground">{hint}</p>
+                    <textarea
+                      value={listText[field]}
+                      onChange={(e) => setListText((t) => ({ ...t, [field]: e.target.value }))}
+                      placeholder={placeholder}
+                      className={`${height} w-full resize-y rounded-md border border-border/60 bg-background p-2.5 text-[13px] leading-relaxed`}
+                    />
+                    <MetaLine meta={brain.sectionMeta?.[key]} />
+                  </div>
+                ))}
+              </section>
+
+              {/* Credentials — team only, excluded from AI by default */}
+              {!portal && (
               <section className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3">
                 <div className="flex items-center gap-2">
                   <Lock className="h-3.5 w-3.5 text-rose-500" />
@@ -326,6 +467,7 @@ export function ClientBrainSheet({
                   className="min-h-[80px] w-full resize-y rounded-md border border-rose-500/30 bg-background p-2.5 text-[13px] leading-relaxed"
                 />
               </section>
+              )}
 
               {/* Custom, freely-named sections */}
               <section className="space-y-3">
@@ -369,7 +511,7 @@ export function ClientBrainSheet({
                 ))}
               </section>
 
-              {legacy && (
+              {!portal && legacy && (
                 <section className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[12px] font-semibold text-amber-600 dark:text-amber-400">
@@ -393,6 +535,7 @@ export function ClientBrainSheet({
                 </section>
               )}
 
+              {!portal && (
               <section className="rounded-lg border border-border/60 bg-muted/30 p-3">
                 <div className="flex items-center gap-2 text-[12px] font-medium">
                   <FileText className="h-3.5 w-3.5 text-muted-foreground" /> Advanced data
@@ -410,6 +553,7 @@ export function ClientBrainSheet({
                   <Lock className="h-3 w-3" /> Set up advanced data →
                 </span>
               </section>
+              )}
             </div>
           )}
         </div>

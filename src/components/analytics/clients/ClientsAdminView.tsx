@@ -17,7 +17,6 @@ import {
   CLIENTS_STATUS_OPTIONS,
   CLIENTS_STAT_TILES,
   PORTAL_ADD_FROM_GOOGLE_HREF,
-  clientsFeatureVisible,
   type ClientsHost,
 } from "./clients-page-config";
 import { ClientsTable } from "./ClientsTable";
@@ -277,15 +276,14 @@ export function ClientsAdminView({
         }}
       />
 
-      {clientsFeatureVisible(host, "brain") && (
-        <ClientBrainSheet
-          open={aiCtxOpen}
-          clientId={aiCtxClient?.id ?? null}
-          businessName={aiCtxClient?.businessName ?? ""}
-          onOpenChange={setAiCtxOpen}
-          onSaved={refresh}
-        />
-      )}
+      <ClientBrainSheet
+        host={host}
+        open={aiCtxOpen}
+        clientId={aiCtxClient?.id ?? null}
+        businessName={aiCtxClient?.businessName ?? ""}
+        onOpenChange={setAiCtxOpen}
+        onSaved={refresh}
+      />
     </div>
   );
 }

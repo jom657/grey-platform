@@ -16,6 +16,8 @@ import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPan
 import { getPortalAccessPanel } from "@/actions/client-access";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
+import { ClientBrainCard } from "@/components/agency-workspace/ClientBrainCard";
+import { getPortalClientBrain } from "@/actions/portal-brain";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
@@ -80,7 +82,7 @@ export default async function PortalClientPage({
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, access] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
@@ -94,6 +96,16 @@ export default async function PortalClientPage({
           unstable_rethrow(err);
           return { ok: false as const, error: "Client access isn't available right now." };
         })
+      : null,
+    // The Brain card (Setup tab), read through the portal action (tenantDb, no credentials). A
+    // failed read shows the card as empty; the editor loads its own copy.
+    tab === "setup"
+      ? getPortalClientBrain(client.id)
+          .then((r) => r.brain)
+          .catch((err: unknown) => {
+            unstable_rethrow(err);
+            return null;
+          })
       : null,
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
@@ -253,6 +265,7 @@ export default async function PortalClientPage({
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <div className="space-y-6">
             <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
+            <ClientBrainCard key={client.id} host="portal" clientAccountId={client.id} businessName={client.businessName} brain={brain} readOnly={me.preview} />
             <section>
               {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
               {forms ? (
