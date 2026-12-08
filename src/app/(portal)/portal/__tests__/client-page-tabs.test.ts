@@ -31,6 +31,16 @@ jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
 const tasksOn = jest.fn(async () => false);
 jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: (...a: unknown[]) => (tasksOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }));
 jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids: jest.fn(async () => false) }));
+const TEAM_PICKS = [{ name: "locations/1", title: "A Plumbing", address: null, placeId: "ChIJ-team" }];
+const PORTAL_PICKS = [{ name: "locations/1", title: "A Plumbing", address: null, placeId: null }];
+const teamGbpPicks = jest.fn(async () => TEAM_PICKS);
+jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamGbpPicks: (...a: unknown[]) => (teamGbpPicks as unknown as (...x: unknown[]) => unknown)(...a) }));
+const portalLocations = jest.fn(async () => PORTAL_PICKS);
+const portalGrids = jest.fn(async () => []);
+jest.mock("@/lib/portal/map-grids", () => ({
+  getPortalMapGrids: (...a: unknown[]) => (portalGrids as unknown as (...x: unknown[]) => unknown)(...a),
+  getPortalMapGridLocations: (...a: unknown[]) => (portalLocations as unknown as (...x: unknown[]) => unknown)(...a),
+}));
 
 const NONE = { fb: false, googleAds: false, lsa: false, ghl: false, ga: false, gsc: false, gbp: false, geogrid: false, adviceLocal: false };
 const linkedAccounts = jest.fn(async () => ({ count: 0, links: NONE as Record<string, boolean> }));
@@ -322,7 +332,7 @@ describe("team viewer (team extras, design 2026-12-08)", () => {
     expect(propsOf(tree, "ClientAccessPanel")[0].loginHref).toBeUndefined();
   });
 
-  it("Setup: a read-only team MEMBER gets the simple card (the Data sources actions are ADMIN/MANAGER only)", async () => {
+  it("Setup: a read-only team MEMBER gets the simple card (the team card would open write paths)", async () => {
     portalAuth.mockResolvedValue(member);
     const names = componentNames(await renderTree({ tab: "setup" }));
     expect(names).toContain("PortalAccountsCard");
@@ -356,5 +366,36 @@ describe("team viewer (team extras, design 2026-12-08)", () => {
     for (const n of ["ClientGoalsCard", "ReportLinkPanel", "ClientAccessPanel"]) {
       expect(propsOf(tree, n)[0].readOnlyNote).toBe("Only admins and managers can change this");
     }
+  });
+});
+
+describe("map grid business picker (Results tab, map grids on)", () => {
+  const gridsOn = () => (jest.requireMock("@/lib/map-grids/feature").agencyHasMapGrids as jest.Mock).mockResolvedValue(true);
+  afterEach(() => (jest.requireMock("@/lib/map-grids/feature").agencyHasMapGrids as jest.Mock).mockResolvedValue(false));
+
+  it("a team viewer gets the team picker with place ids and raw errors", async () => {
+    gridsOn();
+    portalAuth.mockResolvedValue({ userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true });
+    const tree = await renderTree({ tab: "results" });
+    expect(teamGbpPicks).toHaveBeenCalledWith("a1");
+    expect(portalLocations).not.toHaveBeenCalled();
+    expect(portalGrids).toHaveBeenCalledWith("agA", "a1", { rawErrors: true });
+    expect(propsOf(tree, "MapGridPanel")[0].gbpLocations).toEqual(TEAM_PICKS);
+  });
+
+  it("agency staff get their linked locations (no place ids) and neutral errors", async () => {
+    gridsOn();
+    const tree = await renderTree({ tab: "results" });
+    expect(teamGbpPicks).not.toHaveBeenCalled();
+    expect(portalLocations).toHaveBeenCalledWith("agA", "a1");
+    expect(portalGrids).toHaveBeenCalledWith("agA", "a1", { rawErrors: false });
+    expect(propsOf(tree, "MapGridPanel")[0].gbpLocations).toEqual(PORTAL_PICKS);
+  });
+
+  it("another agency's client never reaches the team picker", async () => {
+    gridsOn();
+    portalAuth.mockResolvedValue({ userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true });
+    await expect(render({ tab: "results" }, "b1")).rejects.toThrow("notFound");
+    expect(teamGbpPicks).not.toHaveBeenCalled();
   });
 });

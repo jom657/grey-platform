@@ -55,7 +55,7 @@ export function ClientsAdminView({
   agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   defaultAgencyId?: string | null;
   host?: ClientsHost;
-  /** A read-only team MEMBER in the agency's portal: no New client or Add from Google (the actions refuse them anyway). */
+  /** A read-only team MEMBER in the agency's portal: no New client or Add from Google (their writes go through requirePortalWrite, which refuses them). */
   readOnly?: boolean;
 }) {
   const portal = host === "portal";

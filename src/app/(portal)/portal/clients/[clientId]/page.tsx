@@ -34,6 +34,7 @@ import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/Cli
 import { clientSetupSteps, loadClientLinkedAccounts, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
 
 import { getPortalMapGridLocations, getPortalMapGrids } from "@/lib/portal/map-grids";
+import { loadTeamGbpPicks } from "@/lib/agencies/team-portal";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
 import {
@@ -109,7 +110,12 @@ export default async function PortalClientPage({
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const [mapGrids, mapGridLocations] = mapGridsOn
-    ? await Promise.all([getPortalMapGrids(me.agencyId, client.id, { rawErrors: team }), getPortalMapGridLocations(me.agencyId, client.id)])
+    ? await Promise.all([
+        getPortalMapGrids(me.agencyId, client.id, { rawErrors: team }),
+        // Team viewers keep the team picker with place ids (team-gated; the client was checked
+        // against this agency by getPortalClient above). Agency staff get their linked locations.
+        team ? loadTeamGbpPicks(client.id) : getPortalMapGridLocations(me.agencyId, client.id),
+      ])
     : [null, []];
   // The badge always counts the current month, whatever workMonth the panel shows.
   const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined, undefined, { scrub: !team });
@@ -276,6 +282,8 @@ export default async function PortalClientPage({
             </section>
           </div>
           <div className="space-y-6">
+            {/* A read-only MEMBER gets the simple card: the team card opens write paths (pickers, pins,
+                sign-in links, link requests) that a read-only role must not reach. */}
             {team && me.canWrite ? (
               <section className="rounded-2xl border border-border bg-card p-5">
                 <h2 className="mb-4 text-lg font-semibold text-foreground">Data sources</h2>

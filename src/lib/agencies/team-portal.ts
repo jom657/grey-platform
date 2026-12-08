@@ -11,6 +11,7 @@ import { agencySetupSteps, type SetupInput } from "@/lib/agency-workspace/setup-
 import { ensureFreshIssues } from "@/lib/platform-health/reconcile";
 import { readHealth } from "@/lib/platform-health/read";
 import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
+import { teamGbpPicks, type GbpPick } from "@/lib/map-grids/gbp-picks";
 
 export type TeamRole = "ADMIN" | "MANAGER" | "MEMBER";
 
@@ -21,6 +22,15 @@ export function loadTeamReportingLogins(agencyId: string) {
     select: { id: true, accountEmail: true, status: true },
     orderBy: { createdAt: "asc" },
   });
+}
+
+/**
+ * The map grid set-up form's Business Profile picker for a team viewer: the client's linked
+ * locations with place ids (unscoped prisma read plus a Google call). Team callers only, and only
+ * after the page has checked the client belongs to the portal's agency (getPortalClient).
+ */
+export function loadTeamGbpPicks(clientAccountId: string): Promise<GbpPick[]> {
+  return teamGbpPicks(clientAccountId);
 }
 
 /** The agency (logins, brand, features) and its reporting logins, for Accounts and Settings. Team callers only. */

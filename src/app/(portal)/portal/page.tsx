@@ -37,7 +37,8 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
 
   // An ADMIN/MANAGER gets the team table (agency picker, delete, CallRail, pin, sign-in link,
   // release). Its list action follows the same scope cookie as portalAuth; the filter keeps it to
-  // this agency even so. A MEMBER (read-only, refused by the team list action) gets the agency's table.
+  // this agency even so. A MEMBER is read-only: the team table and edit sheet would open write paths
+  // (delete, agency move, CallRail, pin, sign-in link, release), so they get the agency's table read-only.
   const table =
     view !== "clients" ? null : me.canWrite ? (
       <ClientsAdminView

@@ -192,7 +192,7 @@ describe("Clients page", () => {
     });
   });
 
-  it("a team MEMBER sees the extras read-only and the agency's table (the team list is ADMIN/MANAGER only)", async () => {
+  it("a team MEMBER sees the extras and the agency's table read-only (the team table would open write paths)", async () => {
     portalAuth.mockResolvedValue(member);
     const tree = await home();
     expect(loadTeamClientsExtras).toHaveBeenCalledWith("agA", "MEMBER");
