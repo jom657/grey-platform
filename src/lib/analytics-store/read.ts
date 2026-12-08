@@ -2271,3 +2271,25 @@ export async function readLsaAwaitingReply(q: Queryable, client: StoreClient, si
     at: new Date(x.sent_at as string).toISOString(),
   }));
 }
+
+/**
+ * Newest Local Services leads in the window with the customer's name, for the client report's
+ * "Latest" list (the caller shortens the name). Only the name and time: never phone or email.
+ */
+export async function readLsaLeadNames(q: Queryable, client: StoreClient, win: WindowRange, limit = 8): Promise<{ name: string | null; at: string }[]> {
+  const scope = lsaScope([client]);
+  if (empty(scope)) return [];
+  const lim = Math.max(1, Math.floor(limit));
+  const r = await rows(
+    q,
+    `SELECT consumer_name, created_at FROM analytics_api.lsa_lead
+      WHERE ${SCOPE_WHERE} AND day >= $3::date AND day < $4::date
+      ORDER BY created_at DESC
+      LIMIT $5`,
+    [scope.clientKeys, scope.sourceIds, win.currentStart, win.currentEnd, lim]
+  );
+  return r.map((x) => ({
+    name: x.consumer_name == null || String(x.consumer_name).trim() === "" ? null : String(x.consumer_name),
+    at: new Date(x.created_at as string).toISOString(),
+  }));
+}
