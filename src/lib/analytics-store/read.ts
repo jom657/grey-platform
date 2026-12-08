@@ -2271,3 +2271,56 @@ export async function readLsaAwaitingReply(q: Queryable, client: StoreClient, si
     at: new Date(x.sent_at as string).toISOString(),
   }));
 }
+
+/**
+ * Newest Local Services leads in the window with the customer's name, for the client report's
+ * "Latest" list (the caller shortens the name). Only the name and time: never phone or email.
+ */
+export async function readLsaLeadNames(q: Queryable, client: StoreClient, win: WindowRange, limit = 8): Promise<{ name: string | null; at: string }[]> {
+  const scope = lsaScope([client]);
+  if (empty(scope)) return [];
+  const lim = Math.max(1, Math.floor(limit));
+  const r = await rows(
+    q,
+    `SELECT consumer_name, created_at FROM analytics_api.lsa_lead
+      WHERE ${SCOPE_WHERE} AND day >= $3::date AND day < $4::date
+      ORDER BY created_at DESC
+      LIMIT $5`,
+    [scope.clientKeys, scope.sourceIds, win.currentStart, win.currentEnd, lim]
+  );
+  return r.map((x) => ({
+    name: x.consumer_name == null || String(x.consumer_name).trim() === "" ? null : String(x.consumer_name),
+    at: new Date(x.created_at as string).toISOString(),
+  }));
+}
+
+export type QuestionTotals = {
+  gscClicks: { current: number; prior: number } | null;
+  sessions: { current: number; prior: number } | null;
+  /** Business Profile calls; null when no location has live data (aligned to GBP's lag as the report's tiles). */
+  gbpCalls: { current: number; prior: number } | null;
+};
+
+/** The three totals the client report's questions need, without the full KPI or dashboard reads. */
+export async function readQuestionTotals(q: Queryable, client: StoreClient, win: WindowRange): Promise<QuestionTotals> {
+  const gsc = scopeOf([client], ["GOOGLE_GSC"]);
+  const ga = scopeOf([client], ["GOOGLE_GA"]);
+  const [gscT, gaT, gbp] = await Promise.all([
+    empty(gsc) ? Promise.resolve(null) : windowTotals(q, "gsc_day", { clicks: "clicks" }, gsc, win),
+    empty(ga) ? Promise.resolve(null) : windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
+    (async () => {
+      const g = await gbpState(q, [client], win);
+      return g.live.size ? sumOf(await gbpTotals(q, g), GBP_KEYS) : null;
+    })(),
+  ]);
+  const pair = (t: Map<number, CurPri> | null, key: string) => {
+    if (!t) return null;
+    const s = sumOf(t, [key]);
+    return { current: s.cur[key], prior: s.pri[key] };
+  };
+  return {
+    gscClicks: pair(gscT, "clicks"),
+    sessions: pair(gaT, "sessions"),
+    gbpCalls: gbp ? { current: gbp.cur.calls ?? 0, prior: gbp.pri.calls ?? 0 } : null,
+  };
+}

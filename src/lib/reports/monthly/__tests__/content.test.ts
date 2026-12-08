@@ -1,4 +1,4 @@
-import { cleanEdits, parseContent, type ReportContentV1 } from "../content";
+import { cleanEdits, parseContent, refreshContent, type ReportContentV1 } from "../content";
 
 const current: ReportContentV1 = {
   v: 1,
@@ -82,5 +82,31 @@ describe("monthly report content", () => {
   it("parseContent rejects v:2", () => {
     expect(() => parseContent({ ...current, v: 2 })).toThrow();
     expect(parseContent(current).verdict).toBe("Good month");
+  });
+});
+
+describe("questions in report content", () => {
+  const questions = {
+    customers: { leads: { value: 19, prev: 14, lastYear: null }, byChannel: [{ channel: "lsa" as const, n: 6 }], calls: null, latest: [{ name: "Sam W.", at: "2026-11-28T14:14:00.000Z" }] },
+    value: { byChannel: [{ channel: "lsa" as const, costPerLead: 38, prev: 45 }] },
+    found: null,
+  };
+
+  it("accepts older content without questions, and content with them", () => {
+    expect(parseContent(current).questions).toBeUndefined();
+    expect(parseContent({ ...current, questions }).questions).toEqual(questions);
+    expect(parseContent({ ...current, questions: null }).questions).toBeNull();
+  });
+
+  it("refuses long names and more than 8 latest rows", () => {
+    const long = { ...questions, customers: { ...questions.customers, latest: [{ name: "x".repeat(41), at: "2026-11-28T14:14:00.000Z" }] } };
+    expect(() => parseContent({ ...current, questions: long })).toThrow();
+    const many = { ...questions, customers: { ...questions.customers, latest: Array.from({ length: 9 }, () => questions.customers.latest[0]) } };
+    expect(() => parseContent({ ...current, questions: many })).toThrow();
+  });
+
+  it("refreshContent takes the new questions", () => {
+    const out = refreshContent({ ...current, questions: null }, { headline: current.headline, work: current.work, goals: current.goals, questions });
+    expect(out.questions).toEqual(questions);
   });
 });

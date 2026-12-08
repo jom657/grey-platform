@@ -153,6 +153,7 @@ export async function draftMonthlyReport(
       comingUp: text.comingUp,
       note: snap.notesSeed,
       goals: snap.goals,
+      questions: snap.questions,
     };
     const row = await createDraft(agencyId, clientAccountId, month, period, content, meta);
     return { id: row.id, aiError };
@@ -174,6 +175,7 @@ export async function draftMonthlyReport(
     comingUp: keep ? old.comingUp : text.comingUp,
     note: old.note,
     goals: snap.goals,
+    questions: snap.questions,
   };
   await setDraftAi(agencyId, existing.id, content, meta, period);
   return { id: existing.id, aiError };

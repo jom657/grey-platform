@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ClientAnalyticsView } from "./ClientAnalyticsView";
 import { MapGridCard } from "./MapGridCard";
-import { MapGridSummary } from "@/components/map-grids/MapGridSummary";
 import { OverviewView } from "./OverviewView";
 import { PrintOnLoad } from "./PrintOnLoad";
 import { ReportHeader } from "./ReportHeader";
@@ -52,13 +51,9 @@ export function ClientReportView({
         <div key={`${view}:${analytics?.source ?? ""}:${analytics?.window ?? ""}`} className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
           {(all || view === "overview") && (
             <section className="report-view grid gap-4">
-              <OverviewView report={report} linkFor={linkFor} />
-              {/* The PDF keeps the heatmaps; on screen the Overview has the summary and Analytics → Map Tracker the heatmaps. */}
-              {all ? (
-                <MapGridCard grids={report.mapGrids} />
-              ) : (
-                <MapGridSummary grids={report.mapGrids} more={{ href: linkFor({ view: "analytics", source: "map" }) }} className="max-w-[980px] border-t border-border pt-8" />
-              )}
+              {/* On screen the map summary sits in "Found on Google" (Analytics → Map Tracker has the heatmaps); the PDF keeps the heatmaps here. */}
+              <OverviewView report={report} linkFor={linkFor} map={all ? undefined : { grids: report.mapGrids, href: linkFor({ view: "analytics", source: "map" }) }} />
+              {all && <MapGridCard grids={report.mapGrids} />}
             </section>
           )}
           {analyticsView && <section className="report-view grid gap-4">{analyticsView}</section>}

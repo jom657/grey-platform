@@ -105,3 +105,30 @@ describe("periodLabel", () => {
     expect(periodLabel("2026-12-15", "2027-01-14")).toBe("Dec 15, 2026–Jan 14, 2027");
   });
 });
+
+describe("publishedToReport questions", () => {
+  const questions: NonNullable<ReportContentV1["questions"]> = {
+    customers: { leads: { value: 19, prev: 14, lastYear: null }, byChannel: [{ channel: "lsa", n: 6 }], calls: { value: 11, prev: 9, lastYear: null }, latest: [] },
+    value: null,
+    found: { pageOne: null, rating: null, traffic: { searchClicks: { value: 142, prev: 103 }, visits: { value: 610, prev: null } } },
+  };
+  const row = (c: ReportContentV1) => ({ content: c, publishedAt: "2026-12-05T00:00:00.000Z", periodStart: "2026-11-01", periodEnd: "2026-11-30" });
+
+  it("copies the frozen questions, hiding the lines of unticked headline items", () => {
+    const r = publishedToReport(base, row({ ...content, questions }));
+    // gscClicks is unticked in `content`: its traffic line goes, visits stay.
+    expect(r.questions!.found!.traffic).toEqual({ searchClicks: null, visits: { value: 610, prev: null } });
+    expect(r.questions!.customers!.calls).toEqual({ value: 11, prev: 9, lastYear: null });
+  });
+
+  it("hides leads and their breakdown when Leads is unticked", () => {
+    const c = { ...content, headline: [...content.headline, { key: "leads" as const, label: "Leads", value: 19, prev: 14, shown: false }], questions };
+    const r = publishedToReport(base, row(c));
+    expect(r.questions!.customers!.leads).toBeNull();
+    expect(r.questions!.customers!.byChannel).toEqual([]);
+  });
+
+  it("an older report without questions has none", () => {
+    expect(publishedToReport(base, row(content)).questions).toBeNull();
+  });
+});

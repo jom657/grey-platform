@@ -15,6 +15,7 @@ import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 import type { MapGridView } from "@/lib/map-grids/types";
+import { readReportQuestions, type ReportQuestions } from "@/lib/reports/questions";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
@@ -83,6 +84,8 @@ export type ClientReport = {
   publishedMonths: string[];
   /** Platform map grids, client view (no competitors, errors or cost); set by loadClientLinkReport. */
   mapGrids?: MapGridView[];
+  /** The Overview's customers / worth it / found on Google answers; null or absent when nothing has data. */
+  questions?: ReportQuestions | null;
 };
 
 export type LiveTile = {
@@ -206,6 +209,20 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
   }
 
   const failed = !!store && !read;
+  // Reuses the month's totals already read above.
+  const questions = await section("questions", () =>
+    readReportQuestions(ctx, monthWindow(selected), {
+      pre: read
+        ? {
+            totals: {
+              gscClicks: links.gsc ? { current: read.kpis.gscClicks.current, prior: read.kpis.gscClicks.prior } : null,
+              sessions: links.ga ? { current: read.kpis.sessions.current, prior: read.kpis.sessions.prior } : null,
+              gbpCalls: read.gbp?.hasData ? { current: read.gbp.summary.current.calls, prior: read.gbp.summary.prior.calls } : null,
+            },
+          }
+        : {},
+    }),
+  );
   const gscCell = cell(links.gsc, "Search Console isn't connected", read?.kpis.gscClicks.current ?? 0, read?.kpis.gscClicks.prior ?? 0, true, failed);
   const gaCell = cell(links.ga, "Google Analytics isn't connected", read?.kpis.sessions.current ?? 0, read?.kpis.sessions.prior ?? 0, true, failed);
   const gbpCell = cell(
@@ -268,6 +285,7 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     liveFallback: null,
     published: null,
     publishedMonths: [],
+    questions,
   };
 }
 

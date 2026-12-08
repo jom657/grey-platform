@@ -210,3 +210,10 @@ it("no work done card when nothing was finished", () => {
   const work = { tasks: [], taskCount: 0, blogPosts: [], photosPublished: 0, seoFixesDone: 0, reviewReplies: 0 };
   expect(body({ activity: { reviews: null, lsaAwaiting: null, workDone: work, mapGridSetupHref: null } })).not.toContain("Work done");
 });
+
+it("the client's report never shows the close to page 1 fix-it list", () => {
+  const d = detailed(true) as unknown as Record<string, Record<string, unknown>>;
+  d.gsc = { ...d.gsc, strikingKeywords: [{ query: "roof leak repair", page: "https://x.com/", clicks: 3, impressions: 900, ctr: 0, position: 8.2, positionPrior: 9 }] };
+  expect(body({ detailed: d as unknown as DetailedAnalytics })).toContain("Close to page 1");
+  expect(body({ detailed: d as unknown as DetailedAnalytics, clientFacing: true })).not.toContain("Close to page 1");
+});

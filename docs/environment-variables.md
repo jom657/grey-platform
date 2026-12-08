@@ -3,7 +3,7 @@
 Every env var MagnetOS reads, with what happens when it's unset. Moved out of CLAUDE.md.
 
 ```env
-AUTH_SECRET="your-secret-key"
+AUTH_SECRET="your-secret-key"  # also signs agent run tokens for /api/agent-mcp (unset: every agent request is refused)
 DATABASE_URL="postgresql://..."
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
