@@ -41,7 +41,7 @@ export type ActivityDb = {
   seoFix: { count(args: { where: { clientAccountId: string; status: "DONE"; doneAt: DateRange } }): Promise<number> };
   gbpReviewRecord: {
     count(args: { where: { clientAccountId: string; postedAt: DateRange } }): Promise<number>;
-    findMany(args: { where: { clientAccountId: string }; select: typeof REVIEW_SELECT; orderBy: { reviewCreateTime: "desc" }; take: number }): Promise<ReviewRow[]>;
+    findMany(args: { where: { clientAccountId: string; reviewCreateTime?: { lt: Date } }; select: typeof REVIEW_SELECT; orderBy: { reviewCreateTime: "desc" }; take: number }): Promise<ReviewRow[]>;
   };
 };
 
@@ -210,10 +210,13 @@ export type ClientReviews = {
 
 const REVIEW_CAP = 1000;
 
-/** Null when no review has been stored for this client. `db`: `prisma` or the agency's `tenantDb`. */
-export async function clientReviews(db: ActivityDb, clientAccountId: string, period: { start: Date; end: Date }): Promise<ClientReviews | null> {
+/**
+ * Null when no review has been stored for this client. `db`: `prisma` or the agency's `tenantDb`.
+ * `until`: only reviews written before it (a past month's report shows the rating as it was then).
+ */
+export async function clientReviews(db: ActivityDb, clientAccountId: string, period: { start: Date; end: Date }, until?: Date): Promise<ClientReviews | null> {
   const all = await db.gbpReviewRecord.findMany({
-    where: { clientAccountId },
+    where: until ? { clientAccountId, reviewCreateTime: { lt: until } } : { clientAccountId },
     select: REVIEW_SELECT,
     orderBy: { reviewCreateTime: "desc" },
     take: REVIEW_CAP,

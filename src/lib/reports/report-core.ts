@@ -15,6 +15,7 @@ import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 import type { MapGridView } from "@/lib/map-grids/types";
+import type { ReportQuestions } from "@/lib/reports/questions";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
@@ -83,6 +84,8 @@ export type ClientReport = {
   publishedMonths: string[];
   /** Platform map grids, client view (no competitors, errors or cost); set by loadClientLinkReport. */
   mapGrids?: MapGridView[];
+  /** The Overview's customers / worth it / found on Google answers; null or absent when nothing has data. */
+  questions?: ReportQuestions | null;
 };
 
 export type LiveTile = {
