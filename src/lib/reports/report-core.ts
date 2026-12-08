@@ -15,7 +15,7 @@ import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { sanitizeHouseName } from "@/lib/platform/report-text";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 import type { MapGridView } from "@/lib/map-grids/types";
-import type { ReportQuestions } from "@/lib/reports/questions";
+import { readReportQuestions, type ReportQuestions } from "@/lib/reports/questions";
 import { getGoals, roadmapProgress, type RoadmapProgress } from "@/lib/reports/goals";
 import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/reports/verdict";
 
@@ -197,7 +197,11 @@ export async function readGoals(ctx: ReportContext, now: Date): Promise<ReportGo
 /** The finished-month report (every part but What we did). */
 export async function monthlyReport(ctx: ReportContext, selected: string, now: Date): Promise<ClientReport> {
   const { agencyId, clientAccountId, store } = ctx;
-  const [notes, goals] = await Promise.all([readNotes(agencyId, clientAccountId, selected), readGoals(ctx, now)]);
+  const [notes, goals, questions] = await Promise.all([
+    readNotes(agencyId, clientAccountId, selected),
+    readGoals(ctx, now),
+    section("questions", () => readReportQuestions(ctx, monthWindow(selected))),
+  ]);
   const links = store ? platformLinks(store) : { gsc: false, ga: false, gbp: false };
   let read: Awaited<ReturnType<typeof readMonth>> | null = null;
   if (store) {
@@ -271,6 +275,7 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
     liveFallback: null,
     published: null,
     publishedMonths: [],
+    questions,
   };
 }
 

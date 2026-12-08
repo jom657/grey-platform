@@ -3,6 +3,7 @@
 import { periodLabel } from "@/lib/reports/months";
 import type { ClientReport } from "@/lib/reports/report-core";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
+import { applyShown } from "@/lib/reports/questions";
 import type { ReportContentV1 } from "./content";
 
 export { periodLabel };
@@ -34,6 +35,8 @@ export function publishedToReport(base: ClientReport, row: PublishedInput): Clie
     verdict: content.verdict,
     workDone: { items, more: 0 },
     goals: content.goals,
+    // Older reports have no questions; an unticked headline item hides its matching lines.
+    questions: applyShown(content.questions, new Set(content.headline.filter((h) => !h.shown).map((h) => h.key))),
     notes: [],
     empty: false,
     live: null,

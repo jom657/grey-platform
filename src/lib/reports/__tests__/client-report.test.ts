@@ -176,6 +176,11 @@ jest.mock("@/lib/map-grids/report", () => ({
   readReportMapGrids: (...a: unknown[]) => readReportMapGrids(...a),
 }));
 
+const mockQuestions = jest.fn();
+jest.mock("@/lib/reports/questions", () => ({
+  ...jest.requireActual("@/lib/reports/questions"),
+  readReportQuestions: (...a: unknown[]) => mockQuestions(...a),
+}));
 import { getClientReport, getLiveClientReport, lastMonths, loadClientLinkReport, pickMonth } from "@/lib/reports/client-report";
 
 beforeEach(() => {
@@ -743,5 +748,32 @@ describe("loadClientLinkReport", () => {
   it("another agency's client is not found, even with a published report", async () => {
     storedReports = [pub("2026-10")];
     await expect(loadClientLinkReport("B", "c1", undefined, DEC10)).rejects.toThrow("Report not found");
+  });
+});
+
+describe("report questions", () => {
+  const q = { customers: null, value: null, found: { pageOne: { value: 18, prev: 14 }, rating: null, traffic: null } };
+  beforeEach(() => mockQuestions.mockReset().mockResolvedValue(q));
+
+  it("a finished month reads them for its own agency and month", async () => {
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.questions).toEqual(q);
+    const [ctx, win] = mockQuestions.mock.calls[0];
+    expect(ctx.agencyId).toBe("A");
+    expect(ctx.clientAccountId).toBe("c1");
+    expect(win).toMatchObject({ currentStart: "2026-11-01", currentEnd: "2026-12-01" });
+  });
+
+  it("a failed read leaves only the questions out", async () => {
+    mockQuestions.mockRejectedValue(new Error("boom"));
+    const r = await getClientReport("A", "c1", "2026-11", NOW);
+    expect(r.questions).toBeNull();
+    expect(r.kpis.length).toBeGreaterThan(0);
+  });
+
+  it("another agency's link never reads agency A's client", async () => {
+    await expect(getClientReport("B", "c1", "2026-11", NOW)).rejects.toThrow("Report not found");
+    await expect(loadClientLinkReport("B", "c1", undefined, NOW)).rejects.toThrow("Report not found");
+    expect(mockQuestions).not.toHaveBeenCalled();
   });
 });

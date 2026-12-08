@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { WorkKind } from "@prisma/client";
 import type { HeadlineKey, ReportGoals } from "@/lib/reports/report-core";
+import type { ReportQuestions } from "@/lib/reports/questions";
 
 export const VERDICT_MAX = 140;
 export const SUMMARY_MAX = 600;
@@ -28,6 +29,8 @@ export type ReportContentV1 = {
   comingUp: string;
   note: string;
   goals: ReportGoals | null;
+  /** The Overview's customers / worth it / found on Google, frozen at the snapshot; absent on older reports. */
+  questions?: ReportQuestions | null;
 };
 
 const httpUrl = z
@@ -59,6 +62,30 @@ const goalsSchema = z.object({
   startedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
+const CHANNELS = ["lsa", "google-ads", "facebook-ads"] as const;
+const NAME_MAX = 40;
+const LATEST_MAX = 8;
+const fig = z.object({ value: z.number(), prev: z.number().nullable() });
+const compared = fig.extend({ lastYear: z.number().nullable() });
+const questionsSchema = z.object({
+  customers: z
+    .object({
+      leads: compared.nullable(),
+      byChannel: z.array(z.object({ channel: z.enum(CHANNELS), n: z.number() })).max(CHANNELS.length),
+      calls: compared.nullable(),
+      latest: z.array(z.object({ name: z.string().max(NAME_MAX), at: z.string().max(40) })).max(LATEST_MAX),
+    })
+    .nullable(),
+  value: z.object({ byChannel: z.array(z.object({ channel: z.enum(CHANNELS), costPerLead: z.number(), prev: z.number().nullable() })).max(CHANNELS.length) }).nullable(),
+  found: z
+    .object({
+      pageOne: z.object({ value: z.number(), prev: z.number() }).nullable(),
+      rating: z.object({ average: z.number(), total: z.number(), newInPeriod: z.number() }).nullable(),
+      traffic: z.object({ searchClicks: fig.nullable(), visits: fig.nullable() }).nullable(),
+    })
+    .nullable(),
+});
+
 const contentSchema = z.object({
   v: z.literal(1),
   headline: z
@@ -79,6 +106,7 @@ const contentSchema = z.object({
   comingUp: z.string().max(COMING_UP_MAX),
   note: z.string().max(NOTE_MAX),
   goals: goalsSchema.nullable(),
+  questions: questionsSchema.nullable().optional(),
 });
 
 export function parseContent(json: unknown): ReportContentV1 {
@@ -151,7 +179,7 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
  */
 export function refreshContent(
   old: ReportContentV1,
-  snap: { headline: ReportContentV1["headline"]; work: ReportContentV1["work"]; goals: ReportGoals | null },
+  snap: { headline: ReportContentV1["headline"]; work: ReportContentV1["work"]; goals: ReportGoals | null; questions?: ReportQuestions | null },
 ): ReportContentV1 {
   const shown = new Map(old.headline.map((h) => [h.key, h.shown]));
   const hidden = new Map(old.work.filter((w) => w.kind !== "MANUAL").map((w) => [workKey(w), w.hidden]));
@@ -160,5 +188,6 @@ export function refreshContent(
     headline: snap.headline.map((h) => ({ ...h, shown: shown.get(h.key) ?? true })),
     work: [...snap.work.map((w) => ({ ...w, hidden: hidden.get(workKey(w)) ?? w.hidden })), ...old.work.filter((w) => w.kind === "MANUAL")],
     goals: snap.goals,
+    questions: snap.questions ?? null,
   };
 }

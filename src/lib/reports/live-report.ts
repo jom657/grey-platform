@@ -29,6 +29,7 @@ import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/report
 import { readWorkDone } from "@/lib/reports/work-done";
 import { readComingUpTasks } from "@/lib/reports/coming-up-tasks";
 import { getPlan } from "@/lib/reports/work-items";
+import { readReportQuestions } from "@/lib/reports/questions";
 import {
   EMPTY_WORK_DONE,
   loadReportContext,
@@ -85,7 +86,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const links = platformLinks(store);
   const lastFull = shiftMonth(month, -1);
 
-  const [notes, read, weekly, history] = await Promise.all([
+  const [notes, read, weekly, history, questions] = await Promise.all([
     readNotes(agencyId, clientAccountId, month),
     section("live tiles", () =>
       withStore(access, async (q) => {
@@ -116,6 +117,8 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
         gbpDaily: links.gbp ? hist.gbp?.daily ?? [] : [],
       };
     }),
+    // A source behind the live window is hidden there, never a partial count.
+    section("questions", () => readReportQuestions(ctx, win, stale.map((s) => s.kind))),
   ]);
 
   const tiles = read ? liveTiles(store, read, stale, loaded ?? []) : [];
@@ -172,6 +175,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     liveFallback: null,
     published: null,
     publishedMonths: [],
+    questions,
   };
 }
 
