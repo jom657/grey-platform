@@ -23,7 +23,8 @@ import { shiftDay } from "@/lib/analytics/window";
 import { dayDiff, type LoadedThrough } from "@/lib/reports/months";
 import { buildRankings, type Rankings } from "@/lib/reports/sections";
 import { clientReviews, type ClientReviews } from "@/lib/project-analytics/activity";
-import type { HeadlineKey, ReportContext } from "@/lib/reports/report-core";
+import type { ReportContext } from "@/lib/reports/report-core";
+import type { Channel, Compared, ReportQuestions } from "@/lib/reports/questions-shape";
 
 const MAX_NAME = 40;
 const NO_NAME = "New customer";
@@ -45,17 +46,7 @@ export function shortName(raw: string | null): string {
 }
 
 
-export type Channel = ChannelTotals["channel"];
-export type Compared = { value: number; prev: number | null; lastYear: number | null };
-export type ReportQuestions = {
-  customers: { leads: Compared | null; byChannel: { channel: Channel; n: number }[]; calls: Compared | null; latest: { name: string; at: string }[] } | null;
-  value: { byChannel: { channel: Channel; costPerLead: number; prev: number | null }[] } | null;
-  found: {
-    pageOne: { value: number; prev: number } | null;
-    rating: { average: number; total: number; newInPeriod: number } | null;
-    traffic: { searchClicks: { value: number; prev: number | null } | null; visits: { value: number; prev: number | null } | null } | null;
-  } | null;
-};
+export { applyShown, type Channel, type Compared, type ReportQuestions } from "@/lib/reports/questions-shape";
 
 type Flags = Partial<Record<CoverageKind, boolean>>;
 export type QuestionInputs = {
@@ -128,23 +119,6 @@ export function buildQuestions(input: QuestionInputs): ReportQuestions | null {
   const found = pageOne || rating || traffic ? { pageOne, rating, traffic } : null;
 
   return customers || value || found ? { customers, value, found } : null;
-}
-
-/** Leaves out the lines whose headline item the agency unticked on a published report. */
-export function applyShown(q: ReportQuestions | null | undefined, hidden: Set<HeadlineKey>): ReportQuestions | null {
-  if (!q) return null;
-  let customers = q.customers;
-  if (customers && (hidden.has("leads") || hidden.has("calls"))) {
-    const c = { ...customers, ...(hidden.has("leads") ? { leads: null, byChannel: [] } : {}), ...(hidden.has("calls") ? { calls: null } : {}) };
-    customers = c.leads || c.calls || c.latest.length ? c : null;
-  }
-  let found = q.found;
-  if (found?.traffic && (hidden.has("gscClicks") || hidden.has("sessions"))) {
-    const t = { searchClicks: hidden.has("gscClicks") ? null : found.traffic.searchClicks, visits: hidden.has("sessions") ? null : found.traffic.visits };
-    const traffic = t.searchClicks || t.visits ? t : null;
-    found = found.pageOne || found.rating || traffic ? { ...found, traffic } : null;
-  }
-  return customers || q.value || found ? { customers, value: q.value, found } : null;
 }
 
 /** Every date a calendar year earlier (29 Feb → 28 Feb). */
