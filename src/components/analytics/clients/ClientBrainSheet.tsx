@@ -116,6 +116,8 @@ export function ClientBrainSheet({
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reloadTick, setReloadTick] = useState(0)
+  // A failed load leaves an empty editor: Save stays off so it can't replace the stored Brain.
+  const [loadFailed, setLoadFailed] = useState(false)
   const portal = host === 'portal'
 
   useEffect(() => {
@@ -129,6 +131,8 @@ export function ClientBrainSheet({
     setServiceText('')
     setListText({ areas: '', keywords: '', pages: '', competitors: '' })
     setLoadedAt(null)
+    setInitialLists({ areas: '', keywords: '', pages: '', competitors: '' })
+    setLoadFailed(false)
     /* eslint-enable react-hooks/set-state-in-effect */
     const load = portal
       ? getPortalClientBrain(clientId).then((r) => ({ brain: r.brain, advancedSummary: null }))
@@ -150,7 +154,8 @@ export function ClientBrainSheet({
       .catch(() => {
         if (!active) return
         setBrain(emptyBrain())
-        setError('Could not load the Brain. Close this and try again.')
+        setLoadFailed(true)
+        setError("Couldn't load this Brain. Close and try again.")
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -230,7 +235,7 @@ export function ClientBrainSheet({
   }
 
   const save = async () => {
-    if (!clientId) return
+    if (!clientId || loadFailed) return
     setSaving(true)
     setError(null)
     const next: ClientBrain = { ...brain }
@@ -562,7 +567,7 @@ export function ClientBrainSheet({
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={saving || loading}>
+          <Button onClick={save} disabled={saving || loading || loadFailed}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </SheetFooter>
