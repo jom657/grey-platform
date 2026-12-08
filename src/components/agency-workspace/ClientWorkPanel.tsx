@@ -16,8 +16,8 @@ import { addWorkItem, deleteWorkItem, saveClientPlan, setWorkItemHidden } from "
 import { fmtDay } from "@/components/client-report/format";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
 import type { WorkKind } from "@prisma/client";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
-const PREVIEW_NOTE = "Preview is read-only";
 const PLAN_MAX = 2000;
 const TITLE_MAX = 200;
 
@@ -39,7 +39,7 @@ export function ClientWorkPanel({
   upcoming = [],
   tasksHref,
   readOnly,
-  readOnlyNote = PREVIEW_NOTE,
+  readOnlyNote = TEAM_READ_ONLY,
   scope = "portal",
 }: {
   clientAccountId: string;
@@ -60,7 +60,7 @@ export function ClientWorkPanel({
   tasksHref?: string;
   readOnly: boolean;
   readOnlyNote?: string;
-  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  /** Which host calls the actions: "team" on the team console. */
   scope?: "portal" | "team";
 }) {
   const router = useRouter();

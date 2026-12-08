@@ -38,7 +38,7 @@ export async function newPanelLink(agencyId: string, clientAccountId: string, cr
 }
 
 /**
- * `issueAs`: the user a missing link is issued for (null = read-only caller, e.g. a portal preview:
+ * `issueAs`: the user a missing link is issued for (null = read-only caller, e.g. a team MEMBER in the portal:
  * no link is made). `refresh`: the agency's Refresh, a forced check of the open rows.
  */
 export async function buildAccessPanel(

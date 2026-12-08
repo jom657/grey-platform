@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getReportLinkUrl } from "@/actions/agency-workspace";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
-type LinkResult = { url: string; created: boolean } | { url: null; reason: "preview" };
-export type CopyOutcome = { status: "copied" } | { status: "preview" } | { status: "manual"; url: string };
+type LinkResult = { url: string; created: boolean } | { url: null; reason: "read-only" };
+export type CopyOutcome = { status: "copied" } | { status: "read-only" } | { status: "manual"; url: string };
 
 type ClipboardLike = { write?: (items: unknown[]) => Promise<void>; writeText?: (text: string) => Promise<void> };
 
@@ -28,7 +29,7 @@ export async function copyReportLink(deps: {
 
   if (clipboard?.write && makeItem) {
     const blob = load().then((r) => {
-      if (!r.url) throw new Error("preview");
+      if (!r.url) throw new Error("read-only");
       return new Blob([r.url], { type: "text/plain" });
     });
     try {
@@ -36,13 +37,13 @@ export async function copyReportLink(deps: {
       return { status: "copied" };
     } catch {
       const r = await load();
-      if (!r.url) return { status: "preview" };
+      if (!r.url) return { status: "read-only" };
       return { status: "manual", url: r.url };
     }
   }
 
   const r = await load();
-  if (!r.url) return { status: "preview" };
+  if (!r.url) return { status: "read-only" };
   try {
     if (!clipboard?.writeText) throw new Error("no clipboard");
     await clipboard.writeText(r.url);
@@ -75,7 +76,7 @@ export function CopyReportLinkButton({
         makeItem: Item ? (blob) => new Item({ "text/plain": blob }) : undefined,
       });
       if (outcome.status === "copied") toast.success("Report link copied");
-      else if (outcome.status === "preview") toast("No report link yet. Preview is read-only.");
+      else if (outcome.status === "read-only") toast(`No report link yet. ${TEAM_READ_ONLY}`);
       else setManualUrl(outcome.url);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't get the report link.");

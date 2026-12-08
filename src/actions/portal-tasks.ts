@@ -2,7 +2,7 @@
 
 // Agency portal task actions: the per-client task board and the cross-client task list. The
 // agency always comes from the portal session, never from an argument. Reads use portalAuth() (a
-// previewing admin may read); every write calls requirePortalWrite() first (preview is read-only).
+// team MEMBER may read); every write calls requirePortalWrite() first (a team MEMBER is read-only).
 // Both check the agency's tool:tasks switch. These actions never email, message or notify anyone.
 import { revalidatePath } from "next/cache";
 import type { Priority } from "@prisma/client";
@@ -41,14 +41,14 @@ const TASKS_OFF = "Tasks aren't turned on for your agency.";
 const GENERIC = "Something went wrong.";
 const PRIORITIES = new Set(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 
-// A refusal the caller should see as-is (sign-in, preview, feature off).
+// A refusal the caller should see as-is (sign-in, read-only, feature off).
 class Refusal extends Error {}
 
 async function readerAgencyId(): Promise<{ agencyId: string; userId: string | null }> {
   const me = await portalAuth();
   if (!me) throw new Refusal(SIGN_IN);
   if (!(await agencyHasTasks(me.agencyId))) throw new Refusal(TASKS_OFF);
-  return { agencyId: me.agencyId, userId: me.preview ? null : me.userId };
+  return { agencyId: me.agencyId, userId: me.canWrite ? me.userId : null };
 }
 
 async function writerAgencyId(): Promise<{ agencyId: string; userId: string }> {

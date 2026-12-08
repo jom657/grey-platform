@@ -24,6 +24,22 @@ describe('parseOrganizedBrain', () => {
     expect(brain.core.audience).toBe('Homeowners')
     expect(brain.core.voiceTone).toBe('Warm')
   })
+  it('puts marketing sections into the marketing bucket', () => {
+    const raw = '{"core":{},"extended":{"competitors":"C"},"marketing":{"offers":"10% off","brandLook":"Blue"},"unsorted":""}'
+    const { brain } = parseOrganizedBrain(raw, emptyBrain())
+    expect(brain.marketing?.offers).toBe('10% off')
+    expect(brain.marketing?.brandLook).toBe('Blue')
+    expect(brain.extended.competitors).toBe('C')
+    expect((brain.extended as Record<string, unknown>).offers).toBeUndefined()
+  })
+  it('keeps existing marketing values the AI omits', () => {
+    const existing: ClientBrain = { ...emptyBrain(), marketing: { offers: 'Old' } }
+    const { brain } = parseOrganizedBrain('{"marketing":{"brandLook":"Blue"}}', existing)
+    expect(brain.marketing).toEqual({ offers: 'Old', brandLook: 'Blue' })
+  })
+  it('asks for a marketing bucket in the output shape', () => {
+    expect(buildOrganizePrompt('x').system).toContain('"marketing":{"offers"')
+  })
   it('throws on non-JSON output', () => {
     expect(() => parseOrganizedBrain('sorry, I cannot', emptyBrain())).toThrow()
   })

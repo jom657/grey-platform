@@ -145,8 +145,8 @@ describe("PortalTaskBoard markup", () => {
 
 describe("reportResult and portalBoardActions", () => {
   it("shows a toast with the error for a failed result", () => {
-    expect(reportResult({ ok: false, error: "Preview is read-only" })).toBe(false);
-    expect(toast.error).toHaveBeenCalledWith("Preview is read-only");
+    expect(reportResult({ ok: false, error: "Only admins and managers can change this" })).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith("Only admins and managers can change this");
   });
   it("is quiet for an ok result", () => {
     expect(reportResult({ ok: true })).toBe(true);
@@ -218,9 +218,9 @@ describe("PortalTaskSheetBody", () => {
     expect(actions.setPortalTaskOnReport).toHaveBeenCalledWith("t1", false);
   });
   it("a failed switch shows the toast", async () => {
-    (actions.setPortalTaskOnReport as jest.Mock).mockResolvedValue({ ok: false, error: "Preview is read-only" });
+    (actions.setPortalTaskOnReport as jest.Mock).mockResolvedValue({ ok: false, error: "Only admins and managers can change this" });
     expect(await changeOnReport("t1", false)).toBe(false);
-    expect(toast.error).toHaveBeenCalledWith("Preview is read-only");
+    expect(toast.error).toHaveBeenCalledWith("Only admins and managers can change this");
   });
 });
 
@@ -254,15 +254,15 @@ describe("sub-projects in the task sheet", () => {
     );
     expect(html).not.toContain("Has ");
   });
-  it("read-only (preview) disables every control in the sheet", () => {
+  it("read-only (team MEMBER) disables every control in the sheet", () => {
     const html = renderToStaticMarkup(h(PortalTaskSheetBody, { detail, onChanged: jest.fn(), onClose: jest.fn(), readOnly: true }));
     expect(html).toMatch(/<fieldset[^>]*disabled=""/);
   });
   it("changeSubproject calls movePortalTaskToSubproject and reports a refusal", async () => {
-    (actions.movePortalTaskToSubproject as jest.Mock).mockResolvedValue({ ok: false, error: "Preview is read-only" });
+    (actions.movePortalTaskToSubproject as jest.Mock).mockResolvedValue({ ok: false, error: "Only admins and managers can change this" });
     expect(await changeSubproject("t1", "s2")).toBe(false);
     expect(actions.movePortalTaskToSubproject).toHaveBeenCalledWith("t1", "s2");
-    expect(toast.error).toHaveBeenCalledWith("Preview is read-only");
+    expect(toast.error).toHaveBeenCalledWith("Only admins and managers can change this");
   });
   it("nothing in the sheet says Magnet", () => {
     const html = renderToStaticMarkup(h(PortalTaskSheetBody, { detail, onChanged: jest.fn(), onClose: jest.fn() }));

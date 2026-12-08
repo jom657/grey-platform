@@ -42,7 +42,7 @@ export function PortalTaskList({
   /** The chosen client's sub-projects (names already scrubbed); empty with no client or no project yet. */
   subprojects?: { id: string; name: string }[];
   filters: TaskFilters;
-  /** The signed-in agency user; null in admin preview, which hides "Mine". */
+  /** The signed-in user; null for a read-only team MEMBER, which hides "Mine". */
   meId: string | null;
 }) {
   const router = useRouter();

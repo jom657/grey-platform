@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-// The agency portal's analytics access: an AGENCY user (or a previewing ADMIN)
+// The agency portal's analytics access: an AGENCY user (or a team viewer)
 // reads only its own agency's clients, on the tenant login.
 const mockAuth = jest.fn();
 const mockPortalAuth = jest.fn();
@@ -74,7 +74,7 @@ beforeEach(() => {
   process.env.ANALYTICS_READER_URL = "postgres://reader";
   process.env.ANALYTICS_TENANT_URL = "postgres://tenant";
   mockAuth.mockResolvedValue(null); // AGENCY users are signed out for team code
-  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "B", agencyRole: "STAFF", preview: false });
+  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "B", agencyRole: "STAFF", viewer: "agency", canWrite: true });
 });
 
 it("agency B's overview only includes B's clients, on the tenant login", async () => {
@@ -87,7 +87,7 @@ it("agency B's overview only includes B's clients, on the tenant login", async (
 });
 
 it("the agency comes from the portal login, never from arguments", async () => {
-  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", preview: false });
+  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   await getAnalyticsOverview("30d", undefined, "b1");
   expect(idsRead(readKpis)).toEqual(["a1"]);
 });
@@ -125,7 +125,7 @@ it("narrative and health score only the agency's own clients, on the tenant logi
 });
 
 it("agency A's narrative never includes agency B's clients", async () => {
-  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", preview: false });
+  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   await getClientHealth("30d", undefined, "b1");
   expect(idsRead(readHealthInputs)).toEqual(["a1"]);
 });
@@ -148,15 +148,16 @@ it("the on-demand panels refuse another agency's client", async () => {
   expect(readSnapshot).not.toHaveBeenCalled();
 });
 
-it("a platform ADMIN previewing the agency reads that agency's data on the tenant login", async () => {
+it("a team session never reads through the agency branch, even with a portal team viewer (teamAgency is Task 5)", async () => {
   mockAuth.mockResolvedValue({ user: { id: "admin" } });
-  mockPortalAuth.mockResolvedValue({ agencyId: "B", agencyRole: "OWNER", preview: true, actorUserId: "admin" });
+  mockPortalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "ADMIN", canWrite: true });
   await getAnalyticsOverview("30d");
-  expect(idsRead(readKpis)).toEqual(["b1", "b2"]);
-  expect(storeAccessFor).toHaveBeenCalledWith(expect.anything(), { team: false });
+  expect(mockPortalAuth).not.toHaveBeenCalled();
+  expect(mockLoadPortal).not.toHaveBeenCalled();
+  expect(loadStoreClients).toHaveBeenCalled();
 });
 
-it("a team ADMIN (no preview) keeps the team login and the all-clients read", async () => {
+it("a team ADMIN keeps the team login and the all-clients read", async () => {
   mockAuth.mockResolvedValue({ user: { id: "admin" } });
   mockPortalAuth.mockResolvedValue(null);
   await getAnalyticsOverview("30d");

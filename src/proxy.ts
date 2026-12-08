@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { baseAuth } from "@/lib/auth";
-import { agencyRouteDecision, portalPreviewDecision } from "@/lib/platform/agency-routes";
-import { PREVIEW_COOKIE } from "@/lib/agencies/preview-token";
+import { agencyRouteDecision, portalTeamDecision } from "@/lib/platform/agency-routes";
+import { AGENCY_SCOPE_COOKIE } from "@/lib/agencies/constants";
 import { clientRouteDecision } from "@/lib/platform/client-routes";
 import { hiddenModuleDecision } from "@/lib/platform/modules";
 import { CLIENT_SURFACE_HEADER, isClientSurfacePath } from "@/lib/platform/client-surface";
@@ -23,11 +23,12 @@ const guard = baseAuth((req) => {
     return;
   }
   if (req.auth?.user?.role !== "AGENCY") {
-    // The portal is for agency staff, plus an ADMIN with a valid "Preview as
-    // agency" cookie signed for them (read-only). Nothing else is opened.
-    const user = req.auth?.user ? { role: req.auth.user.role, userId: req.auth.user.id } : null;
-    const preview = portalPreviewDecision(pathname, user, req.cookies.get(PREVIEW_COOKIE)?.value);
-    if (preview === "redirect") return NextResponse.redirect(new URL("/client-login", req.nextUrl));
+    // The portal is for agency staff, plus the team working inside the agency
+    // picked in the sidebar switcher. Nothing else is opened.
+    const user = req.auth?.user ? { role: req.auth.user.role } : null;
+    const team = portalTeamDecision(pathname, user, req.cookies.get(AGENCY_SCOPE_COOKIE)?.value);
+    if (team === "pick") return NextResponse.redirect(new URL("/admin/agencies", req.nextUrl));
+    if (team === "signin") return NextResponse.redirect(new URL("/client-login", req.nextUrl));
     return;
   }
   const decision = agencyRouteDecision(req.nextUrl.pathname);

@@ -9,6 +9,7 @@ import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
 import { CatalogProvider } from "@/components/onboarding/catalog-context";
 import { scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
+import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
 import { getPlatformBrand } from "@/lib/platform/brand";
@@ -52,10 +53,7 @@ export default async function DashboardLayout({
   const isTeam = !!currentUser && currentUser.role !== "CLIENT";
   const [agencies, agencyScope] = isTeam
     ? await Promise.all([
-        prisma.agency.findMany({
-          orderBy: [{ kind: "asc" }, { name: "asc" }],
-          select: { id: true, name: true },
-        }),
+        loadSwitcherAgencies(),
         getAgencyScope(),
       ])
     : [[], null];
@@ -115,10 +113,7 @@ export default async function DashboardLayout({
           <main className="app-canvas flex-1 overflow-auto">
             {/* Team only, while one agency is chosen in the switcher. */}
             {isTeam && agencyScope && (
-              <AgencyWorkspaceBanner
-                agency={agencies.find((a) => a.id === agencyScope) ?? null}
-                canPreview={currentUser?.role === "ADMIN"}
-              />
+              <AgencyWorkspaceBanner agency={agencies.find((a) => a.id === agencyScope) ?? null} />
             )}
             {/* Team: the platform brand (house name only here, never in the root
                 layout). Client portal: its agency's brand. */}

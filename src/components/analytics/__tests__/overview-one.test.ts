@@ -12,6 +12,7 @@ import { KeywordRankingsCard } from "@/components/analytics/overview/KeywordRank
 import { pickForClient } from "@/components/analytics/overview/use-highlights";
 import type { OverviewKpis } from "@/lib/analytics/types";
 import type { DetailedAnalytics } from "@/lib/analytics/detailed-types";
+import type { Rankings } from "@/lib/reports/sections";
 
 const n = (current: number, prior = 0) => ({ current, prior, deltaPct: null });
 const KPIS: OverviewKpis = {
@@ -56,17 +57,38 @@ it("before/after shows months and values", () => {
   expect(html).toContain("November");
 });
 
-it("keyword rankings show top 3 and top 10", () => {
-  const weeks = [0, 1, 2, 3].map(() => ({ top3: 2, top10: 5, top20: 3, rest: 10 }));
-  const html = renderToStaticMarkup(React.createElement(KeywordRankingsCard, { data: { weeks, top3: 17, top10: 42, gained: 0 } }));
+const RANKINGS: Rankings = {
+  weeks: [0, 1, 2, 3].map(() => ({ top3: 2, top10: 5, top20: 3, rest: 10 })),
+  top3: 17,
+  top10: 42,
+  secondPage: 23,
+  before: { top3: 15, top10: 32, secondPage: 27 },
+  tracked: 100,
+  avgPosition: { now: 12.4, before: 14.2 },
+  movedUp: [{ query: "emergency plumber", before: 14, now: 4 }],
+  movedDown: [{ query: "sewer line repair", before: 6, now: 13 }],
+  gained: 10,
+};
+
+it("keyword positions show the counts with their change, the bands and the movers", () => {
+  const html = renderToStaticMarkup(React.createElement(KeywordRankingsCard, { data: RANKINGS }));
+  expect(html).toContain("Keyword positions");
   expect(html).toContain(">17<");
+  expect(html).toContain(">+2<"); // top 3: 15 → 17
   expect(html).toContain(">42<");
-  // Positions 1 to 20 only: 3 buckets a week; below 20 is a count, not a bar.
-  expect(html.match(/data-bucket=/g)).toHaveLength(12);
-  expect(html).not.toContain('data-bucket="rest"');
-  expect(html).toContain(">10<"); // each week's searches in the top 20
-  expect(html).toContain("Below 20 or not shown last week: 10 of 20 tracked");
-  expect(html).toContain("Last week");
+  expect(html).toContain(">12.4<");
+  // One bar: top 3, 4 to 10, 11 to 20 and the rest of the 100.
+  expect(html.match(/data-band=/g)).toHaveLength(4);
+  expect(html).toContain('data-band="below" class="an-bar-x h-full" style="width:35%');
+  expect(html).toContain('data-mover="emergency plumber"');
+  expect(html).toContain('data-mover="sewer line repair"');
+  expect(html).toContain("Moved up");
+});
+
+it("keyword positions say so when nothing moved", () => {
+  const html = renderToStaticMarkup(React.createElement(KeywordRankingsCard, { data: { ...RANKINGS, movedUp: [], movedDown: [], avgPosition: null } }));
+  expect(html).toContain("No search moved up a full position");
+  expect(html).not.toContain("data-mover=");
 });
 
 it("profile actions table hidden when the profile isn't connected", () => {
@@ -126,4 +148,72 @@ it("Before vs after and keyword rankings show a loading card until they arrive, 
   expect(body({ highlights: null })).toContain("Before vs after and keyword rankings");
   expect(body({ highlights: { beforeAfter: null, rankings: null } })).not.toContain("Before vs after and keyword rankings");
 
+});
+
+describe("activity and search cards", () => {
+  const REVIEWS = {
+    total: 120,
+    average: 4.75,
+    inPeriod: 6,
+    periodAverage: 4.5,
+    awaiting: 2,
+    awaitingRecent: [{ reviewer: "Dana P.", stars: 2, comment: "Late again", at: new Date().toISOString() }],
+  };
+  const WORK = { tasks: [{ id: "t1", title: "Fix the contact form", board: "Website", at: new Date().toISOString() }], taskCount: 4, blogPosts: [], photosPublished: 0, seoFixesDone: 3, reviewReplies: 1 };
+  const activity = {
+    reviews: REVIEWS,
+    lsaAwaiting: [{ leadId: "L1", name: "Sam", message: "Can you come Tuesday?", at: new Date().toISOString() }],
+    workDone: WORK,
+    mapGridSetupHref: "/portal/clients/c1?tab=results",
+  };
+  const links = { lsa: true } as unknown as React.ComponentProps<typeof OneClientBody>["links"];
+
+  it("rating, replies waiting, LSA messages, work done and the map grid nudge", () => {
+    const html = body({ activity, links });
+    expect(html).toContain("4.8");
+    expect(html).toMatch(/From (<!-- -->)?120(<!-- -->)? reviews/);
+    expect(html).toContain("Dana P.");
+    expect(html).toContain("Can you come Tuesday?");
+    expect(html).toContain("Fix the contact form");
+    expect(html).toContain('href="/portal/clients/c1?tab=results"');
+  });
+
+  it("no LSA card when the client has no Local Services account", () => {
+    expect(body({ activity, links: { lsa: false } as unknown as typeof links })).not.toContain("Local Services messages");
+  });
+
+  it("nothing from activity while it loads or on the client's report", () => {
+    const html = body({ activity: null });
+    expect(html).not.toContain("Google reviews");
+    expect(html).not.toContain("Work done");
+    expect(html).not.toContain("Set up a map grid");
+  });
+
+  it("close to page 1, top pages, channels and latest leads come from the detailed read", () => {
+    const d = detailed(true) as unknown as Record<string, Record<string, unknown>>;
+    d.gsc = {
+      ...d.gsc,
+      strikingKeywords: [{ query: "roof leak repair", page: "https://x.com/roofing/", clicks: 3, impressions: 900, ctr: 0, position: 8.2, positionPrior: 9 }],
+      topPages: [{ page: "https://x.com/roofing/", clicks: 40, impressions: 900, ctr: 0, position: 5, clicksPrior: 30, impressionsPrior: 0, ctrPrior: 0, positionPrior: 0 }],
+    };
+    d.ga = { ...d.ga, sessionsByChannel: [{ channel: "Organic Search", sessions: 320 }] };
+    d.ghlForms = { ...d.ghlForms, recent: [{ created_date: new Date().toISOString(), full_name: "Lee", form_type: "Quote", source: "Google", medium: null, page_url: null, page_visit_type: null }] };
+    const html = body({ detailed: d as unknown as DetailedAnalytics });
+    expect(html).toContain("roof leak repair");
+    expect(html).toContain("/roofing/");
+    expect(html).toContain("Organic Search");
+    expect(html).toContain("Quote · Google");
+  });
+});
+
+it("no work done card when nothing was finished", () => {
+  const work = { tasks: [], taskCount: 0, blogPosts: [], photosPublished: 0, seoFixesDone: 0, reviewReplies: 0 };
+  expect(body({ activity: { reviews: null, lsaAwaiting: null, workDone: work, mapGridSetupHref: null } })).not.toContain("Work done");
+});
+
+it("the client's report never shows the close to page 1 fix-it list", () => {
+  const d = detailed(true) as unknown as Record<string, Record<string, unknown>>;
+  d.gsc = { ...d.gsc, strikingKeywords: [{ query: "roof leak repair", page: "https://x.com/", clicks: 3, impressions: 900, ctr: 0, position: 8.2, positionPrior: 9 }] };
+  expect(body({ detailed: d as unknown as DetailedAnalytics })).toContain("Close to page 1");
+  expect(body({ detailed: d as unknown as DetailedAnalytics, clientFacing: true })).not.toContain("Close to page 1");
 });

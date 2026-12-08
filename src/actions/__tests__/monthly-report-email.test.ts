@@ -70,7 +70,7 @@ beforeEach(() => {
 
 describe("monthly report email: white label", () => {
   it("agency A's report email uses context clientAccountId of A's client and the agency's brand", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "A", userId: "uA", preview: false });
+    portalAuth.mockResolvedValue({ agencyId: "A", userId: "uA", viewer: "agency", canWrite: true });
     await expect(emailReport("cA", "r1")).resolves.toEqual({ ok: true, to: ["a@client.test"] });
     expect(mockSendEmail).toHaveBeenCalledTimes(1);
     const sent = mockSendEmail.mock.calls[0][0] as { context: unknown; subject: string };
@@ -81,7 +81,7 @@ describe("monthly report email: white label", () => {
   });
 
   it("agency B cannot email agency A's report", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "B", userId: "uB", preview: false });
+    portalAuth.mockResolvedValue({ agencyId: "B", userId: "uB", viewer: "agency", canWrite: true });
     await expect(emailReport("cA", "r1")).rejects.toThrow("Forbidden");
     await expect(publishAndEmailReport("cA", "r1")).rejects.toThrow("Forbidden");
     expect(mockSendEmail).not.toHaveBeenCalled();
@@ -89,14 +89,14 @@ describe("monthly report email: white label", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it("a preview session cannot send", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "A", userId: "u", preview: true, actorUserId: "admin1" });
-    await expect(emailReport("cA", "r1")).rejects.toThrow("Preview is read-only");
+  it("a read-only team MEMBER cannot send", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
+    await expect(emailReport("cA", "r1")).rejects.toThrow("Only admins and managers can change this");
     expect(mockSendEmail).not.toHaveBeenCalled();
   });
 
   it("publishAndEmailReport publishes then sends, and a refusal comes back instead of throwing", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "A", userId: "uA", preview: false });
+    portalAuth.mockResolvedValue({ agencyId: "A", userId: "uA", viewer: "agency", canWrite: true });
     mockSendEmail.mockResolvedValueOnce({ success: false, noSender: true } as never);
     await expect(publishAndEmailReport("cA", "r1")).resolves.toEqual({ ok: false, reason: "Your agency's email isn't set up yet" });
     expect(publish).toHaveBeenCalledWith("A", "r1", "uA");

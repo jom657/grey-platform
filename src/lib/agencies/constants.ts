@@ -10,6 +10,15 @@ export const HOUSE_AGENCY_ID = "agency_magnet";
 /** Remembers each team member's agency switcher choice. */
 export const AGENCY_SCOPE_COOKIE = "agency-scope";
 
+/**
+ * True for an old team agency URL (/admin/agencies/<id>...): a route handler that switches the
+ * team member's agency (openAgency). <Link>s to one pass `prefetch={false}` so being in view
+ * never runs it; openAgency also ignores prefetch requests.
+ */
+export function opensAgency(href: string | null | undefined): boolean {
+  return /^\/admin\/agencies\/[^/?#]+/.test(href ?? "");
+}
+
 export const AGENCY_SERVICES = [
   "GOOGLE_GBP",
   "GOOGLE_ADS",

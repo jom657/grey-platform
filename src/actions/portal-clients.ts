@@ -2,8 +2,8 @@
 
 // Agency portal client actions: the agency adds and edits its own clients and picks their data
 // sources. The agency always comes from the portal session, never from an argument or a body.
-// Reads use portalAuth() (a previewing admin may read); every write calls requirePortalWrite()
-// first (a preview is read-only). Ownership is checked through tenantDb(agencyId) before anything
+// Reads use portalAuth() (a team MEMBER may read); every write calls requirePortalWrite()
+// first (a team MEMBER is read-only). Ownership is checked through tenantDb(agencyId) before anything
 // else, so another agency's id and a missing one both give "Forbidden". After that the writes go
 // through the team's own helpers (createClientRecord, applyClientAccountPatch, the data source
 // card lib), so there is one write path.

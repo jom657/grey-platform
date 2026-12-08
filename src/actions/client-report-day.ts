@@ -31,14 +31,14 @@ export async function setTeamClientReportDay(
   }
   const r = await prisma.clientAccount.updateMany({ where: { id: clientAccountId, agencyId }, data: { reportDay } });
   if (r.count === 0) return { ok: false, error: "Client not found" };
-  revalidatePath(`/admin/agencies/${agencyId}`);
-  revalidatePath(`/admin/agencies/${agencyId}/clients/${clientAccountId}`);
+  revalidatePath("/portal");
+  revalidatePath(`/portal/clients/${clientAccountId}`);
   return { ok: true, reportDay };
 }
 
 /**
  * Set a client's report day from the agency portal (1-31, empty clears it). The client must
- * belong to the signed-in agency; a preview is read-only.
+ * belong to the portal's agency; a team MEMBER is read-only.
  */
 export async function setPortalClientReportDay(
   clientAccountId: string,

@@ -62,7 +62,7 @@ beforeEach(() => {
   process.env.ANALYTICS_READER_URL = "postgres://reader";
   process.env.ANALYTICS_TENANT_URL = "postgres://tenant";
   mockAuth.mockResolvedValue(null);
-  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", preview: false });
+  mockPortalAuth.mockResolvedValue({ userId: "u", agencyId: "A", agencyRole: "OWNER", viewer: "agency", canWrite: true });
 });
 
 it("CLIENT users get no board", async () => {

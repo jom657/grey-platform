@@ -31,6 +31,16 @@ jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
 const tasksOn = jest.fn(async () => false);
 jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: (...a: unknown[]) => (tasksOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }));
 jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids: jest.fn(async () => false) }));
+const TEAM_PICKS = [{ name: "locations/1", title: "A Plumbing", address: null, placeId: "ChIJ-team" }];
+const PORTAL_PICKS = [{ name: "locations/1", title: "A Plumbing", address: null, placeId: null }];
+const teamGbpPicks = jest.fn(async () => TEAM_PICKS);
+jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamGbpPicks: (...a: unknown[]) => (teamGbpPicks as unknown as (...x: unknown[]) => unknown)(...a) }));
+const portalLocations = jest.fn(async () => PORTAL_PICKS);
+const portalGrids = jest.fn(async () => []);
+jest.mock("@/lib/portal/map-grids", () => ({
+  getPortalMapGrids: (...a: unknown[]) => (portalGrids as unknown as (...x: unknown[]) => unknown)(...a),
+  getPortalMapGridLocations: (...a: unknown[]) => (portalLocations as unknown as (...x: unknown[]) => unknown)(...a),
+}));
 
 const NONE = { fb: false, googleAds: false, lsa: false, ghl: false, ga: false, gsc: false, gbp: false, geogrid: false, adviceLocal: false };
 const linkedAccounts = jest.fn(async () => ({ count: 0, links: NONE as Record<string, boolean> }));
@@ -78,7 +88,7 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
 
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
-const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true };
 
 function componentNames(node: unknown): string[] {
   if (node == null || typeof node !== "object") return [];
@@ -235,8 +245,8 @@ it("the This month badge counts the current month even when workMonth is last mo
   wp.mockImplementation(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null }));
 });
 
-it("a preview is read-only on the Setup cards", async () => {
-  portalAuth.mockResolvedValue({ ...owner, preview: true });
+it("a team MEMBER is read-only on the Setup cards", async () => {
+  portalAuth.mockResolvedValue({ ...owner, viewer: "team", teamRole: "MEMBER", canWrite: false });
   const tree = await renderTree({ tab: "setup" });
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
 });
@@ -281,14 +291,14 @@ it("the report link panel gets the current link (none without one)", async () =>
   expect(withLink[0].current).toEqual({ id: "l1", url: "https://example.test/r/abc" });
 });
 
-it("?tab=report renders the report editor with the month, the contact flag and preview read-only", async () => {
+it("?tab=report renders the report editor with the month, the contact flag and read-only for a MEMBER", async () => {
   const tree = await renderTree({ tab: "report", reportMonth: "2026-10" });
   expect(loadReportTab).toHaveBeenCalledWith("agA", "a1", "2026-10");
   const p = propsOf(tree, "MonthlyReportEditor")[0];
   expect(p).toMatchObject({ scope: "portal", clientAccountId: "a1", data: reportTab, readOnly: false, hasContactEmail: false });
   expect(componentNames(tree)).not.toContain("ClientWorkPanel");
   expect(componentNames(tree)).not.toContain("PortalReports");
-  portalAuth.mockResolvedValue({ ...owner, preview: true });
+  portalAuth.mockResolvedValue({ ...owner, viewer: "team", teamRole: "MEMBER", canWrite: false });
   expect(propsOf(await renderTree({ tab: "report" }), "MonthlyReportEditor")[0].readOnly).toBe(true);
 });
 
@@ -300,4 +310,92 @@ it("the Report tab sits after This month and says Draft ready when last month's 
   expect(reportReady).toHaveBeenCalledWith("agA", "a1");
   const again = propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string; badge?: string }[];
   expect(again.find((t) => t.key === "report")?.badge).toBeUndefined();
+});
+
+describe("team viewer (team extras, design 2026-12-08)", () => {
+  const manager = { userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true };
+  const member = { userId: "mb1", agencyId: "agA", viewer: "team", teamRole: "MEMBER", canWrite: false };
+  const wp = () => jest.requireMock("@/lib/reports/work-panel-data").loadWorkPanelData as jest.Mock;
+
+  it("Setup: a team ADMIN/MANAGER gets the full Data sources card linking to the portal's Accounts", async () => {
+    portalAuth.mockResolvedValue(manager);
+    const tree = await renderTree({ tab: "setup" });
+    expect(propsOf(tree, "DataSourcesCard")[0]).toMatchObject({ clientAccountId: "a1", connectLoginHref: "/portal/accounts" });
+    expect(componentNames(tree)).not.toContain("PortalAccountsCard");
+    expect(propsOf(tree, "ClientAccessPanel")[0]).toMatchObject({ scope: "portal", loginHref: "/portal/accounts" });
+  });
+
+  it("Setup: agency staff keep the simple accounts card", async () => {
+    const tree = await renderTree({ tab: "setup" });
+    expect(componentNames(tree)).toContain("PortalAccountsCard");
+    expect(componentNames(tree)).not.toContain("DataSourcesCard");
+    expect(propsOf(tree, "ClientAccessPanel")[0].loginHref).toBeUndefined();
+  });
+
+  it("Setup: a read-only team MEMBER gets the simple card (the team card would open write paths)", async () => {
+    portalAuth.mockResolvedValue(member);
+    const names = componentNames(await renderTree({ tab: "setup" }));
+    expect(names).toContain("PortalAccountsCard");
+    expect(names).not.toContain("DataSourcesCard");
+  });
+
+  it("?focus=<GOOGLE_*> opens Setup with that service's picker for the team; ?focus=report-day the report day", async () => {
+    allDone();
+    portalAuth.mockResolvedValue(manager);
+    const tree = await renderTree({ focus: "GOOGLE_GA" });
+    expect(propsOf(tree, "DataSourcesCard")[0].focus).toBe("GOOGLE_GA");
+    const day = await renderTree({ focus: "report-day" });
+    expect(propsOf(day, "ReportDayCard")[0].focused).toBe(true);
+    expect(propsOf(day, "DataSourcesCard")[0].focus).toBeUndefined();
+  });
+
+  it("the team reads raw task titles, agency staff the brand-scrubbed ones", async () => {
+    allDone();
+    portalAuth.mockResolvedValue(manager);
+    await renderTree();
+    expect(wp().mock.calls.every((c) => c[4]?.scrub === false)).toBe(true);
+    wp().mockClear();
+    portalAuth.mockResolvedValue(owner);
+    await renderTree();
+    expect(wp().mock.calls.every((c) => c[4]?.scrub === true)).toBe(true);
+  });
+
+  it("a read-only MEMBER sees the team's read-only note, not the old preview note", async () => {
+    portalAuth.mockResolvedValue(member);
+    const tree = await renderTree({ tab: "setup" });
+    for (const n of ["ClientGoalsCard", "ReportLinkPanel", "ClientAccessPanel"]) {
+      expect(propsOf(tree, n)[0].readOnlyNote).toBe("Only admins and managers can change this");
+    }
+  });
+});
+
+describe("map grid business picker (Results tab, map grids on)", () => {
+  const gridsOn = () => (jest.requireMock("@/lib/map-grids/feature").agencyHasMapGrids as jest.Mock).mockResolvedValue(true);
+  afterEach(() => (jest.requireMock("@/lib/map-grids/feature").agencyHasMapGrids as jest.Mock).mockResolvedValue(false));
+
+  it("a team viewer gets the team picker with place ids and raw errors", async () => {
+    gridsOn();
+    portalAuth.mockResolvedValue({ userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true });
+    const tree = await renderTree({ tab: "results" });
+    expect(teamGbpPicks).toHaveBeenCalledWith("a1");
+    expect(portalLocations).not.toHaveBeenCalled();
+    expect(portalGrids).toHaveBeenCalledWith("agA", "a1", { rawErrors: true });
+    expect(propsOf(tree, "MapGridPanel")[0].gbpLocations).toEqual(TEAM_PICKS);
+  });
+
+  it("agency staff get their linked locations (no place ids) and neutral errors", async () => {
+    gridsOn();
+    const tree = await renderTree({ tab: "results" });
+    expect(teamGbpPicks).not.toHaveBeenCalled();
+    expect(portalLocations).toHaveBeenCalledWith("agA", "a1");
+    expect(portalGrids).toHaveBeenCalledWith("agA", "a1", { rawErrors: false });
+    expect(propsOf(tree, "MapGridPanel")[0].gbpLocations).toEqual(PORTAL_PICKS);
+  });
+
+  it("another agency's client never reaches the team picker", async () => {
+    gridsOn();
+    portalAuth.mockResolvedValue({ userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true });
+    await expect(render({ tab: "results" }, "b1")).rejects.toThrow("notFound");
+    expect(teamGbpPicks).not.toHaveBeenCalled();
+  });
 });

@@ -36,6 +36,13 @@ describe("agencySetupSteps", () => {
     expect(logins.action).toEqual({ label: "Go to accounts", href: "/admin/agencies/a1?view=accounts#connected-accounts" });
   });
 
+  it("step 1 has no Accounts button for a read-only viewer (a MEMBER gets a 404 there)", () => {
+    const [logins] = agencySetupSteps({ ...base, reportingLogins: [], canWrite: false });
+    expect(logins.done).toBe(false);
+    expect(logins.action).toBeNull();
+    expect(agencySetupSteps({ ...base, reportingLogins: [], canWrite: true })[0].action?.label).toBe("Go to accounts");
+  });
+
   it("step 1: a broken reporting login or no Business Profile login is still needed; the platform account counts", () => {
     const [a] = agencySetupSteps({ ...base, reportingLogins: [{ status: "BROKEN" }], gbp: "off" });
     expect(a.detail).toBe("Still needed: reconnect the Analytics and Search Console login and the Business Profile login.");

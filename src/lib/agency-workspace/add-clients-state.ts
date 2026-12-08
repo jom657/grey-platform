@@ -6,6 +6,7 @@ import type { CreateAndLinkResult, Selection } from "./create-and-link";
 import type { FoundProperty } from "./lister";
 import { normalizeDomain, type MatchRow } from "./match";
 import { parseReportDay } from "@/lib/clients/report-day";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
 export const SERVICE_ORDER: ServiceKey[] = ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "GOOGLE_ADS"];
 export const SERVICE_LABEL: Record<ServiceKey, string> = {
@@ -15,7 +16,7 @@ export const SERVICE_LABEL: Record<ServiceKey, string> = {
   GOOGLE_ADS: "Ads",
 };
 export const NEW_CLIENT = "__new"; // candidate choice: create a new client instead of linking
-export const READ_ONLY = "Preview is read-only";
+export const READ_ONLY = TEAM_READ_ONLY;
 
 export type Bucket = "matched" | "already" | "new" | "notsure";
 

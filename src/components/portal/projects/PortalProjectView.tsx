@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 import { Eye } from "lucide-react";
 import { BoardBackLink, SubprojectSwitcher } from "@/components/board/subproject-switcher";
 import type { AgencyBoard } from "@/lib/agency-tasks/board";
@@ -17,7 +18,7 @@ export type PortalProjectViewProps = {
   selected: string;
   board: AgencyBoard;
   people: PortalPeople;
-  /** Admin preview: no edit controls (the server refuses writes anyway). */
+  /** Read-only team MEMBER: no edit controls (the server refuses writes anyway). */
   readOnly: boolean;
 };
 
@@ -70,7 +71,7 @@ export function PortalProjectView({ client, project, selected, board, people, re
         {readOnly && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
             <Eye className="h-3.5 w-3.5" />
-            Preview is read-only
+            {TEAM_READ_ONLY}
           </span>
         )}
       </div>

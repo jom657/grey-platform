@@ -29,6 +29,7 @@ import { buildAnalyticsVerdict, buildHeadline, buildVerdict } from "@/lib/report
 import { readWorkDone } from "@/lib/reports/work-done";
 import { readComingUpTasks } from "@/lib/reports/coming-up-tasks";
 import { getPlan } from "@/lib/reports/work-items";
+import { readReportQuestions } from "@/lib/reports/questions";
 import {
   EMPTY_WORK_DONE,
   loadReportContext,
@@ -117,6 +118,23 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
       };
     }),
   ]);
+  // Reuses the tiles' reads; a source behind the live window is hidden there, never a partial count.
+  const questions = await section("questions", () =>
+    readReportQuestions(ctx, win, {
+      stale: stale.map((s) => s.kind),
+      pre: {
+        loaded: loaded ?? undefined,
+        coverage: read?.coverage,
+        totals: read
+          ? {
+              gscClicks: links.gsc ? { current: read.kpis.gscClicks.current, prior: read.kpis.gscClicks.prior } : null,
+              sessions: links.ga ? { current: read.kpis.sessions.current, prior: read.kpis.sessions.prior } : null,
+              gbpCalls: read.gbp?.hasData ? { current: read.gbp.summary.current.calls, prior: read.gbp.summary.prior.calls } : null,
+            }
+          : undefined,
+      },
+    }),
+  );
 
   const tiles = read ? liveTiles(store, read, stale, loaded ?? []) : [];
   const improved = buildImprovements({
@@ -172,6 +190,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     liveFallback: null,
     published: null,
     publishedMonths: [],
+    questions,
   };
 }
 

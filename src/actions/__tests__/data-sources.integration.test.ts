@@ -117,6 +117,7 @@ run("data sources card writes (real database)", () => {
     expect(await checkClientLogin(clientA, "GOOGLE_GBP")).toEqual({ ok: false, code: "broken" });
     const view = await actions.getDataSources(clientA);
     expect(view.services.find((v: { service: string }) => v.service === "GOOGLE_GBP").reportingLogin).toEqual({
+      id: loginId,
       email: `${tag.toLowerCase()}@reporting.example`,
     });
 

@@ -128,30 +128,16 @@ export function buildSidebarNav({
     { title: "Agencies", href: "/admin/agencies", icon: Building },
   ];
 
-  // Agency view (Jom, 2026-12-05): that agency's Clients and Analytics only.
-  // Tools, projects, automations and settings stay out while they're under
-  // construction (sidebar only; the pages still answer).
-  if (agencyView) {
-    const agencyPrimary: NavItemDef[] = shown<NavItemDef>(
-      isAdminOrManager
-        ? [
-            { title: "Clients", href: "/analytics/clients", icon: Building2 },
-            { title: "Analytics", href: "/analytics", icon: BarChart3 },
-          ]
-        : companyItems,
-    );
-    return {
-      accountItems, agentChildren: [] as NavItemDef[], primary: agencyPrimary, troubleshoot: [] as NavItemDef[], settings: [] as NavItemDef[],
-      analyticsItems: [] as NavItemDef[], toolsItems: [] as NavItemDef[], settingsItems: [] as NavItemDef[],
-    };
-  }
-
   // All agencies: the company view. Analytics is the per-agency summary; each
   // agency's clients live in its agency view.
-  const primary: NavItemDef[] = shown<NavItemDef>([
-    ...companyItems,
-    ...(isAdminOrManager ? [{ title: "Analytics", href: "/analytics", icon: BarChart3 }] : []),
-  ]);
+  // Agency view (the team picked an agency): the agency's own portal is the first entry,
+  // then the same troubleshoot tools and settings as the company view.
+  const primary: NavItemDef[] = agencyView
+    ? shown<NavItemDef>([{ title: "Agency view", href: "/portal", icon: Building2 }])
+    : shown<NavItemDef>([
+        ...companyItems,
+        ...(isAdminOrManager ? [{ title: "Analytics", href: "/analytics", icon: BarChart3 }] : []),
+      ]);
 
   // Tools in the planned order, then the other tools (hidden unless switched on),
   // then the PM links, which an agency view leaves out.

@@ -1,4 +1,4 @@
-import { agencyRouteDecision } from "@/lib/platform/agency-routes";
+import { agencyRouteDecision, portalTeamDecision } from "@/lib/platform/agency-routes";
 
 describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
   it.each([
@@ -29,5 +29,32 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
   it("does not treat a dotted page path as a static file", () => {
     expect(agencyRouteDecision("/projects/a.b")).toBe("redirect");
     expect(agencyRouteDecision("/api/files/report.pdf")).toBe("forbid");
+  });
+});
+
+describe("portalTeamDecision (team sessions on /portal)", () => {
+  it.each(["ADMIN", "MANAGER", "MEMBER"])("%s passes with an agency picked", (role) => {
+    expect(portalTeamDecision("/portal", { role }, "agency1")).toBe("pass");
+    expect(portalTeamDecision("/portal/clients/x", { role }, "agency1")).toBe("pass");
+  });
+
+  it.each(["ADMIN", "MANAGER", "MEMBER"])("%s without an agency picked is sent to pick one", (role) => {
+    expect(portalTeamDecision("/portal", { role }, undefined)).toBe("pick");
+    expect(portalTeamDecision("/portal", { role }, null)).toBe("pick");
+    expect(portalTeamDecision("/portal", { role }, "")).toBe("pick");
+  });
+
+  it("sends clients and signed-out visitors to sign-in", () => {
+    expect(portalTeamDecision("/portal", { role: "CLIENT" }, "agency1")).toBe("signin");
+    expect(portalTeamDecision("/portal", null, "agency1")).toBe("signin");
+    expect(portalTeamDecision("/portal", undefined, undefined)).toBe("signin");
+    expect(portalTeamDecision("/portal", { role: null }, "agency1")).toBe("signin");
+  });
+
+  it("opens nothing outside /portal", () => {
+    for (const p of ["/", "/portalx", "/dashboard", "/api/portal", "/admin/agencies"]) {
+      expect(portalTeamDecision(p, { role: "ADMIN" }, "agency1")).toBe("none");
+      expect(portalTeamDecision(p, null, undefined)).toBe("none");
+    }
   });
 });

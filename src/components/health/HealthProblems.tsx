@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { opensAgency } from "@/lib/agencies/constants";
 import { formatSince } from "./NeedsAttention";
 import {
   CATEGORIES,
@@ -36,6 +37,7 @@ function Problem({ row }: { row: ProblemRow }) {
       {row.fixHref && (
         <Link
           href={row.fixHref}
+          prefetch={opensAgency(row.fixHref) ? false : undefined}
           className="shrink-0 rounded-full border border-border px-3 py-1 text-xs font-medium text-foreground hover:bg-muted"
         >
           Fix
@@ -110,7 +112,7 @@ export function HealthProblems({
             <div className="sticky top-0 z-10 flex items-baseline justify-between gap-3 border-b border-border bg-muted/80 px-4 py-2 backdrop-blur">
               <h3 className="truncate text-sm font-semibold text-foreground">{g.agencyName}</h3>
               {g.agencyId ? (
-                <Link href={`/admin/agencies/${g.agencyId}`} className="shrink-0 text-xs font-medium text-primary hover:underline">
+                <Link href={`/admin/agencies/${g.agencyId}`} prefetch={false} className="shrink-0 text-xs font-medium text-primary hover:underline">
                   Open agency
                 </Link>
               ) : (

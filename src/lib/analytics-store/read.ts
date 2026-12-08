@@ -2235,3 +2235,92 @@ export async function readWeeklyQueryPositions(
     rows: r.map((x) => ({ week: num(x.week), query: String(x.query_text), impressions: num(x.impressions), posx: num(x.posx) })),
   };
 }
+
+/** A Local Services message lead whose newest message is the customer's (nobody has answered). */
+export type LsaAwaitingRow = { leadId: string; name: string | null; message: string; at: string };
+
+/**
+ * The client's Local Services message leads from `since` on whose last conversation event is the
+ * customer's: waiting for a reply. Newest first, at most 50. Read from the stored conversation
+ * (fetched with the leads), so it works on the tenant login too.
+ */
+export async function readLsaAwaitingReply(q: Queryable, client: StoreClient, since: string): Promise<LsaAwaitingRow[]> {
+  const scope = lsaScope([client]);
+  if (empty(scope)) return [];
+  const r = await rows(
+    q,
+    `WITH last AS (
+       SELECT DISTINCT ON (m.source_id, m.lead_id) m.source_id, m.lead_id, m.day, m.sent_at, m.direction, m.body
+         FROM analytics_api.lsa_lead_message m
+        WHERE m.client_key = ANY($1::int[]) AND m.source_id = ANY($2::int[]) AND m.day >= $3::date
+        ORDER BY m.source_id, m.lead_id, m.sent_at DESC
+     )
+     SELECT l.lead_id, l.sent_at, l.body, d.consumer_name
+       FROM last l
+       JOIN analytics_api.lsa_lead d
+         ON d.client_key = ANY($1::int[]) AND d.source_id = l.source_id AND d.day = l.day AND d.lead_id = l.lead_id
+      WHERE l.direction = 'CONSUMER' AND d.lead_type = 'MESSAGE' AND l.body IS NOT NULL AND l.body <> ''
+      ORDER BY l.sent_at DESC
+      LIMIT 50`,
+    [scope.clientKeys, scope.sourceIds, since]
+  );
+  return r.map((x) => ({
+    leadId: String(x.lead_id),
+    name: x.consumer_name == null || x.consumer_name === "" ? null : String(x.consumer_name),
+    message: String(x.body),
+    at: new Date(x.sent_at as string).toISOString(),
+  }));
+}
+
+/**
+ * Newest Local Services leads in the window with the customer's name, for the client report's
+ * "Latest" list (the caller shortens the name). Only the name and time: never phone or email.
+ */
+export async function readLsaLeadNames(q: Queryable, client: StoreClient, win: WindowRange, limit = 8): Promise<{ name: string | null; at: string }[]> {
+  const scope = lsaScope([client]);
+  if (empty(scope)) return [];
+  const lim = Math.max(1, Math.floor(limit));
+  const r = await rows(
+    q,
+    `SELECT consumer_name, created_at FROM analytics_api.lsa_lead
+      WHERE ${SCOPE_WHERE} AND day >= $3::date AND day < $4::date
+      ORDER BY created_at DESC
+      LIMIT $5`,
+    [scope.clientKeys, scope.sourceIds, win.currentStart, win.currentEnd, lim]
+  );
+  return r.map((x) => ({
+    name: x.consumer_name == null || String(x.consumer_name).trim() === "" ? null : String(x.consumer_name),
+    at: new Date(x.created_at as string).toISOString(),
+  }));
+}
+
+export type QuestionTotals = {
+  gscClicks: { current: number; prior: number } | null;
+  sessions: { current: number; prior: number } | null;
+  /** Business Profile calls; null when no location has live data (aligned to GBP's lag as the report's tiles). */
+  gbpCalls: { current: number; prior: number } | null;
+};
+
+/** The three totals the client report's questions need, without the full KPI or dashboard reads. */
+export async function readQuestionTotals(q: Queryable, client: StoreClient, win: WindowRange): Promise<QuestionTotals> {
+  const gsc = scopeOf([client], ["GOOGLE_GSC"]);
+  const ga = scopeOf([client], ["GOOGLE_GA"]);
+  const [gscT, gaT, gbp] = await Promise.all([
+    empty(gsc) ? Promise.resolve(null) : windowTotals(q, "gsc_day", { clicks: "clicks" }, gsc, win),
+    empty(ga) ? Promise.resolve(null) : windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
+    (async () => {
+      const g = await gbpState(q, [client], win);
+      return g.live.size ? sumOf(await gbpTotals(q, g), GBP_KEYS) : null;
+    })(),
+  ]);
+  const pair = (t: Map<number, CurPri> | null, key: string) => {
+    if (!t) return null;
+    const s = sumOf(t, [key]);
+    return { current: s.cur[key], prior: s.pri[key] };
+  };
+  return {
+    gscClicks: pair(gscT, "clicks"),
+    sessions: pair(gaT, "sessions"),
+    gbpCalls: gbp ? { current: gbp.cur.calls ?? 0, prior: gbp.pri.calls ?? 0 } : null,
+  };
+}

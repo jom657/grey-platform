@@ -288,7 +288,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
       return (
         <div className="px-2 pb-4">
           <div className="pt-3">
-            <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings />
+            <AgencySwitcher agencies={agencies} current={agencyScope} />
           </div>
           <div className="pt-4 space-y-[1px]">
             {primary.map((item) => (
@@ -336,7 +336,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     return (
       <div className="px-2 pb-4">
         <div className="pt-3">
-          <AgencySwitcher agencies={agencies} current={agencyScope} canOpenSettings={!isClient} />
+          <AgencySwitcher agencies={agencies} current={agencyScope} />
         </div>
 
         {/* Home — standalone, first item. Top padding matches the section-label
@@ -565,7 +565,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     if (!isClient) {
       return (
         <div className="px-[7px] pt-1 space-y-0.5">
-          <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings />
+          <AgencySwitcher agencies={agencies} current={agencyScope} collapsed />
           {[...primary, ...troubleshootItems, ...(showSettings ? settings : [])].map((item) => (
             <NavItem key={item.href} href={item.href} icon={item.icon} title={item.title} isActive={isTeamItemActive(item.href)} collapsed />
           ))}
@@ -574,7 +574,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     }
     return (
       <div className="px-[7px] pt-1 space-y-0.5">
-        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed canOpenSettings={!isClient} />
+        <AgencySwitcher agencies={agencies} current={agencyScope} collapsed />
         <NavItem
           href={homeItem.href}
           icon={homeItem.icon}

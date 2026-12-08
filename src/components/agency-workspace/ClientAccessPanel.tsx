@@ -3,7 +3,7 @@
 // The agency's Access panel for one client (spec "The agency side"): the client's secret access
 // link (copy, email, replace), one row per access item with its state and the address the client
 // is asked to add, and the agency's Turn off / on and Reset. Initial data comes from the page; the
-// buttons call the team or portal actions (`scope`). readOnly (team MEMBER, portal preview) hides
+// buttons call the team or portal actions (`scope`). readOnly (team MEMBER) hides
 // every write.
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -36,6 +36,7 @@ import {
   type AccessPanelItem,
 } from "@/actions/client-access";
 import { formatManagerId, type AccessItemKey, type AccessState } from "@/lib/client-access/types";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
 const STATE: Record<AccessState, { label: string; className: string }> = {
   DONE: { label: "Done", className: "bg-[var(--good-soft)] text-good" },
@@ -58,7 +59,7 @@ export function ClientAccessPanel({
   panel: initial,
   scope,
   readOnly,
-  readOnlyNote = "Preview is read-only",
+  readOnlyNote = TEAM_READ_ONLY,
   unavailableNote,
   loginHref,
 }: {

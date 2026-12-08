@@ -89,7 +89,8 @@ describe("published overview", () => {
     expect(t).toContain("A note from your team");
     expect(t).toContain("Thanks for sending the photos.");
     expect(t).toContain("Bright Agency, Dec 5, 2026");
-    expect(overview(published).match(/data-stat=/g)).toHaveLength(2);
+    // The four headline boxes are gone (Jom, 2026-12-09): the questions sections replace them.
+    expect(overview(published)).not.toContain("data-stat");
   });
 
   it("links See all work to the same month", () => {

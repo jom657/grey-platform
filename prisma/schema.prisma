@@ -315,6 +315,8 @@ model ClientAccount {
   goals             ClientGoals?
   workHidden        ClientWorkHidden[]
   monthlyReports    ClientMonthlyReport[]
+  agentDeliverables AgentDeliverable[]
+  agentProposals    AgentProposal[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -3021,6 +3023,8 @@ model Agency {
   // once by ensureClientDriveTree (drive.file). Re-made if the login can't see it.
   driveFolderId     String?
   features          String[]           @default([])
+  // Agency-wide agent playbook (house voice, rules, format, never-do); every agent run gets it.
+  agentPlaybook     Json?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   clients           ClientAccount[]
@@ -3958,4 +3962,81 @@ model ClientMonthlyReport {
 
   @@unique([clientAccountId, month])
   @@index([clientAccountId, status])
+}
+
+enum AgentDeliverableKind {
+  BLOG_POST
+  PAGE
+  AD_COPY
+  AUDIT
+  PLAN
+  SOCIAL
+  OTHER
+}
+
+enum AgentProposalKind {
+  BRAIN_UPDATE
+  TASK
+}
+
+enum AgentProposalStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
+}
+
+// Work an agency agent saved through the agent MCP (propose_deliverable).
+model AgentDeliverable {
+  id              String               @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  chatId          String
+  agentKey        String
+  kind            AgentDeliverableKind
+  title           String
+  body            String
+  // Names of files in the run's out/ folder (attached by the worker when the run ends).
+  files           Json                 @default("[]")
+  driveFileId     String?
+  wordpressPostId String?
+  createdAt       DateTime             @default(now())
+
+  @@index([clientAccountId, createdAt])
+  @@index([chatId])
+}
+
+// A change an agency agent suggests (Brain update or task) that a person accepts or dismisses.
+model AgentProposal {
+  id              String              @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  chatId          String
+  agentKey        String
+  kind            AgentProposalKind
+  payload         Json
+  status          AgentProposalStatus @default(PENDING)
+  decidedById     String?
+  decidedAt       DateTime?
+  createdAt       DateTime            @default(now())
+
+  @@index([clientAccountId, status])
+  @@index([chatId])
+  @@index([createdAt])
+}
+
+// Platform-only log of agent MCP tool calls. No relations: a log outlives deletions.
+model AgentToolCall {
+  id              String   @id @default(cuid())
+  agencyId        String
+  clientAccountId String?
+  chatId          String
+  agentKey        String
+  tool            String
+  ok              Boolean
+  ms              Int
+  error           String?
+  createdAt       DateTime @default(now())
+
+  @@index([agencyId, createdAt])
+  @@index([createdAt])
 }

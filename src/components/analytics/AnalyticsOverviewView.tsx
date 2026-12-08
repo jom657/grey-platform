@@ -44,11 +44,13 @@ import { ClientFilterChip, type ClientFilterOption } from "./ClientFilterChip";
 import {
   getAnalyticsOverview,
   getClientLocalPresence,
+  getClientActivity,
   getClientMapGrids,
   getDetailedOverview,
   getOverallAnalysis,
   getOverviewBoard,
   type AnalyticsOverview,
+  type ClientActivity,
   type DetailedAnalyticsResult,
   type LocalPresence,
   type OverallAnalysisResult,
@@ -83,10 +85,13 @@ export function AnalyticsOverviewView({
   clientOptions = [],
   lockedClientIds = null,
   viewer = "team",
+  liveLsa,
 }: {
   /** "agency" is the agency portal: everything about its own clients, except the live LSA panel
    *  (team only) and links into team projects. */
   viewer?: "team" | "agency";
+  /** The live LSA panel (getLsaKpis, active ADMIN/MANAGER). Default: team viewers only. */
+  liveLsa?: boolean;
   initial: AnalyticsOverview;
   initialClientId?: string | null;
   clientOptions?: ClientFilterOption[];
@@ -96,6 +101,7 @@ export function AnalyticsOverviewView({
 }) {
   const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
   const isAgency = viewer === "agency";
+  const showLiveLsa = liveLsa ?? !isAgency;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -119,6 +125,9 @@ export function AnalyticsOverviewView({
   });
   // Map grids with a scan (Overview summary + Map Tracker tab): one client only, keyed by client id.
   const [mapGrids, setMapGrids] = useState<{ result: MapGridView[]; forClientId: string | null }>({ result: [], forClientId: null });
+  // Reviews, unanswered LSA messages, work done (one client, per period). A new period keeps the
+  // client's last result on screen until it lands, so the cards don't blink out.
+  const [activity, setActivity] = useState<{ result: ClientActivity | null; forClientId: string | null }>({ result: null, forClientId: null });
   const [pending, startTransition] = useTransition();
   // Bumped by Re-run to fetch the analysis and the board again.
   const [runId, setRunId] = useState(0);
@@ -127,6 +136,21 @@ export function AnalyticsOverviewView({
   const filteringByClient = clientId != null;
   const portfolio = !filteringByClient;
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
+
+  useEffect(() => {
+    if (clientId == null) return;
+    let cancelled = false;
+    getClientActivity(clientId, data.window, customRange)
+      .then((result) => {
+        if (!cancelled) setActivity({ result, forClientId: clientId });
+      })
+      .catch(() => {
+        if (!cancelled) setActivity({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, data.window, customRange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -387,6 +411,7 @@ export function AnalyticsOverviewView({
               <>
                 <OverviewOneClient
                   highlights={highlights}
+                  activity={activity.forClientId === clientId ? activity.result : null}
                   kpis={data.kpis}
                   detailed={detailedPayload}
                   loading={detailedLoading}
@@ -477,7 +502,7 @@ export function AnalyticsOverviewView({
                 clientId={clientId}
                 meta={sourceMeta}
                 scopeLabel={scopeLabel}
-                agency={isAgency}
+                liveLsa={showLiveLsa}
               />
             ) : detailedLoading ? (
               <>
@@ -509,7 +534,7 @@ function SourceSectionRenderer({
   clientId,
   meta,
   scopeLabel,
-  agency = false,
+  liveLsa = true,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
@@ -517,10 +542,11 @@ function SourceSectionRenderer({
   clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
-  agency?: boolean;
+  liveLsa?: boolean;
 }) {
-  // Agency portal: no live LSA panel (an empty id list hides it; getLsaKpis is team only).
-  if (agency) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
+  // No live LSA panel for the agency portal or a read-only team MEMBER (an empty id list hides it;
+  // getLsaKpis is active ADMIN/MANAGER only).
+  if (!liveLsa) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":
       return <FacebookAdsView data={detailed.fbAds} meta={meta} scopeLabel={scopeLabel} />;

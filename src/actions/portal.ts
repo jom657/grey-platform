@@ -7,9 +7,9 @@ import { PortalNotFoundError, savePortalOnboarding } from "@/lib/portal/onboardi
 import { FormWriteError } from "@/lib/onboarding/forms";
 
 // Agency portal actions. The agency always comes from requirePortalWrite()
-// (the signed-in agency user, re-read from the database), never from the
-// request. Every action here calls it first: it refuses during an admin's
-// read-only preview (enforced by portal-write-guard.test.ts).
+// (the signed-in agency user, or a team viewer's picked agency, re-read on
+// every call), never from the request. Every action here calls it first: it
+// refuses a read-only team MEMBER (enforced by portal-write-guard.test.ts).
 
 const MAX_KEYS = 200;
 const MAX_JSON = 20_000;

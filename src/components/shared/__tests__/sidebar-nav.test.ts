@@ -56,22 +56,31 @@ describe("agency-first sidebar (team roles)", () => {
     expect(hrefs(nav.troubleshoot)).toEqual(["/tools/content"]);
   });
 
-  it("agency view: ADMIN and MANAGER get only Clients and Analytics", () => {
-    for (const role of ["ADMIN", "MANAGER"]) {
+  it("agency view: Agency view first, then the company view's troubleshoot items", () => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
       for (const features of [null, ["tool:content", "tool:gbp"]]) {
-        const nav = build(role, [], { agencyView: true, features });
-        expect(hrefs(nav.primary)).toEqual(["/analytics/clients", "/analytics"]);
-        expect(nav.troubleshoot).toEqual([]);
-        expect(nav.settings).toEqual([]);
-        expect(nav.agentChildren).toEqual([]);
+        const agency = build(role, [], { agencyView: true, features });
+        const company = build(role, [], { features });
+        expect(agency.primary.map((i) => [i.title, i.href])).toEqual([["Agency view", "/portal"]]);
+        expect(hrefs(agency.troubleshoot)).toEqual(hrefs(company.troubleshoot));
+        expect(hrefs(agency.settings)).toEqual(hrefs(company.settings));
+        expect(hrefs(agency.primary)).not.toContain("/analytics/clients");
       }
     }
   });
 
-  it("agency view: a MEMBER keeps Health, Agencies and Onboarding, nothing else", () => {
-    const nav = build("MEMBER", [], { agencyView: true });
-    expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies"]);
-    expect(nav.troubleshoot).toEqual([]);
+  it("agency view: ADMIN keeps admin settings, others have none", () => {
+    expect(hrefs(build("ADMIN", [], { agencyView: true }).settings)).toContain("/admin/settings");
+    expect(build("MANAGER", [], { agencyView: true }).settings).toEqual([]);
+    expect(build("MEMBER", [], { agencyView: true }).settings).toEqual([]);
+  });
+
+  it("agency view: MEMBER and MANAGER troubleshoot follow role rules", () => {
+    expect(hrefs(build("MEMBER", [], { agencyView: true }).troubleshoot)).toEqual(
+      expect.arrayContaining(["/tools/content", "/tools/seo-fixes", "/projects", "/my-tasks"]),
+    );
+    expect(hrefs(build("MEMBER", [], { agencyView: true }).troubleshoot)).not.toContain("/tools/gbp");
+    expect(hrefs(build("MANAGER", [], { agencyView: true }).troubleshoot)).toContain("/tools/gbp");
   });
 });
 
