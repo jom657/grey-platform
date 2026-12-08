@@ -58,6 +58,23 @@ describe("sidecarPost", () => {
     expect(nonce(0)).not.toBe(nonce(1));
   });
 
+  it("passes an AbortSignal only when timeoutMs or signal is given", async () => {
+    process.env.CLAUDE_SIDECAR_URL = "https://api.example.com";
+    process.env.CLAUDE_SIDECAR_TOKEN = "s";
+    const fetchMock = jest.fn(async (..._a: unknown[]) => new Response("{}"));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const sig = (i: number) => (fetchMock.mock.calls[i][1] as RequestInit).signal;
+    await sidecarPost("/run", {});
+    expect(sig(0)).toBeUndefined();
+    await sidecarPost("/run", {}, new Date(), { timeoutMs: 5000 });
+    expect(sig(1)).toBeInstanceOf(AbortSignal);
+    const ctl = new AbortController();
+    await sidecarPost("/run", {}, new Date(), { signal: ctl.signal });
+    expect(sig(2)!.aborted).toBe(false);
+    ctl.abort();
+    expect(sig(2)!.aborted).toBe(true);
+  });
+
   it("refuses to send to a remote http URL or without settings", async () => {
     const fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;

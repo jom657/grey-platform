@@ -7,7 +7,7 @@ jest.mock('@/lib/agents/security/sandbox', () => ({
     tpl.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? '')),
 }))
 
-import { parseSseFrames, executeClaudeCodeSkill } from '../sidecar'
+import { parseSseFrames, executeClaudeCodeSkill, runSidecarPrompt } from '../sidecar'
 
 function sseResponse(frames: object[]): Response {
   const body = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('')
@@ -150,5 +150,34 @@ describe('executeClaudeCodeSkill selective brain injection', () => {
     const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
     expect(body.prompt).toContain('## Competitors')
     expect(body.prompt).toContain('RoolPlumb')
+  })
+})
+
+describe('runSidecarPrompt timeout', () => {
+  beforeEach(() => {
+    process.env.CLAUDE_SIDECAR_URL = 'https://api.magnetos.io'
+    process.env.CLAUDE_SIDECAR_TOKEN = 'tok'
+  })
+
+  it('rejects with "Sidecar call timed out" when the stream outlasts timeoutMs', async () => {
+    global.fetch = jest.fn(async (_u: unknown, init: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          init.signal?.addEventListener('abort', () => c.error(init.signal!.reason))
+        },
+      })
+      return new Response(stream, { status: 200 })
+    }) as never
+    await expect(
+      runSidecarPrompt({ runId: 'r', skillName: 's', prompt: 'p', timeoutMs: 20 }),
+    ).rejects.toThrow('Sidecar call timed out')
+  })
+
+  it('leaves other errors unchanged and sets no signal without timeoutMs', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'error', runId: 'r', message: 'credit exhausted' }]),
+    ) as never
+    await expect(runSidecarPrompt({ runId: 'r', skillName: 's', prompt: 'p' })).rejects.toThrow('credit exhausted')
+    expect((global.fetch as jest.Mock).mock.calls[0][1].signal).toBeUndefined()
   })
 })
