@@ -7,19 +7,20 @@ import {
   platformLinks,
   readChannelTotals,
   readCoverage,
-  readDashboardSources,
-  readKpis,
   readLoadedThrough,
   readLsaLeadNames,
+  readQuestionTotals,
   readWeeklyQueryPositions,
   storeAccessFor,
   withStore,
   type ChannelTotals,
   type ClientCoverage,
   type CoverageKind,
+  type QuestionTotals,
 } from "@/lib/analytics-store/read";
 import type { WindowRange } from "@/lib/analytics/types";
-import { dayDiff } from "@/lib/reports/months";
+import { shiftDay } from "@/lib/analytics/window";
+import { dayDiff, type LoadedThrough } from "@/lib/reports/months";
 import { buildRankings, type Rankings } from "@/lib/reports/sections";
 import { clientReviews, type ClientReviews } from "@/lib/project-analytics/activity";
 import type { HeadlineKey, ReportContext } from "@/lib/reports/report-core";
@@ -84,7 +85,8 @@ const positive = (n: number) => (n > 0 ? n : null);
 export function buildQuestions(input: QuestionInputs): ReportQuestions | null {
   const { rows, covered, coveredLastYear } = input;
   const chans = CHANNEL_ORDER.flatMap((c) => input.channels.filter((t) => t.channel === c && rows[KIND[c]] === true));
-  const sum = (xs: ChannelTotals[], pick: (t: ChannelTotals) => number) => Math.round(xs.reduce((s, t) => s + pick(t), 0));
+  // Each channel rounds on its own (conversions can be fractional), so the breakdown adds up to the total.
+  const sum = (xs: ChannelTotals[], pick: (t: ChannelTotals) => number) => xs.reduce((s, t) => s + Math.round(pick(t)), 0);
 
   let leads: Compared | null = null;
   if (chans.length) {
@@ -169,62 +171,86 @@ async function part<T>(name: string, fn: () => Promise<T>): Promise<T | null> {
 
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 
+export type QuestionOptions = {
+  /** Kinds the live window says are behind: hidden, never a partial count. */
+  stale?: CoverageKind[];
+  /** What the calling report already read for `win`, so it isn't read twice. */
+  pre?: { loaded?: LoadedThrough[]; totals?: QuestionTotals; coverage?: ClientCoverage };
+};
+
 /**
- * The four questions for `win`, on the agency's tenant store login and tenantDb. `stale`: kinds the
- * live window says are behind (hidden, never a partial count). No HighLevel is read.
+ * The four questions for `win`, on the agency's tenant store login and tenantDb. No HighLevel is read.
+ * Reviews, the window's numbers, the rankings and last year each fail on their own. The window's numbers
+ * share one transaction, so a failed query there hides all of them (a Postgres error aborts the rest).
  */
-export async function readReportQuestions(ctx: ReportContext, win: WindowRange, stale: CoverageKind[] = []): Promise<ReportQuestions | null> {
-  const reviews = await part("reviews", () =>
-    clientReviews(tenantDb(ctx.agencyId), ctx.clientAccountId, { start: utc(win.currentStart), end: utc(win.currentEnd) }, utc(win.currentEnd)),
-  );
+export async function readReportQuestions(ctx: ReportContext, win: WindowRange, opts: QuestionOptions = {}): Promise<ReportQuestions | null> {
+  const { stale = [], pre = {} } = opts;
   const store = ctx.store;
-  if (!store) return buildQuestions(emptyInputs(reviews));
-  const readable = withoutHighLevel(store);
-  const links = platformLinks(store);
+  const readable = store ? withoutHighLevel(store) : null;
+  const access = store ? storeAccessFor([store], { team: false }) : null;
+  const links = store ? platformLinks(store) : null;
   const lastYear = shiftYear(win);
   // Coverage of the last-year window itself: its earliest day must reach the window's start.
   const lastYearCoverWin: WindowRange = { ...lastYear, priorStart: lastYear.currentStart, priorEnd: lastYear.currentStart };
   const weeks = Math.floor(win.days / 7);
+  const coverageOf = async (q: Parameters<typeof readCoverage>[0], w: WindowRange) => (await readCoverage(q, [readable!], w)).get(store!.id) ?? {};
 
-  const read = await part("store", () =>
-    withStore(storeAccessFor([store], { team: false }), async (q) => {
-      const [loaded, channels, kpis, dash, coverage, coverLy, names, weekly] = await Promise.all([
-        readLoadedThrough(q, readable),
-        part("channels", () => readChannelTotals(q, [readable], win)),
-        part("kpis", () => readKpis(q, [readable], win)),
-        links.gbp ? part("profile", () => readDashboardSources(q, readable, win)) : Promise.resolve(null),
-        readCoverage(q, [readable], win),
-        readCoverage(q, [readable], lastYearCoverWin),
-        links.lsa ? part("names", () => readLsaLeadNames(q, readable, win, MAX_LATEST)) : Promise.resolve(null),
-        links.gsc && weeks >= 2 ? part("rankings", () => readWeeklyQueryPositions(q, readable, win)) : Promise.resolve(null),
-      ]);
-      const ly: ClientCoverage = coverLy.get(store.id) ?? {};
-      const anyLy = (["lsa", "ads", "fb"] as const).some((k) => ly[k] === true);
-      const [channelsLy, dashLy] = await Promise.all([
-        anyLy ? part("channels last year", () => readChannelTotals(q, [readable], lastYear)) : Promise.resolve(null),
-        links.gbp && ly.gbp === true ? part("profile last year", () => readDashboardSources(q, readable, lastYear)) : Promise.resolve(null),
-      ]);
-      return { loaded, channels, kpis, dash, coverage: coverage.get(store.id) ?? {}, ly, names, weekly, channelsLy, dashLy };
-    }),
-  );
-  if (!read) return buildQuestions(emptyInputs(reviews));
+  const [reviews, core, weekly] = await Promise.all([
+    part("reviews", () => clientReviews(tenantDb(ctx.agencyId), ctx.clientAccountId, { start: utc(win.currentStart), end: utc(win.currentEnd) }, utc(win.currentEnd))),
+    readable && access && links
+      ? part("numbers", () =>
+          withStore(access, async (q) => {
+            const [loaded, totals, coverage, ly, channels, names] = await Promise.all([
+              pre.loaded ?? readLoadedThrough(q, readable),
+              pre.totals ?? readQuestionTotals(q, readable, win),
+              pre.coverage ?? coverageOf(q, win),
+              coverageOf(q, lastYearCoverWin),
+              readChannelTotals(q, [readable], win),
+              links.lsa ? readLsaLeadNames(q, readable, win, MAX_LATEST) : Promise.resolve([]),
+            ]);
+            return { loaded, totals, coverage, ly, channels, names };
+          }),
+        )
+      : Promise.resolve(null),
+    readable && access && links?.gsc && weeks >= 2 ? part("rankings", () => withStore(access, (q) => readWeeklyQueryPositions(q, readable, win))) : Promise.resolve(null),
+  ]);
+  if (!core || !readable || !access || !links) return buildQuestions(emptyInputs(reviews));
+
+  const ly = core.ly;
+  const anyLy = (["lsa", "ads", "fb"] as const).some((k) => ly[k] === true);
+  const last =
+    anyLy || (links.gbp && ly.gbp === true)
+      ? await part("last year", () =>
+          withStore(access, async (q) => {
+            const [channels, totals] = await Promise.all([
+              anyLy ? readChannelTotals(q, [readable], lastYear) : Promise.resolve(null),
+              links.gbp && ly.gbp === true ? readQuestionTotals(q, readable, lastYear) : Promise.resolve(null),
+            ]);
+            return { channels, totals };
+          }),
+        )
+      : null;
 
   const rows: Flags = {};
-  for (const l of read.loaded) if (l.through >= win.currentStart && !stale.includes(l.kind)) rows[l.kind] = true;
-  const gbp = read.dash?.gbp;
-  if (!gbp?.hasData) rows.gbp = false;
-  const k = read.kpis;
+  for (const l of core.loaded) if (l.through >= win.currentStart && !stale.includes(l.kind)) rows[l.kind] = true;
+  const calls = core.totals.gbpCalls;
+  if (!calls) rows.gbp = false;
+  // The rankings compare the first and last full week: Search Console must be loaded through the last one,
+  // or an empty last week reads as a drop to 0.
+  const lastWeekEnd = shiftDay(win.currentStart, weeks * 7 - 1);
+  const gscComplete = core.loaded.some((l) => l.kind === "gsc" && l.through >= lastWeekEnd) && !stale.includes("gsc");
+  const t = core.totals;
   return buildQuestions({
-    channels: read.channels ?? [],
-    channelsLastYear: read.channelsLy,
-    gbpCalls: gbp?.hasData ? { current: gbp.summary.current.calls, prior: gbp.summary.prior.calls, lastYear: read.dashLy?.gbp?.hasData ? read.dashLy.gbp.summary.current.calls : null } : null,
-    clicks: k && links.gsc ? { current: k.gscClicks.current, prior: k.gscClicks.prior } : null,
-    visits: k && links.ga ? { current: k.sessions.current, prior: k.sessions.prior } : null,
-    covered: read.coverage,
-    coveredLastYear: read.ly,
+    channels: core.channels,
+    channelsLastYear: last?.channels ?? null,
+    gbpCalls: calls ? { current: calls.current, prior: calls.prior, lastYear: last?.totals?.gbpCalls?.current ?? null } : null,
+    clicks: links.gsc ? t.gscClicks : null,
+    visits: links.ga ? t.sessions : null,
+    covered: core.coverage,
+    coveredLastYear: ly,
     rows,
-    names: read.names ?? [],
-    rankings: read.weekly ? buildRankings(read.weekly.tracked, read.weekly.rows, weeks) : null,
+    names: core.names,
+    rankings: weekly && gscComplete ? buildRankings(weekly.tracked, weekly.rows, weeks) : null,
     reviews,
   });
 }

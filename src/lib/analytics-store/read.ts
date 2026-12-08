@@ -2293,3 +2293,34 @@ export async function readLsaLeadNames(q: Queryable, client: StoreClient, win: W
     at: new Date(x.created_at as string).toISOString(),
   }));
 }
+
+export type QuestionTotals = {
+  gscClicks: { current: number; prior: number } | null;
+  sessions: { current: number; prior: number } | null;
+  /** Business Profile calls; null when no location has live data (aligned to GBP's lag as the report's tiles). */
+  gbpCalls: { current: number; prior: number } | null;
+};
+
+/** The three totals the client report's questions need, without the full KPI or dashboard reads. */
+export async function readQuestionTotals(q: Queryable, client: StoreClient, win: WindowRange): Promise<QuestionTotals> {
+  const gsc = scopeOf([client], ["GOOGLE_GSC"]);
+  const ga = scopeOf([client], ["GOOGLE_GA"]);
+  const [gscT, gaT, gbp] = await Promise.all([
+    empty(gsc) ? Promise.resolve(null) : windowTotals(q, "gsc_day", { clicks: "clicks" }, gsc, win),
+    empty(ga) ? Promise.resolve(null) : windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
+    (async () => {
+      const g = await gbpState(q, [client], win);
+      return g.live.size ? sumOf(await gbpTotals(q, g), GBP_KEYS) : null;
+    })(),
+  ]);
+  const pair = (t: Map<number, CurPri> | null, key: string) => {
+    if (!t) return null;
+    const s = sumOf(t, [key]);
+    return { current: s.cur[key], prior: s.pri[key] };
+  };
+  return {
+    gscClicks: pair(gscT, "clicks"),
+    sessions: pair(gaT, "sessions"),
+    gbpCalls: gbp ? { current: gbp.cur.calls ?? 0, prior: gbp.pri.calls ?? 0 } : null,
+  };
+}

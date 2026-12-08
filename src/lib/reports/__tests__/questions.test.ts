@@ -174,3 +174,11 @@ describe("shiftYear", () => {
     expect(shiftYear({ currentStart: "2028-02-29", currentEnd: "2028-03-01", priorStart: "2028-02-28", priorEnd: "2028-02-29", days: 1 }).currentStart).toBe("2027-02-28");
   });
 });
+
+describe("buildQuestions rounding", () => {
+  it("the total is the sum of the rounded channels", () => {
+    const q = buildQuestions(inputs({ channels: [ch("google-ads", 2.4, 0, 2.4), ch("facebook-ads", 2.4, 0, 2.4)], rows: all, covered: all }))!;
+    expect(q.customers!.byChannel.map((c) => c.n)).toEqual([2, 2]);
+    expect(q.customers!.leads).toMatchObject({ value: 4, prev: 4 });
+  });
+});

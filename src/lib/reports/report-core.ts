@@ -197,11 +197,7 @@ export async function readGoals(ctx: ReportContext, now: Date): Promise<ReportGo
 /** The finished-month report (every part but What we did). */
 export async function monthlyReport(ctx: ReportContext, selected: string, now: Date): Promise<ClientReport> {
   const { agencyId, clientAccountId, store } = ctx;
-  const [notes, goals, questions] = await Promise.all([
-    readNotes(agencyId, clientAccountId, selected),
-    readGoals(ctx, now),
-    section("questions", () => readReportQuestions(ctx, monthWindow(selected))),
-  ]);
+  const [notes, goals] = await Promise.all([readNotes(agencyId, clientAccountId, selected), readGoals(ctx, now)]);
   const links = store ? platformLinks(store) : { gsc: false, ga: false, gbp: false };
   let read: Awaited<ReturnType<typeof readMonth>> | null = null;
   if (store) {
@@ -213,6 +209,20 @@ export async function monthlyReport(ctx: ReportContext, selected: string, now: D
   }
 
   const failed = !!store && !read;
+  // Reuses the month's totals already read above.
+  const questions = await section("questions", () =>
+    readReportQuestions(ctx, monthWindow(selected), {
+      pre: read
+        ? {
+            totals: {
+              gscClicks: links.gsc ? { current: read.kpis.gscClicks.current, prior: read.kpis.gscClicks.prior } : null,
+              sessions: links.ga ? { current: read.kpis.sessions.current, prior: read.kpis.sessions.prior } : null,
+              gbpCalls: read.gbp?.hasData ? { current: read.gbp.summary.current.calls, prior: read.gbp.summary.prior.calls } : null,
+            },
+          }
+        : {},
+    }),
+  );
   const gscCell = cell(links.gsc, "Search Console isn't connected", read?.kpis.gscClicks.current ?? 0, read?.kpis.gscClicks.prior ?? 0, true, failed);
   const gaCell = cell(links.ga, "Google Analytics isn't connected", read?.kpis.sessions.current ?? 0, read?.kpis.sessions.prior ?? 0, true, failed);
   const gbpCell = cell(

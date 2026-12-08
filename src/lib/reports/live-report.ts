@@ -86,7 +86,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
   const links = platformLinks(store);
   const lastFull = shiftMonth(month, -1);
 
-  const [notes, read, weekly, history, questions] = await Promise.all([
+  const [notes, read, weekly, history] = await Promise.all([
     readNotes(agencyId, clientAccountId, month),
     section("live tiles", () =>
       withStore(access, async (q) => {
@@ -117,9 +117,24 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
         gbpDaily: links.gbp ? hist.gbp?.daily ?? [] : [],
       };
     }),
-    // A source behind the live window is hidden there, never a partial count.
-    section("questions", () => readReportQuestions(ctx, win, stale.map((s) => s.kind))),
   ]);
+  // Reuses the tiles' reads; a source behind the live window is hidden there, never a partial count.
+  const questions = await section("questions", () =>
+    readReportQuestions(ctx, win, {
+      stale: stale.map((s) => s.kind),
+      pre: {
+        loaded: loaded ?? undefined,
+        coverage: read?.coverage,
+        totals: read
+          ? {
+              gscClicks: links.gsc ? { current: read.kpis.gscClicks.current, prior: read.kpis.gscClicks.prior } : null,
+              sessions: links.ga ? { current: read.kpis.sessions.current, prior: read.kpis.sessions.prior } : null,
+              gbpCalls: read.gbp?.hasData ? { current: read.gbp.summary.current.calls, prior: read.gbp.summary.prior.calls } : null,
+            }
+          : undefined,
+      },
+    }),
+  );
 
   const tiles = read ? liveTiles(store, read, stale, loaded ?? []) : [];
   const improved = buildImprovements({
