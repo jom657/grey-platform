@@ -89,6 +89,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Agency workspace (client board, Add clients, reporting login), client reports (`/r/[token]`, `/my-report`), client surfaces | `.claude/rules/agency-workspace.md` |
 | Client access page (`/access/[token]`, grants + verification) | `.claude/rules/agency-workspace.md` |
 | Agency projects (shared client projects, portal Projects page) | `.claude/rules/agency-tasks.md` |
+| Agency agents (agent MCP `/api/agent-mcp`, run tokens, agent tools) | `.claude/rules/agency-agents.md` |
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 

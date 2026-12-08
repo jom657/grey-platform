@@ -139,6 +139,15 @@ Today `runClaudeSkill` passes the whole `process.env` and `--dangerously-skip-pe
 
 ### 5.5 Agent tools (platform agent MCP)
 
+**Status: built (Plan 2, branch `feat/agency-agents-mcp`).** Decisions the plan made within this section:
+- `BrainSuggestion` became `AgentProposal` (kind `BRAIN_UPDATE | TASK`), so `propose_task` has a home without a third table. `AgentProposal` and `AgentDeliverable` hang off `ClientAccount` and have no `agencyId` column; the agency comes from the client, as the tenant layer expects. `AgentToolCall` (the call log) is platform-only. `chatId` is a plain string until Plan 5 adds `AgentChat`.
+- `generate_image` moves to Plan 5: it spends paid image credits (needs the per-agency cap, §5.11) and needs deliverable file storage.
+- `propose_deliverable.files` holds names of files in the run's `out/` folder, not bytes; Plan 5's worker attaches them when the run ends.
+- `get_rankings` returns map grid results (needs `tool:map-grids`) and Search Console positions from stored data (`readSearchAndProfile(...).gsc.topQueries`). It never calls the DataForSEO rank tracker.
+- `tool:agents` and `agent:sonic|seo|content|ads` are defined and enforced, but not in `DEFAULT_AGENCY_FEATURES` or the toggles UI until Plan 5's launch switch; only the house agency passes today.
+- A client-level token's `list_clients` returns just that client.
+- Retention: tool-call log 180 days, decided proposals 365 days, deliverables kept.
+
 A new endpoint, `/api/agent-mcp`, separate from `/api/mcp` (which stays platform-wide for our own keys). Auth is a run token signed by the platform: `{ agencyId, clientAccountId | null, chatId, agentKey, exp ≤ 30 min }`. Every tool runs through `tenantDb(token.agencyId)`. Tools are **read-only or propose-only**; nothing an agent calls changes live data.
 
 Read tools:

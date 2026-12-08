@@ -1,0 +1,73 @@
+---
+paths:
+  - "src/lib/agency-agents/**"
+  - "src/app/api/agent-mcp/**"
+  - "scripts/agent-run-token.ts"
+---
+
+# Agency agents (agent MCP)
+
+Spec: `docs/superpowers/specs/2026-12-08-agency-agents-design.md` §5.5. Plan 2 (this endpoint): `docs/superpowers/plans/2026-12-09-agency-agents-2-agent-mcp.md`. Roadmap: `docs/superpowers/plans/2026-12-08-agency-agents-roadmap.md`.
+
+`/api/agent-mcp` is the tool endpoint the platform's AI agents (Sonic, SEO, Content, Ads) call while they work for an agency. It is separate from `/api/mcp`, which stays for our own access keys. Agents never get access keys; they get a run token.
+
+## Run token (`src/lib/agency-agents/run-token.ts`)
+
+- Payload `{ agencyId, clientAccountId | null, chatId, agentKey, exp }`, signed HMAC-SHA256 with `AUTH_SECRET` and the purpose tag `agency-agent-run` (so it can't be replayed as another signed value). `exp` is epoch ms, at most 30 minutes out (`AGENT_RUN_TOKEN_MAX_TTL_SECONDS` = 1800).
+- `signAgentRunToken` returns `null` when `AUTH_SECRET` is unset; `verifyAgentRunToken` returns `null` for expired, tampered, wrong-purpose or malformed tokens.
+- Sent only as `Authorization: Bearer <token>`. No query string or cookie.
+- Dev: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads> [--chat <id>]` prints a token and a `--mcp-config` JSON for `claude -p`. Team only; refuses unless `DATABASE_URL` is a `platform_*` database.
+
+## The gate (`route.ts`, `run-context.ts`, `features.ts`)
+
+Per request, in order:
+1. Bad or missing token: 401.
+2. Rate limit: 120 calls per 10 minutes per `chatId` (`mcp/rate-limit.ts`, Redis sorted set, in-memory when Redis is down): 429 with `Retry-After`.
+3. `loadRunContext` re-reads the agency from the database every request. It needs `tool:agents` and `agent:<agentKey>` (`agentAccessBlock`; the house agency passes every key through `agencyHasFeature`). Switching a key off stops a running agent at its next call: 403. A client-level token whose client isn't in the agency also gets 403.
+4. Any other failure: 500 `Internal error` (details only in the server log).
+
+The server is built per request and stateless (JSON responses, no sessions).
+
+## Client scope
+
+- A token with a `clientAccountId` may touch only that client. A token with `null` (agency-level chat) may touch any client of its agency.
+- `assertClientInScope` goes through `tenantDb(token.agencyId)`. A foreign client id and an id that doesn't exist get the same text, `CLIENT_SCOPE_REFUSAL` ("That client isn't available to this chat."), so ids can't be probed.
+- Every client read and write goes through `tenantDb(token.agencyId)` or a reader that takes `agencyId` (`loadPortalStoreClients`, `getPortalMapGrids`, `listAgencyTasks`). Never raw `prisma` for client data. The two raw uses are the agency/feature read in `loadRunContext` (platform-only `Agency`) and the tool-call log (platform-only).
+
+## The nine tools (`src/lib/agency-agents/mcp/`)
+
+Read (`client-tools.ts`, `data-tools.ts`):
+- `list_clients`: active clients (id, name, website, service area, services). A client-level token returns just that client.
+- `get_client`: facts, the Brain sections this agent reads (`AGENT_BRAIN_SECTIONS`), the agency playbook, a ready-to-read context text, and what's missing. Never `credentials` or `legacy`.
+- `get_client_analytics`: KPIs and trends for `7d`, `30d` or `mtd` from the `analytics_api` views under RLS. HighLevel data is left out. Returns `state: "unavailable"` with a reason when nothing is connected.
+- `get_rankings`: map grid results (needs `tool:map-grids`, else `not_enabled`) plus Search Console top queries with positions from `readSearchAndProfile(...).gsc.topQueries`. Stored data only; never DataForSEO or any live paid rank check.
+- `list_tasks`: open tasks (optionally recent done). Needs `tool:tasks`.
+- `list_past_work`: earlier `AgentDeliverable` titles and published blog posts.
+
+Propose (`propose-tools.ts`): each saves a row and changes nothing live. Staff accept it in Plan 5.
+- `propose_deliverable`: kind `blog_post|page|ad_copy|audit|plan|social|other`, title (200), body (150,000), optional `files` (up to 20 names from the run's `out/` folder; letters, numbers, `.`, `-`, `_`, no `..`). Writes `AgentDeliverable`.
+- `propose_brain_update`: Brain section key, `replace` or `append`, text (8,000), reason (500). `credentials` and `legacy` are refused, unknown sections too. Writes `AgentProposal` kind `BRAIN_UPDATE`.
+- `propose_task`: title, optional description and `YYYY-MM-DD` due date. Needs `tool:tasks`. Writes `AgentProposal` kind `TASK`.
+
+Every tool takes a client id and refuses out-of-scope clients with the scope text. Errors come back as tool errors with a readable message. `server.ts` wraps every call: it writes one `AgentToolCall` row (agency, chat, agent, tool, client, ok, ms, a short error; never arguments or results), turns a thrown error into a generic tool error (never the thrown message), and a failed log write never fails the tool. `tool-kit.ts` holds the `ok`/`err` result helpers.
+
+## Models (`prisma/schema.prisma`)
+
+- `AgentDeliverable` and `AgentProposal` hang off `ClientAccount` (in `TENANT_MODELS`; no `agencyId` column, the agency comes from the client). `AgentProposal` replaces the spec's `BrainSuggestion` (kind `BRAIN_UPDATE | TASK`, status PENDING/ACCEPTED/DISMISSED).
+- `AgentToolCall` is platform-only (`PLATFORM_ONLY_MODELS`), never read by portal code.
+- `chatId` is a plain string until Plan 5 adds `AgentChat`.
+- Retention (`src/lib/retention/rules.ts`): `AgentToolCall` deleted after 180 days; decided `AgentProposal` after 365 days; `AgentDeliverable` is kept (it belongs to the client).
+- Migrations `20261220000000_agent_mcp` and `20261220000001_agent_mcp_retention_indexes`.
+
+## Rules
+
+- **Read or propose only.** No tool changes live client data, sends anything, or spends a paid API. No DataForSEO, image generation, WordPress, Drive or email from a tool.
+- **Credentials never reach a tool result.** Not the Brain's `credentials`/`legacy`, not `ProjectOverview.sectionData` credential rows.
+- **No magnet DB** and none of the legacy `get_client_kpis` / `get_client_platform_report` paths in `/api/mcp`.
+- Nothing an agency can read says "Magnet" or "MagnetOS" (tool descriptions and errors may show in Plan 5's tool-step UI).
+- New tools: register in the matching `mcp/*-tools.ts`, call `assertClientInScope` first, add a two-agency test (agency B's token is refused agency A's client by id), update `docs/MCP-REFERENCE.md`.
+- Feature keys `tool:agents` and `agent:sonic|seo|content|ads` are not in `DEFAULT_AGENCY_FEATURES` or the agency toggles UI until Plan 5's launch switch, so only the house agency passes today.
+
+## Deferred to Plan 5
+
+`generate_image` (needs the per-agency image cap and deliverable file storage), attaching `out/` files to a deliverable when the run ends, `AgentChat` models and the queue/worker, caps and usage, the accept/reject UI and cards, the feature toggles and the launch switch. The sidecar runner is Plan 3; `seo_data` (paid keyword data) is a separate cost decision.
