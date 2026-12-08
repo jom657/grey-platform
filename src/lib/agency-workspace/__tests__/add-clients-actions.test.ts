@@ -47,7 +47,7 @@ import type { Selection } from "../create-and-link";
 import { createAndLink, loadAddClients } from "@/actions/agency-workspace";
 import type { AddClientsData } from "../load-add-clients";
 
-const staff = { userId: "s1", agencyId: "agA", agencyRole: "STAFF", preview: false };
+const staff = { userId: "s1", agencyId: "agA", agencyRole: "STAFF", viewer: "agency", canWrite: true };
 const acme = { service: "GOOGLE_GBP", externalId: "111", label: "Acme Plumbing", website: "https://acme.com", via: { kind: "reporting", loginId: "L1" }, viaLabel: "x@a.com" };
 const greyOther = { service: "GOOGLE_GSC", externalId: "sc-domain:other.com", label: "other.com", website: null, via: { kind: "grey" }, viaLabel: "grey" };
 const sel = (picks: unknown[]) => [{ clientAccountId: "c1", picks }] as unknown as Selection[];
@@ -74,9 +74,9 @@ describe("auth", () => {
     portalAuth.mockResolvedValue({ ...staff, agencyId: "agB" });
     await expect(fn()).rejects.toThrow("Forbidden");
   });
-  it("createAndLink: a preview is refused", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" });
-    await expect(createAndLink("agA", sel([]))).rejects.toThrow("Preview is read-only");
+  it("createAndLink: a read-only team MEMBER in the portal is refused", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
+    await expect(createAndLink("agA", sel([]))).rejects.toThrow("Only admins and managers can change this");
     expect(createAndLinkClients).not.toHaveBeenCalled();
   });
   it("createAndLink: a team MEMBER is refused", async () => {
@@ -96,6 +96,23 @@ describe("auth", () => {
     users.t2 = { role: "MANAGER", isActive: true };
     await createAndLink("agA", sel([{ service: "GOOGLE_GBP", externalId: "111", via: { kind: "reporting", loginId: "L1" } }]));
     expect(createAndLinkClients).toHaveBeenCalledWith("agA", "t2", expect.any(Array));
+  });
+});
+
+describe("a team viewer in the agency's portal", () => {
+  const teamManager = { viewer: "team", userId: "t2", agencyId: "agA", teamRole: "MANAGER", canWrite: true };
+  it("gets the team view (grey errors kept) and acts as themselves", async () => {
+    portalAuth.mockResolvedValue(teamManager);
+    const d = await loadAddClients("agA");
+    expect(d.errors.map((e) => e.via.kind)).toEqual(["grey", "reporting"]);
+    await createAndLink("agA", sel([{ service: "GOOGLE_GBP", externalId: "111", via: { kind: "reporting", loginId: "L1" } }]));
+    expect(createAndLinkClients).toHaveBeenCalledWith("agA", "t2", expect.any(Array));
+    expect(authFn).not.toHaveBeenCalled();
+  });
+  it("is Forbidden for an agency other than the picked one", async () => {
+    portalAuth.mockResolvedValue({ ...teamManager, agencyId: "agB" });
+    await expect(createAndLink("agA", sel([]))).rejects.toThrow("Forbidden");
+    expect(createAndLinkClients).not.toHaveBeenCalled();
   });
 });
 

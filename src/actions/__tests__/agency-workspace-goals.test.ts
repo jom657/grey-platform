@@ -23,7 +23,7 @@ jest.mock("@/lib/reports/goals", () => ({ ...jest.requireActual("@/lib/reports/g
 
 import { saveClientGoals } from "../agency-workspace";
 
-const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
+const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, viewer: "agency", canWrite: true });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -50,8 +50,8 @@ describe("saveClientGoals", () => {
   });
 
   it("a preview is read-only", async () => {
-    portalAuth.mockResolvedValue({ ...staff("A"), preview: true });
-    await expect(saveClientGoals("cA", { goal: "x" })).resolves.toEqual({ ok: false, error: "Preview is read-only" });
+    portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
+    await expect(saveClientGoals("cA", { goal: "x" })).resolves.toEqual({ ok: false, error: "Only admins and managers can change this" });
     expect(setGoals).not.toHaveBeenCalled();
   });
 

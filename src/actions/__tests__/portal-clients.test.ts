@@ -93,8 +93,8 @@ import {
 import { DataSourceIdTakenError } from "@/lib/platform/data-source-ids";
 import prisma from "@/lib/prisma";
 
-const asB = { userId: "u1", agencyId: "B", agencyRole: "OWNER", preview: false };
-const preview = { agencyId: "B", agencyRole: "OWNER", preview: true, actorUserId: "admin" };
+const asB = { userId: "u1", agencyId: "B", agencyRole: "OWNER", viewer: "agency", canWrite: true };
+const preview = { agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -252,9 +252,9 @@ describe("preview as agency", () => {
   beforeEach(() => portalAuth.mockResolvedValue(preview));
 
   it("refuses every write and writes nothing", async () => {
-    await expect(createPortalClient({ businessName: "X" })).rejects.toThrow("Preview is read-only");
-    await expect(updatePortalClient("cb1", { phone: "1" })).rejects.toThrow("Preview is read-only");
-    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["1"])).resolves.toEqual({ ok: false, error: "Preview is read-only" });
+    await expect(createPortalClient({ businessName: "X" })).rejects.toThrow("Only admins and managers can change this");
+    await expect(updatePortalClient("cb1", { phone: "1" })).rejects.toThrow("Only admins and managers can change this");
+    await expect(setPortalDataSourceIds("cb1", "GOOGLE_GA", ["1"])).resolves.toEqual({ ok: false, error: "Only admins and managers can change this" });
     expect(createClientRecord).not.toHaveBeenCalled();
     expect(applyClientAccountPatch).not.toHaveBeenCalled();
     expect(syncClientDataSourceIds).not.toHaveBeenCalled();

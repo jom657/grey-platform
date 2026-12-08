@@ -16,7 +16,7 @@ function coerceClientId(v: string | undefined): string | null {
 }
 
 // The agency's analytics: the team's client-level page, on the agency's own
-// clients only (tenant login). An agency (or a preview of it) only ever reaches
+// clients only (tenant login). An agency (or a team viewer in its portal) only ever reaches
 // its own clients; the actions resolve the agency from portalAuth again.
 export default async function PortalAnalyticsPage({
   searchParams,

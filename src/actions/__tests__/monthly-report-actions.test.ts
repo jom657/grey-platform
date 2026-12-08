@@ -70,7 +70,7 @@ import { revalidatePath } from "next/cache";
 import { draftReport, publishReport, refreshReportNumbers, saveReport, unpublishReport } from "../agency-workspace";
 import { ReportConflictError } from "@/lib/reports/monthly/store";
 
-const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
+const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, viewer: "agency", canWrite: true });
 const all = (scope: "portal" | "team" = "portal") => [
   () => draftReport("cA", "2026-11", undefined, scope),
   () => saveReport("cA", "r1", {}, "x", scope),
@@ -105,8 +105,8 @@ describe("monthly report actions", () => {
   });
 
   it("preview gets Preview is read-only", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "A", userId: "u", preview: true, actorUserId: "admin1" });
-    for (const run of all()) await expect(run()).rejects.toThrow("Preview is read-only");
+    portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
+    for (const run of all()) await expect(run()).rejects.toThrow("Only admins and managers can change this");
   });
 
   it("the agency's own staff can draft and publish, and the pages revalidate", async () => {

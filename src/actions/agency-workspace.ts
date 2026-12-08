@@ -1,8 +1,9 @@
 "use server";
 
 // Agency workspace actions. startReportingLogin begins connecting an extra
-// Google reporting login: the agency's own staff (portal, never a preview) or
-// the team's admins and managers. The callback re-checks who is signed in.
+// Google reporting login: the agency's own staff (portal) or the team's admins
+// and managers (team console, or working in the agency's portal). The callback
+// re-checks who is signed in.
 import { revalidatePath } from "next/cache";
 import { auth, portalAuth } from "@/lib/auth";
 import { computeRows, loadAddClientsData, type AddClientsData } from "@/lib/agency-workspace/load-add-clients";
@@ -11,7 +12,7 @@ import type { ServiceKey } from "@/lib/agency-workspace/board";
 import { normalizeExternalId } from "@/lib/platform/data-source-ids";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { buildReportingLoginAuthUrl, signReportingLoginState } from "@/lib/agencies/google-oauth";
-import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 import prisma from "@/lib/prisma";
 import { currentReportLink, ensureCurrentReportLink, getReportLinkOwner, revokeReportLinkById, rotateReportLinkLocked } from "@/lib/reports/links";
 import { addWorkItem as addWork, deleteWorkItemFor, setHidden, setPlan } from "@/lib/reports/work-items";
@@ -25,9 +26,10 @@ import { cleanEdits, refreshContent } from "@/lib/reports/monthly/content";
 import { getMonthlyReport, publish, ReportConflictError, saveDraftContent, unpublish } from "@/lib/reports/monthly/store";
 
 // Every action takes the host it is called from. "team" (the team console's agency pages) skips the
-// portal session entirely, so an admin's portal-preview cookie can't refuse team writes; it then
-// admits only an active team ADMIN or MANAGER. Anything else is "portal": requirePortalWrite, where a
-// preview stays read-only. An agency user calling with "team" is refused (auth() is null for them).
+// portal session entirely and admits only an active team ADMIN or MANAGER. Anything else is "portal":
+// requirePortalWrite, where a team MEMBER stays read-only and a team ADMIN/MANAGER working in the
+// picked agency's portal gets the team behaviour. An agency user calling with "team" is refused
+// (auth() is null for them).
 type Scope = "portal" | "team";
 const isTeam = (scope: unknown) => scope === "team";
 
@@ -38,9 +40,10 @@ export async function startReportingLogin(agencyId: string, scope: Scope = "port
   if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
     userId = portal.me.userId;
-    host = "portal";
-  } else if (portal && portal.error === "Preview is read-only") {
-    throw new Error("Preview is read-only");
+    // A team viewer connects through the team path of the OAuth callback.
+    host = portal.me.viewer === "team" ? "admin" : "portal";
+  } else if (portal && portal.error === TEAM_READ_ONLY) {
+    throw new Error(TEAM_READ_ONLY);
   } else {
     // No portal session: only an active team ADMIN or MANAGER (not MEMBER), by the database role.
     const session = await auth();
@@ -53,8 +56,8 @@ export async function startReportingLogin(agencyId: string, scope: Scope = "port
 }
 
 // ---- Add clients -------------------------------------------------------------------------
-// Same auth as startReportingLogin: the agency's own staff (never a preview) or an active team
-// ADMIN or MANAGER. The viewer decides what the grey login may show.
+// Same auth as startReportingLogin: the agency's own staff or an active team ADMIN or MANAGER
+// (a team MEMBER is read-only). The viewer decides what the grey login may show.
 type Caller = { userId: string; viewer: "agency" | "team" };
 
 // null: the team host (no portal session read at all).
@@ -63,9 +66,9 @@ type PortalWrite = Awaited<ReturnType<typeof requirePortalWrite>> | null;
 async function authorizeAddClients(agencyId: string, portal: PortalWrite): Promise<Caller> {
   if (portal?.ok) {
     if (portal.me.agencyId !== agencyId) throw new Error("Forbidden");
-    return { userId: portal.me.userId, viewer: "agency" };
+    return { userId: portal.me.userId, viewer: portal.me.viewer };
   }
-  if (portal && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && !portal.ok && portal.error === TEAM_READ_ONLY) throw new Error(TEAM_READ_ONLY);
   const session = await auth();
   const id = session?.user?.id;
   if (!id || !(await teamMayConnectReportingLogin(id))) throw new Error("Forbidden");
@@ -117,14 +120,14 @@ function revalidateClientPages(agencyId: string, clientId: string) {
   revalidatePath(`/admin/agencies/${agencyId}/clients/${clientId}`);
 }
 
-// A missing target looks like any other refusal; a preview still says it is read-only.
+// A missing target looks like any other refusal; a read-only team MEMBER still says it is read-only.
 function missingTarget(portal: PortalWrite): never {
-  if (portal && !portal.ok && portal.error === PREVIEW_READ_ONLY) throw new Error(PREVIEW_READ_ONLY);
+  if (portal && !portal.ok && portal.error === TEAM_READ_ONLY) throw new Error(TEAM_READ_ONLY);
   throw new Error("Forbidden");
 }
 
-// The standing link is kept encrypted, so the panel can show and copy it again. Reading it is allowed in a
-// portal preview (copying only); making one needs write access.
+// The standing link is kept encrypted, so the panel can show and copy it again. Reading it is allowed for a
+// read-only portal viewer (copying only); making one needs write access.
 export async function getReportLinkUrl(
   clientAccountId: string,
   scope: Scope = "portal",
@@ -136,7 +139,7 @@ export async function getReportLinkUrl(
     if (!me) throw new Error("Forbidden");
     const client = await prisma.clientAccount.findUnique({ where: { id }, select: { id: true, agencyId: true } });
     if (!client || client.agencyId !== me.agencyId) throw new Error("Forbidden");
-    if (me.preview) {
+    if (!me.canWrite) {
       const current = await currentReportLink(client.agencyId, client.id);
       return current ? { url: current.url, created: false } : { url: null, reason: "preview" };
     }

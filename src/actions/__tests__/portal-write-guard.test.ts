@@ -1,5 +1,6 @@
-// Every portal write goes through requirePortalWrite(), which refuses while an
-// admin is previewing an agency ("Preview is read-only"). This test enumerates
+// Every portal write goes through requirePortalWrite(), which refuses a team
+// MEMBER working in an agency's portal ("Only admins and managers can change
+// this"). This test enumerates
 // the portal's server actions and route handlers, so a new write can't skip it.
 import fs from "fs";
 import path from "path";
@@ -12,7 +13,7 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/onboarding/forms", () => ({ FormWriteError: class FormWriteError extends Error {} }));
 
 import * as portalActions from "../portal";
-import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const SRC = path.join(ROOT, "src");
@@ -53,7 +54,7 @@ const NOT_PORTAL_WRITES: Record<string, string> = {
 };
 
 /**
- * Portal actions that only read: they use portalAuth() so a previewing admin can still see the
+ * Portal actions that only read: they use portalAuth() so a read-only team MEMBER can still see the
  * data. Each must not write (no requirePortalWrite needed) and must read the session itself.
  */
 const PORTAL_READS = new Set([
@@ -89,7 +90,7 @@ const TEAM_ACTIONS: Record<string, { names: string[]; helper: string }> = {
  * they have no writes at all (checked below), so there is no write guard to call.
  */
 const READ_ONLY_SHARED: Record<string, string> = {
-  "actions/analytics.ts": "analytics reads: portalAuth() gives an agency (or a previewing admin) read access only",
+  "actions/analytics.ts": "analytics reads: portalAuth() gives an agency (or a team viewer) read access only",
 };
 
 const rel = (f: string) => path.relative(SRC, f).replace(/\\/g, "/");
@@ -154,28 +155,31 @@ describe("every portal write calls the shared guard", () => {
   });
 });
 
-describe("in preview, every portal write refuses", () => {
-  const preview = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
-  const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+describe("a read-only team MEMBER is refused every portal write", () => {
+  const member = { viewer: "team", userId: "member1", agencyId: "agA", teamRole: "MEMBER", canWrite: false };
+  const manager = { viewer: "team", userId: "mgr1", agencyId: "agA", teamRole: "MANAGER", canWrite: true };
+  const owner = { viewer: "agency", userId: "o1", agencyId: "agA", agencyRole: "OWNER", canWrite: true };
 
   beforeEach(() => jest.clearAllMocks());
 
-  it("the guard refuses a preview with the read-only error and lets the real owner through", async () => {
-    portalAuth.mockResolvedValue(preview);
-    await expect(requirePortalWrite()).resolves.toEqual({ ok: false, error: PREVIEW_READ_ONLY });
-    expect(PREVIEW_READ_ONLY).toBe("Preview is read-only");
+  it("the guard refuses a MEMBER, lets a MANAGER and the agency's own user through, and asks a signed-out user to sign in", async () => {
+    expect(TEAM_READ_ONLY).toBe("Only admins and managers can change this");
+    portalAuth.mockResolvedValue(member);
+    await expect(requirePortalWrite()).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
+    portalAuth.mockResolvedValue(manager);
+    await expect(requirePortalWrite()).resolves.toEqual({ ok: true, me: manager });
     portalAuth.mockResolvedValue(owner);
     await expect(requirePortalWrite()).resolves.toEqual({ ok: true, me: owner });
     portalAuth.mockResolvedValue(null);
-    await expect(requirePortalWrite()).resolves.toMatchObject({ ok: false });
+    await expect(requirePortalWrite()).resolves.toEqual({ ok: false, error: "Please sign in again." });
   });
 
   it.each(Object.entries(portalActions).filter(([, v]) => typeof v === "function"))(
-    "%s refuses in preview and writes nothing",
+    "%s refuses a MEMBER and writes nothing",
     async (_name, fn) => {
-      portalAuth.mockResolvedValue(preview);
+      portalAuth.mockResolvedValue(member);
       const r = await (fn as (...a: unknown[]) => Promise<unknown>)("client1", { name: "x" });
-      expect(r).toEqual({ ok: false, error: PREVIEW_READ_ONLY });
+      expect(r).toEqual({ ok: false, error: TEAM_READ_ONLY });
       expect(savePortalOnboarding).not.toHaveBeenCalled();
     },
   );

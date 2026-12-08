@@ -3,14 +3,14 @@
 // Client access page, agency side (spec "The agency side"): the Access panel's data and buttons.
 // Team entry points (team*, getTeamAccessPanel): an active ADMIN or MANAGER, and the client must
 // belong to the agency named in the call. Portal entry points (portal*, getPortalAccessPanel):
-// portalAuth() reads (a preview may look), requirePortalWrite() writes (a preview is refused), and
+// portalAuth() reads (a team MEMBER may look), requirePortalWrite() writes (a MEMBER is refused), and
 // the client is found through tenantDb(the caller's agency) first; another agency's id is Forbidden.
 // The link helpers trust their caller, so nothing below reaches them before that check.
 import { revalidatePath } from "next/cache";
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
-import { PREVIEW_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
+import { TEAM_READ_ONLY, requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { resetItem, setItemSkipped } from "@/lib/client-access/items";
@@ -63,15 +63,15 @@ async function teamClient(agencyId: unknown, clientAccountId: unknown): Promise<
   return { agencyId, clientAccountId: id, userId };
 }
 
-/** Portal read: `me` from portalAuth(); a preview reads with no acting user. */
+/** Portal read: `me` from portalAuth(); a read-only team viewer reads with no acting user. */
 async function portalReader(me: PortalContext | null, clientAccountId: unknown): Promise<Caller | Fail> {
   if (!me) return { ok: false, error: "Please sign in again." };
   const id = await ownedClient(me.agencyId, clientAccountId);
   if (!id) return { ok: false, error: "Forbidden" };
-  return { agencyId: me.agencyId, clientAccountId: id, userId: me.preview ? null : me.userId };
+  return { agencyId: me.agencyId, clientAccountId: id, userId: me.canWrite ? me.userId : null };
 }
 
-/** Portal write: `guard` from requirePortalWrite() (refuses a preview). */
+/** Portal write: `guard` from requirePortalWrite() (refuses a read-only team MEMBER). */
 async function portalWriter(guard: Awaited<ReturnType<typeof requirePortalWrite>>, clientAccountId: unknown): Promise<Caller | Fail> {
   if (!guard.ok) return { ok: false, error: guard.error };
   const id = await ownedClient(guard.me.agencyId, clientAccountId);
@@ -206,8 +206,8 @@ export async function getPortalAccessPanel(clientAccountId: string, refresh?: bo
     const c = await portalReader(me, clientAccountId);
     if (failed(c)) return c;
     // Refresh runs checkAccess, which can accept GBP invitations, send Ads link requests and link
-    // data sources: a write, so a preview is refused (the UI shows why).
-    if (refresh === true && me?.preview) return { ok: false, error: PREVIEW_READ_ONLY };
+    // data sources: a write, so a read-only team MEMBER is refused (the UI shows why).
+    if (refresh === true && me && !me.canWrite) return { ok: false, error: TEAM_READ_ONLY };
     return panelFor(c, refresh);
   });
 }

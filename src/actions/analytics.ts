@@ -63,8 +63,8 @@ export type { ClientHighlights } from "@/lib/reports/highlights";
 /** Access scope for the analytics surface.
  *  - `admin`  ADMIN / MANAGER: every client (within the agency switcher's view)
  *  - `client` CLIENT: only the ClientAccounts of projects that list them
- *  - `agency` the agency portal (an AGENCY user, or a platform ADMIN previewing
- *    the agency, read-only): only that agency's clients, on the tenant login */
+ *  - `agency` the agency portal (an AGENCY user): only that agency's clients, on
+ *    the tenant login */
 type AnalyticsAccess = { kind: "admin" } | { kind: "client"; clientIds: string[] } | { kind: "agency"; agencyId: string };
 
 async function clientIdsOfUser(userId: string): Promise<string[]> {
@@ -83,10 +83,6 @@ async function requireAnalyticsAccess(): Promise<AnalyticsAccess> {
     if (portal) return { kind: "agency", agencyId: portal.agencyId };
     throw new Error("Unauthorized");
   }
-  // A platform ADMIN previewing an agency: the preview cookie is scoped to /portal,
-  // so this only matches calls made from portal pages (read-only by construction).
-  const preview = await portalAuth();
-  if (preview?.preview) return { kind: "agency", agencyId: preview.agencyId };
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
   const role = user?.role ?? "";
   if (role === "ADMIN" || role === "MANAGER") return { kind: "admin" };

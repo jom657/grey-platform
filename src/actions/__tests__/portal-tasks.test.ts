@@ -46,8 +46,8 @@ jest.mock("@/lib/tenant/db", () => ({ tenantDb: () => ({ clientAccount: { findMa
 import * as actions from "../portal-tasks";
 import { revalidatePath } from "next/cache";
 
-const owner = { userId: "u1", agencyId: "agA", agencyRole: "OWNER", preview: false };
-const preview = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
+const owner = { userId: "u1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true };
+const preview = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
 
 const writes: [string, () => Promise<unknown>][] = [
   ["createPortalTask", () => actions.createPortalTask("c1", "virtual:0", "x")],
@@ -102,7 +102,7 @@ beforeEach(() => {
 describe("portal task actions", () => {
   it.each(writes)("every write refuses in preview: %s", async (_n, call) => {
     portalAuth.mockResolvedValue(preview);
-    expect(await call()).toEqual({ ok: false, error: "Preview is read-only" });
+    expect(await call()).toEqual({ ok: false, error: "Only admins and managers can change this" });
     for (const fn of [...Object.values(t), people.setAgencyTaskAssignees, setHidden]) expect(fn).not.toHaveBeenCalled();
   });
 

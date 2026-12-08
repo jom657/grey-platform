@@ -38,7 +38,7 @@ export async function setTeamClientReportDay(
 
 /**
  * Set a client's report day from the agency portal (1-31, empty clears it). The client must
- * belong to the signed-in agency; a preview is read-only.
+ * belong to the portal's agency; a team MEMBER is read-only.
  */
 export async function setPortalClientReportDay(
   clientAccountId: string,

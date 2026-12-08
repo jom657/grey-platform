@@ -4,8 +4,8 @@ import { portalAuth } from "@/lib/auth";
 import { loadAddClientsData } from "@/lib/agency-workspace/load-add-clients";
 import { AddClients } from "@/components/agency-workspace/AddClients";
 
-// Reads only: the writes go through the actions, which refuse an admin preview. In preview the
-// buttons are disabled (readOnly). Agency viewers never see the grey account's errors.
+// Reads only: the writes go through the actions, which refuse a read-only team MEMBER. For a
+// MEMBER the buttons are disabled (readOnly). Agency viewers never see the grey account's errors.
 export default async function PortalAddClients({ searchParams }: { searchParams?: Promise<{ google?: string }> }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -22,7 +22,7 @@ export default async function PortalAddClients({ searchParams }: { searchParams?
           <p className="text-sm text-muted-foreground">Connect Google, check the matches, then create and link.</p>
         </div>
       </div>
-      <AddClients agencyId={me.agencyId} data={data} readOnly={me.preview} googleParam={sp?.google} />
+      <AddClients agencyId={me.agencyId} data={data} readOnly={!me.canWrite} googleParam={sp?.google} />
     </div>
   );
 }

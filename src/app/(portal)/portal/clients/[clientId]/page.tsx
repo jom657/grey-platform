@@ -87,7 +87,7 @@ export default async function PortalClientPage({
     loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined, undefined, { scrub: true }),
     reportReadyFor(me.agencyId, client.id),
     tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
-    // Access panel (Setup tab). A preview reads only; the action answers { ok: false } on failure
+    // Access panel (Setup tab). A read-only team MEMBER reads only; the action answers { ok: false } on failure
     // and the catch is a last guard so the panel's note shows instead of the page failing.
     tab === "setup"
       ? getPortalAccessPanel(client.id).catch((err: unknown) => {
@@ -183,14 +183,14 @@ export default async function PortalClientPage({
             plan={work.plan}
             upcoming={work.upcoming}
             tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
-            readOnly={me.preview}
+            readOnly={!me.canWrite}
           />
         </div>
       )}
 
       {tab === "report" && reportTab && (
         <div className="mt-8">
-          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={recipients.length > 0} recipients={recipients} />
+          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={!me.canWrite} hasContactEmail={recipients.length > 0} recipients={recipients} />
         </div>
       )}
 
@@ -228,11 +228,11 @@ export default async function PortalClientPage({
               </div>
             </section>
           )}
-          {mapGrids && (mapGrids.length > 0 || !me.preview) && (
+          {mapGrids && (mapGrids.length > 0 || me.canWrite) && (
             <section className="mt-8">
               <MapGridPanel
                 initialGrids={mapGrids}
-                canEdit={!me.preview}
+                canEdit={me.canWrite}
                 gbpLocations={mapGridLocations}
                 competitorsNote="Not shown to the client."
                 actions={{
@@ -252,7 +252,7 @@ export default async function PortalClientPage({
       {tab === "setup" && (
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <div className="space-y-6">
-            <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
+            <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={!me.canWrite} />
             <section>
               {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
               {forms ? (
@@ -271,16 +271,16 @@ export default async function PortalClientPage({
                 clientAccountId={client.id}
                 panel={access.ok ? access.panel : null}
                 scope="portal"
-                readOnly={me.preview}
+                readOnly={!me.canWrite}
                 unavailableNote={access.ok ? undefined : access.error}
               />
             )}
-            <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
+            <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={!me.canWrite} scope="portal" />
             <ReportLinkPanel
               clientAccountId={client.id}
               current={currentLink ? { id: currentLink.id, url: currentLink.url } : null}
               links={links}
-              readOnly={me.preview}
+              readOnly={!me.canWrite}
             />
             <section>
               {sectionHead(<Zap className="h-4 w-4" />, "Automations")}

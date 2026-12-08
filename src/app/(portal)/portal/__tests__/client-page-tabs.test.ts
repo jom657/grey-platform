@@ -78,7 +78,7 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
 
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
-const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false };
+const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true };
 
 function componentNames(node: unknown): string[] {
   if (node == null || typeof node !== "object") return [];
@@ -236,7 +236,7 @@ it("the This month badge counts the current month even when workMonth is last mo
 });
 
 it("a preview is read-only on the Setup cards", async () => {
-  portalAuth.mockResolvedValue({ ...owner, preview: true });
+  portalAuth.mockResolvedValue({ ...owner, viewer: "team", teamRole: "MEMBER", canWrite: false });
   const tree = await renderTree({ tab: "setup" });
   for (const n of ["ClientGoalsCard", "ReportDayCard", "ReportLinkPanel"]) expect(propsOf(tree, n)[0].readOnly).toBe(true);
 });
@@ -288,7 +288,7 @@ it("?tab=report renders the report editor with the month, the contact flag and p
   expect(p).toMatchObject({ scope: "portal", clientAccountId: "a1", data: reportTab, readOnly: false, hasContactEmail: false });
   expect(componentNames(tree)).not.toContain("ClientWorkPanel");
   expect(componentNames(tree)).not.toContain("PortalReports");
-  portalAuth.mockResolvedValue({ ...owner, preview: true });
+  portalAuth.mockResolvedValue({ ...owner, viewer: "team", teamRole: "MEMBER", canWrite: false });
   expect(propsOf(await renderTree({ tab: "report" }), "MonthlyReportEditor")[0].readOnly).toBe(true);
 });
 

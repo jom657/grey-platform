@@ -27,7 +27,7 @@ jest.mock("@/lib/reports/links", () => ({ getReportLinkOwner, revokeReportLinkBy
 
 import { getReportLinkUrl, rotateReportLink, revokeReportLink } from "../agency-workspace";
 
-const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
+const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, viewer: "agency", canWrite: true });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -53,7 +53,7 @@ describe("report link actions", () => {
   });
 
   it("getReportLinkUrl in preview with no link returns reason preview and issues nothing", async () => {
-    portalAuth.mockResolvedValue({ ...staff("A"), preview: true });
+    portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
     await expect(getReportLinkUrl("cA")).resolves.toEqual({ url: null, reason: "preview" });
     expect(ensureCurrentReportLink).not.toHaveBeenCalled();
     currentReportLink.mockResolvedValue(existing);
@@ -67,8 +67,8 @@ describe("report link actions", () => {
   });
 
   it("rotateReportLink is read-only in preview", async () => {
-    portalAuth.mockResolvedValue({ ...staff("A"), preview: true });
-    await expect(rotateReportLink("cA")).rejects.toThrow("Preview is read-only");
+    portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
+    await expect(rotateReportLink("cA")).rejects.toThrow("Only admins and managers can change this");
   });
 
   it("agency B gets Forbidden for agency A's client on getReportLinkUrl and rotateReportLink", async () => {
@@ -93,9 +93,9 @@ describe("report link actions", () => {
   });
 
   it("team scope: an admin with a portal-preview cookie can still write on the team pages; the portal stays read-only", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "A", agencyRole: "OWNER", preview: true, actorUserId: "admin" });
+    portalAuth.mockResolvedValue({ agencyId: "A", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
     authFn.mockResolvedValue({ user: { id: "admin" } });
-    await expect(rotateReportLink("cA")).rejects.toThrow("Preview is read-only");
+    await expect(rotateReportLink("cA")).rejects.toThrow("Only admins and managers can change this");
     await expect(rotateReportLink("cA", "team")).resolves.toBeDefined();
     await expect(getReportLinkUrl("cA", "team")).resolves.toBeDefined();
     await expect(revokeReportLink("lA", "team")).resolves.toBeUndefined();

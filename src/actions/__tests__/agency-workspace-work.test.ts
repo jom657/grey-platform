@@ -74,7 +74,7 @@ jest.mock("@/lib/tenant/db", () => ({
 import { revalidatePath } from "next/cache";
 import { addWorkItem, deleteWorkItem, saveClientPlan, setWorkItemHidden } from "../agency-workspace";
 
-const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, preview: false });
+const staff = (agencyId: string) => ({ agencyId, userId: "u-" + agencyId, viewer: "agency", canWrite: true });
 // Today, so the real write path (this month or last month only) accepts it whenever the test runs.
 const item = { doneOn: new Date().toISOString().slice(0, 10), title: "Fixed schema" };
 
@@ -141,11 +141,11 @@ describe("client page work actions", () => {
   });
 
   it("a preview is read-only", async () => {
-    portalAuth.mockResolvedValue({ ...staff("A"), preview: true });
-    await expect(addWorkItem("cA", item)).rejects.toThrow("Preview is read-only");
-    await expect(saveClientPlan("cA", "x")).rejects.toThrow("Preview is read-only");
-    await expect(deleteWorkItem("wA")).rejects.toThrow("Preview is read-only");
-    await expect(setWorkItemHidden("cA", "BLOG_POST", "bp1", true)).rejects.toThrow("Preview is read-only");
+    portalAuth.mockResolvedValue({ ...staff("A"), viewer: "team", teamRole: "MEMBER", canWrite: false });
+    await expect(addWorkItem("cA", item)).rejects.toThrow("Only admins and managers can change this");
+    await expect(saveClientPlan("cA", "x")).rejects.toThrow("Only admins and managers can change this");
+    await expect(deleteWorkItem("wA")).rejects.toThrow("Only admins and managers can change this");
+    await expect(setWorkItemHidden("cA", "BLOG_POST", "bp1", true)).rejects.toThrow("Only admins and managers can change this");
     expect(addWork).not.toHaveBeenCalled();
     expect(deleteWorkItemFor).not.toHaveBeenCalled();
   });

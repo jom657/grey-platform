@@ -62,7 +62,7 @@ jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: (
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
-const previewA = { agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" };
+const previewA = { agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false };
 
 /** Names of the function components in an (unrendered) element tree. */
 function componentNames(node: unknown): string[] {
@@ -104,7 +104,7 @@ it("a preview of agency A can't open agency B's client by id", async () => {
 });
 
 it("a real owner of B sees B's clients exactly as before", async () => {
-  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agB", agencyRole: "OWNER", preview: false });
+  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agB", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   const names = boardNames(await PortalHome());
   expect(names).toEqual(["B Roofing"]);
 });
@@ -117,7 +117,7 @@ it("no portal context sends the visitor to sign-in", async () => {
 it("an analytics store outage still renders the client list and the client page", async () => {
   const analytics = jest.requireMock("@/lib/portal/analytics") as Record<string, jest.Mock>;
   analytics.getPortalClientAnalytics.mockResolvedValueOnce({ state: "unavailable" });
-  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", preview: false });
+  portalAuth.mockResolvedValue({ userId: "o1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true });
   expect(boardNames(await PortalHome())).toEqual(["A Plumbing"]);
   const page = await PortalClientPage({ params: Promise.resolve({ clientId: "a1" }), searchParams: Promise.resolve({ tab: "results" }) });
   expect(componentNames(page)).toContain("PortalAnalyticsUnavailable");

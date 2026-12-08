@@ -96,15 +96,25 @@ describe("reporting login state", () => {
 });
 
 describe("startReportingLogin", () => {
-  const staff = { userId: "s1", agencyId: "agA", agencyRole: "STAFF", preview: false };
+  const staff = { userId: "s1", agencyId: "agA", agencyRole: "STAFF", viewer: "agency", canWrite: true };
 
   it("agency B's staff cannot start it for agency A", async () => {
     portalAuth.mockResolvedValue({ ...staff, agencyId: "agB" });
     await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
   });
-  it("a preview is refused", async () => {
-    portalAuth.mockResolvedValue({ agencyId: "agA", agencyRole: "OWNER", preview: true, actorUserId: "admin1" });
-    await expect(startReportingLogin("agA")).rejects.toThrow();
+  it("a read-only team MEMBER in the portal is refused", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "agA", viewer: "team", userId: "admin1", teamRole: "MEMBER", canWrite: false });
+    await expect(startReportingLogin("agA")).rejects.toThrow("Only admins and managers can change this");
+  });
+  it("a team MANAGER in the agency's portal gets an admin state (the callback's team path)", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "agA", viewer: "team", userId: "t1", teamRole: "MANAGER", canWrite: true });
+    const { url } = await startReportingLogin("agA");
+    const state = new URL(url).searchParams.get("state") as string;
+    expect(verifyReportingLoginState(state)).toEqual({ agencyId: "agA", userId: "t1", host: "admin" });
+  });
+  it("a team MANAGER whose picked agency is another one is Forbidden", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "agB", viewer: "team", userId: "t1", teamRole: "MANAGER", canWrite: true });
+    await expect(startReportingLogin("agA")).rejects.toThrow("Forbidden");
   });
   it("the agency's own STAFF succeed, with a Google URL carrying a portal state", async () => {
     portalAuth.mockResolvedValue(staff);
