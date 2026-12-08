@@ -3,7 +3,7 @@
 import { periodLabel } from "@/lib/reports/months";
 import type { ClientReport } from "@/lib/reports/report-core";
 import type { WorkDoneItem } from "@/lib/reports/work-done";
-import { applyShown } from "@/lib/reports/questions";
+import { applyShown } from "@/lib/reports/questions-shape";
 import type { ReportContentV1 } from "./content";
 
 export { periodLabel };
