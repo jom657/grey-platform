@@ -703,6 +703,7 @@ function ReportingLoginRow({
   const [pending, start] = useTransition();
   const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const state = reportingState(logins);
 
   function makeLink() {
@@ -761,35 +762,46 @@ function ReportingLoginRow({
           <Button
             type="button"
             size="sm"
-            variant={state === "broken" ? "default" : "outline"}
-            disabled={pending || !canConnect}
+            variant={state === "broken" && !editing ? "default" : "outline"}
+            aria-expanded={editing}
+            disabled={!canConnect}
             title={canConnect ? undefined : "Only admins and managers can connect logins"}
-            onClick={connect}
+            onClick={() => {
+              setEditing((v) => !v);
+              setLinkError(null);
+            }}
           >
-            {state === "off" ? "Connect" : state === "broken" ? "Reconnect" : "Add another login"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={pending || !canConnect}
-            title={canConnect ? undefined : "Only admins and managers can make this link"}
-            onClick={makeLink}
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            {pending ? "Making link..." : "Get sign-in link"}
+            {editing ? "Cancel" : state === "off" ? "Connect" : state === "broken" ? "Reconnect" : "Add another login"}
           </Button>
         </div>
       </div>
-      {linkError && <p className="mt-2 text-xs text-destructive sm:ml-12">{linkError}</p>}
-      {newLink && (
-        <div className="mt-3 sm:ml-12">
+
+      {editing && canConnect && (
+        <div className="analytics-subcard mt-3 space-y-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12">
           <p className="text-xs text-muted-foreground">
-            Send this to the agency. They sign in with the Google account that can see their clients&apos; Analytics and
-            Search Console. It works once and expires {shortDate(newLink.expiresAt)}. It&apos;s only shown now, so copy it
-            before closing.
+            Sign in here with this agency&apos;s own login, never another agency&apos;s. If the agency won&apos;t share
+            it, send them a sign-in link instead.
           </p>
-          <CopyUrl url={newLink.url} label="Sign-in link" />
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" disabled={pending} onClick={connect}>
+              Sign in with Google
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={makeLink}>
+              <Link2 className="h-3.5 w-3.5" />
+              {pending ? "Making link..." : "Get sign-in link"}
+            </Button>
+          </div>
+          {linkError && <p className="text-xs text-destructive">{linkError}</p>}
+          {newLink && (
+            <div>
+              <p className="text-xs text-muted-foreground">
+                Send this to the agency. They sign in with the Google account that can see their clients&apos;
+                Analytics and Search Console. It works once and expires {shortDate(newLink.expiresAt)}. It&apos;s only
+                shown now, so copy it before closing.
+              </p>
+              <CopyUrl url={newLink.url} label="Sign-in link" />
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -2235,3 +2235,39 @@ export async function readWeeklyQueryPositions(
     rows: r.map((x) => ({ week: num(x.week), query: String(x.query_text), impressions: num(x.impressions), posx: num(x.posx) })),
   };
 }
+
+/** A Local Services message lead whose newest message is the customer's (nobody has answered). */
+export type LsaAwaitingRow = { leadId: string; name: string | null; message: string; at: string };
+
+/**
+ * The client's Local Services message leads from `since` on whose last conversation event is the
+ * customer's: waiting for a reply. Newest first, at most 50. Read from the stored conversation
+ * (fetched with the leads), so it works on the tenant login too.
+ */
+export async function readLsaAwaitingReply(q: Queryable, client: StoreClient, since: string): Promise<LsaAwaitingRow[]> {
+  const scope = lsaScope([client]);
+  if (empty(scope)) return [];
+  const r = await rows(
+    q,
+    `WITH last AS (
+       SELECT DISTINCT ON (m.source_id, m.lead_id) m.source_id, m.lead_id, m.day, m.sent_at, m.direction, m.body
+         FROM analytics_api.lsa_lead_message m
+        WHERE m.client_key = ANY($1::int[]) AND m.source_id = ANY($2::int[]) AND m.day >= $3::date
+        ORDER BY m.source_id, m.lead_id, m.sent_at DESC
+     )
+     SELECT l.lead_id, l.sent_at, l.body, d.consumer_name
+       FROM last l
+       JOIN analytics_api.lsa_lead d
+         ON d.client_key = ANY($1::int[]) AND d.source_id = l.source_id AND d.day = l.day AND d.lead_id = l.lead_id
+      WHERE l.direction = 'CONSUMER' AND d.lead_type = 'MESSAGE' AND l.body IS NOT NULL AND l.body <> ''
+      ORDER BY l.sent_at DESC
+      LIMIT 50`,
+    [scope.clientKeys, scope.sourceIds, since]
+  );
+  return r.map((x) => ({
+    leadId: String(x.lead_id),
+    name: x.consumer_name == null || x.consumer_name === "" ? null : String(x.consumer_name),
+    message: String(x.body),
+    at: new Date(x.sent_at as string).toISOString(),
+  }));
+}
