@@ -38,6 +38,7 @@ import { ClientsTable } from "./ClientsTable";
 import { ClientEditSheet } from "./ClientEditSheet";
 import { ClientBrainSheet } from "./ClientBrainSheet";
 import type { ClientAccountWithProject } from "@/actions/clients";
+import { clientIntegrations } from "@/lib/clients/integrations";
 
 type StatusFilter = "all" | "active" | "archived";
 
@@ -46,15 +47,7 @@ const tileLabel = (key: (typeof CLIENTS_STAT_TILES)[number]["key"]) =>
   CLIENTS_STAT_TILES.find((t) => t.key === key)?.label ?? key;
 
 function hasIntegrations(c: ClientAccountWithProject): boolean {
-  return [
-    c.gaId,
-    c.googleAdsId,
-    c.fbAccountId,
-    c.lsaCustomerId,
-    c.ghlLocationId,
-    c.geogrids || c.geogridLinks,
-    c.adviceLocalLink,
-  ].some((v) => !!v?.toString().trim());
+  return clientIntegrations(c).length > 0;
 }
 
 export function ClientsAdminView({

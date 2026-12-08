@@ -13,6 +13,7 @@ import { portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
+import { clientLinksOrEmpty } from "@/lib/clients/client-links";
 import { createClientRecord } from "@/lib/clients/create";
 import { applyClientAccountPatch } from "@/lib/clients/update";
 import { portalClientCreateSchema, portalClientPatchSchema } from "@/lib/clients/portal-schema";
@@ -60,9 +61,11 @@ async function ownsClient(agencyId: string, clientAccountId: string): Promise<bo
 async function shapeOf(agencyId: string, ids: string[] | { id: string }): Promise<ClientAccountWithProject[]> {
   const where = Array.isArray(ids) ? { id: { in: ids } } : { id: ids.id };
   const rows = await tenantDb(agencyId).clientAccount.findMany({ where, orderBy: { businessName: "asc" } });
+  const links = await clientLinksOrEmpty(rows.map((r) => r.id), agencyId);
   // The agency is only read by team-only parts (CallRail), hidden in the portal, so no platform read.
   return rows.map((row) => ({
     ...row,
+    links: links.get(row.id),
     agency: { id: agencyId, name: "", kind: "WHITE_LABEL" as const },
     linkedProject: null,
     servicePlans: [],
