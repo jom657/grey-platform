@@ -22,10 +22,12 @@ import {
   readDetailed,
   readHealthInputs,
   readKpis,
+  readLsaAwaitingReply,
   readTopQueries,
   storeAccessFor,
   withStore,
   type ReadAccess,
+  type LsaAwaitingRow,
   type StoreClient,
 } from "@/lib/analytics-store/read";
 import { resolveWindow } from "@/lib/analytics/window";
@@ -46,6 +48,9 @@ import { forClientView } from "@/lib/map-grids/client-view";
 import { gridsWithScans } from "@/lib/map-grids/scans";
 import { getPortalMapGrids } from "@/lib/portal/map-grids";
 import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
+import { agencyHasMapGrids } from "@/lib/map-grids/feature";
+import { tenantDb } from "@/lib/tenant/db";
+import { clientReviews, clientWorkDone, type ActivityDb, type ClientReviews, type WorkDone } from "@/lib/project-analytics/activity";
 import type { MapGridView } from "@/lib/map-grids/types";
 import type {
   AnalyticsWindow,
@@ -542,6 +547,74 @@ export async function getClientMapGrids(clientId: string): Promise<MapGridView[]
 export async function getClientHighlights(clientId: string): Promise<ClientHighlights> {
   const { client, access } = await requireOneClientWithAccess(clientId);
   return readClientHighlights(client, storeAccessFor([client], { team: teamRights(access) }));
+}
+
+export type ClientActivity = {
+  /** Google rating; null when no review is stored. CLIENT users get it without the reply list. */
+  reviews: ClientReviews | null;
+  /** Local Services message leads waiting for a reply (last 30 days). Team and agency only: null for clients. */
+  lsaAwaiting: LsaAwaitingRow[] | null;
+  /** Finished tasks, posts, photos, fixes and review replies in the period. Team and agency only. */
+  workDone: WorkDone | null;
+  /** Where to set up a map grid, when the client's agency has map grids and the client has none
+   *  with a scan yet. Team and agency only. */
+  mapGridSetupHref: string | null;
+};
+
+const AWAITING_DAYS = 30;
+
+/**
+ * One client's reviews, unanswered Local Services messages, work done and the map grid set-up
+ * link for the /analytics Overview. Agencies: own client only, through tenantDb and the tenant
+ * store login. Each part fails on its own (null).
+ */
+export async function getClientActivity(
+  clientId: string,
+  windowKey: AnalyticsWindow = "30d",
+  customRange?: CustomRange
+): Promise<ClientActivity> {
+  const { client, access } = await requireOneClientWithAccess(clientId);
+  const { range } = windowOf(windowKey, customRange);
+  const period = { start: new Date(`${range.currentStart}T00:00:00Z`), end: new Date(`${range.currentEnd}T00:00:00Z`) };
+  const staff = access.kind !== "client";
+  const db: ActivityDb = access.kind === "agency" ? tenantDb(access.agencyId) : prisma;
+  const since = new Date(Date.now() - AWAITING_DAYS * 86_400_000).toISOString().slice(0, 10);
+
+  const [reviews, lsaAwaiting, work, mapGridSetupHref] = await Promise.all([
+    activityPart("reviews", () => clientReviews(db, client.id, period)),
+    staff && isStoreConfigured()
+      ? activityPart("lsa", () => withStore(storeAccessFor([client], { team: access.kind === "admin" }), (q) => readLsaAwaitingReply(q, client, since)))
+      : null,
+    staff ? activityPart("work", () => clientWorkDone(db, client.id, period.start, period.end)) : null,
+    staff ? activityPart("map grid link", () => mapGridSetupLink(client, access)) : null,
+  ]);
+  return {
+    reviews: reviews && !staff ? { ...reviews, awaiting: 0, awaitingRecent: [] } : reviews,
+    lsaAwaiting,
+    workDone: work,
+    mapGridSetupHref,
+  };
+}
+
+async function activityPart<T>(name: string, fn: () => Promise<T | null>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[analytics] client activity ${name} failed:`, err instanceof Error ? err.message : "error");
+    return null;
+  }
+}
+
+async function mapGridSetupLink(client: StoreClient, access: AnalyticsAccess): Promise<string | null> {
+  if (!(await agencyHasMapGrids(client.agencyId))) return null;
+  if (access.kind === "agency") {
+    const grids = gridsWithScans(await getPortalMapGrids(access.agencyId, client.id));
+    return grids.length > 0 ? null : `/portal/clients/${client.id}?tab=results`;
+  }
+  const grids = gridsWithScans(await listClientMapGrids(client.id, { includeCompetitors: false }));
+  if (grids.length > 0) return null;
+  const project = await prisma.project.findFirst({ where: { clientAccountId: client.id }, select: { id: true }, orderBy: { createdAt: "asc" } });
+  return project ? `/projects/${project.id}?tab=analytics` : null;
 }
 
 /**

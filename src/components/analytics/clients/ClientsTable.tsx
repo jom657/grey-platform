@@ -24,6 +24,7 @@ import {
   User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { ConnectionDots } from "./ConnectionDots";
 import { CopyReportLinkButton } from "@/components/agency-workspace/CopyReportLinkButton";
@@ -36,7 +37,6 @@ import {
   CLIENTS_COL_SPAN,
   clientProjectHref,
   clientRowHref,
-  clientsFeatureVisible,
   type ClientsHost,
 } from "./clients-page-config";
 import { opensAgency } from "@/lib/agencies/constants";
@@ -104,6 +104,9 @@ export function ClientsTable({
   onEditAiContext,
   host = "team",
   inPortal = false,
+  selectedIds,
+  onToggle,
+  onToggleAll,
 }: {
   clients: ClientAccountWithProject[];
   onEdit: (client: ClientAccountWithProject) => void;
@@ -111,7 +114,14 @@ export function ClientsTable({
   host?: ClientsHost;
   /** The team's table inside the agency's portal: rows open the portal client page. */
   inPortal?: boolean;
+  /** Row selection for bulk actions. Omit all three to hide the checkboxes. */
+  selectedIds?: ReadonlySet<string>;
+  onToggle?: (id: string) => void;
+  onToggleAll?: (checked: boolean) => void;
 }) {
+  const selectable = !!selectedIds && !!onToggle && !!onToggleAll;
+  const allSelected = selectable && clients.length > 0 && clients.every((c) => selectedIds!.has(c.id));
+  const someSelected = selectable && clients.some((c) => selectedIds!.has(c.id));
   if (clients.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-border/60 py-16 text-center">
@@ -128,6 +138,15 @@ export function ClientsTable({
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="text-[10.5px] uppercase tracking-wide text-muted-foreground/80 [&>th]:sticky [&>th]:top-0 [&>th]:z-[2] [&>th]:bg-card [&>th]:border-b [&>th]:border-border/60">
+              {selectable && (
+                <th className="w-9 pl-4 pr-0 py-2.5">
+                  <Checkbox
+                    aria-label="Select all clients"
+                    checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                    onCheckedChange={(v) => onToggleAll!(v === true)}
+                  />
+                </th>
+              )}
               {CLIENTS_COLUMNS.map((col) => (
                 <th key={col.key} className={col.className}>
                   {col.label}
@@ -144,6 +163,8 @@ export function ClientsTable({
                 onEditAiContext={onEditAiContext}
                 host={host}
                 inPortal={inPortal}
+                selected={selectable ? selectedIds!.has(c.id) : undefined}
+                onToggle={selectable ? () => onToggle!(c.id) : undefined}
               />
             ))}
           </tbody>
@@ -159,17 +180,20 @@ function ClientRow({
   onEditAiContext,
   host,
   inPortal,
+  selected,
+  onToggle,
 }: {
   client: ClientAccountWithProject;
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
   host: ClientsHost;
   inPortal: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
 }) {
   const router = useRouter();
   const rowHref = clientRowHref(host, c.id, c.agency?.id, inPortal);
   const projectHref = clientProjectHref(host, c);
-  const showBrain = clientsFeatureVisible(host, "brain");
   const [expanded, setExpanded] = useState(false);
   const detailId = `client-detail-${c.id}`;
 
@@ -208,6 +232,15 @@ function ClientRow({
         )}
       >
         {/* Client */}
+        {onToggle && (
+          <td className="w-9 pl-4 pr-0 py-2.5 align-middle" onClick={stop}>
+            <Checkbox
+              aria-label={`Select ${c.businessName}`}
+              checked={!!selected}
+              onCheckedChange={() => onToggle()}
+            />
+          </td>
+        )}
         <td className="px-4 py-2.5 align-middle">
           <div className="flex items-center gap-3 min-w-0">
             <span
@@ -323,11 +356,9 @@ function ClientRow({
             {host === "portal" && (
               <CopyReportLinkButton clientAccountId={c.id} scope="portal" businessName={c.businessName} />
             )}
-            {showBrain && (
-              <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
-                <Sparkles className="h-3.5 w-3.5" />
-              </IconBtn>
-            )}
+            <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
+              <Sparkles className="h-3.5 w-3.5" />
+            </IconBtn>
             <IconBtn title="Edit client" onClick={() => onEdit(c)}>
               <Pencil className="h-3.5 w-3.5" />
             </IconBtn>
@@ -352,7 +383,7 @@ function ClientRow({
 
       {expanded && (
         <tr id={detailId} className="bg-background/30">
-          <td colSpan={CLIENTS_COL_SPAN} className="border-b border-border/40 px-5 py-5">
+          <td colSpan={CLIENTS_COL_SPAN + (onToggle ? 1 : 0)} className="border-b border-border/40 px-5 py-5">
             {/* Controlled column-stacks grouped by meaning (Commercial ·
                 Relationship · Resources). Each column packs top-down so short
                 sections never leave dead bands the way an auto-row grid does.

@@ -199,6 +199,16 @@ export async function agencyAuth(): Promise<{ userId: string; agencyId: string; 
   return { userId: user.id, agencyId: user.agencyId, agencyRole: user.agencyRole };
 }
 
+/**
+ * The display name of an agency user, for "updated by" stamps. Takes the id
+ * from portalAuth()/requirePortalWrite() so portal code never calls baseAuth().
+ * Null when the user has no name (callers use a label, never the email).
+ */
+export async function agencyUserName(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+  return user?.name?.trim() || null;
+}
+
 /** What every portal entry point (pages, layout, actions) acts as. */
 export type PortalContext =
   | { viewer: "agency"; userId: string; agencyId: string; agencyRole: AgencyUserRole; canWrite: true }

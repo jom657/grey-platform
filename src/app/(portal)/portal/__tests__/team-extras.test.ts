@@ -62,6 +62,8 @@ jest.mock("@/components/admin/agencies/AgencyDetail", () => ({
   AgencySettings: function AgencySettings() { return null; },
 }));
 jest.mock("@/components/admin/agencies/AgencyIntakeSection", () => ({ AgencyIntakeSection: function AgencyIntakeSection() { return null; } }));
+jest.mock("@/components/admin/agencies/AgencyPlaybookCard", () => ({ AgencyPlaybookCard: function AgencyPlaybookCard() { return null; } }));
+jest.mock("@/lib/agencies/playbook", () => ({ readAgencyPlaybook: async () => null }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalAccountsPage from "@/app/(portal)/portal/accounts/page";
@@ -143,11 +145,12 @@ it("Accounts shows the agency's logins with the reporting login connectable", as
   expect(propsOf(tree, "AgencyAccounts")[0]).toMatchObject({ agency: AGENCY, reportingLogins: LOGINS, canConnectReporting: true });
 });
 
-it("Settings shows brand/features and intake for that agency", async () => {
+it("Settings shows brand/features, intake and the playbook for that agency", async () => {
   portalAuth.mockResolvedValue(manager);
   const tree = await PortalSettingsPage();
   expect(propsOf(tree, "AgencySettings")[0]).toMatchObject({ agency: AGENCY });
   expect(propsOf(tree, "AgencyIntakeSection")[0]).toMatchObject({ agencyId: "agA" });
+  expect(propsOf(tree, "AgencyPlaybookCard")[0]).toMatchObject({ agencyId: "agA", initial: null });
 });
 
 describe("Clients page", () => {

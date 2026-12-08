@@ -44,11 +44,13 @@ import { ClientFilterChip, type ClientFilterOption } from "./ClientFilterChip";
 import {
   getAnalyticsOverview,
   getClientLocalPresence,
+  getClientActivity,
   getClientMapGrids,
   getDetailedOverview,
   getOverallAnalysis,
   getOverviewBoard,
   type AnalyticsOverview,
+  type ClientActivity,
   type DetailedAnalyticsResult,
   type LocalPresence,
   type OverallAnalysisResult,
@@ -123,6 +125,9 @@ export function AnalyticsOverviewView({
   });
   // Map grids with a scan (Overview summary + Map Tracker tab): one client only, keyed by client id.
   const [mapGrids, setMapGrids] = useState<{ result: MapGridView[]; forClientId: string | null }>({ result: [], forClientId: null });
+  // Reviews, unanswered LSA messages, work done (one client, per period). A new period keeps the
+  // client's last result on screen until it lands, so the cards don't blink out.
+  const [activity, setActivity] = useState<{ result: ClientActivity | null; forClientId: string | null }>({ result: null, forClientId: null });
   const [pending, startTransition] = useTransition();
   // Bumped by Re-run to fetch the analysis and the board again.
   const [runId, setRunId] = useState(0);
@@ -131,6 +136,21 @@ export function AnalyticsOverviewView({
   const filteringByClient = clientId != null;
   const portfolio = !filteringByClient;
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
+
+  useEffect(() => {
+    if (clientId == null) return;
+    let cancelled = false;
+    getClientActivity(clientId, data.window, customRange)
+      .then((result) => {
+        if (!cancelled) setActivity({ result, forClientId: clientId });
+      })
+      .catch(() => {
+        if (!cancelled) setActivity({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, data.window, customRange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -391,6 +411,7 @@ export function AnalyticsOverviewView({
               <>
                 <OverviewOneClient
                   highlights={highlights}
+                  activity={activity.forClientId === clientId ? activity.result : null}
                   kpis={data.kpis}
                   detailed={detailedPayload}
                   loading={detailedLoading}

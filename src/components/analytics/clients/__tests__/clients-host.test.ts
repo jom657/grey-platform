@@ -8,7 +8,7 @@ import {
 describe("Clients page host", () => {
   it("portal hides the team-only features", () => {
     expect([...PORTAL_HIDDEN_FEATURES].sort()).toEqual(
-      ["adsLinkRequest", "agencyPicker", "brain", "callrail", "delete", "loginPin", "releaseId", "signInLink"].sort(),
+      ["adsLinkRequest", "agencyPicker", "callrail", "delete", "loginPin", "releaseId", "signInLink"].sort(),
     );
     for (const f of PORTAL_HIDDEN_FEATURES) expect(clientsFeatureVisible("portal", f)).toBe(false);
   });

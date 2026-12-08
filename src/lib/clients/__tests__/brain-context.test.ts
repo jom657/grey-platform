@@ -17,7 +17,7 @@ const brain = {
 beforeEach(() => jest.clearAllMocks())
 
 describe('resolveSections', () => {
-  it('defaults to all 9 section keys (whole Brain)', () => {
+  it('defaults to all 13 section keys and 4 list keys (whole Brain)', () => {
     expect(resolveSections()).toEqual([
       'businessSnapshot',
       'voiceTone',
@@ -28,6 +28,14 @@ describe('resolveSections', () => {
       'competitors',
       'reportingPrefs',
       'keyLinks',
+      'offers',
+      'conversionGoals',
+      'brandLook',
+      'writingSamples',
+      'serviceAreas',
+      'targetKeywords',
+      'priorityPages',
+      'competitorList',
     ])
   })
   it('uses profile.sections when non-empty (narrowing)', () => {
