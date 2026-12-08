@@ -8,5 +8,5 @@ export default async function PortalHome() {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
   const clients = await listPortalClientAccounts();
-  return <ClientsAdminView host="portal" clients={clients} />;
+  return <ClientsAdminView host="portal" clients={clients} readOnly={me.preview} />;
 }

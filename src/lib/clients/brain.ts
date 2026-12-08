@@ -1,9 +1,10 @@
 import { z } from 'zod'
 
-export const BRAIN_VERSION = 1 as const
+export const BRAIN_VERSION = 2 as const
 
 export interface ClientBrain {
-  version: 1
+  // v1 brains stay valid; new Brains are written as v2.
+  version: 1 | 2
   core: {
     businessSnapshot?: string
     voiceTone?: string
@@ -16,6 +17,13 @@ export interface ClientBrain {
     competitors?: string
     reportingPrefs?: string
     keyLinks?: string
+  }
+  // Marketing facts the agency agents work from.
+  marketing?: {
+    offers?: string
+    conversionGoals?: string
+    brandLook?: string
+    writingSamples?: string
   }
   // User-defined, freely-named sections (per client). Referenced by `label`.
   custom?: { label: string; content: string }[]
@@ -31,11 +39,26 @@ export interface ClientBrain {
   // src/lib/clients/service-list.ts (onboarding form → website → AI, or by hand).
   serviceList?: string[]
   serviceListSource?: 'onboarding' | 'website' | 'ai' | 'manual'
+  // Structured lists (v2).
+  serviceAreas?: string[]
+  targetKeywords?: { keyword: string; url?: string }[]
+  priorityPages?: { url: string; purpose?: string }[]
+  competitorList?: { name: string; website?: string }[]
+  // Who last changed a section or list, keyed by section or list key.
+  sectionMeta?: Record<
+    string,
+    { at: string; by: string; source?: 'manual' | 'website' | 'agent'; needsReview?: boolean }
+  >
 }
+
+/** Field caps for the list editors (shared by the schema and the editor's line checks). */
+export const LIST_NAME_MAX = 80
+export const LIST_URL_MAX = 500
+export const LIST_PURPOSE_MAX = 200
 
 const section = z.string().max(8000).optional()
 export const clientBrainSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   core: z.object({
     businessSnapshot: section,
     voiceTone: section,
@@ -49,6 +72,14 @@ export const clientBrainSchema = z.object({
     reportingPrefs: section,
     keyLinks: section,
   }),
+  marketing: z
+    .object({
+      offers: section,
+      conversionGoals: section,
+      brandLook: section,
+      writingSamples: section,
+    })
+    .optional(),
   custom: z
     .array(z.object({ label: z.string().max(120), content: z.string().max(8000) }))
     .optional(),
@@ -58,7 +89,33 @@ export const clientBrainSchema = z.object({
   sourceHints: z.array(z.string()).optional(),
   serviceList: z.array(z.string().max(80)).max(25).optional(),
   serviceListSource: z.enum(['onboarding', 'website', 'ai', 'manual']).optional(),
+  serviceAreas: z.array(z.string().max(80)).max(50).optional(),
+  targetKeywords: z
+    .array(z.object({ keyword: z.string().max(LIST_NAME_MAX), url: z.string().max(LIST_URL_MAX).optional() }))
+    .max(50)
+    .optional(),
+  priorityPages: z
+    .array(z.object({ url: z.string().max(LIST_URL_MAX), purpose: z.string().max(LIST_PURPOSE_MAX).optional() }))
+    .max(30)
+    .optional(),
+  competitorList: z
+    .array(z.object({ name: z.string().max(LIST_NAME_MAX), website: z.string().max(LIST_URL_MAX).optional() }))
+    .max(20)
+    .optional(),
+  sectionMeta: z
+    .record(
+      z.string(),
+      z.object({
+        at: z.string(),
+        by: z.string(),
+        source: z.enum(['manual', 'website', 'agent']).optional(),
+        needsReview: z.boolean().optional(),
+      })
+    )
+    .optional(),
 }) satisfies z.ZodType<ClientBrain>
+
+type BrainGroup = 'core' | 'extended' | 'marketing'
 
 /** Ordered section metadata — the single source of truth for the editor,
  * markdown rendering, and completeness scoring. */
@@ -72,15 +129,62 @@ export const BRAIN_SECTIONS = [
   { key: 'competitors', group: 'extended', label: 'Competitors', prompt: 'Main competitors and how this client is positioned against them?' },
   { key: 'reportingPrefs', group: 'extended', label: 'Reporting & comms', prompt: 'How do they like updates? Cadence, who to contact, metrics they care about?' },
   { key: 'keyLinks', group: 'extended', label: 'Key links & assets', prompt: 'GBP, socials, brand assets, important URLs?' },
+  { key: 'offers', group: 'marketing', label: 'Offers & promotions', prompt: 'Current deals, coupons, seasonal promotions, financing?' },
+  { key: 'conversionGoals', group: 'marketing', label: 'Conversion goals & CTAs', prompt: 'What should a visitor do — call, book, request a quote? Preferred calls to action?' },
+  { key: 'brandLook', group: 'marketing', label: 'Brand look', prompt: 'Colors, fonts, logo rules, photo style?' },
+  { key: 'writingSamples', group: 'marketing', label: 'Writing samples', prompt: 'Paste a few examples of copy that sounds right for this client.' },
+] as const satisfies readonly { key: string; group: BrainGroup; label: string; prompt: string }[]
+
+/** Structured lists (v2). Rendered after the sections, one bullet per entry. */
+export const BRAIN_LISTS = [
+  { key: 'serviceAreas', label: 'Service areas' },
+  { key: 'targetKeywords', label: 'Target keywords' },
+  { key: 'priorityPages', label: 'Priority pages' },
+  { key: 'competitorList', label: 'Competitors (list)' },
 ] as const
+export type BrainListKey = (typeof BRAIN_LISTS)[number]['key']
 
 export function emptyBrain(): ClientBrain {
-  return { version: 1, core: {}, extended: {} }
+  return { version: 1, core: {}, extended: {}, marketing: {} }
 }
 
-function sectionValue(brain: ClientBrain, group: 'core' | 'extended', key: string): string {
-  const bucket = brain[group] as Record<string, string | undefined>
+export class BrainConflictError extends Error {
+  constructor() {
+    super('This Brain changed. Reload to see the latest.')
+    this.name = 'BrainConflictError'
+  }
+}
+
+function sectionValue(brain: ClientBrain, group: BrainGroup, key: string): string {
+  const bucket = brain[group] as Record<string, string | undefined> | undefined
   return (bucket?.[key] ?? '').trim()
+}
+
+/** Bullet lines for one list; empty entries are dropped. */
+function listBullets(brain: ClientBrain, key: BrainListKey): string[] {
+  const join = (a?: string, b?: string) => {
+    const x = (a ?? '').trim()
+    if (!x) return ''
+    const y = (b ?? '').trim()
+    return y ? `${x} — ${y}` : x
+  }
+  switch (key) {
+    case 'serviceAreas':
+      return (brain.serviceAreas ?? []).map((s) => (s ?? '').trim()).filter(Boolean)
+    case 'targetKeywords':
+      return (brain.targetKeywords ?? []).map((e) => join(e?.keyword, e?.url)).filter(Boolean)
+    case 'priorityPages':
+      return (brain.priorityPages ?? []).map((e) => join(e?.url, e?.purpose)).filter(Boolean)
+    case 'competitorList':
+      return (brain.competitorList ?? []).map((e) => join(e?.name, e?.website)).filter(Boolean)
+  }
+}
+
+function renderList(brain: ClientBrain, key: BrainListKey): string {
+  const bullets = listBullets(brain, key)
+  if (!bullets.length) return ''
+  const label = BRAIN_LISTS.find((l) => l.key === key)!.label
+  return `## ${label}\n\n${bullets.map((b) => `- ${b}`).join('\n')}`
 }
 
 /** Unified render list: the fixed sections (keyed by their `key`) followed by
@@ -100,8 +204,10 @@ function collectSections(brain: ClientBrain): { key: string; label: string; cont
 }
 
 export function computeCompleteness(brain: ClientBrain): { filled: number; total: number; pct: number } {
-  const total = BRAIN_SECTIONS.length
-  const filled = BRAIN_SECTIONS.filter((s) => sectionValue(brain, s.group, s.key).length > 0).length
+  const total = BRAIN_SECTIONS.length + BRAIN_LISTS.length
+  const filled =
+    BRAIN_SECTIONS.filter((s) => sectionValue(brain, s.group, s.key).length > 0).length +
+    BRAIN_LISTS.filter((l) => listBullets(brain, l.key).length > 0).length
   return { filled, total, pct: Math.round((filled / total) * 100) }
 }
 
@@ -110,9 +216,10 @@ export function computeCompleteness(brain: ClientBrain): { filled: number; total
  * explicitly names it. */
 export const CREDENTIALS_KEY = 'credentials'
 
-/** Full markdown of the Brain: the fixed + custom sections then Imported.
- * Never includes `credentials` (a separate sensitive field). Used for the
- * storage mirror and as the whole-context default injection. */
+/** Full markdown of the Brain: the fixed + custom sections, the structured
+ * lists, then Imported. Never includes `credentials` (a separate sensitive
+ * field). Used for the storage mirror and as the whole-context default
+ * injection. */
 export function renderBrainToMarkdown(brain: ClientBrain): string {
   const parts: string[] = []
   for (const s of collectSections(brain)) {
@@ -120,6 +227,10 @@ export function renderBrainToMarkdown(brain: ClientBrain): string {
   }
   const list = renderServiceList(brain)
   if (list) parts.push(list)
+  for (const l of BRAIN_LISTS) {
+    const r = renderList(brain, l.key)
+    if (r) parts.push(r)
+  }
   const legacy = (brain.legacy ?? '').trim()
   if (legacy) parts.push(`## Imported context\n\n${legacy}`)
   return parts.join('\n\n').trim()
@@ -136,17 +247,20 @@ export function migrateAiContextToBrain(aiContext: string | null): ClientBrain {
   return legacy ? { ...emptyBrain(), legacy } : emptyBrain()
 }
 
-/** All 9 section keys, in canonical order — the default injected set for runs
- * (whole Brain, minus the operational `legacy` leftover). */
-export const ALL_SECTION_KEYS = BRAIN_SECTIONS.map((s) => s.key)
+/** All 13 section keys then the 4 list keys, in canonical order — the default
+ * injected set for runs (whole Brain, minus the operational `legacy` leftover). */
+export const ALL_SECTION_KEYS: string[] = [
+  ...BRAIN_SECTIONS.map((s) => s.key),
+  ...BRAIN_LISTS.map((l) => l.key),
+]
 
 /** The 5 Core section keys — a narrower preset an automation can opt into. */
 export const CORE_SECTION_KEYS = BRAIN_SECTIONS.filter((s) => s.group === 'core').map((s) => s.key)
 
-/** Render only the named sections (fixed by key, or custom by label), skipping
- * empties. Excludes `legacy`. The reserved `credentials` key renders the
- * dedicated sensitive field — only when explicitly requested. Used for
- * selective injection into runs. */
+/** Render only the named sections (fixed by key, or custom by label) and lists
+ * (by key), skipping empties. Excludes `legacy`. The reserved `credentials` key
+ * renders the dedicated sensitive field — only when explicitly requested. Used
+ * for selective injection into runs. */
 export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): string {
   const want = new Set(sectionKeys)
   const parts: string[] = []
@@ -158,6 +272,11 @@ export function renderBrainSections(brain: ClientBrain, sectionKeys: string[]): 
   if (want.has('services')) {
     const list = renderServiceList(brain)
     if (list) parts.push(list)
+  }
+  for (const l of BRAIN_LISTS) {
+    if (!want.has(l.key)) continue
+    const r = renderList(brain, l.key)
+    if (r) parts.push(r)
   }
   if (want.has(CREDENTIALS_KEY)) {
     const c = (brain.credentials ?? '').trim()
@@ -200,4 +319,82 @@ export function parseServiceLines(text: string): string[] {
     if (out.length >= SERVICE_LIST_MAX) break
   }
   return out
+}
+
+export const BULLET_PREFIX = /^\s*(?:[-*•–—]|\d+[.)])\s*/
+const MAX_ITEM_CHARS = 80
+
+/** One entry per line, split on the first `|` into { a, b }: strips bullets and
+ * numbering, trims, drops blanks, dedupes on `a` (case-insensitive), caps at
+ * `max`. `b` is omitted when empty. */
+export function parsePairLines(text: string, max: number): { a: string; b?: string }[] {
+  const out: { a: string; b?: string }[] = []
+  const seen = new Set<string>()
+  for (const line of text.split(/\r?\n/)) {
+    const stripped = line.replace(BULLET_PREFIX, '')
+    const bar = stripped.indexOf('|')
+    const a = (bar === -1 ? stripped : stripped.slice(0, bar)).trim()
+    const b = bar === -1 ? '' : stripped.slice(bar + 1).trim()
+    if (!a) continue
+    const key = a.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(b ? { a, b } : { a })
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/** One value per line: strips bullets and numbering, trims, drops blanks and
+ * entries over 80 chars, dedupes case-insensitively, caps at `max`. Does not
+ * change case. */
+export function parseListLines(text: string, max: number): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.replace(BULLET_PREFIX, '').replace(/\s+/g, ' ').trim()
+    if (!s || s.length > MAX_ITEM_CHARS) continue
+    const key = s.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(s)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/** Returns `next` as a v2 Brain with `updatedAt: at` and `sectionMeta` stamped
+ * for every fixed section or list whose value differs from `prev`. Unchanged
+ * keys keep their old meta; any change clears `needsReview`. Custom sections
+ * are not tracked. */
+export function stampBrainChanges(
+  prev: ClientBrain,
+  next: ClientBrain,
+  by: string,
+  at: string,
+  source: 'manual' | 'website' | 'agent' = 'manual'
+): ClientBrain {
+  const meta: NonNullable<ClientBrain['sectionMeta']> = { ...(prev.sectionMeta ?? {}), ...(next.sectionMeta ?? {}) }
+  const mark = (key: string) => {
+    meta[key] = { at, by, source }
+  }
+  for (const s of BRAIN_SECTIONS) {
+    if (sectionValue(prev, s.group, s.key) !== sectionValue(next, s.group, s.key)) mark(s.key)
+  }
+  for (const l of BRAIN_LISTS) {
+    if (JSON.stringify(prev[l.key] ?? []) !== JSON.stringify(next[l.key] ?? [])) mark(l.key)
+  }
+  return { ...next, version: BRAIN_VERSION, updatedAt: at, sectionMeta: meta }
+}
+
+/** Saving by hand clears every "check this" flag, edited section or not (only the bulk fill sets them). Keeps by/at/source. */
+export function clearReviewFlags(brain: ClientBrain): ClientBrain {
+  if (!brain.sectionMeta) return brain
+  const meta: NonNullable<ClientBrain['sectionMeta']> = {}
+  for (const [k, m] of Object.entries(brain.sectionMeta)) {
+    const { needsReview: _drop, ...rest } = m
+    void _drop
+    meta[k] = rest
+  }
+  return { ...brain, sectionMeta: meta }
 }

@@ -10,6 +10,7 @@ import type {
 import prisma from "@/lib/prisma";
 import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
+import { auth } from "@/lib/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
@@ -23,14 +24,18 @@ import { archiveClientAccount } from "@/lib/clients/archive";
 import {
   clientBrainSchema,
   renderBrainToMarkdown,
+  stampBrainChanges,
+  BrainConflictError,
   migrateAiContextToBrain,
   emptyBrain,
+  clearReviewFlags,
   type ClientBrain,
 } from "@/lib/clients/brain";
 import {
   buildOrganizePrompt,
   parseOrganizedBrain,
 } from "@/lib/clients/brain-organize";
+import { draftBrainFromWebsite, fillBrainsFromWebsite, type BrainDraft } from "@/lib/clients/brain-fill";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -453,14 +458,33 @@ export async function getClientBrain(
 
 export async function updateClientBrain(
   id: string,
-  brain: ClientBrain
+  brain: ClientBrain,
+  expectedUpdatedAt?: string | null
 ): Promise<{ ok: true } | { error: string }> {
   await requireAdminOrManager();
   const parsed = clientBrainSchema.safeParse(brain);
   if (!parsed.success) {
     return { error: "Invalid Brain data." };
   }
-  const stamped: ClientBrain = { ...parsed.data, updatedAt: new Date().toISOString() };
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    select: { brain: true, aiContext: true },
+  });
+  let prev = migrateAiContextToBrain(row?.aiContext ?? null);
+  if (row?.brain) {
+    const stored = clientBrainSchema.safeParse(row.brain);
+    if (stored.success) prev = stored.data;
+  }
+  if (
+    expectedUpdatedAt !== undefined &&
+    expectedUpdatedAt !== null &&
+    (prev.updatedAt ?? "") !== expectedUpdatedAt
+  ) {
+    return { error: new BrainConflictError().message };
+  }
+  const session = await auth();
+  const by = session?.user?.name || "Team";
+  const stamped = clearReviewFlags(stampBrainChanges(prev, parsed.data, by, new Date().toISOString()));
   await prisma.clientAccount.update({
     where: { id },
     data: {
@@ -470,4 +494,27 @@ export async function updateClientBrain(
   });
   revalidatePath("/analytics/clients");
   return { ok: true };
+}
+
+// Fill from website (team): Claude drafts the Brain from the client's site; nothing is saved here.
+export async function draftClientBrainFromWebsite(id: string): Promise<{ draft: BrainDraft } | { error: string }> {
+  await requireAdminOrManager();
+  try {
+    return { draft: await draftBrainFromWebsite(id) };
+  } catch (e) {
+    return { error: e instanceof Error && e.message ? e.message : "Couldn't draft from the website. Fill it in by hand." };
+  }
+}
+
+// Bulk fill (team): drafts the Brains of up to 25 clients from their websites, empty sections only, flagged for review.
+export async function fillClientBrainsFromWebsite(
+  ids: string[]
+): Promise<{ filled: string[]; skipped: { id: string; reason: string }[] }> {
+  await requireAdminOrManager();
+  const list = Array.isArray(ids) ? ids.filter((i): i is string => typeof i === "string" && !!i) : [];
+  const session = await auth();
+  const by = session?.user?.name || "Team";
+  const res = await fillBrainsFromWebsite(list, by, prisma);
+  revalidatePath("/analytics/clients");
+  return res;
 }
