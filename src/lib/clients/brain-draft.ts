@@ -33,7 +33,7 @@ function cleanString(v: unknown, max: number): string | undefined {
 }
 
 /** Only absolute http(s) URLs that parse; a prompt-injected page can't smuggle javascript: or data: links in. */
-function cleanUrl(v: unknown, max: number): string | undefined {
+export function cleanUrl(v: unknown, max: number): string | undefined {
   const s = cleanString(v, max)
   if (!s || !/^https?:\/\//i.test(s)) return undefined
   try {

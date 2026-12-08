@@ -173,6 +173,8 @@ Deliverables are saved (`AgentDeliverable`) whether or not a button is pressed, 
 
 ### 5.8 Brain v2
 
+Status: built in Plan 1 (branch feat/agency-agents-brain-v2).
+
 **5.8.1 Facts from the record.** Name, website, phone, address and service area come from `ClientAccount` at run time; the Brain doesn't duplicate them.
 
 **5.8.2 Fields.** `version: 2`. Kept: business snapshot, voice and tone, services and offers, audience, do's and don'ts, differentiators and proof, competitors (text, kept for notes), reporting and comms, key links, custom sections, service list, credentials (unchanged rules). New:
