@@ -58,6 +58,15 @@ jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) })
 jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "A Agency", logoUrl: null })) }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
+// A team viewer's extras on the Clients page (Health, checklist, board) are team-only platform
+// reads by design (src/lib/agencies/team-portal.ts); stubbed so the client list's own path shows.
+const teamExtras = jest.fn(async () => ({
+  clientEmail: { state: "ON", startsAt: new Date("2026-11-01T00:00:00Z") },
+  health: { openCount: 0, needsAttention: [], agencies: [] },
+  board: { rows: [], counts: { full: 0, partial: 0, none: 0 } },
+  steps: [],
+}));
+jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamClientsExtras: () => teamExtras() }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";

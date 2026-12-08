@@ -57,7 +57,7 @@ function revalidate(clientId: string) {
 export async function getPortalClientMapGrids(clientId: string): Promise<MapGridView[] | null> {
   const me = await portalAuth();
   if (!me) throw new Error("Please sign in again.");
-  return getPortalMapGrids(me.agencyId, clientId);
+  return getPortalMapGrids(me.agencyId, clientId, { rawErrors: me.viewer === "team" });
 }
 
 export async function locatePortalMapGridBusiness(

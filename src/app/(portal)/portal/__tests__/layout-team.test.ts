@@ -1,0 +1,67 @@
+/**
+ * @jest-environment node
+ */
+// The portal layout: agency staff see no change (no team bar, no team menu items, no agency list
+// read); a team viewer gets the bar, the switcher's agencies and Accounts/Settings when they manage.
+import type { ReactElement } from "react";
+
+const portalAuth = jest.fn();
+const auth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth(), auth: () => auth() }));
+jest.mock("next/navigation", () => ({
+  redirect: jest.fn((to: string) => {
+    throw new Error(`redirect:${to}`);
+  }),
+}));
+jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
+const loadSwitcherAgencies = jest.fn(async () => [{ id: "agA", name: "A" }, { id: "agB", name: "B" }]);
+jest.mock("@/lib/agencies/switcher-list", () => ({ loadSwitcherAgencies: () => loadSwitcherAgencies() }));
+jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "Bright Agency", logoUrl: null })) }));
+jest.mock("@/lib/agencies/client-email-notice", () => ({ readClientEmailState: jest.fn(async () => ({ state: "NOT_READY", reason: "x" })) }));
+jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: jest.fn(async () => false) }));
+jest.mock("@/components/portal/PortalTeamBar", () => ({ PortalTeamBar: function PortalTeamBar() { return null; } }));
+jest.mock("@/components/portal/PortalSidebar", () => ({ PortalSidebar: function PortalSidebar() { return null; } }));
+jest.mock("@/components/agencies/ClientEmailNotice", () => ({ ClientEmailNotice: function ClientEmailNotice() { return null; } }));
+
+import PortalLayout from "@/app/(portal)/portal/layout";
+import { portalNav } from "@/components/portal/portal-nav";
+
+function propsOf(node: unknown, name: string): Record<string, unknown>[] {
+  if (node == null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap((n) => propsOf(n, name));
+  const el = node as ReactElement<Record<string, unknown>>;
+  const own = typeof el.type === "function" && (el.type as { name: string }).name === name ? [el.props] : [];
+  return [...own, ...propsOf(el.props?.children, name)];
+}
+
+const render = () => PortalLayout({ children: null });
+
+beforeEach(() => jest.clearAllMocks());
+
+it("agency staff get no team bar, no team menu items and no agency list", async () => {
+  portalAuth.mockResolvedValue({ viewer: "agency", userId: "o1", agencyId: "agA", agencyRole: "OWNER", canWrite: true });
+  const tree = await render();
+  expect(propsOf(tree, "PortalTeamBar")).toHaveLength(0);
+  const sidebar = propsOf(tree, "PortalSidebar")[0];
+  expect(sidebar.team).toBeUndefined();
+  expect(sidebar.showSignOut).toBe(true);
+  expect(loadSwitcherAgencies).not.toHaveBeenCalled();
+  // What that sidebar lists: no Accounts or Settings.
+  const hrefs = portalNav({ tasks: sidebar.tasks as boolean, team: sidebar.team as undefined }).map((n) => n.href);
+  expect(hrefs).not.toContain("/portal/accounts");
+  expect(hrefs).not.toContain("/portal/settings");
+});
+
+it("a team MANAGER gets the bar with the switcher's agencies and the manage items", async () => {
+  portalAuth.mockResolvedValue({ viewer: "team", userId: "m1", agencyId: "agA", teamRole: "MANAGER", canWrite: true });
+  const tree = await render();
+  expect(propsOf(tree, "PortalTeamBar")[0]).toMatchObject({ agency: { id: "agA", name: "Bright Agency" }, isAdmin: false });
+  expect(propsOf(tree, "PortalSidebar")[0]).toMatchObject({ team: { canManage: true }, showSignOut: false });
+});
+
+it("a team MEMBER gets the bar but no manage items", async () => {
+  portalAuth.mockResolvedValue({ viewer: "team", userId: "mb1", agencyId: "agA", teamRole: "MEMBER", canWrite: false });
+  const tree = await render();
+  expect(propsOf(tree, "PortalTeamBar")).toHaveLength(1);
+  expect(propsOf(tree, "PortalSidebar")[0]).toMatchObject({ team: { canManage: false } });
+});

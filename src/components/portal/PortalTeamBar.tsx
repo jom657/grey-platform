@@ -38,7 +38,8 @@ export function PortalTeamBar({
 
   return (
     <div
-      role="status"
+      role="region"
+      aria-label="Team working in this agency"
       className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-primary/10 px-4 py-2 text-sm sm:px-6"
     >
       <div className="flex min-w-0 items-center gap-3">

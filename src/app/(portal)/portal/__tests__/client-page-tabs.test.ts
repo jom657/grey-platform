@@ -301,3 +301,60 @@ it("the Report tab sits after This month and says Draft ready when last month's 
   const again = propsOf(await renderTree({ tab: "setup" }), "ClientPageTabs")[0].tabs as { key: string; badge?: string }[];
   expect(again.find((t) => t.key === "report")?.badge).toBeUndefined();
 });
+
+describe("team viewer (team extras, design 2026-12-08)", () => {
+  const manager = { userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true };
+  const member = { userId: "mb1", agencyId: "agA", viewer: "team", teamRole: "MEMBER", canWrite: false };
+  const wp = () => jest.requireMock("@/lib/reports/work-panel-data").loadWorkPanelData as jest.Mock;
+
+  it("Setup: a team ADMIN/MANAGER gets the full Data sources card linking to the portal's Accounts", async () => {
+    portalAuth.mockResolvedValue(manager);
+    const tree = await renderTree({ tab: "setup" });
+    expect(propsOf(tree, "DataSourcesCard")[0]).toMatchObject({ clientAccountId: "a1", connectLoginHref: "/portal/accounts" });
+    expect(componentNames(tree)).not.toContain("PortalAccountsCard");
+    expect(propsOf(tree, "ClientAccessPanel")[0]).toMatchObject({ scope: "portal", loginHref: "/portal/accounts" });
+  });
+
+  it("Setup: agency staff keep the simple accounts card", async () => {
+    const tree = await renderTree({ tab: "setup" });
+    expect(componentNames(tree)).toContain("PortalAccountsCard");
+    expect(componentNames(tree)).not.toContain("DataSourcesCard");
+    expect(propsOf(tree, "ClientAccessPanel")[0].loginHref).toBeUndefined();
+  });
+
+  it("Setup: a read-only team MEMBER gets the simple card (the Data sources actions are ADMIN/MANAGER only)", async () => {
+    portalAuth.mockResolvedValue(member);
+    const names = componentNames(await renderTree({ tab: "setup" }));
+    expect(names).toContain("PortalAccountsCard");
+    expect(names).not.toContain("DataSourcesCard");
+  });
+
+  it("?focus=<GOOGLE_*> opens Setup with that service's picker for the team; ?focus=report-day the report day", async () => {
+    allDone();
+    portalAuth.mockResolvedValue(manager);
+    const tree = await renderTree({ focus: "GOOGLE_GA" });
+    expect(propsOf(tree, "DataSourcesCard")[0].focus).toBe("GOOGLE_GA");
+    const day = await renderTree({ focus: "report-day" });
+    expect(propsOf(day, "ReportDayCard")[0].focused).toBe(true);
+    expect(propsOf(day, "DataSourcesCard")[0].focus).toBeUndefined();
+  });
+
+  it("the team reads raw task titles, agency staff the brand-scrubbed ones", async () => {
+    allDone();
+    portalAuth.mockResolvedValue(manager);
+    await renderTree();
+    expect(wp().mock.calls.every((c) => c[4]?.scrub === false)).toBe(true);
+    wp().mockClear();
+    portalAuth.mockResolvedValue(owner);
+    await renderTree();
+    expect(wp().mock.calls.every((c) => c[4]?.scrub === true)).toBe(true);
+  });
+
+  it("a read-only MEMBER sees the team's read-only note, not the old preview note", async () => {
+    portalAuth.mockResolvedValue(member);
+    const tree = await renderTree({ tab: "setup" });
+    for (const n of ["ClientGoalsCard", "ReportLinkPanel", "ClientAccessPanel"]) {
+      expect(propsOf(tree, n)[0].readOnlyNote).toBe("Only admins and managers can change this");
+    }
+  });
+});

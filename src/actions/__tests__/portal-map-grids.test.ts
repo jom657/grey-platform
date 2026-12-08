@@ -167,11 +167,18 @@ describe("locate", () => {
 });
 
 describe("getPortalClientMapGrids", () => {
-  it("reads for the session's agency, also in preview", async () => {
+  it("reads for the session's agency; a team viewer gets the raw scan errors", async () => {
     portalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "MEMBER", canWrite: false });
     getPortalMapGrids.mockResolvedValue([]);
     await expect(getPortalClientMapGrids("cB")).resolves.toEqual([]);
-    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB");
+    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB", { rawErrors: true });
+  });
+
+  it("agency staff get the neutral scan errors", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", viewer: "agency", userId: "u1", agencyRole: "STAFF", canWrite: true });
+    getPortalMapGrids.mockResolvedValue([]);
+    await getPortalClientMapGrids("cB");
+    expect(getPortalMapGrids).toHaveBeenCalledWith("B", "cB", { rawErrors: false });
   });
 
   it("needs a session", async () => {

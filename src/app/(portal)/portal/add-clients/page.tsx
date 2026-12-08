@@ -5,11 +5,12 @@ import { loadAddClientsData } from "@/lib/agency-workspace/load-add-clients";
 import { AddClients } from "@/components/agency-workspace/AddClients";
 
 // Reads only: the writes go through the actions, which refuse a read-only team MEMBER. For a
-// MEMBER the buttons are disabled (readOnly). Agency viewers never see the grey account's errors.
+// MEMBER the buttons are disabled (readOnly). Agency viewers never see the grey account's errors;
+// a team viewer loads as the team (same as the loadAddClients action answers it).
 export default async function PortalAddClients({ searchParams }: { searchParams?: Promise<{ google?: string }> }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
-  const data = await loadAddClientsData(me.agencyId, "agency");
+  const data = await loadAddClientsData(me.agencyId, me.viewer === "team" ? "team" : "agency");
   const sp = await searchParams;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">

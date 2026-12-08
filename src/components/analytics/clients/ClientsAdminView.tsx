@@ -48,12 +48,15 @@ export function ClientsAdminView({
   agencies = [],
   defaultAgencyId = null,
   host = "team",
+  readOnly = false,
 }: {
   clients: ClientAccountWithProject[];
   /** Team only: the portal's agency is the session's. */
   agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   defaultAgencyId?: string | null;
   host?: ClientsHost;
+  /** A read-only team MEMBER in the agency's portal: no New client or Add from Google (the actions refuse them anyway). */
+  readOnly?: boolean;
 }) {
   const portal = host === "portal";
   const router = useRouter();
@@ -170,6 +173,7 @@ export function ClientsAdminView({
             </p>
           </div>
         </div>
+        {!readOnly && (
         <div className="flex items-center gap-2">
           {portal && (
             <Link href={PORTAL_ADD_FROM_GOOGLE_HREF} className={cn(buttonVariants({ variant: "outline" }), "gap-1.5")}>
@@ -180,6 +184,7 @@ export function ClientsAdminView({
             <Plus className="h-4 w-4" /> New client
           </Button>
         </div>
+        )}
       </div>
 
       {/* Stat tiles — click to filter */}
