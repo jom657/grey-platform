@@ -143,6 +143,13 @@ export function emptyBrain(): ClientBrain {
   return { version: 1, core: {}, extended: {}, marketing: {} }
 }
 
+export class BrainConflictError extends Error {
+  constructor() {
+    super('This Brain changed. Reload to see the latest.')
+    this.name = 'BrainConflictError'
+  }
+}
+
 function sectionValue(brain: ClientBrain, group: BrainGroup, key: string): string {
   const bucket = brain[group] as Record<string, string | undefined> | undefined
   return (bucket?.[key] ?? '').trim()
@@ -349,4 +356,28 @@ export function parseListLines(text: string, max: number): string[] {
     if (out.length >= max) break
   }
   return out
+}
+
+/** Returns `next` as a v2 Brain with `updatedAt: at` and `sectionMeta` stamped
+ * for every fixed section or list whose value differs from `prev`. Unchanged
+ * keys keep their old meta; any change clears `needsReview`. Custom sections
+ * are not tracked. */
+export function stampBrainChanges(
+  prev: ClientBrain,
+  next: ClientBrain,
+  by: string,
+  at: string,
+  source: 'manual' | 'website' | 'agent' = 'manual'
+): ClientBrain {
+  const meta: NonNullable<ClientBrain['sectionMeta']> = { ...(prev.sectionMeta ?? {}), ...(next.sectionMeta ?? {}) }
+  const mark = (key: string) => {
+    meta[key] = { at, by, source }
+  }
+  for (const s of BRAIN_SECTIONS) {
+    if (sectionValue(prev, s.group, s.key) !== sectionValue(next, s.group, s.key)) mark(s.key)
+  }
+  for (const l of BRAIN_LISTS) {
+    if (JSON.stringify(prev[l.key] ?? []) !== JSON.stringify(next[l.key] ?? [])) mark(l.key)
+  }
+  return { ...next, version: BRAIN_VERSION, updatedAt: at, sectionMeta: meta }
 }

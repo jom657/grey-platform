@@ -3,6 +3,7 @@ jest.mock('@/lib/prisma', () => ({ __esModule: true, default: prismaMock }))
 jest.mock('@/lib/agents/auth', () => ({
   requireAdminOrManager: jest.fn().mockResolvedValue({ userId: 'u', role: 'ADMIN' }),
 }))
+jest.mock('@/lib/auth', () => ({ auth: jest.fn().mockResolvedValue({ user: { id: 'u', name: 'Ann', email: 'a@x.com' } }) }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
 import { getClientBrain, updateClientBrain } from '@/actions/clients'
@@ -44,6 +45,27 @@ describe('updateClientBrain', () => {
     expect(arg.data.brain.core.voiceTone).toBe('V')
     expect(arg.data.brain.updatedAt).toEqual(expect.any(String))
     expect(arg.data.aiContext).toContain('## Voice & tone')
+  })
+  it('stamps changed sections with the signed-in name and writes version 2', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: full(), aiContext: null })
+    prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
+    const next = { ...full(), core: { ...full().core, voiceTone: 'Bold' } }
+    await updateClientBrain('c1', next)
+    const saved = prismaMock.clientAccount.update.mock.calls[0][0].data.brain
+    expect(saved.version).toBe(2)
+    expect(saved.sectionMeta.voiceTone).toMatchObject({ by: 'Ann', source: 'manual' })
+    expect(saved.sectionMeta.audience).toBeUndefined()
+  })
+  it('returns a conflict error when expectedUpdatedAt is stale', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: { ...full(), updatedAt: 'T2' }, aiContext: null })
+    const res = await updateClientBrain('c1', full(), 'T1')
+    expect(res).toEqual({ error: 'This Brain changed. Reload to see the latest.' })
+    expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+  it('saves when expectedUpdatedAt matches', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ brain: { ...full(), updatedAt: 'T1' }, aiContext: null })
+    prismaMock.clientAccount.update.mockResolvedValue({ id: 'c1' })
+    expect(await updateClientBrain('c1', full(), 'T1')).toEqual({ ok: true })
   })
   it('rejects an invalid brain without writing', async () => {
     const res = await updateClientBrain('c1', { version: 2 } as unknown as ClientBrain)

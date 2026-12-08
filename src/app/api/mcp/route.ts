@@ -1352,7 +1352,10 @@ async function buildServer(apiKey?: ApiKeyDetails) {
     },
     async ({ clientAccountId, edits, expectedUpdatedAt }) => {
       try {
-        const result = await updateClientAiContextSections(clientAccountId, edits, { expectedUpdatedAt });
+        const result = await updateClientAiContextSections(clientAccountId, edits, {
+          expectedUpdatedAt,
+          by: apiKey?.createdBy.name ?? undefined,
+        });
         console.info(
           `[MCP] update_client_ai_context ${clientAccountId} by ${apiKey?.createdBy.name ?? apiKey?.id ?? "?"}: ${edits.map((e) => `${e.mode}:${e.section}`).join(", ")}`
         );

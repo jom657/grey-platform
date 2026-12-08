@@ -10,6 +10,8 @@ import {
   ALL_SECTION_KEYS,
   parsePairLines,
   parseListLines,
+  stampBrainChanges,
+  BrainConflictError,
   type ClientBrain,
 } from '../brain'
 
@@ -238,5 +240,65 @@ describe('parseListLines', () => {
   it('drops over 80 chars and caps', () => {
     expect(parseListLines('x'.repeat(81), 10)).toEqual([])
     expect(parseListLines('a\nb\nc', 2)).toEqual(['a', 'b'])
+  })
+})
+
+describe('stampBrainChanges', () => {
+  const at = '2026-12-08T10:00:00.000Z'
+
+  it('stamps only changed keys', () => {
+    const prev: ClientBrain = {
+      ...full(),
+      sectionMeta: { businessSnapshot: { at: 'old', by: 'Ann', source: 'manual' } },
+    }
+    const next: ClientBrain = {
+      ...prev,
+      core: { ...prev.core, voiceTone: 'Punchy' },
+      serviceAreas: ['Austin'],
+    }
+    const out = stampBrainChanges(prev, next, 'Bo', at)
+    expect(Object.keys(out.sectionMeta ?? {}).sort()).toEqual(['businessSnapshot', 'serviceAreas', 'voiceTone'])
+    expect(out.sectionMeta?.voiceTone).toMatchObject({ at, by: 'Bo' })
+    expect(out.sectionMeta?.serviceAreas).toMatchObject({ at, by: 'Bo' })
+    expect(out.sectionMeta?.businessSnapshot).toEqual({ at: 'old', by: 'Ann', source: 'manual' })
+    expect(out.updatedAt).toBe(at)
+  })
+
+  it('stamping a v1 brain writes version 2 and keeps all text', () => {
+    const prev = full()
+    const out = stampBrainChanges(prev, { ...full(), custom: [{ label: 'X', content: 'y' }], legacy: 'old' }, 'Bo', at)
+    expect(out.version).toBe(2)
+    expect(out.core).toEqual(prev.core)
+    expect(out.extended).toEqual(prev.extended)
+    expect(out.custom).toEqual([{ label: 'X', content: 'y' }])
+    expect(out.legacy).toBe('old')
+    expect(out.sectionMeta ?? {}).toEqual({})
+  })
+
+  it('clears needsReview on manual change', () => {
+    const prev: ClientBrain = {
+      ...full(),
+      sectionMeta: { voiceTone: { at: 'old', by: 'Agent', source: 'agent', needsReview: true } },
+    }
+    const next: ClientBrain = { ...prev, core: { ...prev.core, voiceTone: 'New' } }
+    const out = stampBrainChanges(prev, next, 'Bo', at)
+    expect(out.sectionMeta?.voiceTone).toEqual({ at, by: 'Bo', source: 'manual' })
+  })
+
+  it('does not change meta for whitespace-only edits', () => {
+    const prev = full()
+    const next = { ...full(), core: { ...prev.core, voiceTone: ' Warm, local ' } }
+    expect(stampBrainChanges(prev, next, 'Bo', at).sectionMeta ?? {}).toEqual({})
+  })
+
+  it('uses the given source', () => {
+    const out = stampBrainChanges(full(), { ...full(), core: { ...full().core, audience: 'Z' } }, 'API', at, 'agent')
+    expect(out.sectionMeta?.audience?.source).toBe('agent')
+  })
+})
+
+describe('BrainConflictError', () => {
+  it('has the reload message', () => {
+    expect(new BrainConflictError().message).toBe('This Brain changed. Reload to see the latest.')
   })
 })

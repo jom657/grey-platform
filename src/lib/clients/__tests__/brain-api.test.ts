@@ -1,7 +1,8 @@
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }))
+const prismaMock = { clientAccount: { findUnique: jest.fn(), update: jest.fn() } }
+jest.mock('@/lib/prisma', () => ({ __esModule: true, default: prismaMock }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
-import { applyBrainEdits, BrainApiError, SECTION_MAX_CHARS } from '../brain-api'
+import { applyBrainEdits, BrainApiError, SECTION_MAX_CHARS, updateClientAiContextSections } from '../brain-api'
 import type { ClientBrain } from '../brain'
 
 const base = (): ClientBrain => ({
@@ -64,5 +65,38 @@ describe('applyBrainEdits', () => {
   it('rejects a section that would exceed the cap', () => {
     const big = 'a'.repeat(SECTION_MAX_CHARS)
     expect(() => applyBrainEdits(base(), [{ section: 'voiceTone', mode: 'append', content: big }])).toThrow(/max 8000/)
+  })
+})
+
+describe('updateClientAiContextSections', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const row = (updatedAt?: string) => ({
+    businessName: 'Acme',
+    aiContext: null,
+    brain: { version: 1, core: { voiceTone: 'Warm' }, extended: {}, updatedAt },
+  })
+
+  it('refuses a stale expectedUpdatedAt', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue(row('2026-01-01T00:00:00.000Z'))
+    await expect(
+      updateClientAiContextSections('c1', [{ section: 'voiceTone', mode: 'replace', content: 'x' }], {
+        expectedUpdatedAt: 'older',
+      })
+    ).rejects.toThrow(BrainApiError)
+    expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
+  })
+
+  it('MCP edits stamp source "agent" and by "API"', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue(row())
+    await updateClientAiContextSections('c1', [{ section: 'voiceTone', mode: 'replace', content: 'Bold' }])
+    const saved = prismaMock.clientAccount.update.mock.calls[0][0].data.brain
+    expect(saved.version).toBe(2)
+    expect(saved.sectionMeta.voiceTone).toMatchObject({ by: 'API', source: 'agent' })
+  })
+
+  it('uses the key owner name when given', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue(row())
+    await updateClientAiContextSections('c1', [{ section: 'voiceTone', mode: 'replace', content: 'Bold' }], { by: 'Ann' })
+    expect(prismaMock.clientAccount.update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe('Ann')
   })
 })

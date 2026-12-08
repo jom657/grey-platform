@@ -10,6 +10,7 @@ import type {
 import prisma from "@/lib/prisma";
 import { projectIdsOfClient, releasePortalUsersOnClientChange, snapshotProjectClients } from "@/lib/agencies/portal-access";
 import { requireAdminOrManager } from "@/lib/agents/auth";
+import { auth } from "@/lib/auth";
 import { clientAccountCreateSchema } from "@/lib/clients/schema";
 import { syncClientAccountToMagnet } from "@/lib/clients/sync-magnet";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
@@ -23,6 +24,8 @@ import { archiveClientAccount } from "@/lib/clients/archive";
 import {
   clientBrainSchema,
   renderBrainToMarkdown,
+  stampBrainChanges,
+  BrainConflictError,
   migrateAiContextToBrain,
   emptyBrain,
   type ClientBrain,
@@ -453,14 +456,33 @@ export async function getClientBrain(
 
 export async function updateClientBrain(
   id: string,
-  brain: ClientBrain
+  brain: ClientBrain,
+  expectedUpdatedAt?: string | null
 ): Promise<{ ok: true } | { error: string }> {
   await requireAdminOrManager();
   const parsed = clientBrainSchema.safeParse(brain);
   if (!parsed.success) {
     return { error: "Invalid Brain data." };
   }
-  const stamped: ClientBrain = { ...parsed.data, updatedAt: new Date().toISOString() };
+  const row = await prisma.clientAccount.findUnique({
+    where: { id },
+    select: { brain: true, aiContext: true },
+  });
+  let prev = migrateAiContextToBrain(row?.aiContext ?? null);
+  if (row?.brain) {
+    const stored = clientBrainSchema.safeParse(row.brain);
+    if (stored.success) prev = stored.data;
+  }
+  if (
+    expectedUpdatedAt !== undefined &&
+    expectedUpdatedAt !== null &&
+    (prev.updatedAt ?? "") !== expectedUpdatedAt
+  ) {
+    return { error: new BrainConflictError().message };
+  }
+  const session = await auth();
+  const by = session?.user?.name || session?.user?.email || "Team";
+  const stamped = stampBrainChanges(prev, parsed.data, by, new Date().toISOString());
   await prisma.clientAccount.update({
     where: { id },
     data: {

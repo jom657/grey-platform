@@ -13,6 +13,7 @@ import {
   computeCompleteness,
   migrateAiContextToBrain,
   renderBrainToMarkdown,
+  stampBrainChanges,
   type ClientBrain,
 } from '@/lib/clients/brain'
 
@@ -121,7 +122,7 @@ export async function readClientAiContext(clientAccountId: string): Promise<AiCo
 export async function updateClientAiContextSections(
   clientAccountId: string,
   edits: BrainEdit[],
-  opts: { expectedUpdatedAt?: string } = {}
+  opts: { expectedUpdatedAt?: string; by?: string } = {}
 ): Promise<AiContextView & { changed: string[] }> {
   if (edits.length === 0) throw new BrainApiError('Pass at least one edit.')
   const { businessName, brain } = await loadBrain(clientAccountId)
@@ -133,7 +134,7 @@ export async function updateClientAiContextSections(
   const next = applyBrainEdits(brain, edits)
   const parsed = clientBrainSchema.safeParse(next)
   if (!parsed.success) throw new BrainApiError('The edited AI context is invalid.')
-  const stamped: ClientBrain = { ...parsed.data, updatedAt: new Date().toISOString() }
+  const stamped = stampBrainChanges(brain, parsed.data, opts.by ?? 'API', new Date().toISOString(), 'agent')
   await prisma.clientAccount.update({
     where: { id: clientAccountId },
     data: {
