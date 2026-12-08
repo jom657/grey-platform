@@ -49,6 +49,7 @@ Spec `docs/superpowers/specs/2026-12-05-agency-portal-clients-design.md`. The po
 1. **Reporting login.** An agency connects one Google login once (`startReportingLogin`, purpose `agency-reporting-login`, `REPORTING_SCOPES`). It is stored as `AgencyGoogleLogin`.
    - The login resolver (`pickLogin`, `src/lib/platform/client-login.ts`) reaches it as kind `AGENCY`, credential key `AGENCY_LOGIN:<id>`.
    - A BROKEN login never falls back to another login.
+   - GA and Search Console have no `AgencyConnection`, so the agency step (Login "Agency's" or Automatic) uses the agency's oldest working reporting login for them when the data source isn't tied to one (`agencyReportingStep`). None at all: the walk goes on to grey. Some, none working: broken. GBP and Ads still need their `AgencyConnection`.
    - The team may start one only through `teamMayConnectReportingLogin` (active ADMIN/MANAGER). `requireAdminOrManager` admits MEMBER, so it isn't used here.
    - When the agency won't share its Google login, the team sends a reporting sign-in link instead (**Get sign-in link** on the agency page's Accounts row; `createAgencyReportingSignInLink`, details in `white-label.md` under Sign-in links).
 2. **List.** `listAgencyProperties` (`lister.ts`) lists GSC, GA4, GBP and Ads for that login. Calls are bounded by `src/lib/platform/limit.ts`.
