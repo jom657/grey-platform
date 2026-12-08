@@ -353,9 +353,7 @@ function ClientRow({
                 <BarChart3 className="h-3.5 w-3.5" />
               </IconBtn>
             )}
-            {host === "portal" && (
-              <CopyReportLinkButton clientAccountId={c.id} scope="portal" businessName={c.businessName} />
-            )}
+            <CopyReportLinkButton clientAccountId={c.id} scope={host === "team" ? "team" : "portal"} businessName={c.businessName} />
             <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
               <Sparkles className="h-3.5 w-3.5" />
             </IconBtn>
