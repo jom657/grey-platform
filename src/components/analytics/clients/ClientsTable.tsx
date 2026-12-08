@@ -39,6 +39,7 @@ import {
   clientsFeatureVisible,
   type ClientsHost,
 } from "./clients-page-config";
+import { opensAgency } from "@/lib/agencies/constants";
 import { BILLING_STYLE } from "@/components/analytics/billing/billing-ui";
 import type {
   ClientAccountWithProject,
@@ -102,11 +103,14 @@ export function ClientsTable({
   onEdit,
   onEditAiContext,
   host = "team",
+  inPortal = false,
 }: {
   clients: ClientAccountWithProject[];
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
   host?: ClientsHost;
+  /** The team's table inside the agency's portal: rows open the portal client page. */
+  inPortal?: boolean;
 }) {
   if (clients.length === 0) {
     return (
@@ -139,6 +143,7 @@ export function ClientsTable({
                 onEdit={onEdit}
                 onEditAiContext={onEditAiContext}
                 host={host}
+                inPortal={inPortal}
               />
             ))}
           </tbody>
@@ -153,14 +158,16 @@ function ClientRow({
   onEdit,
   onEditAiContext,
   host,
+  inPortal,
 }: {
   client: ClientAccountWithProject;
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
   host: ClientsHost;
+  inPortal: boolean;
 }) {
   const router = useRouter();
-  const rowHref = clientRowHref(host, c.id, c.agency?.id);
+  const rowHref = clientRowHref(host, c.id, c.agency?.id, inPortal);
   const projectHref = clientProjectHref(host, c);
   const showBrain = clientsFeatureVisible(host, "brain");
   const [expanded, setExpanded] = useState(false);
@@ -216,6 +223,7 @@ function ClientRow({
                 {rowHref ? (
                   <Link
                     href={rowHref}
+                    prefetch={opensAgency(rowHref) ? false : undefined}
                     onClick={stop}
                     className="rounded-sm font-semibold text-[13.5px] truncate outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary/50"
                   >

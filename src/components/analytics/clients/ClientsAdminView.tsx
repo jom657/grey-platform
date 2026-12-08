@@ -49,6 +49,7 @@ export function ClientsAdminView({
   defaultAgencyId = null,
   host = "team",
   readOnly = false,
+  inPortal = false,
 }: {
   clients: ClientAccountWithProject[];
   /** Team only: the portal's agency is the session's. */
@@ -57,6 +58,8 @@ export function ClientsAdminView({
   host?: ClientsHost;
   /** A read-only team MEMBER in the agency's portal: no New client or Add from Google (their writes go through requirePortalWrite, which refuses them). */
   readOnly?: boolean;
+  /** The team's table inside the agency's portal: client rows open the portal client page. */
+  inPortal?: boolean;
 }) {
   const portal = host === "portal";
   const router = useRouter();
@@ -263,6 +266,7 @@ export function ClientsAdminView({
           onEdit={onEdit}
           onEditAiContext={onEditAiContext}
           host={host}
+          inPortal={inPortal}
         />
       </div>
 

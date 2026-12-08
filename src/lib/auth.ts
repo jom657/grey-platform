@@ -1,3 +1,4 @@
+import { cache } from "react";
 import NextAuth, { type Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
@@ -216,11 +217,18 @@ const TEAM_ROLES: readonly string[] = ["ADMIN", "MANAGER", "MEMBER"];
  * is read-only (portal writes refuse through requirePortalWrite). No agency
  * picked, or anything else, is null.
  */
-export async function portalAuth(): Promise<PortalContext | null> {
+export async function portalAuthUncached(): Promise<PortalContext | null> {
   const me = await agencyAuth();
   if (me) return { viewer: "agency", ...me, canWrite: true };
   return teamPortalAuth();
 }
+
+/**
+ * portalAuthUncached(), memoised per server request with React cache(): the layout, the page and
+ * its sections call it many times per render and should share one set of reads. (Outside a React
+ * server request, e.g. Jest, cache() does not memoise.)
+ */
+export const portalAuth: () => Promise<PortalContext | null> = cache(portalAuthUncached);
 
 async function teamPortalAuth(): Promise<PortalContext | null> {
   const session = await baseAuth();

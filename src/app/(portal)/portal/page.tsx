@@ -46,6 +46,7 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
         clients={(await listClientAccounts()).filter((c) => c.agencyId === me.agencyId)}
         agencies={await listAgencies()}
         defaultAgencyId={me.agencyId}
+        inPortal
       />
     ) : (
       <ClientsAdminView host="portal" clients={await listPortalClientAccounts()} readOnly />

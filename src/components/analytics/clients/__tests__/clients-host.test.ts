@@ -23,6 +23,12 @@ describe("Clients page host", () => {
     expect(clientRowHref("team", "c1")).toBeNull();
   });
 
+  it("the team's table inside the agency's portal opens the portal client page", () => {
+    expect(clientRowHref("team", "c1", "a1", true)).toBe("/portal/clients/c1");
+    expect(clientRowHref("team", "a/b", null, true)).toBe("/portal/clients/a%2Fb");
+    expect(clientRowHref("team", "c1", "a1", false)).toBe("/admin/agencies/a1/clients/c1");
+  });
+
   it("Project action links the client's project, and nothing when it has none", () => {
     const withProject = { id: "c1", linkedProject: { id: "p1" } };
     expect(clientProjectHref("team", withProject)).toBe("/projects/p1");

@@ -273,7 +273,7 @@ export default async function PortalClientPage({
             <section>
               {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
               {forms ? (
-                <PortalOnboardingForm clientId={client.id} forms={forms} />
+                <PortalOnboardingForm clientId={client.id} forms={forms} readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY} />
               ) : (
                 <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
                   The onboarding form will appear here once this client is set up.

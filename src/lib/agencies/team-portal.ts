@@ -62,6 +62,7 @@ export async function loadTeamClientsExtras(agencyId: string, role: TeamRole) {
     : agency?.onPlatform.includes("GOOGLE_GBP")
       ? "platform"
       : "off";
-  const steps = agencySetupSteps({ agencyId, reportingLogins, gbp, rows: board.rows });
+  // A MEMBER is read-only: Accounts is a 404 for them, so the checklist has no button to it.
+  const steps = agencySetupSteps({ agencyId, reportingLogins, gbp, rows: board.rows, canWrite: role !== "MEMBER" });
   return { clientEmail, health, board, steps };
 }
