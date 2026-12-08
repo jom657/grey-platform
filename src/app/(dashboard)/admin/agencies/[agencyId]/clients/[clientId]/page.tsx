@@ -22,18 +22,6 @@ import type { GoogleService } from "@/lib/platform/client-login";
 import { SetupChecklist } from "@/components/agency-workspace/SetupChecklist";
 import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/ClientPageTabs";
 import { clientSetupSteps, countLinkedIds, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
-import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
-import { agencyHasMapGrids } from "@/lib/map-grids/feature";
-import { listClientMapGrids } from "@/lib/map-grids/read";
-import { teamGbpPicks } from "@/lib/map-grids/gbp-picks";
-import {
-  deleteAgencyClientMapGrid,
-  getAgencyClientMapGrids,
-  locateAgencyClientMapGridBusiness,
-  runAgencyClientMapGridNow,
-  saveAgencyClientMapGrid,
-  setAgencyClientMapGridActive,
-} from "@/actions/agency-client-map-grids";
 
 const TEAM_READ_ONLY = "Only admins and managers can change this";
 const TABS: ClientTab[] = ["this-month", "report", "setup"];
@@ -82,12 +70,6 @@ export default async function AgencyClientPage({
           unstable_rethrow(err);
           return { ok: false as const, error: "Client access isn't available right now." };
         });
-
-  // Map Tracker set-up (Setup tab): only when the agency has map grids on. Grids show on Analytics → Map Tracker once scanned.
-  const mapGridsOn = tab === "setup" && (await agencyHasMapGrids(agencyId));
-  const [mapGrids, mapGridLocations] = mapGridsOn
-    ? await Promise.all([listClientMapGrids(client.id, { includeCompetitors: true, rawErrors: true }), teamGbpPicks(client.id)])
-    : [null, []];
 
   const [work, reportTab, reportReady, recipients] = await Promise.all([
     loadWorkPanelData(agencyId, client.id, tab === "this-month" ? sp?.workMonth : undefined),
@@ -208,24 +190,6 @@ export default async function AgencyClientPage({
               loginHref={`/admin/agencies/${agencyId}?view=accounts#connected-accounts`}
             />
           </div>
-          {mapGrids && (mapGrids.length > 0 || !readOnly) && (
-            <section className="lg:col-span-2">
-              <MapGridPanel
-                initialGrids={mapGrids}
-                canEdit={!readOnly}
-                gbpLocations={mapGridLocations}
-                competitorsNote="Not shown to the client."
-                actions={{
-                  load: getAgencyClientMapGrids.bind(null, agencyId, client.id),
-                  locate: locateAgencyClientMapGridBusiness.bind(null, agencyId, client.id),
-                  save: saveAgencyClientMapGrid.bind(null, agencyId, client.id),
-                  setActive: setAgencyClientMapGridActive.bind(null, agencyId, client.id),
-                  remove: deleteAgencyClientMapGrid.bind(null, agencyId, client.id),
-                  runNow: runAgencyClientMapGridNow.bind(null, agencyId, client.id),
-                }}
-              />
-            </section>
-          )}
         </div>
       )}
     </div>
