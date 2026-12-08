@@ -85,10 +85,13 @@ export function AnalyticsOverviewView({
   clientOptions = [],
   lockedClientIds = null,
   viewer = "team",
+  liveLsa,
 }: {
   /** "agency" is the agency portal: everything about its own clients, except the live LSA panel
    *  (team only) and links into team projects. */
   viewer?: "team" | "agency";
+  /** The live LSA panel (getLsaKpis, active ADMIN/MANAGER). Default: team viewers only. */
+  liveLsa?: boolean;
   initial: AnalyticsOverview;
   initialClientId?: string | null;
   clientOptions?: ClientFilterOption[];
@@ -98,6 +101,7 @@ export function AnalyticsOverviewView({
 }) {
   const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
   const isAgency = viewer === "agency";
+  const showLiveLsa = liveLsa ?? !isAgency;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -498,7 +502,7 @@ export function AnalyticsOverviewView({
                 clientId={clientId}
                 meta={sourceMeta}
                 scopeLabel={scopeLabel}
-                agency={isAgency}
+                liveLsa={showLiveLsa}
               />
             ) : detailedLoading ? (
               <>
@@ -530,7 +534,7 @@ function SourceSectionRenderer({
   clientId,
   meta,
   scopeLabel,
-  agency = false,
+  liveLsa = true,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
@@ -538,10 +542,11 @@ function SourceSectionRenderer({
   clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
-  agency?: boolean;
+  liveLsa?: boolean;
 }) {
-  // Agency portal: no live LSA panel (an empty id list hides it; getLsaKpis is team only).
-  if (agency) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
+  // No live LSA panel for the agency portal or a read-only team MEMBER (an empty id list hides it;
+  // getLsaKpis is active ADMIN/MANAGER only).
+  if (!liveLsa) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":
       return <FacebookAdsView data={detailed.fbAds} meta={meta} scopeLabel={scopeLabel} />;

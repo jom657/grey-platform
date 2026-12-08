@@ -10,7 +10,6 @@ import {
   Check,
   CircleAlert,
   Copy,
-  Eye,
   FolderOpen,
   Link2,
   Mail,
@@ -41,7 +40,6 @@ import {
   updateAgency,
   type AgencyDetail,
 } from "@/actions/agencies";
-import { startAgencyPreview } from "@/actions/agency-preview";
 import { startReportingLogin } from "@/actions/agency-workspace";
 import {
   agencyMayConnect,
@@ -594,29 +592,18 @@ function SetupMeter({
 
 export type ReportingLogin = { id: string; accountEmail: string; status: string };
 
-/** Top of the agency page: name, client count, Preview as agency, the accounts meter, and a sign-in result. */
+/** Top of the agency page: name, client count, the accounts meter, and a sign-in result. */
 export function AgencyHeader({
   agency,
-  canPreview = false,
   reportingLogins,
 }: {
   agency: AgencyDetail;
-  canPreview?: boolean;
   reportingLogins: ReportingLogin[];
 }) {
-  const [pending, start] = useTransition();
   const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
   const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
   const clientCount = agency._count.clients;
-
-  // ADMIN only (enforced in the action). On success the action redirects to /portal.
-  function preview() {
-    start(async () => {
-      const r = await startAgencyPreview(agency.id);
-      if (r && !r.ok) toast.error(r.error);
-    });
-  }
 
   return (
     <div className="space-y-4">
@@ -652,12 +639,6 @@ export function AgencyHeader({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {canPreview && (
-              <Button type="button" variant="outline" size="sm" onClick={preview} disabled={pending}>
-                <Eye className="h-4 w-4" />
-                Preview as agency
-              </Button>
-            )}
             <SetupMeter connections={agency.connections} kind={agency.kind} reportingLogins={reportingLogins} />
           </div>
         </div>

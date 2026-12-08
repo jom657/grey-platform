@@ -29,7 +29,7 @@ export default async function PortalProjectPage({
     }
     return (
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-        <PortalProjectOverview client={res.client} project={res.project} summaries={res.summaries} readOnly={me.preview} />
+        <PortalProjectOverview client={res.client} project={res.project} summaries={res.summaries} readOnly={!me.canWrite} />
       </div>
     );
   }
@@ -48,7 +48,7 @@ export default async function PortalProjectPage({
         selected={res.selected}
         board={res.board}
         people={res.people}
-        readOnly={me.preview}
+        readOnly={!me.canWrite}
       />
     </div>
   );

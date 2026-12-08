@@ -75,7 +75,7 @@ beforeEach(() => {
   mockRole.mockReturnValue("ADMIN");
 });
 
-const asAgency = (agencyId: string) => mockPortalAuth.mockResolvedValue({ userId: "u", agencyId, agencyRole: "STAFF", preview: false });
+const asAgency = (agencyId: string) => mockPortalAuth.mockResolvedValue({ userId: "u", agencyId, agencyRole: "STAFF", viewer: "agency", canWrite: true });
 
 it("agency B reads its own client's grids through the portal reader, scanned grids only", async () => {
   asAgency("B");

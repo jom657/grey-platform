@@ -37,7 +37,7 @@ export const CLIENTS_STATUS_OPTIONS = [
 
 // ---- Host: the team's Clients page or the agency portal's ---------------------------------
 // The same components serve both. Portal mode (an agency's own staff) hides everything that is
-// the team's: moving a client between agencies, delete, the brain, CallRail, the login pin,
+// the team's: moving a client between agencies, delete, CallRail, the login pin,
 // the grey Ads link request, the sign-in link and releasing an id.
 
 export type ClientsHost = "team" | "portal";
@@ -45,7 +45,6 @@ export type ClientsHost = "team" | "portal";
 export const PORTAL_HIDDEN_FEATURES = [
   "agencyPicker",
   "delete",
-  "brain",
   "callrail",
   "loginPin",
   "adsLinkRequest",
@@ -62,10 +61,16 @@ export function clientsFeatureVisible(host: ClientsHost, feature: ClientsFeature
 
 /**
  * What a row's client name opens. Portal: the agency's client page. Team: the client's page inside
- * its agency (the same client page the agency page links to).
+ * its agency (the old agency URL, which opens that agency's portal). The team's table inside the
+ * agency's portal (`inPortal`) stays in the portal: the agency is already picked.
  */
-export function clientRowHref(host: ClientsHost, clientId: string, agencyId?: string | null): string | null {
-  if (host === "portal") return `/portal/clients/${encodeURIComponent(clientId)}`;
+export function clientRowHref(
+  host: ClientsHost,
+  clientId: string,
+  agencyId?: string | null,
+  inPortal = false,
+): string | null {
+  if (host === "portal" || inPortal) return `/portal/clients/${encodeURIComponent(clientId)}`;
   if (!agencyId) return null;
   return `/admin/agencies/${encodeURIComponent(agencyId)}/clients/${encodeURIComponent(clientId)}`;
 }

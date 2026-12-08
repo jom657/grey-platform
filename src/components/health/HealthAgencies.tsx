@@ -33,6 +33,7 @@ function AgencyRow({ a }: { a: AgencySummary }) {
     <li>
       <Link
         href={`/admin/agencies/${a.id}`}
+        prefetch={false}
         className="grid grid-cols-1 gap-x-6 gap-y-2.5 px-4 py-3.5 transition-colors hover:bg-muted/40 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_auto_1rem] lg:items-center"
       >
         <div className="min-w-0">
@@ -114,6 +115,7 @@ export function HealthAgencies({ active, empty }: { active: AgencySummary[]; emp
                 <li key={a.id}>
                   <Link
                     href={`/admin/agencies/${a.id}`}
+                    prefetch={false}
                     className="flex items-center justify-between gap-3 px-4 py-2.5 pl-10 text-sm hover:bg-muted/40"
                   >
                     <span className="truncate text-foreground">{a.name}</span>

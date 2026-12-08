@@ -1316,7 +1316,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── get_client_ai_context ────────────────────────────────────────────────────
   server.tool(
     "get_client_ai_context",
-    "Read a client's AI Context (the Client Brain on Project Management → Clients): the 9 fixed sections (businessSnapshot, voiceTone, services, audience, dosDonts, differentiators, competitors, reportingPrefs, keyLinks), custom sections, imported text, and updatedAt. This context is injected into every Claude Code automation run for the client. Credentials are never returned. Find the clientAccountId via search_projects or get_project.",
+    "Read a client's AI Context (the Client Brain on Project Management → Clients): the 13 fixed sections (core: businessSnapshot, voiceTone, services, audience, dosDonts; extended: differentiators, competitors, reportingPrefs, keyLinks; marketing: offers, conversionGoals, brandLook, writingSamples), the 4 lists (serviceAreas, targetKeywords, priorityPages, competitorList; each entry is one item, pairs shown as a — b), custom sections, imported text, and updatedAt. This context is injected into every Claude Code automation run for the client. Credentials are never returned. Find the clientAccountId via search_projects or get_project.",
     { clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)") },
     async ({ clientAccountId }) => {
       try {
@@ -1332,7 +1332,7 @@ async function buildServer(apiKey?: ApiKeyDetails) {
   // ── update_client_ai_context ─────────────────────────────────────────────────
   server.tool(
     "update_client_ai_context",
-    "Update a client's AI Context (Client Brain) one section at a time. Each edit targets a fixed section key (e.g. voiceTone) or label (e.g. \"Voice & tone\"), or a custom section label (a new label creates a custom section). mode \"append\" adds to the end of the section (prefer this for new facts); \"replace\" overwrites it (empty content clears it). Max 8000 chars per section. Credentials and imported text can't be changed. Call get_client_ai_context first and pass its updatedAt as expectedUpdatedAt so you never overwrite a teammate's newer edit.",
+    "Update a client's AI Context (Client Brain) one section at a time. Each edit targets a fixed section key (e.g. voiceTone) or label (e.g. \"Voice & tone\"), or a list key/label (serviceAreas, targetKeywords, priorityPages, competitorList: content is one entry per line, keyword | url for targetKeywords, url | purpose for priorityPages, name | website for competitorList; URLs must be http(s); entries are deduped and capped at 50/50/30/20, over-long or invalid entries are rejected), or a custom section label (a new label creates a custom section). mode \"append\" adds to the end of the section (prefer this for new facts); \"replace\" overwrites it (empty content clears it). Max 8000 chars per section. Credentials and imported text can't be changed. Call get_client_ai_context first and pass its updatedAt as expectedUpdatedAt so you never overwrite a teammate's newer edit.",
     {
       clientAccountId: z.string().describe("ClientAccount id (from search_projects / get_project)"),
       edits: z
@@ -1352,7 +1352,10 @@ async function buildServer(apiKey?: ApiKeyDetails) {
     },
     async ({ clientAccountId, edits, expectedUpdatedAt }) => {
       try {
-        const result = await updateClientAiContextSections(clientAccountId, edits, { expectedUpdatedAt });
+        const result = await updateClientAiContextSections(clientAccountId, edits, {
+          expectedUpdatedAt,
+          by: apiKey?.createdBy.name ?? undefined,
+        });
         console.info(
           `[MCP] update_client_ai_context ${clientAccountId} by ${apiKey?.createdBy.name ?? apiKey?.id ?? "?"}: ${edits.map((e) => `${e.mode}:${e.section}`).join(", ")}`
         );

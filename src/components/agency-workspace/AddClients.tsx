@@ -93,7 +93,7 @@ export function AddClients({
   readOnly?: boolean;
   googleParam?: string;
   initialTab?: Bucket;
-  /** Which host calls the actions: "team" on the team console (an admin's preview cookie doesn't apply there). */
+  /** Which host calls the actions: "team" on the team console. */
   scope?: "portal" | "team";
 }) {
   const router = useRouter();

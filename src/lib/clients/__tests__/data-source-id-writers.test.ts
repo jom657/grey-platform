@@ -21,6 +21,7 @@ jest.mock("@/lib/platform/data-source-ids", () => ({
 jest.mock("@/lib/agencies/google", () => ({ clearAgencyGoogleCache: jest.fn() }));
 jest.mock("@/lib/clients/sync-magnet", () => ({ syncClientAccountToMagnet: jest.fn() }));
 jest.mock("@/lib/clients/upsert", () => ({ syncClientAccountToProjectOverview: jest.fn(async () => undefined) }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn(async () => ({ userId: "u", role: "ADMIN" })) }));
 jest.mock("@/lib/vault/queue", () => ({ enqueueVaultCollection: jest.fn(async () => {}) }));
 jest.mock("@/lib/agencies/drive-folders", () => ({ queueClientDriveFolder: jest.fn() }));

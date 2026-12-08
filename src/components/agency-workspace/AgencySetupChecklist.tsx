@@ -5,6 +5,7 @@ import { Check, CircleCheck } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SetupStep } from "@/lib/agency-workspace/setup-steps";
+import { opensAgency } from "@/lib/agencies/constants";
 
 export function AgencySetupChecklist({ steps }: { steps: SetupStep[] }) {
   const done = steps.filter((s) => s.done).length;
@@ -56,6 +57,7 @@ export function AgencySetupChecklist({ steps }: { steps: SetupStep[] }) {
                   {step.action && (
                     <Link
                       href={step.action.href}
+                      prefetch={opensAgency(step.action.href) ? false : undefined}
                       className={cn(buttonVariants({ size: "sm", variant: isCurrent ? "default" : "outline" }), "rounded-full")}
                     >
                       {step.action.label}
@@ -73,6 +75,7 @@ export function AgencySetupChecklist({ steps }: { steps: SetupStep[] }) {
                         <span className="min-w-0 text-sm text-foreground">{item.text}</span>
                         <Link
                           href={item.action.href}
+                          prefetch={opensAgency(item.action.href) ? false : undefined}
                           className={cn(
                             buttonVariants({ size: "sm", variant: isCurrent && j === 0 ? "default" : "outline" }),
                             "h-8 rounded-full",

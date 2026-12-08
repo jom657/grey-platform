@@ -61,6 +61,7 @@ export function WhatsappSettings({ numbers, linkedGroupCount }: { numbers: Whats
               <Link
                 key={n.agencyId}
                 href={`/admin/agencies/${n.agencyId}`}
+                prefetch={false}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2 text-sm hover:bg-muted/40"
               >
                 <span className="font-medium">{n.agencyName}</span>

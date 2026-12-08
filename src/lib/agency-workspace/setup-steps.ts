@@ -23,6 +23,8 @@ export type SetupInput = {
   /** The agency's Business Profile login: its own, or the platform account standing in. */
   gbp: "connected" | "platform" | "broken" | "off";
   rows: BoardRow[];
+  /** False for a read-only viewer (a team MEMBER): Accounts is a 404 for them, so step 1 has no button. Default true. */
+  canWrite?: boolean;
 };
 
 const MAX_ITEMS = 3;
@@ -54,7 +56,7 @@ export function agencySetupSteps(input: SetupInput): SetupStep[] {
     done: missing.length === 0,
     detail: missing.length === 0 ? "Analytics, Search Console and Business Profile are connected." : `Still needed: ${missing.join(" and ")}.`,
     items: [],
-    action: missing.length === 0 ? null : { label: "Go to accounts", href: accounts },
+    action: missing.length === 0 || input.canWrite === false ? null : { label: "Go to accounts", href: accounts },
   };
 
   // 2. Link each client's accounts (Business Profile, Search Console, Analytics; Ads when used).

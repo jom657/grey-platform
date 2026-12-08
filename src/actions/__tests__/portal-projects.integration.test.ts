@@ -22,7 +22,7 @@ run("portal project actions against canary data", () => {
   let A: string, B: string, aClient: string, bClient: string, u: string;
   let projectId: string, firstSub: string, newSub: string;
 
-  const as = (agencyId: string) => portalAuth.mockResolvedValue({ userId: u, agencyId, agencyRole: "OWNER", preview: false });
+  const as = (agencyId: string) => portalAuth.mockResolvedValue({ userId: u, agencyId, agencyRole: "OWNER", viewer: "agency", canWrite: true });
   const cols = async (sub: string) =>
     (await prisma.column.findMany({ where: { subprojectId: sub }, orderBy: { position: "asc" } })) as { id: string; name: string; isDone: boolean; color: string; position: number }[];
 

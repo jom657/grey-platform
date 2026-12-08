@@ -56,7 +56,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
 
 ## Portal actions
 
-- `src/actions/portal-tasks.ts` ("use server"; never `export type { X }` from it without `from`). Reads (`listPortalTasks`, `getPortalTask`) use `portalAuth()`, so a previewing admin may read. Writes (`createPortalTask`, `updatePortalTask`, `movePortalTask`, `deletePortalTask`, `setPortalTaskAssignees`, `addPortalTaskComment`, `deletePortalTaskComment` (own only), `addPortalTaskLink`, `removePortalTaskLink`, `setPortalTaskOnReport`) call `requirePortalWrite()` first: "Preview is read-only".
+- `src/actions/portal-tasks.ts` ("use server"; never `export type { X }` from it without `from`). Reads (`listPortalTasks`, `getPortalTask`) use `portalAuth()`, so a team MEMBER may read. Writes (`createPortalTask`, `updatePortalTask`, `movePortalTask`, `deletePortalTask`, `setPortalTaskAssignees`, `addPortalTaskComment`, `deletePortalTaskComment` (own only), `addPortalTaskLink`, `removePortalTaskLink`, `setPortalTaskOnReport`) call `requirePortalWrite()` first: "Only admins and managers can change this".
 - `src/actions/portal-projects.ts`: reads `listPortalProjects`, `getPortalProject`; writes `createPortalSubproject`, `renamePortalSubproject`, `deletePortalSubproject`, `reorderPortalSubprojects`, `setPortalSubprojectOnReport`, `createPortalColumn`, `updatePortalColumn`, `deletePortalColumn`, `setPortalColumnDone`, `reorderPortalColumns`, all behind `requirePortalWrite()`. They call the structure helpers above and return `StructureError` text as written.
 - The portal write-guard test enumerates both files' writes.
 - Then the `tool:tasks` check through `agencyHasTasks`: "Tasks aren't turned on for your agency."

@@ -16,6 +16,8 @@ import { ClientAccessPanel } from "@/components/agency-workspace/ClientAccessPan
 import { getPortalAccessPanel } from "@/actions/client-access";
 import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReportEditor";
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
+import { ClientBrainCard } from "@/components/agency-workspace/ClientBrainCard";
+import { getPortalClientBrain } from "@/actions/portal-brain";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
@@ -24,12 +26,17 @@ import { loadReportTab, reportReadyFor } from "@/lib/reports/monthly/tab-data";
 import { reportEmailRecipients } from "@/lib/reports/monthly/recipients";
 import { PortalAnalyticsUnavailable } from "@/components/portal/PortalKpiStrip";
 import { PortalAccountsCard } from "@/components/portal/PortalAccountsCard";
+import { DataSourcesCard } from "@/components/clients/DataSourcesCard";
+import { CLIENT_GOOGLE_SERVICES } from "@/lib/agencies/constants";
+import type { GoogleService } from "@/lib/platform/client-login";
+import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 import { ReportDayCard } from "@/components/agency-workspace/ReportDayCard";
 import { SetupChecklist } from "@/components/agency-workspace/SetupChecklist";
 import { ClientPageTabs, clientTabHref } from "@/components/agency-workspace/ClientPageTabs";
 import { clientSetupSteps, loadClientLinkedAccounts, pickClientTab, type ClientTab } from "@/lib/agency-workspace/client-setup";
 
 import { getPortalMapGridLocations, getPortalMapGrids } from "@/lib/portal/map-grids";
+import { loadTeamGbpPicks } from "@/lib/agencies/team-portal";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
 import {
@@ -48,7 +55,7 @@ export default async function PortalClientPage({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ window?: string; workMonth?: string; reportMonth?: string; tab?: string }>;
+  searchParams: Promise<{ window?: string; workMonth?: string; reportMonth?: string; tab?: string; focus?: string }>;
 }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -57,6 +64,13 @@ export default async function PortalClientPage({
   if (!client) notFound();
   const sp = await searchParams;
   const window = parsePortalWindow(sp.window);
+  // Team viewers get the team's version of the parts both pages had (design 2026-12-08: the team
+  // version wins): raw task titles, the full Data sources card, raw map grid errors.
+  const team = me.viewer === "team";
+  // ?focus=<GOOGLE_*> opens that account's picker on the Data sources card (team), ?focus=report-day
+  // the report day field; a focus opens the Setup tab (links from the board, the setup checklist and Health).
+  const focus = sp.focus;
+  const focusService = team && (CLIENT_GOOGLE_SERVICES as readonly string[]).includes(focus ?? "") ? (focus as GoogleService) : undefined;
 
   // The checklist needs the links, goal, report day, linked ids and onboarding on every tab.
   const [rawLinks, currentLink, forms, goals, accounts] = await Promise.all([
@@ -75,19 +89,19 @@ export default async function PortalClientPage({
     onboardingPct: forms?.completion.pct ?? null,
   });
   const tasksOn = await agencyHasTasks(me.agencyId);
-  const tab = pickClientTab(sp.tab, steps, TABS);
+  const tab = pickClientTab(sp.tab ?? (focus ? "setup" : undefined), steps, TABS);
 
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, access] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
-    loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined, undefined, { scrub: true }),
+    loadWorkPanelData(me.agencyId, client.id, tab === "this-month" ? sp.workMonth : undefined, undefined, { scrub: !team }),
     reportReadyFor(me.agencyId, client.id),
     tab === "report" ? reportEmailRecipients(me.agencyId, client) : [],
-    // Access panel (Setup tab). A preview reads only; the action answers { ok: false } on failure
+    // Access panel (Setup tab). A read-only team MEMBER reads only; the action answers { ok: false } on failure
     // and the catch is a last guard so the panel's note shows instead of the page failing.
     tab === "setup"
       ? getPortalAccessPanel(client.id).catch((err: unknown) => {
@@ -95,13 +109,28 @@ export default async function PortalClientPage({
           return { ok: false as const, error: "Client access isn't available right now." };
         })
       : null,
+    // The Brain card (Setup tab), read through the portal action (tenantDb, no credentials). A
+    // failed read shows the card as empty; the editor loads its own copy.
+    tab === "setup"
+      ? getPortalClientBrain(client.id)
+          .then((r) => r.brain)
+          .catch((err: unknown) => {
+            unstable_rethrow(err);
+            return null;
+          })
+      : null,
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const [mapGrids, mapGridLocations] = mapGridsOn
-    ? await Promise.all([getPortalMapGrids(me.agencyId, client.id), getPortalMapGridLocations(me.agencyId, client.id)])
+    ? await Promise.all([
+        getPortalMapGrids(me.agencyId, client.id, { rawErrors: team }),
+        // Team viewers keep the team picker with place ids (team-gated; the client was checked
+        // against this agency by getPortalClient above). Agency staff get their linked locations.
+        team ? loadTeamGbpPicks(client.id) : getPortalMapGridLocations(me.agencyId, client.id),
+      ])
     : [null, []];
   // The badge always counts the current month, whatever workMonth the panel shows.
-  const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined, undefined, { scrub: true });
+  const badgeWork = work.month === work.current ? work : await loadWorkPanelData(me.agencyId, client.id, undefined, undefined, { scrub: !team });
 
   const base = `/portal/clients/${client.id}`;
   const keep = { window: sp.window, workMonth: sp.workMonth, reportMonth: sp.reportMonth };
@@ -183,14 +212,14 @@ export default async function PortalClientPage({
             plan={work.plan}
             upcoming={work.upcoming}
             tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
-            readOnly={me.preview}
+            readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
           />
         </div>
       )}
 
       {tab === "report" && reportTab && (
         <div className="mt-8">
-          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={me.preview} hasContactEmail={recipients.length > 0} recipients={recipients} />
+          <MonthlyReportEditor scope="portal" clientAccountId={client.id} data={reportTab} readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY} hasContactEmail={recipients.length > 0} recipients={recipients} />
         </div>
       )}
 
@@ -228,11 +257,11 @@ export default async function PortalClientPage({
               </div>
             </section>
           )}
-          {mapGrids && (mapGrids.length > 0 || !me.preview) && (
+          {mapGrids && (mapGrids.length > 0 || me.canWrite) && (
             <section className="mt-8">
               <MapGridPanel
                 initialGrids={mapGrids}
-                canEdit={!me.preview}
+                canEdit={me.canWrite}
                 gbpLocations={mapGridLocations}
                 competitorsNote="Not shown to the client."
                 actions={{
@@ -252,11 +281,21 @@ export default async function PortalClientPage({
       {tab === "setup" && (
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <div className="space-y-6">
-            <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={me.preview} />
+            <ClientGoalsCard clientAccountId={client.id} goals={goals} defaultStartedOn={client.createdAt.toISOString().slice(0, 10)} readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY} />
+            {/* The team's own editor (credentials, stamped with their email) for a team ADMIN/MANAGER; a MEMBER reads the agency's. */}
+            <ClientBrainCard
+              key={client.id}
+              host={me.viewer === "team" && me.canWrite ? "team" : "portal"}
+              clientAccountId={client.id}
+              businessName={client.businessName}
+              brain={brain}
+              readOnly={!me.canWrite}
+              readOnlyNote={TEAM_READ_ONLY}
+            />
             <section>
               {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
               {forms ? (
-                <PortalOnboardingForm clientId={client.id} forms={forms} />
+                <PortalOnboardingForm clientId={client.id} forms={forms} readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY} />
               ) : (
                 <p className="mt-4 rounded-2xl border border-border/60 bg-card px-5 py-8 text-center text-sm text-muted-foreground">
                   The onboarding form will appear here once this client is set up.
@@ -265,22 +304,32 @@ export default async function PortalClientPage({
             </section>
           </div>
           <div className="space-y-6">
-            <PortalAccountsCard links={accounts.links} />
+            {/* A read-only MEMBER gets the simple card: the team card opens write paths (pickers, pins,
+                sign-in links, link requests) that a read-only role must not reach. */}
+            {team && me.canWrite ? (
+              <section className="rounded-2xl border border-border bg-card p-5">
+                <h2 className="mb-4 text-lg font-semibold text-foreground">Data sources</h2>
+                <DataSourcesCard clientAccountId={client.id} focus={focusService} connectLoginHref="/portal/accounts" />
+              </section>
+            ) : (
+              <PortalAccountsCard links={accounts.links} />
+            )}
             {access && (
               <ClientAccessPanel
                 clientAccountId={client.id}
                 panel={access.ok ? access.panel : null}
                 scope="portal"
-                readOnly={me.preview}
+                readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
+                loginHref={team && me.canWrite ? "/portal/accounts" : undefined}
                 unavailableNote={access.ok ? undefined : access.error}
               />
             )}
-            <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={me.preview} scope="portal" />
+            <ReportDayCard agencyId={me.agencyId} clientAccountId={client.id} reportDay={client.reportDay} readOnly={!me.canWrite} focused={focus === "report-day"} scope="portal" />
             <ReportLinkPanel
               clientAccountId={client.id}
               current={currentLink ? { id: currentLink.id, url: currentLink.url } : null}
               links={links}
-              readOnly={me.preview}
+              readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
             />
             <section>
               {sectionHead(<Zap className="h-4 w-4" />, "Automations")}

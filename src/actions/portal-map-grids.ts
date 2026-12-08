@@ -1,6 +1,6 @@
 "use server";
 
-// Agency portal actions for Map rank grids. Reads use portalAuth() (a previewing admin may read);
+// Agency portal actions for Map rank grids. Reads use portalAuth() (a team MEMBER may read);
 // every write calls requirePortalWrite() first. The client must belong to the session's agency,
 // checked through tenantDb(agencyId) before anything else; a missing id and another agency's id
 // both give "Client not found". The writes are the team's (src/lib/map-grids/manage.ts).
@@ -57,7 +57,7 @@ function revalidate(clientId: string) {
 export async function getPortalClientMapGrids(clientId: string): Promise<MapGridView[] | null> {
   const me = await portalAuth();
   if (!me) throw new Error("Please sign in again.");
-  return getPortalMapGrids(me.agencyId, clientId);
+  return getPortalMapGrids(me.agencyId, clientId, { rawErrors: me.viewer === "team" });
 }
 
 export async function locatePortalMapGridBusiness(

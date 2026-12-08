@@ -143,7 +143,7 @@ export async function approveIntake(
     if (e instanceof ProvisionError && e.statusCode === 409) {
       // Belongs to another agency: keep it for the team, tell nobody else.
       await prisma.intakeSubmission.update({ where: { id }, data: { duplicateOfOtherAgency: true } });
-      revalidatePath(`/admin/agencies/${sub.agencyId}`);
+      revalidatePath("/portal/settings");
       return { ok: false, duplicate: true };
     }
     if (e instanceof ProvisionError) return { ok: false, error: e.message };
@@ -166,7 +166,8 @@ export async function approveIntake(
     where: { id },
     data: { status: "APPROVED", projectId, reviewedById: reviewer, reviewedAt: new Date() },
   });
-  revalidatePath(`/admin/agencies/${sub.agencyId}`);
+  revalidatePath("/portal/settings");
+  revalidatePath("/portal");
   return { ok: true, projectId };
 }
 
@@ -180,7 +181,7 @@ export async function rejectIntake(id: string, reason: string): Promise<{ ok: tr
     where: { id },
     data: { status: "REJECTED", rejectReason: String(reason ?? "").trim().slice(0, 500) || null, reviewedById: reviewer, reviewedAt: new Date() },
   });
-  if (sub.agencyId) revalidatePath(`/admin/agencies/${sub.agencyId}`);
+  if (sub.agencyId) revalidatePath("/portal/settings");
   return { ok: true };
 }
 
@@ -189,7 +190,7 @@ export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: tr
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return { ok: false, error: "Not found" };
   const { url } = await rotateIntakeLink(agencyId);
-  revalidatePath(`/admin/agencies/${agencyId}`);
+  revalidatePath("/portal/settings");
   return { ok: true, url };
 }
 
@@ -197,6 +198,6 @@ export async function setAgencyIntakeOfferings(agencyId: string, offerings: stri
   if (!(await teamUserId())) return { ok: false, error: "Forbidden" };
   const clean = [...new Set((offerings ?? []).filter((o) => typeof o === "string" && /^[A-Z0-9_]+:[\w-]+$/.test(o)))].slice(0, 50);
   await prisma.agency.update({ where: { id: agencyId }, data: { intakeOfferings: clean } });
-  revalidatePath(`/admin/agencies/${agencyId}`);
+  revalidatePath("/portal/settings");
   return { ok: true };
 }

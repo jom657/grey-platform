@@ -32,7 +32,7 @@ export default async function PortalTasksPage({ searchParams }: { searchParams: 
         clients={res.clients}
         subprojects={res.subprojects}
         filters={{ ...filters, client: res.clientAccountId ?? undefined, sp: res.subprojectId ?? undefined }}
-        meId={me.preview ? null : me.userId}
+        meId={me.canWrite ? me.userId : null}
       />
     </div>
   );

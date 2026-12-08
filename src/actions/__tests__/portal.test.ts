@@ -1,11 +1,11 @@
 // The portal save action: the agency always comes from agencyAuth(), never
 // from the request; input is size-checked.
 const agencyAuth = jest.fn();
-// requirePortalWrite() reads portalAuth(); a real agency user is preview: false.
+// requirePortalWrite() reads portalAuth(); a real agency user is viewer: "agency", canWrite: true.
 jest.mock("@/lib/auth", () => ({
   portalAuth: async () => {
     const me = await agencyAuth();
-    return me ? { ...me, preview: false } : null;
+    return me ? { ...me, viewer: "agency", canWrite: true } : null;
   },
 }));
 const savePortalOnboarding = jest.fn();

@@ -3,6 +3,7 @@ jest.mock('@/lib/prisma', () => ({ __esModule: true, default: prismaMock }))
 jest.mock('@/lib/agents/auth', () => ({
   requireAdminOrManager: jest.fn().mockResolvedValue({ userId: 'u', role: 'ADMIN' }),
 }))
+jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
 import { getClientAiContext, updateClientAiContext } from '@/actions/clients'

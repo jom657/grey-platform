@@ -12,7 +12,7 @@ import { clientHasFeature } from "@/lib/agencies/features";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { locateBusiness, type LocatedBusiness } from "@/lib/dataforseo/maps";
 import { takeLocateSlot } from "@/lib/map-grids/locate-limit";
-import { getClientGbpLocations } from "@/lib/gbp/linkage";
+import { teamGbpPicks, type GbpPick } from "@/lib/map-grids/gbp-picks";
 import { listClientMapGrids } from "@/lib/map-grids/read";
 import { forClientView } from "@/lib/map-grids/client-view";
 import { executeMapGridRun, startMapGridRun } from "@/lib/map-grids/runner";
@@ -31,7 +31,6 @@ import type { MapGridView } from "@/lib/map-grids/types";
 const FEATURE_OFF = "Map rank grids aren't turned on for this agency";
 const NOT_CONFIGURED = "Map grid scans aren't set up on this server";
 
-type GbpPick = { name: string; title: string; address: string | null; placeId: string | null };
 type Gate = { ok: true; userId: string; clientId: string } | { ok: false; error: string };
 
 /** Writes: signed-in team user (not CLIENT) on a project that has a client with the feature on. */
@@ -72,30 +71,7 @@ export async function getProjectMapGrids(projectId: string): Promise<{
   }
   const grids = await listClientMapGrids(clientId, { includeCompetitors: true, rawErrors: true });
 
-  const links = await prisma.gbpLocationLink.findMany({
-    where: { clientAccountId: clientId },
-    select: { locationName: true, title: true, address: true },
-    orderBy: { createdAt: "asc" },
-  });
-  const placeIds = new Map<string, string | null>();
-  if (links.length) {
-    try {
-      for (const loc of await getClientGbpLocations(clientId)) placeIds.set(loc.name, loc.placeId ?? null);
-    } catch {
-      // The picker still works without place ids.
-    }
-  }
-  return {
-    enabled: true,
-    canEdit: true,
-    grids,
-    gbpLocations: links.map((l) => ({
-      name: l.locationName,
-      title: l.title ?? l.locationName,
-      address: l.address,
-      placeId: placeIds.get(l.locationName) ?? null,
-    })),
-  };
+  return { enabled: true, canEdit: true, grids, gbpLocations: await teamGbpPicks(clientId) };
 }
 
 export async function locateProjectMapGridBusiness(

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
+import { agencyScopeCookieOptions } from "@/lib/agencies/open-agency";
 import { getConnectionSecrets, saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { clearAgencyGoogleCache } from "@/lib/agencies/google";
@@ -84,13 +85,7 @@ export async function setAgencyScope(agencyId: string | null): Promise<void> {
   } else {
     const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
     if (!agency) throw new Error("Agency not found");
-    store.set(AGENCY_SCOPE_COOKIE, agency.id, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365,
-    });
+    store.set(AGENCY_SCOPE_COOKIE, agency.id, agencyScopeCookieOptions());
   }
   revalidatePath("/", "layout");
 }

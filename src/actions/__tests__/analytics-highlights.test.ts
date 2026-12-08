@@ -56,7 +56,7 @@ beforeEach(() => {
   mockPortalAuth.mockResolvedValue(null);
 });
 
-const asAgency = (agencyId: string) => mockPortalAuth.mockResolvedValue({ userId: "u", agencyId, agencyRole: "STAFF", preview: false });
+const asAgency = (agencyId: string) => mockPortalAuth.mockResolvedValue({ userId: "u", agencyId, agencyRole: "STAFF", viewer: "agency", canWrite: true });
 
 it("agency B reads its own client on the tenant login", async () => {
   asAgency("B");

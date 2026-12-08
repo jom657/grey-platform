@@ -4,8 +4,6 @@
 //   redirect → any other page goes to /portal
 //   forbid   → any other API route answers 403
 
-import { verifyPreviewToken } from "@/lib/agencies/preview-token";
-
 const STATIC_FILE = /\.(?:png|jpe?g|gif|svg|ico|webp|avif|css|js|map|txt|woff2?|ttf)$/i;
 
 function under(pathname: string, prefix: string): boolean {
@@ -27,20 +25,21 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   return "redirect";
 }
 
+const TEAM_ROLES = new Set(["ADMIN", "MANAGER", "MEMBER"]);
+
 /**
- * Non-agency sessions on the portal ("Preview as agency"). Outside /portal:
- * "none" (this opens no other route). On /portal: "pass" only for an ADMIN
- * whose preview cookie verifies, hasn't expired and was signed for that same
- * user; everyone else is sent to sign-in. Pages re-check all of this, plus the
- * database role, through portalAuth().
+ * Non-agency sessions on the portal. Outside /portal: "none" (this opens no
+ * other route). On /portal: a team role (ADMIN / MANAGER / MEMBER) passes when
+ * an agency is picked in the sidebar switcher (the scope cookie is set) and is
+ * sent to pick one ("pick") when not; everyone else goes to sign-in. Runs at the
+ * edge on the JWT role alone; pages re-check through portalAuth().
  */
-export function portalPreviewDecision(
+export function portalTeamDecision(
   pathname: string,
-  user: { role?: string | null; userId?: string | null } | null | undefined,
-  cookie: string | null | undefined,
-): "none" | "pass" | "redirect" {
+  user: { role?: string | null } | null | undefined,
+  scopeCookie: string | null | undefined,
+): "none" | "pass" | "pick" | "signin" {
   if (!under(pathname, "/portal")) return "none";
-  if (user?.role !== "ADMIN" || !user.userId) return "redirect";
-  const preview = verifyPreviewToken(cookie);
-  return preview && preview.adminUserId === user.userId ? "pass" : "redirect";
+  if (!user?.role || !TEAM_ROLES.has(user.role)) return "signin";
+  return scopeCookie ? "pass" : "pick";
 }
