@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Sparkles, FileText, Lock, Wand2, Loader2, Plus, Trash2 } from 'lucide-react'
 import {
@@ -34,7 +34,7 @@ import {
   parseServiceLines,
   type ClientBrain,
 } from '@/lib/clients/brain'
-import { mergeDraft, type BrainDraft } from '@/lib/clients/brain-fill'
+import { mergeDraft, type BrainDraft } from '@/lib/clients/brain-draft'
 
 type Mode = 'autofill' | 'sections'
 type Group = 'core' | 'extended' | 'marketing'
@@ -127,8 +127,16 @@ export function ClientBrainSheet({
   // A failed load leaves an empty editor: Save stays off so it can't replace the stored Brain.
   const [loadFailed, setLoadFailed] = useState(false)
   const portal = host === 'portal'
+  // The run in flight (one object per click). Any load, close or client change drops it, so a late result is discarded.
+  const fillRun = useRef<object | null>(null)
+  // The editor as it is now: a draft merges into this, not into what the button click saw.
+  const live = useRef({ brain, listText, serviceText })
+  useEffect(() => {
+    live.current = { brain, listText, serviceText }
+  })
 
   useEffect(() => {
+    fillRun.current = null
     if (!open || !clientId) return
     let active = true
     // Nothing from the previous client may show while this one loads.
@@ -247,6 +255,8 @@ export function ClientBrainSheet({
 
   const runFill = async () => {
     if (!clientId || loadFailed || filling) return
+    const run = {}
+    fillRun.current = run
     setFilling(true)
     setError(null)
     let res: { draft: BrainDraft } | { error: string }
@@ -255,12 +265,16 @@ export function ClientBrainSheet({
     } catch (e) {
       res = { error: e instanceof Error && e.message ? e.message : "Couldn't draft from the website. Fill it in by hand." }
     }
+    // The sheet was closed or moved to another client meanwhile: drop the result.
+    if (fillRun.current !== run) return
+    fillRun.current = null
     setFilling(false)
     if ('error' in res) {
       setError(res.error)
       toast.error(res.error)
       return
     }
+    const { brain, listText, serviceText } = live.current
     const emptyOnly = !fillReplace
     const before = brain
     // Sections merge into the Brain; the lists live in the text boxes, so merge those the same way.
@@ -296,7 +310,7 @@ export function ClientBrainSheet({
   }
 
   const save = async () => {
-    if (!clientId || loadFailed) return
+    if (!clientId || loadFailed || filling) return
     setSaving(true)
     setError(null)
     const next: ClientBrain = { ...brain }
@@ -651,7 +665,7 @@ export function ClientBrainSheet({
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={saving || loading || loadFailed}>
+          <Button onClick={save} disabled={saving || loading || loadFailed || filling}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </SheetFooter>

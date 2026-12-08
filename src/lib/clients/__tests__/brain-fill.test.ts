@@ -35,6 +35,36 @@ describe('parseFillResult', () => {
     expect(parseFillResult(out)).toEqual({ targetKeywords: [{ keyword: 'drain cleaning', url: 'https://x.test/d' }] })
   })
 
+  it('keeps only http(s) links: a bad url is dropped, the entry stays', () => {
+    const out = JSON.stringify({
+      targetKeywords: [
+        { keyword: 'a', url: 'javascript:alert(1)' },
+        { keyword: 'b', url: 'data:text/html,x' },
+        { keyword: 'c', url: 'https://ok.test/p' },
+        { keyword: 'd', url: 'ftp://x.test' },
+      ],
+      priorityPages: [
+        { url: 'javascript:alert(1)', purpose: 'bad' },
+        { url: 'http://ok.test/a', purpose: 'good' },
+      ],
+      competitorList: [
+        { name: 'Acme', website: 'javascript:x' },
+        { name: 'Beta', website: 'https://beta.test' },
+      ],
+    })
+    expect(parseFillResult(out)).toEqual({
+      targetKeywords: [{ keyword: 'a' }, { keyword: 'b' }, { keyword: 'c', url: 'https://ok.test/p' }, { keyword: 'd' }],
+      priorityPages: [{ url: 'http://ok.test/a', purpose: 'good' }],
+      competitorList: [{ name: 'Acme' }, { name: 'Beta', website: 'https://beta.test' }],
+    })
+  })
+
+  it('strips newlines and pipes from list items', () => {
+    const d = parseFillResult(JSON.stringify({ serviceAreas: ['Aus|tin\nTX'], targetKeywords: [{ keyword: 'x | y\r\nz' }] }))!
+    expect(d.serviceAreas).toEqual(['Aus tin TX'])
+    expect(d.targetKeywords).toEqual([{ keyword: 'x y z' }])
+  })
+
   it('returns null for prose', () => {
     expect(parseFillResult("Sorry, I couldn't read that site.")).toBeNull()
   })
@@ -98,6 +128,15 @@ describe('mergeDraft', () => {
 })
 
 describe('buildFillPrompt', () => {
+  it('states the same list caps the parser enforces', () => {
+    const p = buildFillPrompt({ businessName: 'A', website: 'https://a.test', serviceArea: null })
+    expect(p).toMatch(/serviceAreas[^\n]*up to 50/)
+    expect(p).toMatch(/targetKeywords[^\n]*up to 50/)
+    expect(p).toMatch(/priorityPages[^\n]*up to 30/)
+    expect(p).toMatch(/competitorList[^\n]*up to 20/)
+    expect(p).toMatch(/serviceList[^\n]*up to 25/)
+  })
+
   it('names the site and forbids inventing facts', () => {
     const p = buildFillPrompt({ businessName: 'Acme', website: 'https://acme.test', serviceArea: 'Austin' })
     expect(p).toContain('https://acme.test')
