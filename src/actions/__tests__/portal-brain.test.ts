@@ -1,6 +1,6 @@
 const portalAuth = jest.fn();
-const baseAuth = jest.fn();
-jest.mock("@/lib/auth", () => ({ portalAuth, baseAuth }));
+const agencyUserName = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth, agencyUserName }));
 const findFirst = jest.fn();
 const findMany = jest.fn();
 const update = jest.fn();
@@ -46,7 +46,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   tenantDb.mockImplementation(() => tenant);
   portalAuth.mockResolvedValue(staffB);
-  baseAuth.mockResolvedValue({ user: { name: "Sam Agency", email: "sam@agency.test" } });
+  agencyUserName.mockResolvedValue("Sam Agency");
   findFirst.mockResolvedValue({ id: "cB", brain: stored(), aiContext: null });
   update.mockResolvedValue({});
   updateMany.mockResolvedValue({ count: 1 });
@@ -134,10 +134,10 @@ describe("updatePortalClientBrain", () => {
   });
 
   it("never stamps an email: no name falls back to 'Agency staff'", async () => {
-    baseAuth.mockResolvedValue({ user: { email: "sam@agency.test" } });
+    agencyUserName.mockResolvedValue(null);
     await updatePortalClientBrain("cB", edit(), AT);
     expect(update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency staff");
-    baseAuth.mockResolvedValue(null);
+    agencyUserName.mockRejectedValue(new Error("db down"));
     await updatePortalClientBrain("cB", edit({ core: { businessSnapshot: "Plumber in Austin", voiceTone: "calm" } }), AT);
     expect(update.mock.calls[1][0].data.brain.sectionMeta.voiceTone.by).toBe("Agency staff");
   });

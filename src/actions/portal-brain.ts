@@ -7,7 +7,7 @@
 // legacy / updatedAt always win over the input, so an agency user can't forge "updated by" history.
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
-import { baseAuth, portalAuth } from "@/lib/auth";
+import { agencyUserName, portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import {
@@ -58,10 +58,9 @@ async function loadOwned(
   return { prev: migrateAiContextToBrain(row.aiContext ?? null), corrupt: false };
 }
 
-async function actorName(): Promise<string> {
+async function actorName(userId: string): Promise<string> {
   try {
-    const session = await baseAuth();
-    return session?.user?.name || "Agency staff";
+    return (await agencyUserName(userId)) || "Agency staff";
   } catch {
     return "Agency staff";
   }
@@ -110,7 +109,7 @@ export async function updatePortalClientBrain(
   if (prev.sectionMeta === undefined) delete next.sectionMeta;
   if (prev.updatedAt === undefined) delete next.updatedAt;
 
-  const stamped = clearReviewFlags(stampBrainChanges(prev, next, await actorName(), new Date().toISOString()));
+  const stamped = clearReviewFlags(stampBrainChanges(prev, next, await actorName(gate.me.userId), new Date().toISOString()));
   await tenantDb(agencyId).clientAccount.update({
     where: { id: clientAccountId },
     data: {
@@ -173,7 +172,7 @@ export async function fillPortalClientBrainsFromWebsite(
     if (owned.has(id)) mine.push(id);
     else skipped.push({ id, reason: "Not your client" });
   }
-  const res = await fillBrainsFromWebsite(mine, await actorName(), db);
+  const res = await fillBrainsFromWebsite(mine, await actorName(gate.me.userId), db);
   try {
     revalidatePath("/portal");
   } catch {
