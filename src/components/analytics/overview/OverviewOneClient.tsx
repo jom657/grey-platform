@@ -129,7 +129,8 @@ export function OneClientBody({
   const hasSpend = kpis.spend.google > 0 || kpis.spend.fb > 0 || kpis.spend.lsa > 0;
   const gbp = detailed?.gbp.connected ? detailed.gbp : null;
   const ready = !loading && detailed != null;
-  const striking = ready ? detailed.gsc.strikingKeywords ?? [] : [];
+  // A fix-it list for the agency: never on the client's report (like the Search Console tab).
+  const striking = ready && !clientFacing ? detailed.gsc.strikingKeywords ?? [] : [];
   const pages = ready ? (detailed.gsc.topPages ?? []).filter((p) => p.clicks > 0) : [];
   const channels = ready ? (detailed.ga.sessionsByChannel ?? []).filter((c) => c.sessions > 0) : [];
   const leads = ready ? detailed.ghlForms.recent ?? [] : [];
