@@ -32,6 +32,12 @@ Carried from Plan 2's final review (branch `feat/agency-agents-mcp`):
   - `get_rankings` payload size against the agent's context window.
   - A `truncated` flag on `list_clients` past 200 clients.
 
+Carried from Plan 3's final review (branches `feat/agency-agents-runner`, sidecar `feat/agent-runner`):
+- **Plan 5:**
+  - `runAgencyAgent` throws untyped Errors whose message can carry sidecar text (CLI stderr tails, internal paths). Map them to a safe public message (or a typed error with one) and never show the raw message to agency staff; log it for the team.
+  - Never relay `done.files` base64 to the browser in `onFrame` broadcasts. Store deliverables server-side and send names and sizes only.
+  - Require the run token (`mcp.token`) to be at least 32 characters on the sidecar when Plan 5 lands.
+
 Known modelling question for Plan 5: only `ClientAccount` and `Project` carry `agencyId` in the tenant layer (`src/lib/tenant/model-paths.ts`). Agency-level chats have no client, so chat models either add a third carrier or live in `PLATFORM_ONLY_MODELS` behind dedicated helpers that take `agencyId` from `agencyAuth()`. Decide in Plan 5.
 
 All implementation happens in a fresh worktree off `staging`, not on `feat/reporting-sign-in-link`, which has unrelated uncommitted work.
