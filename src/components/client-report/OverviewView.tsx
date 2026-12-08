@@ -1,11 +1,15 @@
 import { ComingUp } from "./ComingUp";
 import { GoalProgress } from "./GoalProgress";
-import { HeadlineStrip } from "./HeadlineStrip";
+import { CustomersSection, FoundSection, ValueSection, type QuestionWords } from "./OverviewQuestions";
 import { WhatImproved } from "./WhatImproved";
 import { WorkDone } from "./WorkDone";
 import { fmtDate, fmtDay, monthLabel, monthName, previousMonth } from "./format";
 import type { LinkFor } from "./views";
 import type { ClientReport } from "@/lib/reports/client-report";
+import type { MapGridView } from "@/lib/map-grids/types";
+
+/** The map summary that goes inside "Found on Google" on screen (the PDF keeps its own heatmaps). */
+export type OverviewMap = { grids: MapGridView[] | undefined; href: string };
 
 const NO_DATA = <p className="rounded-2xl border border-border bg-card p-6 text-center text-muted-foreground">No data for this month yet</p>;
 const SECTION = "border-t border-border pt-8";
@@ -20,6 +24,26 @@ function periodLine(report: ClientReport): string | null {
       : "This month's numbers will show once your data arrives. Here is last month's report.";
   }
   return `${monthLabel(report.month)}, compared with ${before}`;
+}
+
+const PERIOD_WORDS: QuestionWords = { compare: "vs the period before", lastYear: "Same period last year", newIn: "this period", since: "since the start of the period" };
+const monthWords = (month: string): QuestionWords => ({
+  compare: `vs ${monthName(previousMonth(month))}`,
+  lastYear: "Same month last year",
+  newIn: "this month",
+  since: "since the start of the month",
+});
+
+/** Your customers, Worth it, Found on Google: each left out when it has nothing. */
+function Questions({ report, words, map }: { report: ClientReport; words: QuestionWords; map?: OverviewMap }) {
+  const q = report.questions ?? null;
+  return (
+    <>
+      {q?.customers && <CustomersSection q={q.customers} words={words} />}
+      {q?.value && <ValueSection q={q.value} />}
+      <FoundSection q={q?.found} words={words} grids={map?.grids} mapHref={map?.href} />
+    </>
+  );
 }
 
 function NoteFromTeam({ body, brandName, at }: { body: string; brandName: string; at: string }) {
@@ -47,7 +71,7 @@ function ComingUpSection({ body }: { body: string }) {
 }
 
 /** The agency's published monthly report: its period, words, shown numbers and work, frozen at publish. */
-function PublishedOverview({ report, published, linkFor }: { report: ClientReport; published: NonNullable<ClientReport["published"]>; linkFor: LinkFor }) {
+function PublishedOverview({ report, published, linkFor, map }: { report: ClientReport; published: NonNullable<ClientReport["published"]>; linkFor: LinkFor; map?: OverviewMap }) {
   const workHref = linkFor({ month: report.month, view: "work" });
   const visible = report.workDone.items.length;
   const doneSubtitle = `${visible} ${visible === 1 ? "thing" : "things"} in ${monthName(report.month)}`;
@@ -57,9 +81,9 @@ function PublishedOverview({ report, published, linkFor }: { report: ClientRepor
       <div className="grid gap-3">
         <p className="text-sm text-muted-foreground">{published.periodLabel}</p>
         {report.verdict.trim() && <h1 className="report-serif text-[clamp(30px,5vw,48px)] leading-tight text-foreground">{report.verdict}</h1>}
-        <HeadlineStrip headline={report.headline} />
         {published.summary.trim() && <p className="max-w-[65ch] whitespace-pre-wrap text-[15px] text-foreground">{published.summary}</p>}
       </div>
+      <Questions report={report} words={PERIOD_WORDS} map={map} />
       {(improved.length > 0 || visible > 0) && (
         <div className={`grid gap-8 ${improved.length > 0 && visible > 0 ? "min-[760px]:grid-cols-2" : ""}`}>
           <WhatImproved improved={improved} subtitle="Compared with the period before" max={5} />
@@ -77,9 +101,9 @@ function PublishedOverview({ report, published, linkFor }: { report: ClientRepor
   );
 }
 
-/** The first thing a client sees: the verdict, the headline numbers, what improved, what we did, their goal. */
-export function OverviewView({ report, linkFor }: { report: ClientReport; linkFor: LinkFor }) {
-  if (report.published) return <PublishedOverview report={report} published={report.published} linkFor={linkFor} />;
+/** The first thing a client sees: the verdict, their customers, value and visibility, what improved, what we did, their goal. */
+export function OverviewView({ report, linkFor, map }: { report: ClientReport; linkFor: LinkFor; map?: OverviewMap }) {
+  if (report.published) return <PublishedOverview report={report} published={report.published} linkFor={linkFor} map={map} />;
   const { live, liveFallback, notes } = report;
   const thisMonth = !!live || !!liveFallback;
   const workHref = linkFor({ month: thisMonth ? "now" : report.month, view: "work" });
@@ -96,14 +120,9 @@ export function OverviewView({ report, linkFor }: { report: ClientReport; linkFo
       <div className="grid gap-3">
         <p className="text-sm text-muted-foreground">{periodLine(report)}</p>
         {report.verdict && <h1 className="report-serif text-[clamp(30px,5vw,48px)] leading-tight text-foreground">{report.verdict}</h1>}
-        {live?.failed ? (
-          <p className="text-muted-foreground">Couldn&apos;t load this month&apos;s numbers</p>
-        ) : report.empty ? (
-          NO_DATA
-        ) : (
-          <HeadlineStrip headline={report.headline} />
-        )}
+        {live?.failed ? <p className="text-muted-foreground">Couldn&apos;t load this month&apos;s numbers</p> : report.empty && !report.questions ? NO_DATA : null}
       </div>
+      <Questions report={report} words={monthWords(report.month)} map={map} />
       {(improved.length > 0 || visible > 0) && (
         <div className={`grid gap-8 ${improved.length > 0 && visible > 0 ? "min-[760px]:grid-cols-2" : ""}`}>
           <WhatImproved improved={improved} subtitle="Compared with the same days last month" />
