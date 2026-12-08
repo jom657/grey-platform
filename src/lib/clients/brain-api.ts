@@ -32,7 +32,7 @@ export type AiContextView = {
   businessName: string
   updatedAt: string | null
   completeness: { filled: number; total: number; pct: number }
-  sections: { key: string; label: string; group: 'core' | 'extended'; content: string }[]
+  sections: { key: string; label: string; group: 'core' | 'extended' | 'marketing'; content: string }[]
   custom: { label: string; content: string }[]
   /** Unsorted imported text from the old free-form AI context. Read-only. */
   imported: string | null
