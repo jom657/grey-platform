@@ -1,7 +1,6 @@
 // Signed run tokens for the agent MCP: HMAC (AUTH_SECRET, purpose tag) of the
 // run's scope. Tampered, expired, foreign-purpose or unknown-agent values verify to null.
 import { createHmac } from "crypto";
-import { signPreviewToken } from "@/lib/agencies/preview-token";
 import {
   AGENT_RUN_TOKEN_MAX_TTL_SECONDS,
   signAgentRunToken,
@@ -36,9 +35,10 @@ it("rejects an expired token", () => {
   expect(verifyAgentRunToken(t, NOW + 60_000)).toBeNull();
 });
 
-it("rejects a preview-cookie token (different purpose)", () => {
-  const t = signPreviewToken({ agencyId: "agA", adminUserId: "admin1" }, NOW)!;
-  expect(verifyAgentRunToken(t, NOW)).toBeNull();
+it("rejects a token signed for a different purpose", () => {
+  const payload = Buffer.from(JSON.stringify({ ...base, exp: NOW + 1000 })).toString("base64url");
+  const sig = createHmac("sha256", "test-secret").update(`other-purpose:${payload}`).digest("base64url");
+  expect(verifyAgentRunToken(`${payload}.${sig}`, NOW)).toBeNull();
 });
 
 it("rejects an unknown agentKey", () => {
