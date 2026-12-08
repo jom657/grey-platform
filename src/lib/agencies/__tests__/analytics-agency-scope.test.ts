@@ -19,6 +19,12 @@ jest.mock("@/lib/agencies/scope", () => ({
   ...jest.requireActual("@/lib/agencies/scope"),
   getAgencyScope: jest.fn(),
 }));
+// With an agency picked the team reads as "teamAgency": the client list comes from the
+// agency's tenant path (loadPortalStoreClients), the store read on the team reader login.
+const mockPortalClients = jest.fn();
+jest.mock("@/lib/portal/analytics", () => ({
+  loadPortalStoreClients: (...a: unknown[]) => mockPortalClients(...a),
+}));
 jest.mock("@/lib/analytics-store/read", () => {
   const actual = jest.requireActual("@/lib/analytics-store/read");
   return {
@@ -75,6 +81,8 @@ const client = (id: string, agencyId: string, agencyKey: number, extra: Partial<
 const magnet = client("ca_magnet", HOUSE_AGENCY_ID, 1);
 const kogan = client("ca_kogan", "a1", 2);
 
+/** The (agencyId, opts) loadPortalStoreClients was called with (call n). */
+const portalCall = (n = 0) => mockPortalClients.mock.calls[n];
 /** The where loadStoreClients was called with (call n). */
 const whereOf = (n = 0) => load.mock.calls[n][0];
 const idsPassed = (fn: unknown) => ((fn as jest.Mock).mock.calls[0][1] as StoreClient[]).map((c) => c.id);
@@ -91,6 +99,9 @@ beforeEach(() => {
   projects.mockResolvedValue([]);
   load.mockImplementation(async (where: { agencyId?: string; id?: string }) =>
     [magnet, kogan].filter((c) => (!where.agencyId || c.agencyId === where.agencyId) && (!where.id || c.id === where.id))
+  );
+  mockPortalClients.mockImplementation(async (agencyId: string, opts: { clientId?: string } = {}) =>
+    [magnet, kogan].filter((c) => c.agencyId === agencyId && (!opts.clientId || c.id === opts.clientId))
   );
   (loadStoreClientNames as jest.Mock).mockImplementation(async (where: { agencyId?: string }) =>
     [magnet, kogan].filter((c) => !where.agencyId || c.agencyId === where.agencyId).map((c) => ({ id: c.id, businessName: c.businessName }))
@@ -134,10 +145,12 @@ describe("All agencies", () => {
 describe("a white-label agency", () => {
   beforeEach(() => scope.mockResolvedValue("a1"));
 
-  it("scopes the overview", async () => {
+  it("scopes the overview, through the agency's tenant client list, on the team reader login", async () => {
     const r = await getAnalyticsOverview();
-    expect(whereOf()).toEqual({ agencyId: "a1", status: "ACTIVE" });
+    expect(portalCall()).toEqual(["a1", { activeOnly: true }]);
+    expect(load).not.toHaveBeenCalled();
     expect(idsPassed(readKpis)).toEqual(["ca_kogan"]);
+    expect((withStore as jest.Mock).mock.calls[0][0]).toEqual({ kind: "team" });
     expect(r.agencyEmpty).toBeFalsy();
   });
 
@@ -157,16 +170,15 @@ describe("a white-label agency", () => {
     expect(options.map((o) => o.id)).toEqual(["ca_kogan"]);
   });
 
-  it("won't open another agency's client from a stale link", async () => {
-    const r = await getAnalyticsOverview("30d", undefined, "ca_magnet");
-    expect(whereOf()).toEqual({ agencyId: "a1", id: "ca_magnet" });
-    expect(r.agencyEmpty).toBe(true);
-    expect(readKpis).not.toHaveBeenCalled();
+  it("won't open another agency's client from a stale link: the agency's overview instead", async () => {
+    await getAnalyticsOverview("30d", undefined, "ca_magnet");
+    expect(portalCall()).toEqual(["a1", { clientId: "ca_magnet" }]);
+    expect(idsPassed(readKpis)).toEqual(["ca_kogan"]);
   });
 
   it("opens its own client by ClientAccount id, archived or not", async () => {
     await getAnalyticsOverview("30d", undefined, "ca_kogan");
-    expect(whereOf()).toEqual({ agencyId: "a1", id: "ca_kogan" });
+    expect(portalCall()).toEqual(["a1", { clientId: "ca_kogan" }]);
     expect(idsPassed(readKpis)).toEqual(["ca_kogan"]);
   });
 });
@@ -175,6 +187,7 @@ describe("an agency with no analytics clients", () => {
   beforeEach(() => {
     scope.mockResolvedValue("a2");
     load.mockResolvedValue([]);
+    mockPortalClients.mockResolvedValue([]);
   });
 
   it("returns nothing from any of the portfolio queries", async () => {
@@ -231,7 +244,7 @@ describe("Magnet is a regular agency", () => {
   it("sees only the clients whose ClientAccount is Magnet's", async () => {
     scope.mockResolvedValue(HOUSE_AGENCY_ID);
     await getAnalyticsOverview();
-    expect(whereOf()).toEqual({ agencyId: HOUSE_AGENCY_ID, status: "ACTIVE" });
+    expect(portalCall()).toEqual([HOUSE_AGENCY_ID, { activeOnly: true }]);
     expect(idsPassed(readKpis)).toEqual(["ca_magnet"]);
   });
 

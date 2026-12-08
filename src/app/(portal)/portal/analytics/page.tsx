@@ -45,7 +45,8 @@ export default async function PortalAnalyticsPage({
   return (
     <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
       <AnalyticsOverviewView
-        viewer="agency"
+        // A team viewer gets the team's panels and links (their actions resolve teamAgency).
+        viewer={me.viewer === "team" ? "team" : "agency"}
         initial={initial}
         initialClientId={initialClientId}
         clientOptions={clientOptions}
