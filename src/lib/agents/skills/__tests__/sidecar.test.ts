@@ -62,6 +62,17 @@ describe('executeClaudeCodeSkill', () => {
     expect(body.skillName).toBe('gbp-post-writer')
   })
 
+  it("passes the run's client to the usage context", async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([
+        { type: 'result', subtype: 'success', result: 'POST', usage: { input_tokens: 1, output_tokens: 1 } },
+        { type: 'done', runId: 'run1', result: 'POST' },
+      ]),
+    ) as never
+    await executeClaudeCodeSkill({ ...(run as object), clientAccountId: 'c9' } as never, {})
+    expect(recordAiUsage.mock.calls.at(-1)?.[0]).toEqual({ clientAccountId: 'c9', source: 'gbp-post-writer' })
+  })
+
   it('throws on an error frame', async () => {
     global.fetch = jest.fn().mockResolvedValue(
       sseResponse([{ type: 'error', runId: 'run1', message: 'credit exhausted' }]),

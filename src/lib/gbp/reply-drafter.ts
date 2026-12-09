@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
+import { runSidecarPrompt, type SidecarUsage } from "@/lib/agents/skills/sidecar";
 import type { GbpReview } from "./types";
 import type { VoiceExample } from "./voice-examples";
 
@@ -94,7 +94,8 @@ export function fallbackReply(review: GbpReview): string {
 
 export async function draftReviewReply(
   review: GbpReview,
-  opts?: string | ReplyDraftOpts | null
+  opts?: string | ReplyDraftOpts | null,
+  usage?: SidecarUsage
 ): Promise<string> {
   if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) return fallbackReply(review);
   try {
@@ -102,6 +103,7 @@ export async function draftReviewReply(
       runId: `gbp-review-reply-${randomUUID()}`,
       skillName: "gbp-review-reply",
       prompt: buildReplyPrompt(review, opts),
+      ...(usage ? { usage } : {}),
     });
     const text = out.trim();
     if (!text) return fallbackReply(review);

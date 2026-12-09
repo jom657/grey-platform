@@ -282,7 +282,7 @@ export async function learnPortalGbpVoice(
   if (examples.length < LEARN_MIN) {
     return { ok: false, error: `Found ${examples.length} replies written by the client. Need at least ${LEARN_MIN} to learn a voice.` };
   }
-  const learned = await learnVoice(examples);
+  const learned = await learnVoice(examples, { clientAccountId, agencyId: g.me.agencyId });
   if (!learned) return { ok: false, error: "Couldn't learn a voice. Try again." };
   return { signature: learned.signature, replyInstructions: learned.rules, sampleSize: examples.length };
 }

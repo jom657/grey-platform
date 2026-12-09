@@ -57,7 +57,7 @@ export async function draftGbpReplyWith(db: GbpDb, reviewId: string): Promise<{ 
       signature: cfg?.signature ?? null,
       replyInstructions: cfg?.replyInstructions ?? null,
       examples,
-    });
+    }, { clientAccountId: rec.clientAccountId });
     await db.gbpReviewRecord.update({
       where: { id: rec.id },
       data: { draftText: text, replyState: "DRAFTED", draftedAt: new Date() },

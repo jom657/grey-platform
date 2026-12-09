@@ -30,6 +30,9 @@ export function parseSseFrames(buffer: string): { frames: object[]; rest: string
   return { frames, rest }
 }
 
+/** Who a sidecar call is for (agency and client are both optional). */
+export type SidecarUsage = NonNullable<Parameters<typeof runSidecarPrompt>[0]['usage']>
+
 export async function executeClaudeCodeSkill(
   run: SkillRunWithRelations,
   input: SkillInput,
@@ -50,6 +53,7 @@ export async function executeClaudeCodeSkill(
     runId: run.id,
     skillName: skill.claudeCodeSkillName,
     prompt,
+    usage: { clientAccountId: run.clientAccountId ?? undefined },
     onFrame: (frame) => broadcastRunEvent(run.id, frame),
   })
 }

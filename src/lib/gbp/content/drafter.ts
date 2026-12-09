@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
+import { runSidecarPrompt, type SidecarUsage } from "@/lib/agents/skills/sidecar";
 import { stripDashes } from "../reply-drafter";
 
 /**
@@ -9,7 +9,7 @@ import { stripDashes } from "../reply-drafter";
  * none), so this THROWS when the sidecar is missing, errors or returns nothing;
  * the caller holds the post in QUEUED with the error.
  */
-export async function draftPostBody(prompt: string): Promise<string> {
+export async function draftPostBody(prompt: string, usage?: SidecarUsage): Promise<string> {
   if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) {
     throw new Error("Claude Code sidecar not configured, cannot draft GBP post");
   }
@@ -17,6 +17,7 @@ export async function draftPostBody(prompt: string): Promise<string> {
     runId: `gbp-post-copy-${randomUUID()}`,
     skillName: "gbp-post-copy",
     prompt,
+    ...(usage ? { usage } : {}),
   });
   const text = out.trim();
   if (!text) throw new Error("GBP post drafter returned empty text");

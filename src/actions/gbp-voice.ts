@@ -25,7 +25,7 @@ export async function learnGbpReplyVoice(
     };
   }
 
-  const learned = await learnVoice(examples);
+  const learned = await learnVoice(examples, { clientAccountId });
   if (!learned) return { error: "Couldn't learn a voice. Try again." };
   return { signature: learned.signature, replyInstructions: learned.rules, sampleSize: examples.length };
 }

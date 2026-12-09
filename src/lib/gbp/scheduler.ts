@@ -95,7 +95,8 @@ export async function tickGbpAutoDraft(): Promise<{ ran: number; drafted: number
         const examples = await pickVoiceExamples(config.clientAccountId, r.starRating);
         const text = await draftReviewReply(
           { reviewId: r.reviewId, name: r.locationName, reviewer: r.reviewer, starRating: r.starRating, comment: r.comment ?? "", createTime: r.reviewCreateTime?.toISOString() ?? "", reply: null },
-          { businessInfo: account?.aiContext ?? null, signature: config.signature, replyInstructions: config.replyInstructions, examples }
+          { businessInfo: account?.aiContext ?? null, signature: config.signature, replyInstructions: config.replyInstructions, examples },
+          { clientAccountId: config.clientAccountId }
         );
         await prisma.gbpReviewRecord.update({
           where: { reviewId: r.reviewId },

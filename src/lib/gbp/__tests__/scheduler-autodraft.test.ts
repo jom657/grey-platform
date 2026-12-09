@@ -40,6 +40,7 @@ it("auto-drafts with the client's own past replies as examples", async () => {
   await tickGbpAutoDraft();
 
   expect(pickVoiceExamples).toHaveBeenCalledWith("c1", 1);
+  expect((draftReviewReply as jest.Mock).mock.calls[0][2]).toEqual({ clientAccountId: "c1" });
   expect((draftReviewReply as jest.Mock).mock.calls[0][1]).toEqual({
     businessInfo: "Roofer",
     signature: "Mike",
