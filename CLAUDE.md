@@ -88,6 +88,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Platform health (Health, Onboarding, problems, Discord digest, team nav) | `.claude/rules/platform-health.md` |
 | Agency workspace (client board, Add clients, reporting login), client reports (`/r/[token]`, `/my-report`), client surfaces | `.claude/rules/agency-workspace.md` |
 | Client access page (`/access/[token]`, grants + verification) | `.claude/rules/agency-workspace.md` |
+| Agency portal settings (tabs, connected accounts, agency users and invites, Run now switches) | `.claude/rules/agency-portal-settings.md` |
 | Agency projects (shared client projects, portal Projects page) | `.claude/rules/agency-tasks.md` |
 | Agency agents (agent MCP `/api/agent-mcp`, run tokens, agent tools) | `.claude/rules/agency-agents.md` |
 
