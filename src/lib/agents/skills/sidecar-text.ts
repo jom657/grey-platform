@@ -4,10 +4,11 @@
 import { randomUUID } from "node:crypto";
 import { runSidecarPrompt } from "./sidecar";
 
-export async function sidecarText(opts: { label: string; system: string; user: string }): Promise<string> {
+export async function sidecarText(opts: { label: string; system: string; user: string; usage?: Parameters<typeof runSidecarPrompt>[0]["usage"] }): Promise<string> {
   const out = await runSidecarPrompt({
     runId: `${opts.label}-${randomUUID()}`,
     skillName: opts.label,
+    ...(opts.usage ? { usage: opts.usage } : {}),
     prompt: `${opts.system.trim()}\n\n---\n\n${opts.user}`,
   });
   return out.trim();

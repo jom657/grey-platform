@@ -34,6 +34,12 @@ jest.mock('@/lib/agency-agents/usage', () => ({
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
 }))
 
+const recordAiUsage = jest.fn()
+jest.mock('@/lib/ai-usage/usage', () => ({
+  ...jest.requireActual('@/lib/ai-usage/usage'),
+  recordAiUsage: (...a: unknown[]) => recordAiUsage(...a),
+}))
+
 const broadcastRunEvent = jest.fn()
 jest.mock('@/lib/agents/skills/run-broadcaster', () => ({
   broadcastRunEvent: (...a: unknown[]) => broadcastRunEvent(...a),
@@ -135,6 +141,7 @@ beforeEach(() => {
   signAgentRunToken.mockReturnValue('run-token')
   recordAgentRun.mockResolvedValue(undefined)
   addAgentRunSeconds.mockResolvedValue(undefined)
+  recordAiUsage.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -482,5 +489,69 @@ describe('run registry', () => {
     for (let i = 0; i < 4; i++) registry.releaseAgencySlot('h')
     if (saved === undefined) delete process.env.AGENT_HOUSE_CONCURRENT
     else process.env.AGENT_HOUSE_CONCURRENT = saved
+  })
+})
+
+describe('runChatMessage usage', () => {
+  const resultFrame = (input: number, output: number, cost: number, turns: number) => ({
+    type: 'result',
+    total_cost_usd: cost,
+    num_turns: turns,
+    duration_ms: 1000,
+    usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 },
+  })
+
+  it('sums two result frames into the DONE update and records one event', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      o.onFrame?.(resultFrame(200, 25, 0.2, 3))
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const done = finalUpdate()
+    expect(done.data).toMatchObject({
+      status: 'DONE',
+      inputTokens: 300,
+      outputTokens: 75,
+      cacheReadTokens: 20,
+      cacheWriteTokens: 10,
+      numTurns: 5,
+    })
+    expect(done.data.costUsd).toBeCloseTo(0.3)
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+    const [ctx, usage] = recordAiUsage.mock.calls[0]
+    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'seo', chatMessageId: 'm2' })
+    expect(usage).toMatchObject({ inputTokens: 300, outputTokens: 75 })
+  })
+
+  it('stores usage on a stopped run and records the event', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      expect(abortRun('m2')).toBe(true)
+      throw new Error('Sidecar call cancelled')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate().data).toMatchObject({ status: 'STOPPED', inputTokens: 100, outputTokens: 50, numTurns: 2 })
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('records the event even when the DONE update matched no rows', async () => {
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }) // claim
+    msgUpdateMany.mockResolvedValue({ count: 0 })
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the usage columns alone and records nothing without a result frame', async () => {
+    const run = jest.fn(async () => result({ files: [] }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const done = finalUpdate()
+    expect(done.data).not.toHaveProperty('inputTokens')
+    expect(done.data).not.toHaveProperty('costUsd')
+    expect(recordAiUsage).not.toHaveBeenCalled()
   })
 })

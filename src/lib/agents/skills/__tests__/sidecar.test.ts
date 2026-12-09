@@ -7,6 +7,12 @@ jest.mock('@/lib/agents/security/sandbox', () => ({
     tpl.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? '')),
 }))
 
+const recordAiUsage = jest.fn()
+jest.mock('@/lib/ai-usage/usage', () => ({
+  ...jest.requireActual('@/lib/ai-usage/usage'),
+  recordAiUsage: (...a: unknown[]) => recordAiUsage(...a),
+}))
+
 import { parseSseFrames, executeClaudeCodeSkill, runSidecarPrompt } from '../sidecar'
 
 function sseResponse(frames: object[]): Response {
@@ -179,5 +185,61 @@ describe('runSidecarPrompt timeout', () => {
     ) as never
     await expect(runSidecarPrompt({ runId: 'r', skillName: 's', prompt: 'p' })).rejects.toThrow('credit exhausted')
     expect((global.fetch as jest.Mock).mock.calls[0][1].signal).toBeUndefined()
+  })
+})
+
+describe('runSidecarPrompt usage', () => {
+  const resultFrame = {
+    type: 'result',
+    subtype: 'success',
+    result: 'POST',
+    total_cost_usd: 0.25,
+    num_turns: 3,
+    duration_ms: 4000,
+    usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 1000, cache_creation_input_tokens: 20 },
+  }
+  const base = { runId: 'r1', skillName: 'gbp-review-reply', prompt: 'hi' }
+
+  beforeEach(() => {
+    recordAiUsage.mockReset()
+    recordAiUsage.mockResolvedValue(undefined)
+    process.env.CLAUDE_SIDECAR_URL = 'https://api.magnetos.io'
+    process.env.CLAUDE_SIDECAR_TOKEN = 'tok'
+  })
+
+  it('records the parsed usage once with source = skillName', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      sseResponse([{ type: 'assistant' }, resultFrame, { type: 'done', result: 'POST' }]),
+    ) as never
+    await expect(runSidecarPrompt(base)).resolves.toBe('POST')
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+    const [ctx, usage] = recordAiUsage.mock.calls[0]
+    expect(ctx).toEqual({ source: 'gbp-review-reply' })
+    expect(usage).toMatchObject({ inputTokens: 100, outputTokens: 50, cacheReadTokens: 1000, cacheWriteTokens: 20, costUsd: 0.25, numTurns: 3 })
+  })
+
+  it('passes the caller context and source override', async () => {
+    global.fetch = jest.fn().mockResolvedValue(sseResponse([resultFrame, { type: 'done', result: 'POST' }])) as never
+    await runSidecarPrompt({ ...base, usage: { clientAccountId: 'c1', source: 'gbp-review-reply-x' } })
+    expect(recordAiUsage.mock.calls[0][0]).toEqual({ clientAccountId: 'c1', source: 'gbp-review-reply-x' })
+  })
+
+  it('records usage and still rejects when an error frame follows the result', async () => {
+    global.fetch = jest.fn().mockResolvedValue(sseResponse([resultFrame, { type: 'error', message: 'boom' }])) as never
+    await expect(runSidecarPrompt(base)).rejects.toThrow('boom')
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('records nothing without a result frame', async () => {
+    global.fetch = jest.fn().mockResolvedValue(sseResponse([{ type: 'done', result: 'POST' }])) as never
+    await expect(runSidecarPrompt(base)).resolves.toBe('POST')
+    expect(recordAiUsage).not.toHaveBeenCalled()
+  })
+
+  it('never changes the return value when recording rejects', async () => {
+    recordAiUsage.mockRejectedValue(new Error('db down'))
+    global.fetch = jest.fn().mockResolvedValue(sseResponse([resultFrame, { type: 'done', result: 'POST' }])) as never
+    await expect(runSidecarPrompt(base)).resolves.toBe('POST')
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
   })
 })

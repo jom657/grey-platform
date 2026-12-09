@@ -170,7 +170,7 @@ export async function draftPortalClientBrainFromWebsite(
   try {
     // The run counts when it is sent, whether or not the draft comes back usable.
     await recordAgentRun(gate.me.agencyId, 0);
-    return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }) };
+    return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }, { clientAccountId: row.id, agencyId: gate.me.agencyId }) };
   } catch (e) {
     // Only our own messages reach the agency; a sidecar failure's text stays in the server.
     return { error: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE };

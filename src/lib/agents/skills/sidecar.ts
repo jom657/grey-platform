@@ -2,6 +2,7 @@ import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
 import { buildClientContextFromBrain, type ContextProfile } from '@/lib/clients/brain-context'
 import type { Prisma } from '@prisma/client'
+import { addUsage, parseResultUsage, recordAiUsage, type RunUsage, type UsageContext } from '@/lib/ai-usage/usage'
 import { sidecarPost, sidecarRefusal } from './sidecar-request'
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
@@ -67,17 +68,32 @@ export async function runSidecarPrompt(opts: {
   projectId?: string
   /** Covers the POST and the whole stream read. Unset = unbounded. */
   timeoutMs?: number
+  /** Who the call is for. `source` defaults to `skillName`. */
+  usage?: Omit<UsageContext, 'source'> & { source?: string }
 }): Promise<string> {
+  const tally: { total: RunUsage | null } = { total: null }
   try {
-    return await runSidecarPromptInner(opts)
+    return await runSidecarPromptInner(opts, tally)
   } catch (err) {
     const name = (err as { name?: string } | null)?.name
     if (name === 'AbortError' || name === 'TimeoutError') throw new Error('Sidecar call timed out')
     throw err
+  } finally {
+    // After the stream ends or throws; recordAiUsage never throws, the catch is belt and braces.
+    if (tally.total) {
+      try {
+        await recordAiUsage({ ...opts.usage, source: opts.usage?.source ?? opts.skillName }, tally.total)
+      } catch {
+        /* measuring a call never changes its outcome */
+      }
+    }
   }
 }
 
-async function runSidecarPromptInner(opts: Parameters<typeof runSidecarPrompt>[0]): Promise<string> {
+async function runSidecarPromptInner(
+  opts: Parameters<typeof runSidecarPrompt>[0],
+  tally: { total: RunUsage | null },
+): Promise<string> {
   // Signed, https-only request (sidecar-request.ts); throws when the sidecar isn't configured.
   const res = await sidecarPost(
     '/run',
@@ -107,6 +123,8 @@ async function runSidecarPromptInner(opts: Parameters<typeof runSidecarPrompt>[0
     const parsed = parseSseFrames(buffer)
     buffer = parsed.rest
     for (const frame of parsed.frames) {
+      const frameUsage = parseResultUsage(frame)
+      if (frameUsage) tally.total = addUsage(tally.total, frameUsage)
       opts.onFrame?.(frame)
       const rec = frame as { type?: string; result?: unknown; message?: unknown }
       if (rec.type === 'done' && typeof rec.result === 'string') result = rec.result

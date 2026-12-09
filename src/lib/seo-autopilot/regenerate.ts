@@ -80,7 +80,7 @@ export async function runRegenerate(scanId: string): Promise<void> {
       .filter(Boolean)
       .join("\n\n");
 
-    const out = await runSidecarPrompt({ runId: scanId, skillName: "seo-autopilot", prompt });
+    const out = await runSidecarPrompt({ runId: scanId, skillName: "seo-autopilot", prompt, usage: { clientAccountId: fix.clientAccountId } });
     const draft = extractJson(out);
     const cand = { key: "regen", type: fix.type, query: fix.query } as Candidate;
     const [valid, errors] = draft ? checkItem({ key: "regen", [kind]: draft } as unknown as SubmitItem, cand, facts) : [null, ["no JSON"]];

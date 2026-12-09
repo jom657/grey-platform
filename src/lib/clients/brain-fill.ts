@@ -63,7 +63,7 @@ export async function draftBrainFromFacts(c: {
   businessName: string
   website: string | null
   serviceArea: string | null
-}): Promise<BrainDraft> {
+}, usage?: { clientAccountId?: string; agencyId?: string }): Promise<BrainDraft> {
   const website = withScheme(c.website)
   if (!website) throw new Error(FILL_NO_WEBSITE)
   if (!sidecarConfigured()) throw new Error(FILL_NO_SIDECAR)
@@ -73,6 +73,7 @@ export async function draftBrainFromFacts(c: {
     runId: `brain-fill-${randomUUID()}`,
     skillName: 'brain-fill',
     timeoutMs: BRAIN_FILL_TIMEOUT_MS,
+    usage: { source: 'brain-fill', ...usage },
     prompt: buildFillPrompt({ businessName: c.businessName, website, serviceArea: c.serviceArea }),
   })
   const draft = parseFillResult(out)
@@ -88,7 +89,7 @@ export async function draftBrainFromWebsite(clientAccountId: string): Promise<Br
     select: { businessName: true, website: true, serviceArea: true },
   })
   if (!row) throw new Error(FILL_CLIENT_NOT_FOUND)
-  return draftBrainFromFacts(row)
+  return draftBrainFromFacts(row, { clientAccountId })
 }
 
 export const FILL_MAX_CLIENTS = 25
@@ -154,7 +155,7 @@ export async function fillBrainsFromWebsite(
         businessName: first.businessName,
         website: first.website,
         serviceArea: first.serviceArea,
-      })
+      }, { clientAccountId: id })
       // The draft took minutes: merge into the Brain as it is now, not as it was, and write only if the
       // row is still the one we read (compare-and-set on ClientAccount.updatedAt).
       const row = await store.clientAccount.findFirst({ where: { id }, select })

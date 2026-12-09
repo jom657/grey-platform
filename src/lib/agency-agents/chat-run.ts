@@ -9,6 +9,7 @@ import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
 import { signAgentRunToken } from '@/lib/agency-agents/run-token'
 import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
+import { addUsage, parseResultUsage, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
 import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
@@ -117,6 +118,19 @@ function pickFiles(result: AgentRunResult): { keep: { name: string; data: Buffer
   return { keep, notSaved }
 }
 
+/** The six per-reply usage columns, or nothing when no result frame was seen. */
+function usageColumns(u: RunUsage | null) {
+  if (!u) return {}
+  return {
+    inputTokens: u.inputTokens,
+    outputTokens: u.outputTokens,
+    cacheReadTokens: u.cacheReadTokens,
+    cacheWriteTokens: u.cacheWriteTokens,
+    costUsd: u.costUsd,
+    numTurns: u.numTurns,
+  }
+}
+
 function isRunnable(agentKey: string): agentKey is RunnableAgentKey {
   return (RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey)
 }
@@ -172,6 +186,24 @@ export async function runChatMessage(
   let buffer = ''
   let lastFlush = startedAt.getTime()
   let flushing: Promise<unknown> = Promise.resolve()
+  // Summed over every `result` frame (a resume fallback runs twice). Tokens were spent whether or not
+  // the reply could still be saved, so the event is written once, whatever the final update matched.
+  let usage: RunUsage | null = null
+  let usageRecorded = false
+  const recordUsageOnce = async () => {
+    if (!usage || usageRecorded) return
+    usageRecorded = true
+    await recordAiUsage(
+      {
+        source: 'agent-chat',
+        agencyId: agency.id,
+        clientAccountId: chat.clientAccountId,
+        agentKey,
+        chatMessageId: message.id,
+      },
+      usage,
+    )
+  }
 
   try {
     await recordAgentRun(agency.id, 0)
@@ -211,6 +243,8 @@ export async function runChatMessage(
       runToken,
       signal: controller.signal,
       onFrame: (frame) => {
+        const frameUsage = parseResultUsage(frame)
+        if (frameUsage) usage = addUsage(usage, frameUsage)
         const event = condenseFrame(frame)
         if (!event) return
         send(event)
@@ -250,6 +284,7 @@ export async function runChatMessage(
           finishedAt,
           error: null,
           toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
+          ...usageColumns(usage),
         },
       })
       if (done.count === 0) return false
@@ -272,6 +307,7 @@ export async function runChatMessage(
       await tx.agentProposal.updateMany(link)
       return true
     })
+    await recordUsageOnce()
     if (!finished) {
       console.error('[agent-chat] reply ended elsewhere before the run finished:', message.id)
       return
@@ -291,12 +327,13 @@ export async function runChatMessage(
     try {
       const res = await prisma.agentChatMessage.updateMany({
         where: { id: message.id, status: 'RUNNING' },
-        data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now() },
+        data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now(), ...usageColumns(usage) },
       })
       ended = res.count > 0
     } catch (e) {
       console.error('[agent-chat] failed run not saved:', e)
     }
+    await recordUsageOnce()
     if (ended) send({ type: 'error', message: error })
   } finally {
     unregisterRun(message.id)

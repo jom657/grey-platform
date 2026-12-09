@@ -234,7 +234,10 @@ describe("draftPortalClientBrainFromWebsite", () => {
     findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null });
     draftFacts.mockResolvedValue({ serviceAreas: ["Austin"] });
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ draft: { serviceAreas: ["Austin"] } });
-    expect(draftFacts).toHaveBeenCalledWith({ businessName: "Acme", website: "acme.test", serviceArea: null });
+    expect(draftFacts).toHaveBeenCalledWith(
+      { businessName: "Acme", website: "acme.test", serviceArea: null },
+      { clientAccountId: "cB", agencyId: "B" },
+    );
     expect(update).not.toHaveBeenCalled();
   });
 
