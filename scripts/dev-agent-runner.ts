@@ -22,100 +22,24 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { cp, lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { outFiles, sseFrame } from "../src/lib/agency-agents/dev-runner-frames";
+import {
+  MCP_SERVER,
+  agentArgs,
+  isJsonContentType,
+  isLocalHost,
+  isSharedSkillName,
+  outFiles,
+  parseRequest,
+  readSharedSkills,
+  redactor,
+  sseFrame,
+  windowsCommand,
+  type AgentRequest,
+} from "../src/lib/agency-agents/dev-runner-frames";
 
-const MCP_SERVER = "agency-agents";
-const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
-const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const AGENTS = ["seo", "content", "ads"];
-const MODELS = ["haiku", "sonnet", "opus"];
 const MAX_BODY = 1_000_000;
-const MAX_PROMPT = 200_000;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const MISSING_SESSION = /^No conversation found with session ID/m;
-
-type AgentRequest = {
-  runId: string;
-  agencyId: string;
-  chatId: string;
-  agentKey: string;
-  prompt: string;
-  resume?: { sessionId: string; prompt: string };
-  model?: string;
-  mcp: { url: string; token: string };
-};
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= MAX_PROMPT;
-
-function parseRequest(body: unknown): AgentRequest | string {
-  if (!isObj(body)) return "invalid body";
-  for (const f of ["runId", "agencyId", "chatId"]) {
-    if (typeof body[f] !== "string" || !ID.test(body[f] as string)) return `invalid ${f}`;
-  }
-  if (typeof body.agentKey !== "string" || !AGENTS.includes(body.agentKey)) return "invalid agentKey";
-  if (!text(body.prompt)) return "invalid prompt";
-  let resume: AgentRequest["resume"];
-  if (body.resume !== undefined) {
-    const r = body.resume;
-    if (!isObj(r) || typeof r.sessionId !== "string" || !SESSION_ID.test(r.sessionId) || !text(r.prompt)) {
-      return "invalid resume";
-    }
-    resume = { sessionId: r.sessionId, prompt: r.prompt };
-  }
-  if (body.model !== undefined && (typeof body.model !== "string" || !MODELS.includes(body.model))) return "invalid model";
-  const mcp = body.mcp;
-  if (!isObj(mcp) || typeof mcp.token !== "string" || !mcp.token || typeof mcp.url !== "string") return "invalid mcp";
-  try {
-    const u = new URL(mcp.url);
-    const local = u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-    if (u.protocol !== "https:" && !local) return "mcp url not allowed";
-  } catch {
-    return "mcp url not allowed";
-  }
-  return {
-    runId: body.runId as string,
-    agencyId: body.agencyId as string,
-    chatId: body.chatId as string,
-    agentKey: body.agentKey,
-    prompt: body.prompt,
-    ...(resume ? { resume } : {}),
-    ...(typeof body.model === "string" ? { model: body.model } : {}),
-    mcp: { url: mcp.url, token: mcp.token },
-  };
-}
-
-/** The sidecar's agentArgs (src/agent/sandbox.ts). The prompt goes to stdin, not argv. */
-function agentArgs(o: { mcpConfigPath: string; maxTurns: number; model?: string; resumeSessionId?: string }): string[] {
-  return [
-    "-p",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--mcp-config",
-    o.mcpConfigPath,
-    "--strict-mcp-config",
-    "--max-turns",
-    String(o.maxTurns),
-    "--permission-mode",
-    "dontAsk",
-    "--disallowedTools",
-    "Bash",
-    "--allowedTools",
-    "Read(./**)",
-    "Glob",
-    "Grep",
-    "Edit(./out/**)",
-    "Write(./out/**)",
-    "WebFetch",
-    "WebSearch",
-    "Skill",
-    `mcp__${MCP_SERVER}`,
-    ...(o.resumeSessionId ? ["--resume", o.resumeSessionId] : []),
-    ...(o.model ? ["--model", o.model] : []),
-  ];
-}
 
 /** The sidecar's settings.json allow and deny lists (the Linux-only deny paths are dropped). */
 function agentSettings(): object {
@@ -125,30 +49,27 @@ function agentSettings(): object {
   };
 }
 
-/** `skills: [a, b]` in the AGENT.md front matter: shared skills, copied from platform-agents/skills/<name>. */
-function sharedSkillNames(agentMd: string): string[] {
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(agentMd)?.[1] ?? "";
-  const m = /^skills:\s*\[([^\]]*)\]/m.exec(fm);
-  if (!m) return [];
-  return m[1]
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => SKILL_NAME.test(s));
-}
-
 const exists = (p: string) => stat(p).then(() => true, () => false);
 const copySkills = (from: string, to: string) =>
   cp(from, to, { recursive: true, filter: async (src) => !(await lstat(src)).isSymbolicLink() });
+
+class SetupError extends Error {}
 
 async function prepareRunFolder(r: AgentRequest, sidecarDir: string) {
   const agentsDir = join(sidecarDir, "platform-agents");
   const agentDir = join(agentsDir, r.agentKey);
   const agentMd = await readFile(join(agentDir, "AGENT.md"), "utf8").catch(() => null);
-  if (agentMd === null) throw new Error("agent not available");
+  if (agentMd === null) throw new SetupError("agent not available");
 
-  const root = join(tmpdir(), "agent-runs");
-  const runDir = join(root, r.agencyId, r.chatId);
-  const configDir = join(root, "config", r.agencyId);
+  // Same check as the sidecar, before anything is created: a missing shared skill must not make the run differ from production.
+  const sharedNames = readSharedSkills(agentMd);
+  for (const name of sharedNames) {
+    const ok = isSharedSkillName(name) && (await exists(join(agentsDir, "shared", name, "SKILL.md")));
+    if (!ok) throw new SetupError(`shared skill ${name} is not available`);
+  }
+
+  const runDir = join(tmpdir(), "agent-runs", r.agencyId, r.chatId);
+  const configDir = join(tmpdir(), "agent-runs-config", r.agencyId);
   const outDir = join(runDir, "out");
   const homeDir = join(runDir, "home");
   const mcpConfigPath = join(configDir, `run-${r.runId}.mcp.json`);
@@ -161,9 +82,10 @@ async function prepareRunFolder(r: AgentRequest, sidecarDir: string) {
   if (await exists(join(agentDir, ".claude", "skills"))) {
     await copySkills(join(agentDir, ".claude", "skills"), join(runDir, ".claude", "skills"));
   }
-  for (const name of sharedSkillNames(agentMd)) {
-    const src = join(agentsDir, "skills", name);
-    if (await exists(src)) await copySkills(src, join(runDir, ".claude", "skills", name));
+  for (const name of sharedNames) {
+    const dest = join(runDir, ".claude", "skills", name);
+    if (await exists(dest)) continue; // an agent skill of the same name wins
+    await copySkills(join(agentsDir, "shared", name), dest);
   }
   await mkdir(outDir);
   await mkdir(homeDir);
@@ -180,8 +102,7 @@ async function prepareRunFolder(r: AgentRequest, sidecarDir: string) {
 /** On Windows `claude` is a .cmd shim: run it through cmd with every argument double-quoted. */
 function startClaude(args: string[], env: NodeJS.ProcessEnv, cwd: string): ChildProcess {
   if (process.platform === "win32") {
-    const quoted = args.map((a) => `"${a.replace(/"/g, "")}"`);
-    return spawn("claude", quoted, { cwd, env, shell: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    return spawn(windowsCommand("claude", args), { cwd, env, shell: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   }
   return spawn("claude", args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 }
@@ -295,21 +216,6 @@ function runClaude(o: {
   });
 }
 
-function redactor(secrets: string[]): (frame: object) => object {
-  const list = secrets.filter((s) => s.length >= 8).sort((a, b) => b.length - a.length);
-  if (!list.length) return (f) => f;
-  const str = (s: string) => list.reduce((acc, x) => acc.split(x).join("[redacted]"), s);
-  const walk = (v: unknown): unknown => {
-    if (typeof v === "string") return str(v);
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") {
-      return Object.fromEntries(Object.entries(v).map(([k, val]) => [str(k), walk(val)]));
-    }
-    return v;
-  };
-  return (f) => walk(JSON.parse(JSON.stringify(f))) as object;
-}
-
 function readBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -347,7 +253,7 @@ function main(): void {
   }
   const port = Number(process.env.DEV_AGENT_RUNNER_PORT) || 8790;
   const maxTurns = Number(process.env.DEV_AGENT_MAX_TURNS) || 40;
-  const timeoutMs = Number(process.env.DEV_AGENT_TIMEOUT_MS) || 600_000;
+  const timeoutMs = Number(process.env.DEV_AGENT_TIMEOUT_MS) || 1_500_000;
   const busy = new Set<string>();
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
@@ -356,8 +262,16 @@ function main(): void {
       res.writeHead(403).end();
       return;
     }
+    if (!isLocalHost(req.headers.host)) {
+      res.writeHead(403).end();
+      return;
+    }
     if (req.method !== "POST" || req.url?.split("?")[0] !== "/platform/agent") {
       res.writeHead(404).end();
+      return;
+    }
+    if (!isJsonContentType(req.headers["content-type"])) {
+      res.writeHead(415).end();
       return;
     }
     const fail = (code: number, error: string) => {
@@ -382,7 +296,13 @@ function main(): void {
       try {
         folder = await prepareRunFolder(r, sidecarDir);
       } catch (e) {
-        return fail(400, (e as Error).message === "agent not available" ? "agent not available" : "agent setup failed");
+        if (e instanceof SetupError) {
+          console.warn(`[dev-agent-runner] ${e.message}`);
+          res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+          res.write(sseFrame({ type: "error", runId: r.runId, message: e.message }));
+          return;
+        }
+        return fail(400, "agent setup failed");
       }
       res.on("close", () => {
         if (!ended) abort.abort();

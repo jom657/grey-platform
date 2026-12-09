@@ -55,3 +55,149 @@ export async function outFiles(
   }
   return { files, skipped };
 }
+
+export const MCP_SERVER = "agency-agents";
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
+const AGENTS = ["seo", "content", "ads"];
+const MODELS = ["haiku", "sonnet", "opus"];
+const MAX_PROMPT = 200_000;
+const SHARED_NAME = /^[a-z0-9-]+$/;
+
+/** The sidecar's `sharedSkills: [a, b]` front-matter list (src/agent/front-matter.ts): inline list only, [] when absent. */
+export function readSharedSkills(agentMd: string): string[] {
+  const lines = agentMd.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/);
+  if (lines[0]?.trimEnd() !== "---") return [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
+    if (line === "---") return [];
+    const m = /^sharedSkills:[ \t]*\[(.*)\]$/.exec(line);
+    if (m) {
+      return m[1]
+        .split(",")
+        .map((s) => s.trim().replace(/^(["'])(.*)\1$/, "$2"))
+        .filter((s) => s !== "");
+    }
+  }
+  return [];
+}
+
+/** True for a shared skill name the sidecar accepts. */
+export const isSharedSkillName = (name: string): boolean => SHARED_NAME.test(name);
+
+const HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** Host header allowlist (loopback names, with or without a port): blocks DNS-rebinding posts. */
+export function isLocalHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const m = /^(\[::1\]|[^:]+)(?::\d{1,5})?$/.exec(host.trim().toLowerCase());
+  return !!m && HOSTS.has(m[1]);
+}
+
+export function isJsonContentType(ct: string | undefined): boolean {
+  return /^application\/json\s*(;|$)/i.test(ct ?? "");
+}
+
+/** On Windows the claude .cmd shim needs a shell: one command string, every argument double-quoted. */
+export function windowsCommand(cmd: string, args: string[]): string {
+  return [cmd, ...args.map((a) => `"${a.replace(/"/g, "")}"`)].join(" ");
+}
+
+export type AgentRequest = {
+  runId: string;
+  agencyId: string;
+  chatId: string;
+  agentKey: string;
+  prompt: string;
+  resume?: { sessionId: string; prompt: string };
+  model?: string;
+  mcp: { url: string; token: string };
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= MAX_PROMPT;
+
+export function parseRequest(body: unknown): AgentRequest | string {
+  if (!isObj(body)) return "invalid body";
+  for (const f of ["runId", "agencyId", "chatId"]) {
+    if (typeof body[f] !== "string" || !ID.test(body[f] as string)) return `invalid ${f}`;
+  }
+  if (typeof body.agentKey !== "string" || !AGENTS.includes(body.agentKey)) return "invalid agentKey";
+  if (!text(body.prompt)) return "invalid prompt";
+  let resume: AgentRequest["resume"];
+  if (body.resume !== undefined) {
+    const r = body.resume;
+    if (!isObj(r) || typeof r.sessionId !== "string" || !SESSION_ID.test(r.sessionId) || !text(r.prompt)) {
+      return "invalid resume";
+    }
+    resume = { sessionId: r.sessionId, prompt: r.prompt };
+  }
+  if (body.model !== undefined && (typeof body.model !== "string" || !MODELS.includes(body.model))) return "invalid model";
+  const mcp = body.mcp;
+  if (!isObj(mcp) || typeof mcp.token !== "string" || !mcp.token || typeof mcp.url !== "string") return "invalid mcp";
+  try {
+    const u = new URL(mcp.url);
+    const local = u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+    if (u.protocol !== "https:" && !local) return "mcp url not allowed";
+  } catch {
+    return "mcp url not allowed";
+  }
+  return {
+    runId: body.runId as string,
+    agencyId: body.agencyId as string,
+    chatId: body.chatId as string,
+    agentKey: body.agentKey,
+    prompt: body.prompt,
+    ...(resume ? { resume } : {}),
+    ...(typeof body.model === "string" ? { model: body.model } : {}),
+    mcp: { url: mcp.url, token: mcp.token },
+  };
+}
+
+/** The sidecar's agentArgs (src/agent/sandbox.ts). The prompt goes to stdin, not argv. */
+export function agentArgs(o: { mcpConfigPath: string; maxTurns: number; model?: string; resumeSessionId?: string }): string[] {
+  return [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--mcp-config",
+    o.mcpConfigPath,
+    "--strict-mcp-config",
+    "--max-turns",
+    String(o.maxTurns),
+    "--permission-mode",
+    "dontAsk",
+    "--disallowedTools",
+    "Bash",
+    "--allowedTools",
+    "Read(./**)",
+    "Glob",
+    "Grep",
+    "Edit(./out/**)",
+    "Write(./out/**)",
+    "WebFetch",
+    "WebSearch",
+    "Skill",
+    `mcp__${MCP_SERVER}`,
+    ...(o.resumeSessionId ? ["--resume", o.resumeSessionId] : []),
+    ...(o.model ? ["--model", o.model] : []),
+  ];
+}
+
+
+export function redactor(secrets: string[]): (frame: object) => object {
+  const list = secrets.filter((s) => s.length >= 8).sort((a, b) => b.length - a.length);
+  if (!list.length) return (f) => f;
+  const str = (s: string) => list.reduce((acc, x) => acc.split(x).join("[redacted]"), s);
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return str(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") {
+      return Object.fromEntries(Object.entries(v).map(([k, val]) => [str(k), walk(val)]));
+    }
+    return v;
+  };
+  return (f) => walk(JSON.parse(JSON.stringify(f))) as object;
+}
+
