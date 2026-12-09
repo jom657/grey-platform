@@ -7,9 +7,10 @@ import type { SeoSkipReason } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { getSeoFix, markSeoFixDone, regenerateSeoFix, reopenSeoFix, skipSeoFix, type FixDetail } from "@/actions/seo-fixes";
+import type { FixDetail } from "@/actions/seo-fixes";
 import { CopyButton, LiveChip, TYPE_LABEL, TypeChip, fmtPct, fmtSigned, pathOf } from "./fix-shared";
 import { SKIP_LABEL, SkipDialog } from "./SkipDialog";
+import { teamSeoFixActions, type SeoFixActions, type SeoFixHost } from "./seo-fix-actions";
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -137,7 +138,7 @@ function Reason({ fix }: { fix: FixDetail }) {
   );
 }
 
-function Draft({ fix }: { fix: FixDetail }) {
+function Draft({ fix, host }: { fix: FixDetail; host: SeoFixHost }) {
   const d = fix.draft;
   if (fix.type === "TITLE_META") {
     return (
@@ -221,6 +222,8 @@ function Draft({ fix }: { fix: FixDetail }) {
         <Section
           title="Rewritten sections"
           right={
+            // The downloads are a team route.
+            host === "team" ? (
             <div className="flex flex-wrap gap-1.5">
               {(["docx", "md", "html"] as const).map((f) => (
                 <a key={f} href={`/api/seo-fixes/${fix.id}/download?format=${f}`} className={LINK_BTN}>
@@ -228,6 +231,7 @@ function Draft({ fix }: { fix: FixDetail }) {
                 </a>
               ))}
             </div>
+            ) : undefined
           }
         >
           <div className="space-y-3">
@@ -283,8 +287,25 @@ function Steps({ steps }: { steps: string[] }) {
   );
 }
 
-/* The fix itself: why, now vs new (copy-ready), how to apply, and the actions. */
-export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; onClose: () => void; onChanged: () => void }) {
+/*
+ * The fix itself: why, now vs new (copy-ready), how to apply, and the actions. `actions` defaults to the
+ * team's; the portal passes its own. `readOnly` hides the decision buttons (a team MEMBER in the portal).
+ */
+export function FixPanel({
+  fixId,
+  onClose,
+  onChanged,
+  actions = teamSeoFixActions,
+  host = "team",
+  readOnly = false,
+}: {
+  fixId: string | null;
+  onClose: () => void;
+  onChanged: () => void;
+  actions?: SeoFixActions;
+  host?: SeoFixHost;
+  readOnly?: boolean;
+}) {
   const [fix, setFix] = useState<FixDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -295,11 +316,11 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
   const load = useCallback(async () => {
     if (!fixId) return;
     try {
-      setFix(await getSeoFix(fixId));
+      setFix(await actions.load(fixId));
     } catch {
       toast.error("Couldn't load the fix. Try again.");
     }
-  }, [fixId]);
+  }, [fixId, actions]);
 
   useEffect(() => {
     setFix(null);
@@ -334,7 +355,8 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
     }
   }
 
-  const hasActions = fix && (fix.status === "OPEN" || fix.status === "SKIPPED");
+  const regenerate = actions.regenerate;
+  const hasActions = !readOnly && fix && (fix.status === "OPEN" || fix.status === "SKIPPED");
 
   return (
     <Sheet open={!!fixId} onOpenChange={(o) => !o && onClose()}>
@@ -383,7 +405,7 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
                   </span>
                 </Note>
               ) : (
-                <Draft fix={fix} />
+                <Draft fix={fix} host={host} />
               )}
               {fix.lastRegenerateFailed && !fix.regenerating && <Note tone="rose">The last regenerate didn&apos;t work. Try again.</Note>}
 
@@ -418,7 +440,7 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
                 </p>
               )}
 
-              {regenOpen && fix.status === "OPEN" && (
+              {regenOpen && regenerate && fix.status === "OPEN" && (
                 <Section title="Regenerate">
                   <div className="space-y-2 rounded-xl p-3 ring-1 ring-inset ring-border/50">
                     <Textarea
@@ -436,7 +458,7 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
                         size="sm"
                         disabled={busy !== null}
                         onClick={async () => {
-                          const ok = await act("regen", () => regenerateSeoFix(fix.id, note));
+                          const ok = await act("regen", () => regenerate(fix.id, note));
                           if (ok) {
                             setRegenOpen(false);
                             setNote("");
@@ -456,14 +478,14 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
               <div className="flex flex-wrap items-center gap-2 border-t border-border/50 px-6 py-4">
                 {fix.status === "OPEN" && (
                   <>
-                    <Button className="gap-1.5" disabled={busy !== null || fix.regenerating} onClick={() => act("done", () => markSeoFixDone(fix.id))}>
+                    <Button className="gap-1.5" disabled={busy !== null || fix.regenerating} onClick={() => act("done", () => actions.markDone(fix.id))}>
                       {busy === "done" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                       Mark done
                     </Button>
                     <Button variant="outline" className="gap-1.5" disabled={busy !== null} onClick={() => setSkipOpen(true)}>
                       <SkipForward className="h-3.5 w-3.5" /> Skip…
                     </Button>
-                    {fix.type !== "CHECK_INDEXING" && (
+                    {regenerate && fix.type !== "CHECK_INDEXING" && (
                       <Button
                         variant="ghost"
                         className="ml-auto gap-1.5"
@@ -476,7 +498,7 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
                   </>
                 )}
                 {fix.status === "SKIPPED" && (
-                  <Button variant="outline" className="gap-1.5" disabled={busy !== null} onClick={() => act("reopen", () => reopenSeoFix(fix.id))}>
+                  <Button variant="outline" className="gap-1.5" disabled={busy !== null} onClick={() => act("reopen", () => actions.reopen(fix.id))}>
                     <RotateCcw className="h-3.5 w-3.5" /> Reopen
                   </Button>
                 )}
@@ -486,8 +508,9 @@ export function FixPanel({ fixId, onClose, onChanged }: { fixId: string | null; 
             <SkipDialog
               open={skipOpen}
               onOpenChange={setSkipOpen}
+              host={host}
               onSkip={async (reason, n) => {
-                const ok = await act("skip", () => skipSeoFix(fix.id, reason, n));
+                const ok = await act("skip", () => actions.skip(fix.id, reason, n));
                 if (ok) setSkipOpen(false);
                 return ok;
               }}

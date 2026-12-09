@@ -76,6 +76,8 @@ const PORTAL_READS = new Set([
   "getPortalChooser",
   "listPortalKeywordResearch",
   "getPortalBlogSettings",
+  "getPortalSeoFixesPage",
+  "getPortalSeoFix",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */

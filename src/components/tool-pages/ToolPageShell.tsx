@@ -10,6 +10,8 @@ type Props = {
   counts: { review: number | null; clients: number; history: number };
   automationOff?: boolean;
   header?: ReactNode;
+  /** A second line under an empty tab's text, e.g. a known limitation. */
+  emptyHint?: string;
   children: ReactNode;
 };
 
@@ -18,7 +20,7 @@ const EMPTY_TEXT: Partial<Record<ToolTab, string>> = {
   history: "Nothing published yet.",
 };
 
-export function ToolPageShell({ title, tab, counts, automationOff, header, children }: Props) {
+export function ToolPageShell({ title, tab, counts, automationOff, header, emptyHint, children }: Props) {
   const tabs: { key: ToolTab; label: string; count: number }[] = [];
   if (counts.review !== null) tabs.push({ key: "review", label: "To review", count: counts.review });
   tabs.push({ key: "clients", label: "Clients", count: counts.clients });
@@ -51,8 +53,9 @@ export function ToolPageShell({ title, tab, counts, automationOff, header, child
         ))}
       </nav>
       {EMPTY_TEXT[tab] && (counts[tab] ?? 0) === 0 ? (
-        <div className="rounded-lg border border-border bg-card p-6">
+        <div className="space-y-1 rounded-lg border border-border bg-card p-6">
           <p className="text-sm text-muted-foreground">{EMPTY_TEXT[tab]}</p>
+          {emptyHint ? <p className="text-sm text-muted-foreground">{emptyHint}</p> : null}
         </div>
       ) : (
         children

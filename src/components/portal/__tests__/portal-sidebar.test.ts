@@ -56,7 +56,7 @@ describe("portalNav", () => {
     expect(portalNav({ ...base, features: ["tool:content"], toolPages }).tools).toEqual([]);
   });
 
-  it("the shipped registry has Business Profile, Local Services Ads and Content, each shown only with its tool (a switched-off tool leaves the nav)", () => {
+  it("the shipped registry has Business Profile, Local Services Ads, Content and SEO Fixes, each shown only with its tool (a switched-off tool leaves the nav)", () => {
     expect(portalNav({ ...base, features: ["tool:gbp"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: "Business Profile", href: "/portal/tools/gbp" },
     ]);
@@ -66,10 +66,14 @@ describe("portalNav", () => {
     expect(portalNav({ ...base, features: ["tool:content"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: "Content", href: "/portal/tools/content" },
     ]);
-    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa", "tool:content"] }).tools.map((t) => t.href)).toEqual([
+    expect(portalNav({ ...base, features: ["tool:seo-fixes"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "SEO Fixes", href: "/portal/tools/seo-fixes" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa", "tool:content", "tool:seo-fixes"] }).tools.map((t) => t.href)).toEqual([
       "/portal/tools/gbp",
       "/portal/tools/lsa",
       "/portal/tools/content",
+      "/portal/tools/seo-fixes",
     ]);
     expect(portalNav({ ...base, features: [] }).tools).toEqual([]);
   });

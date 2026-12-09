@@ -11,7 +11,13 @@ import { Switch } from "@/components/ui/switch";
 import { updateSeoFixConfig, type SeoClientRow } from "@/actions/seo-fixes";
 
 /* Admin/manager: switch a client off and set how many new fixes a scan may add. */
-export function SeoFixSettingsSheet({ row, onClose }: { row: SeoClientRow | null; onClose: (changed: boolean) => void }) {
+export function SeoFixSettingsSheet({
+  row,
+  onClose,
+}: {
+  row: Pick<SeoClientRow, "id" | "businessName" | "enabled" | "cap"> | null;
+  onClose: (changed: boolean) => void;
+}) {
   const [enabled, setEnabled] = useState(row?.enabled ?? true);
   const [cap, setCap] = useState(String(row?.cap ?? 5));
   const [saving, setSaving] = useState(false);
