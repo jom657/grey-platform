@@ -3,15 +3,17 @@
 // The agency portal's sidebar: the agency's own brand on top, Clients and Analytics below.
 // Same look as the team's dashboard sidebar (sidebar tokens, .sidebar-panel), with a drawer
 // below md. Nothing here names the platform.
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ArrowLeft, Menu } from "lucide-react";
+import { setAgencyScope } from "@/actions/agencies";
+import { AgencySwitcher, type SwitcherAgency } from "@/components/shared/AgencySwitcher";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PortalSignOut } from "./PortalSignOut";
-import { isPortalNavActive, portalNav } from "./portal-nav";
+import { isPortalNavActive, portalNav, type PortalNav, type PortalNavItem } from "./portal-nav";
 
 export { isPortalNavActive, portalNav };
 export type { PortalNavItem } from "./portal-nav";
@@ -32,30 +34,94 @@ function Brand({ name, logoUrl }: { name: string; logoUrl: string | null }) {
   );
 }
 
-function NavList({ pathname, tasks, team, onNavigate }: { pathname: string; tasks: boolean; team?: { canManage: boolean }; onNavigate?: () => void }) {
+function NavLink({ item, pathname, onNavigate }: { item: PortalNavItem; pathname: string; onNavigate?: () => void }) {
+  const { title, href, icon: Icon } = item;
+  const active = isPortalNavActive(href, pathname);
+  return (
+    <Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="block">
+      <span
+        className={cn(
+          "flex items-center gap-2.5 rounded-md border border-transparent px-3 py-[7px] transition-all duration-150",
+          active
+            ? "sidebar-active-highlight bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+            : "font-normal text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+        )}
+      >
+        <Icon className={cn("h-[15px] w-[15px] shrink-0 stroke-[1.5]", active ? "text-sidebar-primary" : "text-sidebar-foreground/60")} />
+        <span className="truncate text-[13px] leading-none">{title}</span>
+      </span>
+    </Link>
+  );
+}
+
+function NavList({ pathname, nav, onNavigate }: { pathname: string; nav: PortalNav; onNavigate?: () => void }) {
   return (
     <nav aria-label="Portal" className="flex flex-col gap-0.5 px-2 py-3">
-      {portalNav({ tasks, team }).map(({ title, href, icon: Icon }) => {
-        const active = isPortalNavActive(href, pathname);
-        return (
-          <Link key={href} href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="block">
-            <span
-              className={cn(
-                "flex items-center gap-2.5 rounded-md border border-transparent px-3 py-[7px] transition-all duration-150",
-                active
-                  ? "sidebar-active-highlight bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                  : "font-normal text-sidebar-foreground/78 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-              )}
-            >
-              <Icon
-                className={cn("h-[15px] w-[15px] shrink-0 stroke-[1.5]", active ? "text-sidebar-primary" : "text-sidebar-foreground/60")}
-              />
-              <span className="truncate text-[13px] leading-none">{title}</span>
-            </span>
-          </Link>
-        );
-      })}
+      {nav.main.map((item) => (
+        <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+      ))}
+      {nav.tools.length > 0 && (
+        <>
+          <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50">Tools</p>
+          {nav.tools.map((item) => (
+            <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+          ))}
+        </>
+      )}
+      <div className="pt-3">
+        <NavLink item={nav.settings} pathname={pathname} onNavigate={onNavigate} />
+      </div>
     </nav>
+  );
+}
+
+/** Leaves the portal for the team's agency list: clears the picked agency first. */
+export async function goToAllAgencies(push: (href: string) => void) {
+  await setAgencyScope(null);
+  push("/admin/agencies");
+}
+
+function AllAgenciesLink({ onNavigate }: { onNavigate?: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => {
+        onNavigate?.();
+        start(() => goToAllAgencies(router.push));
+      }}
+      className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-3 py-[7px] text-left text-[13px] text-sidebar-foreground/78 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-foreground disabled:opacity-60"
+    >
+      <ArrowLeft className="h-[15px] w-[15px] shrink-0 stroke-[1.5] text-sidebar-foreground/60" />
+      <span className="truncate leading-none">All agencies</span>
+    </button>
+  );
+}
+
+/** Top of the sidebar: the team gets the switcher under a "Team view" label, the agency its brand. */
+function SidebarHeader({
+  brandName,
+  logoUrl,
+  team,
+}: {
+  brandName: string;
+  logoUrl: string | null;
+  team?: { agencies: SwitcherAgency[]; currentAgencyId: string };
+}) {
+  if (!team) {
+    return (
+      <div className="flex h-14 shrink-0 items-center px-3">
+        <Brand name={brandName} logoUrl={logoUrl} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex shrink-0 flex-col gap-1 px-3 py-2.5">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50">Team view</span>
+      <AgencySwitcher agencies={team.agencies} current={team.currentAgencyId} />
+    </div>
   );
 }
 
@@ -72,18 +138,32 @@ export function PortalSidebar({
   brandName,
   logoUrl,
   showSignOut,
-  tasks = false,
+  nav,
   team,
 }: {
   brandName: string;
   logoUrl: string | null;
   showSignOut: boolean;
-  tasks?: boolean;
-  /** Our team working in this agency; adds Accounts and Settings when it can manage. */
-  team?: { canManage: boolean };
+  nav: PortalNav;
+  team?: { agencies: SwitcherAgency[]; currentAgencyId: string };
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+
+  const footer = (onNavigate?: () => void) => (
+    <>
+      {nav.allAgencies && (
+        <div className="shrink-0 border-t border-sidebar-border p-2">
+          <AllAgenciesLink onNavigate={onNavigate} />
+        </div>
+      )}
+      {showSignOut && (
+        <div className="shrink-0 border-t border-sidebar-border p-2">
+          <PortalSignOut />
+        </div>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -100,34 +180,22 @@ export function PortalSidebar({
           className="flex w-[240px] flex-col border-r border-sidebar-border bg-sidebar p-0 sidebar-panel"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="flex h-14 shrink-0 items-center px-3">
-            <Brand name={brandName} logoUrl={logoUrl} />
-          </div>
+          <SidebarHeader brandName={brandName} logoUrl={logoUrl} team={team} />
           <Divider />
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <NavList pathname={pathname} tasks={tasks} team={team} onNavigate={() => setOpen(false)} />
+            <NavList pathname={pathname} nav={nav} onNavigate={() => setOpen(false)} />
           </div>
-          {showSignOut && (
-            <div className="shrink-0 border-t border-sidebar-border p-2">
-              <PortalSignOut />
-            </div>
-          )}
+          {footer(() => setOpen(false))}
         </SheetContent>
       </Sheet>
 
       <aside className="hidden w-[210px] shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar sidebar-panel md:flex">
-        <div className="flex h-14 shrink-0 items-center px-3">
-          <Brand name={brandName} logoUrl={logoUrl} />
-        </div>
+        <SidebarHeader brandName={brandName} logoUrl={logoUrl} team={team} />
         <Divider />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <NavList pathname={pathname} tasks={tasks} team={team} />
+          <NavList pathname={pathname} nav={nav} />
         </div>
-        {showSignOut && (
-          <div className="shrink-0 border-t border-sidebar-border p-2">
-            <PortalSignOut />
-          </div>
-        )}
+        {footer()}
       </aside>
     </>
   );

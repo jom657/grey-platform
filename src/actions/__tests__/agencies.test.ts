@@ -203,16 +203,55 @@ describe("features", () => {
     expect(db.agency.update).not.toHaveBeenCalled();
   });
 
-  it("setAgencyFeatures on the house ignores ordinary features", async () => {
+  it("setAgencyFeatures on the house stores its features like any agency", async () => {
     db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", features: [] });
-    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:lsa"])).toMatchObject({ ok: true });
-    expect(db.agency.update.mock.calls[0][0].data.features).toEqual([]);
+    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:gbp"])).toMatchObject({ ok: true });
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:gbp"]);
   });
 
   it("setAgencyFeatures drops unknown keys", async () => {
     db.automation.findMany.mockResolvedValue([{ key: "blog-social" }]);
     await setAgencyFeatures("a1", ["tool:lsa", "automation:blog-social", "tool:nope", "automation:nope"]);
     expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:lsa", "automation:blog-social"]);
+  });
+
+  it("setAgencyFeatures keeps stored automation keys the editor can't show (no Automation rows)", async () => {
+    db.automation.findMany.mockResolvedValue([]);
+    db.agency.findUnique.mockResolvedValue({
+      id: "a1",
+      kind: "WHITE_LABEL",
+      features: ["tool:gbp", "automation:blog-social", "automation:photos"],
+    });
+    await setAgencyFeatures("a1", ["tool:gbp", "run:map-grids"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual([
+      "tool:gbp",
+      "run:map-grids",
+      "automation:blog-social",
+      "automation:photos",
+    ]);
+  });
+
+  it("setAgencyFeatures removes a shown automation the team unticks", async () => {
+    db.automation.findMany.mockResolvedValue([{ key: "blog-social" }]);
+    db.agency.findUnique.mockResolvedValue({
+      id: "a1",
+      kind: "WHITE_LABEL",
+      features: ["tool:gbp", "automation:blog-social", "automation:photos"],
+    });
+    await setAgencyFeatures("a1", ["tool:gbp"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:gbp", "automation:photos"]);
+  });
+
+  it("setAgencyFeatures keeps known run keys and drops unknown ones", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: "agB", kind: "WHITE_LABEL", features: [] });
+    await setAgencyFeatures("agB", ["tool:gbp", "run:gbp", "run:bogus"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:gbp", "run:gbp"]);
+  });
+
+  it("setAgencyFeatures on the house keeps run keys from input", async () => {
+    db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", features: [] });
+    await setAgencyFeatures(HOUSE_AGENCY_ID, ["run:gbp", "run:bogus"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["run:gbp"]);
   });
 
   it("getAgencyDetail lists the automations to choose from", async () => {

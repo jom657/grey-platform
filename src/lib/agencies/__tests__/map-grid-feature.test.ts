@@ -20,7 +20,6 @@ import {
   DEFAULT_AGENCY_FEATURES,
   HOUSE_AGENCY_ID,
   MAP_GRID_FEATURE,
-  NO_HOUSE_EXEMPTION,
 } from "@/lib/agencies/constants";
 import { agencyHasFeature, featureBlockFor, featureClientWhere } from "@/lib/agencies/features";
 import { setAgencyFeatures } from "@/actions/agencies";
@@ -35,24 +34,19 @@ beforeEach(() => {
 });
 
 describe("tool:map-grids", () => {
-  it("exports the key and the no-exemption list", () => {
+  it("exports the key", () => {
     expect(MAP_GRID_FEATURE).toBe("tool:map-grids");
-    expect(NO_HOUSE_EXEMPTION).toEqual([MAP_GRID_FEATURE]);
   });
 
-  it("is not exempt for the house agency", () => {
+  it("needs the stored key on the house agency, like every feature", () => {
     expect(agencyHasFeature({ kind: "HOUSE", features: [] }, "tool:map-grids")).toBe(false);
     expect(agencyHasFeature({ kind: "HOUSE", features: ["tool:map-grids"] }, "tool:map-grids")).toBe(true);
-    expect(agencyHasFeature({ kind: "HOUSE", features: [] }, "tool:gbp")).toBe(true);
     expect(agencyHasFeature({ kind: "WHITE_LABEL", features: [] }, "tool:map-grids")).toBe(false);
   });
 
-  it("featureClientWhere needs the stored key for map grids only", () => {
+  it("featureClientWhere needs the stored key", () => {
     expect(featureClientWhere("tool:map-grids")).toEqual({
       agency: { features: { has: "tool:map-grids" } },
-    });
-    expect(featureClientWhere("tool:gbp")).toEqual({
-      OR: [{ agency: { kind: "HOUSE" } }, { agency: { features: { has: "tool:gbp" } } }],
     });
   });
 
@@ -69,16 +63,16 @@ describe("tool:map-grids", () => {
     expect(DEFAULT_AGENCY_FEATURES as string[]).not.toContain("tool:map-grids");
   });
 
-  it("setAgencyFeatures on the house changes only no-exemption keys", async () => {
+  it("setAgencyFeatures on the house stores exactly what was chosen", async () => {
     db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: ["tool:analytics"] });
     const r = await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:map-grids", "tool:lsa"]);
     expect(r).toEqual({ ok: true });
-    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:analytics", "tool:map-grids"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:map-grids", "tool:lsa"]);
   });
 
-  it("setAgencyFeatures on the house can remove map grids and keeps the rest", async () => {
+  it("setAgencyFeatures on the house can remove map grids", async () => {
     db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: ["tool:analytics", "tool:map-grids"] });
-    await setAgencyFeatures(HOUSE_AGENCY_ID, []);
+    await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:analytics"]);
     expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:analytics"]);
   });
 });

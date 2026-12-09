@@ -7,7 +7,11 @@
 // (B2's shape) and never overwrite a CONNECTED one. No real Google calls: the
 // token endpoint is mocked.
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
+jest.mock("@/lib/auth", () => ({
+  auth: jest.fn(),
+  agencyAuth: jest.fn(() => Promise.resolve(null)),
+  portalAuth: jest.fn(() => Promise.resolve(null)),
+}));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

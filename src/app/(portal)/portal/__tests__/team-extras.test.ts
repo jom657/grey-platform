@@ -61,12 +61,23 @@ jest.mock("@/components/admin/agencies/AgencyDetail", () => ({
   AgencyHeader: function AgencyHeader() { return null; },
   AgencySettings: function AgencySettings() { return null; },
 }));
+jest.mock("@/components/admin/agencies/AgencyFeatures", () => ({ AgencyFeatures: function AgencyFeatures() { return null; } }));
 jest.mock("@/components/admin/agencies/AgencyIntakeSection", () => ({ AgencyIntakeSection: function AgencyIntakeSection() { return null; } }));
 jest.mock("@/components/admin/agencies/AgencyPlaybookCard", () => ({ AgencyPlaybookCard: function AgencyPlaybookCard() { return null; } }));
 jest.mock("@/lib/agencies/playbook", () => ({ readAgencyPlaybook: async () => null }));
+const loadPortalAgencySettings = jest.fn<Promise<unknown>, [string]>(async () => ({ id: "agA", connections: [], onPlatform: [] }));
+const loadPortalAccounts = jest.fn<Promise<unknown>, [string]>(async () => ({
+  agency: { id: "agA", connections: [], onPlatform: [], whatsappMode: null },
+  reportingLogins: [],
+}));
+const loadBrokenOwnLogins = jest.fn<Promise<string[]>, [string, string]>(async () => []);
+jest.mock("@/lib/agencies/portal-settings-data", () => ({
+  loadPortalAgencySettings: (id: string) => loadPortalAgencySettings(id),
+  loadPortalAccounts: (id: string) => loadPortalAccounts(id),
+  loadBrokenOwnLogins: (id: string, viewer: string) => loadBrokenOwnLogins(id, viewer),
+}));
 
 import PortalHome from "@/app/(portal)/portal/page";
-import PortalAccountsPage from "@/app/(portal)/portal/accounts/page";
 import PortalSettingsPage from "@/app/(portal)/portal/settings/page";
 
 const owner = { viewer: "agency", userId: "o1", agencyId: "agA", agencyRole: "OWNER", canWrite: true };
@@ -104,19 +115,23 @@ beforeEach(() => {
 });
 
 describe.each([
-  ["/portal/accounts", () => PortalAccountsPage()],
-  ["/portal/settings", () => PortalSettingsPage()],
-])("%s", (_path, render) => {
-  it("is a 404 for agency staff", async () => {
+  ["/portal/settings?tab=accounts", () => PortalSettingsPage({ searchParams: Promise.resolve({ tab: "accounts" }) }), loadPortalAccounts],
+  ["/portal/settings", () => PortalSettingsPage({ searchParams: Promise.resolve({}) }), loadPortalAgencySettings],
+])("%s", (_path, render, loader) => {
+  it("agency staff get the portal view of their own agency, never the team loader", async () => {
     portalAuth.mockResolvedValue(owner);
-    await expect(render()).rejects.toThrow("notFound");
+    const tree = await render();
     expect(loadTeamAgency).not.toHaveBeenCalled();
+    expect(loader).toHaveBeenCalledWith("agA");
+    expect(componentNames(tree)).not.toContain("AgencyHeader");
   });
 
-  it("is a 404 for a team MEMBER", async () => {
+  it("a team MEMBER sees the page read-only (portal view, no team loader)", async () => {
     portalAuth.mockResolvedValue(member);
-    await expect(render()).rejects.toThrow("notFound");
+    const tree = await render();
     expect(loadTeamAgency).not.toHaveBeenCalled();
+    expect(loader).toHaveBeenCalledWith("agA");
+    expect(componentNames(tree)).not.toContain("AgencyHeader");
   });
 
   it("sends a signed-out visitor to sign in", async () => {
@@ -126,10 +141,8 @@ describe.each([
 
   it("renders for a team MANAGER with the picked agency's id", async () => {
     portalAuth.mockResolvedValue(manager);
-    const tree = await render();
+    await render();
     expect(loadTeamAgency).toHaveBeenCalledWith("agA");
-    expect(propsOf(tree, "AgencyHeader")[0]).toMatchObject({ agency: AGENCY, reportingLogins: LOGINS });
-    expect(propsOf(tree, "AgencyHeader")[0]).not.toHaveProperty("canPreview");
   });
 
   it("is a 404 when the agency is gone", async () => {
@@ -139,18 +152,25 @@ describe.each([
   });
 });
 
+it("a team MANAGER on Connected accounts gets the header with the agency and its reporting logins", async () => {
+  portalAuth.mockResolvedValue(manager);
+  const tree = await PortalSettingsPage({ searchParams: Promise.resolve({ tab: "accounts" }) });
+  expect(propsOf(tree, "AgencyHeader")[0]).toMatchObject({ agency: AGENCY, reportingLogins: LOGINS });
+  expect(propsOf(tree, "AgencyHeader")[0]).not.toHaveProperty("canPreview");
+});
+
 it("Accounts shows the agency's logins with the reporting login connectable", async () => {
   portalAuth.mockResolvedValue(admin);
-  const tree = await PortalAccountsPage();
+  const tree = await PortalSettingsPage({ searchParams: Promise.resolve({ tab: "accounts" }) });
   expect(propsOf(tree, "AgencyAccounts")[0]).toMatchObject({ agency: AGENCY, reportingLogins: LOGINS, canConnectReporting: true });
 });
 
-it("Settings shows brand/features, intake and the playbook for that agency", async () => {
+it("Settings shows each tab's section for that agency", async () => {
   portalAuth.mockResolvedValue(manager);
-  const tree = await PortalSettingsPage();
-  expect(propsOf(tree, "AgencySettings")[0]).toMatchObject({ agency: AGENCY });
-  expect(propsOf(tree, "AgencyIntakeSection")[0]).toMatchObject({ agencyId: "agA" });
-  expect(propsOf(tree, "AgencyPlaybookCard")[0]).toMatchObject({ agencyId: "agA", initial: null });
+  const at = (tab: string) => PortalSettingsPage({ searchParams: Promise.resolve({ tab }) });
+  expect(propsOf(await at("general"), "AgencySettings")[0]).toMatchObject({ agency: AGENCY });
+  expect(propsOf(await at("intake"), "AgencyIntakeSection")[0]).toMatchObject({ agencyId: "agA" });
+  expect(propsOf(await at("playbook"), "AgencyPlaybookCard")[0]).toMatchObject({ agencyId: "agA", initial: null });
 });
 
 describe("Clients page", () => {
@@ -162,6 +182,23 @@ describe("Clients page", () => {
     expect(loadTeamClientsExtras).not.toHaveBeenCalled();
     expect(listClientAccounts).not.toHaveBeenCalled();
     expect(listAgencies).not.toHaveBeenCalled();
+  });
+
+  it("agency staff with a broken own login get one line per login above the table, linking to its row", async () => {
+    portalAuth.mockResolvedValue(owner);
+    loadBrokenOwnLogins.mockResolvedValueOnce(["GOOGLE_GBP"]);
+    const tree = await home();
+    expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA", "agency");
+    expect(propsOf(tree, "ReconnectLoginsNotice")[0]).toEqual({ services: ["GOOGLE_GBP"] });
+    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS });
+    const { reconnectLines } = jest.requireActual("@/components/portal/ReconnectLoginsNotice");
+    expect(reconnectLines(["GOOGLE_GBP"])).toEqual([
+      {
+        service: "GOOGLE_GBP",
+        text: "Your Google Business Profile login needs reconnecting",
+        href: "/portal/settings?tab=accounts&focus=GOOGLE_GBP",
+      },
+    ]);
   });
 
   it("a team MANAGER gets Health, the checklist, the not-ready notice and the team table for this agency only", async () => {

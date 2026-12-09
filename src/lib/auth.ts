@@ -40,6 +40,33 @@ export async function authorizeEmailCode(credentials: Partial<Record<"email" | "
   return { id: user.id, email: user.email, name: user.name, image: user.image, role: user.role };
 }
 
+/**
+ * Sign-in by agency invite link (/join/<token>, the Join button). Claims the
+ * invite once (claimAgencyInvite: open + unexpired, single use, activates the
+ * user) and returns the same shape as authorizeEmailCode for AGENCY users.
+ * The token is never logged. Exported for tests.
+ */
+export async function authorizeAgencyInvite(credentials: Partial<Record<"token", unknown>> | undefined) {
+  const token = credentials?.token;
+  if (typeof token !== "string" || !token || token.length > 200) return null;
+  // Dynamic import, like authorizeEmailCode, to keep this module's import graph small.
+  const { claimAgencyInvite } = await import("@/lib/agencies/invites");
+  const claimed = await claimAgencyInvite(token);
+  if (!claimed) return null;
+  const user = await prisma.user.findUnique({ where: { id: claimed.userId } });
+  if (!user || !user.isActive || user.role !== "AGENCY") return null;
+  if (user.agencyId !== claimed.agencyId || !user.agencyRole) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    image: user.image,
+    role: user.role,
+    agencyId: user.agencyId,
+    agencyRole: user.agencyRole,
+  };
+}
+
 const nextAuth = NextAuth({
   providers: [
     Credentials({
@@ -99,6 +126,13 @@ const nextAuth = NextAuth({
         code: { label: "Code", type: "text" },
       },
       authorize: authorizeEmailCode,
+    }),
+    // Agency invite link: credentials are {token}; the invite is claimed once.
+    Credentials({
+      id: "agency-invite",
+      name: "Agency invite",
+      credentials: { token: {} },
+      authorize: authorizeAgencyInvite,
     }),
   ],
   pages: {

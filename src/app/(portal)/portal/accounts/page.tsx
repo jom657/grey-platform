@@ -1,21 +1,13 @@
-import { notFound, redirect } from "next/navigation";
-import { portalAuth } from "@/lib/auth";
-import { loadTeamAgency } from "@/lib/agencies/team-portal";
-import { AgencyAccounts, AgencyHeader } from "@/components/admin/agencies/AgencyDetail";
+import { redirect } from "next/navigation";
 
-// Team only (an active ADMIN or MANAGER working in this agency's portal): the agency's logins,
-// its reporting login and sign-in links, with the team's own actions (they check the team role).
-// Agency staff and a team MEMBER get a 404, as if the page didn't exist.
-export default async function PortalAccountsPage() {
-  const me = await portalAuth();
-  if (!me) redirect("/client-login");
-  if (me.viewer !== "team" || !me.canWrite) notFound();
-  const data = await loadTeamAgency(me.agencyId);
-  if (!data) notFound();
-  return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-6 px-4 py-8 sm:px-6">
-      <AgencyHeader agency={data.agency} reportingLogins={data.reportingLogins} />
-      <AgencyAccounts agency={data.agency} reportingLogins={data.reportingLogins} canConnectReporting={me.canWrite} />
-    </div>
-  );
+// Accounts moved into Settings. Every query key (google=, meta=, focus=, ...) is kept.
+export default async function PortalAccountsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await searchParams;
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) {
+    if (k === "tab") continue;
+    for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) q.append(k, x);
+  }
+  q.set("tab", "accounts");
+  redirect(`/portal/settings?${q.toString()}`);
 }

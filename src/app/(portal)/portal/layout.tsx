@@ -3,10 +3,11 @@ import { redirect } from "next/navigation";
 import { auth, portalAuth } from "@/lib/auth";
 import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { portalDeniedTarget } from "@/lib/agencies/portal-redirect";
-import { PortalTeamBar } from "@/components/portal/PortalTeamBar";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
+import { portalNav } from "@/components/portal/portal-nav";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
+import { agencyFeatures } from "@/lib/agencies/features";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { readClientEmailState } from "@/lib/agencies/client-email-notice";
 
@@ -22,10 +23,11 @@ export default async function PortalLayout({ children }: { children: React.React
   const me = await portalAuth();
   if (!me) redirect(portalDeniedTarget(!!(await auth())));
   // Read-only on page load: the notice date is set by the send path and the team's agency page.
-  const [brand, clientEmail, tasksOn] = await Promise.all([
+  const [brand, clientEmail, tasksOn, features] = await Promise.all([
     getAgencyBrand(me.agencyId),
     readClientEmailState(me.agencyId),
     agencyHasTasks(me.agencyId),
+    agencyFeatures(me.agencyId),
   ]);
 
   // Our team only: the agencies for the switcher (the same list the team's sidebar loads).
@@ -36,15 +38,14 @@ export default async function PortalLayout({ children }: { children: React.React
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
-      {team && (
-        <PortalTeamBar
-          agency={{ id: me.agencyId, name: brand.name }}
-          agencies={agencies}
-          isAdmin={team.teamRole === "ADMIN"}
-        />
-      )}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <PortalSidebar brandName={brand.name} logoUrl={brand.logoUrl ?? null} showSignOut={me.viewer === "agency"} tasks={tasksOn} team={team ? { canManage: team.canWrite } : undefined} />
+        <PortalSidebar
+          brandName={brand.name}
+          logoUrl={brand.logoUrl ?? null}
+          showSignOut={me.viewer === "agency"}
+          nav={portalNav({ features, viewer: me.viewer, tasks: tasksOn })}
+          team={team ? { agencies, currentAgencyId: me.agencyId } : undefined}
+        />
         <main className="app-canvas min-w-0 flex-1 overflow-auto">
         {/* The 7-day notice before this agency's clients get email in its name (E2). */}
         {clientEmail.state === "SCHEDULED" && (

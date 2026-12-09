@@ -36,6 +36,7 @@ import {
   saveClientGrant,
 } from "@/lib/agencies/sign-in-links";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
+import { connectReturnPath, portalSessionMatches } from "@/lib/agencies/connect-actor";
 import { saveReportingLogin } from "@/lib/agency-workspace/reporting-logins";
 import { dropClientLoginToken } from "@/lib/platform/client-login";
 import { agencyFixSelectors, clientFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
@@ -181,8 +182,9 @@ async function fromReportingLogin(state: ReportingLoginState, code: string | nul
     );
   let allowed = false;
   if (state.host === "portal") {
+    // The agency user who started it, or a team viewer with write rights in the same agency.
     const me = await agencyAuth();
-    allowed = !!me && me.userId === state.userId && me.agencyId === state.agencyId;
+    allowed = me ? me.userId === state.userId && me.agencyId === state.agencyId : await portalSessionMatches(state);
   } else {
     const session = await auth();
     // Active ADMIN or MANAGER only (not MEMBER), the same check as startReportingLogin.
@@ -244,17 +246,25 @@ export async function GET(req: NextRequest) {
     return fromLink(state.userId.slice(LINK_USER_PREFIX.length), state, params.get("code"));
   }
 
-  const session = await auth();
-  if (!session?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
-  if (session.user.id !== state.userId) {
-    return new NextResponse("This sign-in was started by someone else", { status: 403 });
-  }
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-  if (user?.role !== "ADMIN" && user?.role !== "MANAGER" && user?.role !== "MEMBER") {
-    return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
-  }
+  const back = (result: string) =>
+    NextResponse.redirect(appUrl(connectReturnPath(state.host, state.agencyId, "google", result)));
 
-  const back = (result: string) => NextResponse.redirect(appUrl(`/admin/agencies/${state.agencyId}?google=${result}`));
+  if (state.host === "portal") {
+    // Started in the portal: the signed-in agency user, or a team viewer with
+    // write rights, must be the one who started it, in the same agency.
+    if (!(await portalSessionMatches(state))) return back("error");
+  } else {
+    // "admin", or no host (states signed before the portal could connect): the team path.
+    const session = await auth();
+    if (!session?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
+    if (session.user.id !== state.userId) {
+      return new NextResponse("This sign-in was started by someone else", { status: 403 });
+    }
+    const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
+    if (user?.role !== "ADMIN" && user?.role !== "MANAGER" && user?.role !== "MEMBER") {
+      return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
+    }
+  }
 
   // Every agency connects its own logins, Magnet included.
   const agency = await prisma.agency.findUnique({ where: { id: state.agencyId }, select: { id: true, kind: true } });

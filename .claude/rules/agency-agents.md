@@ -23,7 +23,7 @@ Spec: `docs/superpowers/specs/2026-12-08-agency-agents-design.md` §5.5. Plan 2 
 Per request, in order:
 1. Bad or missing token: 401.
 2. Rate limit: 120 calls per 10 minutes per `chatId` (`mcp/rate-limit.ts`, Redis sorted set, in-memory when Redis is down): 429 with `Retry-After`.
-3. `loadRunContext` re-reads the agency from the database every request. It needs `tool:agents` and `agent:<agentKey>` (`agentAccessBlock`; the house agency passes every key through `agencyHasFeature`). Switching a key off stops a running agent at its next call: 403. A client-level token whose client isn't in the agency also gets 403.
+3. `loadRunContext` re-reads the agency from the database every request. It needs `tool:agents` and `agent:<agentKey>` (`agentAccessBlock`; until Plan 5's launch switch the house agency passes every key through a pre-launch exception in `agentAccessBlock` itself, since `agencyHasFeature` no longer exempts it). Switching a key off stops a running agent at its next call: 403. A client-level token whose client isn't in the agency also gets 403.
 4. Any other failure: 500 `Internal error` (details only in the server log).
 
 The server is built per request and stateless (JSON responses, no sessions).

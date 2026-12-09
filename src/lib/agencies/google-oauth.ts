@@ -194,6 +194,12 @@ export type AgencyGoogleState = {
   service: AgencyGoogleService;
   userId: string;
   managerCustomerId?: string;
+  /**
+   * Where the connect started: "portal" (an agency user, or a team viewer in the
+   * portal) or "admin" (the team's agency page). Missing on states signed before
+   * the portal could connect; the callback treats that as "admin".
+   */
+  host?: "portal" | "admin";
 };
 
 export function signAgencyGoogleState(s: AgencyGoogleState, now = Date.now()): string {
@@ -202,7 +208,11 @@ export function signAgencyGoogleState(s: AgencyGoogleState, now = Date.now()): s
     {
       clientAccountId: s.agencyId,
       userId: s.userId,
-      extra: { service: s.service, ...(s.managerCustomerId ? { managerCustomerId: s.managerCustomerId } : {}) },
+      extra: {
+        service: s.service,
+        ...(s.managerCustomerId ? { managerCustomerId: s.managerCustomerId } : {}),
+        ...(s.host ? { host: s.host } : {}),
+      },
     },
     now,
   );
@@ -217,6 +227,7 @@ export function verifyAgencyGoogleState(state: string): AgencyGoogleState | null
     service,
     userId: v.userId,
     ...(v.extra?.managerCustomerId ? { managerCustomerId: v.extra.managerCustomerId } : {}),
+    ...(v.extra?.host === "portal" || v.extra?.host === "admin" ? { host: v.extra.host } : {}),
   };
 }
 

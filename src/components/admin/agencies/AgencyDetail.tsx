@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ComponentType } from "react";
+import { useEffect, useRef, useState, useTransition, type ComponentType } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -41,17 +41,64 @@ import {
   type AgencyDetail,
 } from "@/actions/agencies";
 import { startReportingLogin } from "@/actions/agency-workspace";
+import { updatePortalAgencySettings } from "@/actions/portal-agency-settings";
+import { disconnectPortalService, savePortalCallrail, savePortalWhatsapp } from "@/actions/portal-agency-accounts";
+import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 import {
   agencyMayConnect,
   isSignInLinkService,
   type AgencyService,
 } from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
-import { AgencyFeatures } from "./AgencyFeatures";
 import { SectionHeader } from "./SectionHeader";
 
-type Connection = AgencyDetail["connections"][number];
+/**
+ * Where the accounts card is shown: the team's agency page (every control), or the agency's own
+ * portal Settings (no LSA portal session, no sign-in links, WhatsApp mode read-only, no raw
+ * errors, grey services read "Managed by your account manager").
+ */
+export type AccountsHost = "team" | "portal";
+
+/** One login, as either host loads it. The portal's copy never carries error text or link details. */
+export type AccountConnection = {
+  service: string;
+  label: string | null;
+  status: string;
+  reconnectNeeded: boolean;
+  webhookUrl: string | null;
+  lastError?: string | null;
+  connectedViaLinkAt?: string | null;
+};
+type Connection = AccountConnection;
 type OpenLink = AgencyDetail["openLinks"][number];
+
+/** What the accounts card reads. The team passes its AgencyDetail; the portal its own loader's data. */
+export type AccountsAgency = {
+  id: string;
+  connections: AccountConnection[];
+  onPlatform: string[];
+  whatsappMode: "READ_ONLY" | "FULL" | null;
+  openLinks?: OpenLink[];
+  /** The portal's copy has no `error` text (allow-listed in loadPortalAccounts). */
+  leadProblems?: LeadProblem[];
+};
+
+type Result = { ok: true } | { ok: false; error: string };
+
+export type LeadProblem = {
+  id: string;
+  status: string;
+  error?: string | null;
+  callStartedAt: Date | string;
+  clientAccount: { businessName: string };
+};
+
+/** What the agency reads for a lead that didn't reach the group (no raw error, no caller details). */
+export function portalLeadStatus(status: string): string {
+  if (status === "PENDING") return "Waiting to send";
+  if (status === "SKIPPED") return "Not sent";
+  return "Couldn't be sent";
+}
 /**
  * "platform": no login of its own, running on the platform grey account (GBP, Gmail, Drive).
  * "reconnect": a Google login made on an older OAuth client (not the platform's); nothing uses it.
@@ -62,13 +109,14 @@ type ServiceRow = {
   service: AgencyService;
   title: string;
   usedFor: string;
-  /** Shown instead of usedFor on a white-label agency's page. */
-  whiteLabelUsedFor?: string;
   icon: ComponentType<{ className?: string }>;
   /** Only the services that connect with a pasted key; the rest sign in with Google. */
   secretLabel?: string;
   webhookHint?: string;
-  save?: (agencyId: string, secret: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  save?: (agencyId: string, secret: string) => Promise<Result>;
+  /** The portal's save (agency from the session). A row without one is team-only. */
+  portalSave?: (secret: string) => Promise<Result>;
+  portalWebhookHint?: string;
   /** Services that sign in somewhere other than Google (Meta): the connect route. */
   connectHref?: (agencyId: string) => string;
   connectLabel?: string;
@@ -92,8 +140,7 @@ const SERVICES: ServiceRow[] = [
   {
     service: "GOOGLE_GMAIL",
     title: "Gmail",
-    usedFor: "Email to this agency's clients goes out from this address, in the agency's name.",
-    whiteLabelUsedFor: "Used for email to this agency's clients, in its name, once client email is turned on.",
+    usedFor: "Used for email to this agency's clients, in its name, once client email is turned on.",
     icon: Mail,
   },
   {
@@ -125,7 +172,9 @@ const SERVICES: ServiceRow[] = [
     icon: MessageCircle,
     secretLabel: "Whapi channel token",
     webhookHint: "Paste this into the agency's Whapi channel so group messages reach the app.",
+    portalWebhookHint: "Paste this into your Whapi channel so group messages reach the app.",
     save: saveWhatsappConnection,
+    portalSave: savePortalWhatsapp,
   },
   {
     service: "CALLRAIL",
@@ -134,9 +183,22 @@ const SERVICES: ServiceRow[] = [
     icon: PhoneCall,
     secretLabel: "CallRail API key",
     webhookHint: "Paste this into the agency's CallRail account so new calls reach the app.",
+    portalWebhookHint: "Paste this into your CallRail account so new calls reach the app.",
     save: saveCallrailConnection,
+    portalSave: savePortalCallrail,
   },
 ];
+
+/** The rows each host shows: the portal drops the LSA portal session (the team sets it up). */
+export function accountRowsFor(host: AccountsHost): ServiceRow[] {
+  return host === "portal" ? SERVICES.filter((r) => r.service !== "LSA_PORTAL") : SERVICES;
+}
+
+/** The team-only controls and details, by host. */
+export function rowControls(host: AccountsHost) {
+  const team = host === "team";
+  return { signInLink: team, whatsappModeToggle: team, rawError: team, leadErrors: team };
+}
 
 
 const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
@@ -151,6 +213,33 @@ const META_RESULT: Record<string, { ok: boolean; text: string }> = {
   error: { ok: false, text: "Facebook sign-in didn't finish, so nothing was saved. Try again." },
   not_configured: { ok: false, text: "Facebook sign-in isn't set up in this environment (platform Meta app)." },
 };
+
+const PORTAL_NOT_CONFIGURED = { ok: false, text: "This sign-in isn't available right now. Contact your account manager." };
+
+function connectResult(params: URLSearchParams, host: AccountsHost): { ok: boolean; text: string } | undefined {
+  const google = params.get("google") ?? "";
+  const meta = params.get("meta") ?? "";
+  if (host === "portal" && (google === "not_configured" || meta === "not_configured")) return PORTAL_NOT_CONFIGURED;
+  return GOOGLE_RESULT[google] ?? META_RESULT[meta];
+}
+
+function ConnectResultBanner({ result }: { result: { ok: boolean; text: string } | undefined }) {
+  if (!result) return null;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-2 rounded-xl px-4 py-3 text-sm ring-1 ring-inset",
+        result.ok
+          ? "bg-emerald-500/10 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300"
+          : "bg-rose-500/10 text-rose-600 ring-rose-500/25 dark:text-rose-300",
+      )}
+    >
+      {result.ok ? <Check className="h-4 w-4 shrink-0" /> : <CircleAlert className="h-4 w-4 shrink-0" />}
+      {result.text}
+    </div>
+  );
+}
 
 function stateOf(connection: Connection | undefined, onPlatform = false): ConnectionState {
   if (!connection) return onPlatform ? "platform" : "off";
@@ -209,8 +298,9 @@ const STATE_CHIP: Record<ConnectionState, { label: string; chip: string; dot: st
   },
 };
 
-function StatusChip({ state }: { state: ConnectionState }) {
+function StatusChip({ state, host = "team" }: { state: ConnectionState; host?: AccountsHost }) {
   const s = STATE_CHIP[state];
+  const label = host === "portal" && state === "platform" ? "Managed by your account manager" : s.label;
   return (
     <span
       className={cn(
@@ -219,7 +309,7 @@ function StatusChip({ state }: { state: ConnectionState }) {
       )}
     >
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", s.dot)} />
-      {s.label}
+      {label}
     </span>
   );
 }
@@ -235,6 +325,17 @@ const ICON_BY_STATE: Record<ConnectionState, string> = {
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
+/** Scrolls the row named by `?focus=` into view once (the Clients page links here). */
+function useFocusScroll(focused: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focused]);
+  return ref;
+}
+
+const FOCUS_RING = "bg-primary/5 ring-1 ring-inset ring-primary/30";
+
 function ServiceCard({
   agencyId,
   row,
@@ -242,8 +343,10 @@ function ServiceCard({
   openLink,
   onPlatform = false,
   whatsappMode = null,
-  isHouse = false,
   blockedReason = null,
+  host = "team",
+  focused = false,
+  readOnly = false,
 }: {
   agencyId: string;
   row: ServiceRow;
@@ -251,9 +354,12 @@ function ServiceCard({
   openLink: OpenLink | undefined;
   onPlatform?: boolean;
   whatsappMode?: "READ_ONLY" | "FULL" | null;
-  isHouse?: boolean;
   /** Set when this agency can't connect this login at all (the card is shown disabled with the reason). */
   blockedReason?: string | null;
+  host?: AccountsHost;
+  focused?: boolean;
+  /** A team MEMBER in the portal: sees the rows, changes nothing. */
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -262,16 +368,23 @@ function ServiceCard({
   const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const ref = useFocusScroll(focused);
+  const portal = host === "portal";
+  const controls = rowControls(host);
   const state = stateOf(connection, onPlatform);
   const usesGoogle = !row.save && !row.connectHref;
   const Icon = row.icon;
+  const connectHref = row.connectHref
+    ? `${row.connectHref(agencyId)}${portal ? "&host=portal" : ""}`
+    : null;
 
   function connect(e: React.FormEvent) {
     e.preventDefault();
-    if (!row.save) return;
+    const save = portal ? row.portalSave : row.save ? (s: string) => row.save!(agencyId, s) : undefined;
+    if (!save) return;
     setError(null);
     start(async () => {
-      const r = await row.save!(agencyId, secret);
+      const r = await save(secret);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -321,7 +434,8 @@ function ServiceCard({
   function disconnect() {
     if (!window.confirm(`Disconnect ${row.title}? Work that needs it stops until you reconnect.`)) return;
     start(async () => {
-      await disconnectAgencyService(agencyId, row.service);
+      const r = portal ? await disconnectPortalService(row.service) : await disconnectAgencyService(agencyId, row.service);
+      if (!r.ok) toast.error(r.error);
       router.refresh();
     });
   }
@@ -333,9 +447,17 @@ function ServiceCard({
       : state === "broken" || state === "reconnect" || usesGoogle || row.connectHref
         ? "Reconnect"
         : "Replace key";
+  const ownWords = portal
+    ? "Sign in with your agency's own login, never another agency's."
+    : "Sign in here with this agency's own login, never another agency's.";
 
   return (
-    <div className="border-b border-border/40 px-5 py-4 last:border-0">
+    <div
+      ref={ref}
+      id={`account-${row.service}`}
+      data-focused={focused ? "true" : undefined}
+      className={cn("scroll-mt-6 border-b border-border/40 px-5 py-4 transition-colors last:border-0", focused && FOCUS_RING)}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <span
           className={cn(
@@ -348,7 +470,7 @@ function ServiceCard({
         <div className="min-w-[220px] flex-1 basis-0">
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">
-            {!isHouse && row.whiteLabelUsedFor ? row.whiteLabelUsedFor : row.usedFor}
+            {row.usedFor}
           </p>
           {blockedReason && <p className="mt-1 text-xs text-muted-foreground">{blockedReason}</p>}
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
@@ -359,44 +481,51 @@ function ServiceCard({
                   ? "Full: the team sends, pins and makes tasks in its groups."
                   : "Read only: only automatic lead messages go out."}
               </span>
-              <button
-                type="button"
-                disabled={pending}
-                className="font-medium text-foreground underline-offset-4 hover:underline disabled:opacity-60"
-                onClick={() => changeMode(whatsappMode === "FULL" ? "READ_ONLY" : "FULL")}
-              >
-                {whatsappMode === "FULL" ? "Make read only" : "Let the team run it"}
-              </button>
+              {controls.whatsappModeToggle && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  className="font-medium text-foreground underline-offset-4 hover:underline disabled:opacity-60"
+                  onClick={() => changeMode(whatsappMode === "FULL" ? "READ_ONLY" : "FULL")}
+                >
+                  {whatsappMode === "FULL" ? "Make read only" : "Let the team run it"}
+                </button>
+              )}
             </p>
           )}
-          {state === "platform" && !blockedReason && (
+          {state === "platform" && !blockedReason && !portal && (
             <p className="mt-1 text-xs text-muted-foreground">
               Running on the platform Google account until the agency connects its own login.
             </p>
           )}
-          {connection?.connectedViaLinkAt && (
+          {controls.signInLink && connection?.connectedViaLinkAt && (
             <p className="mt-1 text-xs text-muted-foreground">
               The agency signed in through a link on {shortDate(connection.connectedViaLinkAt)}.
             </p>
           )}
-          {state === "broken" && connection?.lastError && (
+          {state === "broken" && controls.rawError && connection?.lastError && (
             <p className="mt-1 text-xs text-destructive">{connection.lastError}</p>
+          )}
+          {state === "broken" && portal && (
+            <p className="mt-1 text-xs text-destructive">This login stopped working. Reconnect it so your clients&apos; work keeps running.</p>
           )}
           {state === "reconnect" && (
             <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-              Signed in on an older Google app, so nothing uses this login. Sign in again to move it to the
-              platform&apos;s Google app.
+              {portal
+                ? "This login needs a fresh sign-in before it can be used. Reconnect it."
+                : "Signed in on an older Google app, so nothing uses this login. Sign in again to move it to the platform's Google app."}
             </p>
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <StatusChip state={state} />
+          <StatusChip state={state} host={host} />
           <Button
             type="button"
             size="sm"
             variant={(state === "broken" || state === "reconnect") && !editing ? "default" : "outline"}
             aria-expanded={editing}
-            disabled={!!blockedReason}
+            disabled={!!blockedReason || readOnly}
+            title={readOnly ? TEAM_READ_ONLY : undefined}
             onClick={() => {
               setEditing((v) => !v);
               setError(null);
@@ -404,7 +533,7 @@ function ServiceCard({
           >
             {actionLabel}
           </Button>
-          {connection && (
+          {connection && !readOnly && (
             <Button
               type="button"
               size="sm"
@@ -419,7 +548,7 @@ function ServiceCard({
         </div>
       </div>
 
-      {editing && usesGoogle && !blockedReason && (
+      {editing && usesGoogle && !blockedReason && !readOnly && (
         <form
           action="/api/integrations/google/connect"
           method="get"
@@ -427,6 +556,7 @@ function ServiceCard({
         >
           <input type="hidden" name="agencyId" value={agencyId} />
           <input type="hidden" name="service" value={row.service} />
+          {portal && <input type="hidden" name="host" value="portal" />}
           {row.service === "GOOGLE_ADS" && (
             <div className="max-w-sm space-y-1.5">
               <Label htmlFor="manager-customer-id">Google Ads manager account ID</Label>
@@ -442,12 +572,12 @@ function ServiceCard({
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Sign in here with this agency&apos;s own login, never another agency&apos;s.
-            {isSignInLinkService(row.service) && " If the agency won't share it, send them a sign-in link instead."}
+            {ownWords}
+            {controls.signInLink && isSignInLinkService(row.service) && " If the agency won't share it, send them a sign-in link instead."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm">Sign in with Google</Button>
-            {isSignInLinkService(row.service) && (
+            {controls.signInLink && isSignInLinkService(row.service) && (
             <Button
               type="button"
               size="sm"
@@ -473,7 +603,7 @@ function ServiceCard({
         </form>
       )}
 
-      {usesGoogle && openLink && !(editing && newLink) && (
+      {controls.signInLink && usesGoogle && openLink && !(editing && newLink) && (
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-12">
           <span>
             Sign-in link sent {shortDate(openLink.createdAt)}, waiting for the agency. Expires{" "}
@@ -490,18 +620,16 @@ function ServiceCard({
         </div>
       )}
 
-      {editing && row.connectHref && (
+      {editing && connectHref && !readOnly && (
         <div className="analytics-subcard mt-3 space-y-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12">
-          <p className="text-xs text-muted-foreground">
-            Sign in here with this agency&apos;s own login, never another agency&apos;s.
-          </p>
+          <p className="text-xs text-muted-foreground">{ownWords}</p>
           <Button asChild size="sm">
-            <a href={row.connectHref(agencyId)}>{row.connectLabel ?? "Sign in"}</a>
+            <a href={connectHref}>{row.connectLabel ?? "Sign in"}</a>
           </Button>
         </div>
       )}
 
-      {editing && !usesGoogle && !row.connectHref && (
+      {editing && !usesGoogle && !row.connectHref && !readOnly && (
         <form
           onSubmit={connect}
           className="analytics-subcard mt-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12"
@@ -528,7 +656,7 @@ function ServiceCard({
 
       {connection?.webhookUrl && (
         <div className="mt-3 sm:ml-12">
-          <p className="text-xs text-muted-foreground">{row.webhookHint}</p>
+          <p className="text-xs text-muted-foreground">{portal ? (row.portalWebhookHint ?? row.webhookHint) : row.webhookHint}</p>
           <CopyUrl url={connection.webhookUrl} />
         </div>
       )}
@@ -600,9 +728,8 @@ export function AgencyHeader({
   agency: AgencyDetail;
   reportingLogins: ReportingLogin[];
 }) {
-  const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
-  const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
+  const googleResult = connectResult(params, "team");
   const clientCount = agency._count.clients;
 
   return (
@@ -621,9 +748,7 @@ export function AgencyHeader({
               aria-hidden
               className={cn(
                 "flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-2xl font-bold ring-1 ring-inset",
-                isHouse
-                  ? "bg-primary/12 text-primary ring-primary/25"
-                  : "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
+                "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
               )}
             >
               {agency.name.trim().charAt(0).toUpperCase()}
@@ -644,20 +769,7 @@ export function AgencyHeader({
         </div>
       </div>
 
-      {googleResult && (
-        <div
-          role="status"
-          className={cn(
-            "flex items-center gap-2 rounded-xl px-4 py-3 text-sm ring-1 ring-inset",
-            googleResult.ok
-              ? "bg-emerald-500/10 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300"
-              : "bg-rose-500/10 text-rose-600 ring-rose-500/25 dark:text-rose-300",
-          )}
-        >
-          {googleResult.ok ? <Check className="h-4 w-4 shrink-0" /> : <CircleAlert className="h-4 w-4 shrink-0" />}
-          {googleResult.text}
-        </div>
-      )}
+      <ConnectResultBanner result={googleResult} />
     </div>
   );
 }
@@ -676,11 +788,17 @@ function ReportingLoginRow({
   agencyId,
   logins,
   canConnect,
+  host = "team",
+  focused = false,
 }: {
   agencyId: string;
   logins: ReportingLogin[];
   canConnect: boolean;
+  host?: AccountsHost;
+  focused?: boolean;
 }) {
+  const portal = host === "portal";
+  const ref = useFocusScroll(focused);
   const [pending, start] = useTransition();
   const [newLink, setNewLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -702,7 +820,7 @@ function ReportingLoginRow({
   function connect() {
     start(async () => {
       try {
-        const { url } = await startReportingLogin(agencyId, "team");
+        const { url } = await startReportingLogin(agencyId, host);
         window.location.href = url;
       } catch {
         toast.error("Couldn't start the Google sign-in. Try again.");
@@ -711,7 +829,12 @@ function ReportingLoginRow({
   }
 
   return (
-    <div className="border-b border-border/40 px-5 py-4 last:border-0">
+    <div
+      ref={ref}
+      id="account-REPORTING"
+      data-focused={focused ? "true" : undefined}
+      className={cn("scroll-mt-6 border-b border-border/40 px-5 py-4 transition-colors last:border-0", focused && FOCUS_RING)}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <span
           className={cn(
@@ -739,14 +862,14 @@ function ReportingLoginRow({
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <StatusChip state={state} />
+          <StatusChip state={state} host={host} />
           <Button
             type="button"
             size="sm"
             variant={state === "broken" && !editing ? "default" : "outline"}
             aria-expanded={editing}
             disabled={!canConnect}
-            title={canConnect ? undefined : "Only admins and managers can connect logins"}
+            title={canConnect ? undefined : portal ? TEAM_READ_ONLY : "Only admins and managers can connect logins"}
             onClick={() => {
               setEditing((v) => !v);
               setLinkError(null);
@@ -760,17 +883,20 @@ function ReportingLoginRow({
       {editing && canConnect && (
         <div className="analytics-subcard mt-3 space-y-3 rounded-xl border border-border/60 bg-muted/30 p-4 sm:ml-12">
           <p className="text-xs text-muted-foreground">
-            Sign in here with this agency&apos;s own login, never another agency&apos;s. If the agency won&apos;t share
-            it, send them a sign-in link instead.
+            {portal
+              ? "Sign in with your agency's own Google account, one that can see your clients' Analytics and Search Console."
+              : "Sign in here with this agency's own login, never another agency's. If the agency won't share it, send them a sign-in link instead."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" disabled={pending} onClick={connect}>
               Sign in with Google
             </Button>
-            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={makeLink}>
-              <Link2 className="h-3.5 w-3.5" />
-              {pending ? "Making link..." : "Get sign-in link"}
-            </Button>
+            {rowControls(host).signInLink && (
+              <Button type="button" size="sm" variant="outline" disabled={pending} onClick={makeLink}>
+                <Link2 className="h-3.5 w-3.5" />
+                {pending ? "Making link..." : "Get sign-in link"}
+              </Button>
+            )}
           </div>
           {linkError && <p className="text-xs text-destructive">{linkError}</p>}
           {newLink && (
@@ -789,20 +915,34 @@ function ReportingLoginRow({
   );
 }
 
-/** The Accounts tab: call-lead problems, every login the agency's clients run on, and its features. */
+/**
+ * The Connected accounts tab: call-lead problems (team), every login the agency's clients run on.
+ * `host: "portal"` is the agency's own Settings (and a read-only team MEMBER there): see
+ * `accountRowsFor` / `rowControls` for what it drops. `focus` (from `?focus=`) highlights a row.
+ */
 export function AgencyAccounts({
   agency,
   reportingLogins,
   canConnectReporting,
+  host = "team",
+  focus,
+  readOnly = false,
 }: {
-  agency: AgencyDetail;
+  agency: AccountsAgency;
   reportingLogins: ReportingLogin[];
   canConnectReporting: boolean;
+  host?: AccountsHost;
+  focus?: string;
+  readOnly?: boolean;
 }) {
-  const isHouse = agency.kind === "HOUSE";
+  const portal = host === "portal";
+  const params = useSearchParams();
+  const leadErrors = rowControls(host).leadErrors;
+  const leadProblems = agency.leadProblems ?? [];
   return (
     <div className="min-w-0 space-y-6">
-      {agency.leadProblems.length > 0 && (
+      {portal && <ConnectResultBanner result={connectResult(params, "portal")} />}
+      {leadProblems.length > 0 && (
         <Card className="!gap-0 !py-0 overflow-hidden">
           <SectionHeader
             icon={AlertTriangle}
@@ -813,10 +953,12 @@ export function AgencyAccounts({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <tbody>
-                {agency.leadProblems.map((l) => (
+                {leadProblems.map((l) => (
                   <tr key={l.id} className="border-t border-border/40 first:border-0">
                     <td className="px-5 py-2.5 font-medium">{l.clientAccount.businessName}</td>
-                    <td className="px-5 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
+                    <td className="px-5 py-2.5 text-muted-foreground">
+                      {leadErrors ? (l.error ?? l.status) : portalLeadStatus(l.status)}
+                    </td>
                     <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-muted-foreground">
                       {new Date(l.callStartedAt).toLocaleString()}
                     </td>
@@ -832,41 +974,68 @@ export function AgencyAccounts({
         <SectionHeader
           icon={Link2}
           title="Connected accounts"
-          subtitle="This agency's clients only ever run on these, never on another agency's."
+          subtitle={
+            portal
+              ? "The logins your clients' work runs on. Connect your own; anything else is managed by your account manager."
+              : "This agency's clients only ever run on these, never on another agency's."
+          }
         />
-        <ReportingLoginRow agencyId={agency.id} logins={reportingLogins} canConnect={canConnectReporting} />
-        {SERVICES.map((row) => (
+        <ReportingLoginRow
+          agencyId={agency.id}
+          logins={reportingLogins}
+          canConnect={canConnectReporting && !readOnly}
+          host={host}
+          focused={focus === "REPORTING"}
+        />
+        {accountRowsFor(host).map((row) => (
           <ServiceCard
             key={row.service}
             agencyId={agency.id}
             row={row}
             connection={agency.connections.find((c) => c.service === row.service)}
-            openLink={agency.openLinks.find((l) => l.service === row.service)}
+            openLink={agency.openLinks?.find((l) => l.service === row.service)}
             onPlatform={agency.onPlatform.includes(row.service)}
             whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
-            isHouse={isHouse}
+            host={host}
+            focused={focus === row.service}
+            readOnly={readOnly}
           />
         ))}
       </Card>
-
-      <AgencyFeatures agency={agency} />
     </div>
   );
 }
 
 /** The Settings tab: agency details and delete. The page adds the intake link below. */
-export function AgencySettings({ agency }: { agency: AgencyDetail }) {
+/** The portal's copy carries no internal name, kind or client count (those are the team's). */
+export type AgencySettingsData = Pick<AgencyDetail, "id" | "brandName" | "logoUrl" | "reportEmail" | "replyToEmail" | "accentColor"> &
+  Partial<Pick<AgencyDetail, "name" | "kind" | "_count">>;
+
+/** `host: "portal"` is the agency editing itself: brand fields only (no internal name, no Delete). */
+export function AgencySettings({
+  agency,
+  host = "team",
+  readOnly = false,
+}: {
+  agency: AgencySettingsData;
+  host?: "team" | "portal";
+  readOnly?: boolean;
+}) {
+  const portal = host === "portal";
   const router = useRouter();
-  const [name, setName] = useState(agency.name);
+  const [name, setName] = useState(agency.name ?? "");
   const [brandName, setBrandName] = useState(agency.brandName);
   const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
   const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
   const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
   const [pending, start] = useTransition();
-  const isHouse = agency.kind === "HOUSE";
-  const clientCount = agency._count.clients;
+  // The house agency can't be deleted (deleteAgency refuses it too), so it has no Delete card.
+  const isHouse = agency.kind === "HOUSE" || portal;
+  const clientCount = agency._count?.clients ?? 0;
+  const [logoUrl, setLogoUrl] = useState(agency.logoUrl ?? "");
   const dirty =
-    name !== agency.name ||
+    (!portal && name !== (agency.name ?? "")) ||
+    logoUrl !== (agency.logoUrl ?? "") ||
     brandName !== agency.brandName ||
     reportEmail !== (agency.reportEmail ?? "") ||
     replyToEmail !== (agency.replyToEmail ?? "") ||
@@ -874,8 +1043,16 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
 
   function save(e: React.FormEvent) {
     e.preventDefault();
+    if (
+      replyToEmail !== (agency.replyToEmail ?? "") &&
+      !window.confirm("Change the reply-to email? Client replies will go to the new address.")
+    ) {
+      return;
+    }
     start(async () => {
-      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
+      const r = portal
+        ? await updatePortalAgencySettings({ brandName, logoUrl, reportEmail, replyToEmail, accentColor })
+        : await updateAgency(agency.id, { name, brandName, logoUrl, reportEmail, replyToEmail, accentColor });
       if (r.ok) {
         toast.success("Details saved");
         router.refresh();
@@ -886,7 +1063,7 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
   }
 
   function remove() {
-    if (!window.confirm(`Delete ${agency.name}? This can't be undone.`)) return;
+    if (!window.confirm(`Delete ${agency.name ?? "this agency"}? This can't be undone.`)) return;
     start(async () => {
       const r = await deleteAgency(agency.id);
       if (!r.ok) toast.error(r.error);
@@ -898,16 +1075,32 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card className="!gap-0 !py-0 overflow-hidden">
             <SectionHeader icon={UserRound} title="Agency details" />
-            <form onSubmit={save} className="space-y-4 p-5">
-              <div className="space-y-1.5">
-                <Label htmlFor="agency-name">Agency name</Label>
-                <Input id="agency-name" value={name} onChange={(e) => setName(e.target.value)} />
-                <p className="text-xs text-muted-foreground">What your team sees.</p>
-              </div>
+            <form onSubmit={save} className="p-5">
+              <fieldset disabled={readOnly} className="min-w-0 space-y-4 border-0 p-0">
+              {!portal && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="agency-name">Agency name</Label>
+                  <Input id="agency-name" value={name} onChange={(e) => setName(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">What your team sees.</p>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="agency-brand">Name clients see</Label>
                 <Input id="agency-brand" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
-                <p className="text-xs text-muted-foreground">Clients never see the house agency&apos;s name.</p>
+                <p className="text-xs text-muted-foreground">
+                  {portal ? "The name on your clients' emails, reports and portal." : "Clients never see the house agency's name."}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-logo">Logo link</Label>
+                <Input
+                  id="agency-logo"
+                  type="url"
+                  value={logoUrl}
+                  placeholder="https://example.com/logo.png"
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">A link to your logo image. Leave empty for none.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="agency-report">Owner&apos;s report email</Label>
@@ -952,10 +1145,11 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
                 <p className="text-xs text-muted-foreground">Used for this agency&apos;s reports. Leave empty for the default.</p>
               </div>
               <div className="flex justify-end pt-1">
-                <Button type="submit" size="sm" disabled={pending || !dirty}>
+                <Button type="submit" size="sm" disabled={pending || !dirty || readOnly}>
                   {pending ? "Saving..." : "Save details"}
                 </Button>
               </div>
+            </fieldset>
             </form>
           </Card>
 

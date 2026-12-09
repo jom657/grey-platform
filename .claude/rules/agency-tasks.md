@@ -73,7 +73,7 @@ Each agency client has one `Project`. **All of its Subprojects are shared with t
 
 - `tool:tasks`, label "Projects", in `TOOL_FEATURES` and `DEFAULT_AGENCY_FEATURES` (`src/lib/agencies/constants.ts`).
 - Enforced server-side: every portal action, `readWorkDone` (no TASK items when off), `readComingUpTasks` (empty when off). The nav item, the client page link and the This month link are hidden when off.
-- HOUSE agencies have every feature (`agencyHasFeature`), so feature-off tests must use a WHITE_LABEL agency.
+- Every agency, HOUSE included, has exactly its stored `features` (`agencyHasFeature`); feature-off tests can use either kind.
 
 ## Portal UI
 

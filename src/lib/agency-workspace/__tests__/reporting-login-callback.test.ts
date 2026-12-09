@@ -5,7 +5,8 @@
 const userRow: { value: { role: string; isActive: boolean } | null } = { value: { role: "ADMIN", isActive: true } };
 const authFn = jest.fn();
 const agencyAuth = jest.fn();
-jest.mock("@/lib/auth", () => ({ auth: authFn, agencyAuth, portalAuth: jest.fn() }));
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ auth: authFn, agencyAuth, portalAuth }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { user: { findUnique: jest.fn(async () => userRow.value) }, agency: { findUnique: jest.fn() } } }));
 jest.mock("@/lib/app-url", () => ({ appUrl: (p: string) => new URL(p, "https://app.example.test") }));
 jest.mock("@/lib/agencies/connections", () => ({ saveConnection: jest.fn() }));
@@ -40,6 +41,7 @@ const loc = (r: Response) => r.headers.get("location") ?? "";
 beforeEach(() => {
   jest.clearAllMocks();
   userRow.value = { role: "ADMIN", isActive: true };
+  portalAuth.mockResolvedValue(null);
   process.env.AUTH_SECRET = "test-secret";
   exchange.mockResolvedValue({ refreshToken: "rt", accessToken: null, email: "a@a.test", oauthClientId: "plat-id" });
   saveReportingLogin.mockResolvedValue("agl1");
@@ -65,6 +67,26 @@ describe("reporting login callback", () => {
     const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "s1", host: "portal" })));
     expect(loc(r)).toContain("google=error");
     expect(exchange).not.toHaveBeenCalled();
+  });
+  it("portal: a team viewer with write rights in the same agency saves", async () => {
+    agencyAuth.mockResolvedValue(null);
+    portalAuth.mockResolvedValue({ viewer: "team", userId: "ad1", agencyId: "agA", teamRole: "ADMIN", canWrite: true });
+    const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "ad1", host: "portal" })));
+    expect(loc(r)).toContain("/portal/add-clients");
+    expect(loc(r)).toContain("google=ok");
+    expect(saveReportingLogin).toHaveBeenCalledWith("agA", expect.objectContaining({ refreshToken: "rt" }));
+  });
+  it.each([
+    ["a MEMBER (no write rights)", { viewer: "team", userId: "ad1", agencyId: "agA", teamRole: "MEMBER", canWrite: false }],
+    ["a viewer who switched to another agency", { viewer: "team", userId: "ad1", agencyId: "agB", teamRole: "ADMIN", canWrite: true }],
+    ["another team user", { viewer: "team", userId: "ad2", agencyId: "agA", teamRole: "ADMIN", canWrite: true }],
+  ])("portal: %s is refused before the code is exchanged", async (_n, me) => {
+    agencyAuth.mockResolvedValue(null);
+    portalAuth.mockResolvedValue(me);
+    const r = await GET(req(signReportingLoginState({ agencyId: "agA", userId: "ad1", host: "portal" })));
+    expect(loc(r)).toContain("google=error");
+    expect(exchange).not.toHaveBeenCalled();
+    expect(saveReportingLogin).not.toHaveBeenCalled();
   });
   it("admin: matching team user saves and redirects to the agency's add-clients page", async () => {
     authFn.mockResolvedValue({ user: { id: "t1" } });
