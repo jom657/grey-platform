@@ -36,9 +36,9 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "Notification.unread", table: "Notification", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"isRead" = false AND ${KEEP_OPEN_OVERDUE}`, batch: BATCH },
   { name: "MuseAuditLog.responseBody", table: "MuseAuditLog", action: "null", columns: { responseBody: "NULL" }, olderThan: { column: "createdAt", days: 30 }, batch: BATCH },
   { name: "MuseAuditLog", table: "MuseAuditLog", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
-  // Agent MCP tool-call log: platform-only, no FK, so it needs its own age limit.
   // Agency Run now log: only the last 24 h matters for the limit.
   { name: "PortalRunNow", table: "PortalRunNow", action: "delete", olderThan: { column: "ranAt", days: 7 }, batch: BATCH },
+  // Agent MCP tool-call log: platform-only, no FK, so it needs its own age limit.
   { name: "AgentToolCall", table: "AgentToolCall", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
   // Decided agent proposals; pending ones stay until decided or their client is deleted.
   { name: "AgentProposal.decided", table: "AgentProposal", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"status" <> 'PENDING'`, batch: BATCH },
