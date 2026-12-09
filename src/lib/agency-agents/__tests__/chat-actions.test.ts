@@ -165,7 +165,7 @@ import {
 } from "@/actions/agency-agent-chat";
 import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 import { registerRun, unregisterRun } from "@/lib/agency-agents/run-registry";
-import { STALE_RUN_ERROR } from "@/lib/agency-agents/chat-read";
+import { STALE_RUN_ERROR, chatTitleFrom } from "@/lib/agency-agents/chat-read";
 import type { ChatView, DeliverableView } from "@/lib/agency-agents/chat-read";
 
 const staffA = { viewer: "agency", userId: "uA", agencyId: "A", agencyRole: "STAFF", canWrite: true };
@@ -268,6 +268,12 @@ describe("sendAgentMessage happy path", () => {
     expect(r.messageId).toBe(reply.id);
     expect(enqueueAgentRun).toHaveBeenCalledWith(reply.id);
     expect(db.agentChat.find((c) => c.id === "chatA")?.title).toBe("Write a blog post about water heaters in Austin for this mon");
+  });
+
+  it("never cuts an emoji in half in the title", () => {
+    const title = chatTitleFrom(`${"a".repeat(59)}😀 and more`);
+    expect(Array.from(title)).toHaveLength(60);
+    expect(title.endsWith("😀")).toBe(true);
   });
 
   it("keeps the title on later sends", async () => {

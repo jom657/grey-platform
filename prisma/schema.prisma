@@ -4096,6 +4096,8 @@ model AgentChat {
   @@index([clientAccountId, agentKey, updatedAt])
   // Leads with the composite foreign key's columns (fk-index-coverage).
   @@index([clientAccountId, agencyId])
+  // The retention rule AgentChat.idle (src/lib/retention/rules.ts) orders by it.
+  @@index([updatedAt])
 }
 
 // One message in an agent chat. An ASSISTANT message carries its run's state;

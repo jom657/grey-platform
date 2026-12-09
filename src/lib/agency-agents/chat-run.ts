@@ -238,9 +238,11 @@ export async function runChatMessage(
       where: { chatId: chat.id, messageId: null, createdAt: { gte: startedAt } },
       data: { messageId: message.id },
     }
-    await prisma.$transaction([
-      prisma.agentChatMessage.update({
-        where: { id: message.id },
+    // DONE only while still RUNNING: a Stop or the 30-minute stale check may have ended the reply
+    // meanwhile. Then nothing else is saved (session, files, links) and no `done` goes out.
+    const finished = await prisma.$transaction(async (tx) => {
+      const done = await tx.agentChatMessage.updateMany({
+        where: { id: message.id, status: 'RUNNING' },
         data: {
           status: 'DONE',
           content,
@@ -248,27 +250,31 @@ export async function runChatMessage(
           error: null,
           toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
         },
-      }),
-      ...(result.sessionId
-        ? [prisma.agentChat.update({ where: { id: chat.id }, data: { sidecarSessionId: result.sessionId } })]
-        : []),
-      ...(keep.length
-        ? [
-            prisma.agentFile.createMany({
-              data: keep.map((f) => ({
-                chatId: chat.id,
-                messageId: message.id,
-                name: f.name,
-                size: f.data.length,
-                mimeType: mimeTypeFor(f.name),
-                data: new Uint8Array(f.data),
-              })),
-            }),
-          ]
-        : []),
-      prisma.agentDeliverable.updateMany(link),
-      prisma.agentProposal.updateMany(link),
-    ])
+      })
+      if (done.count === 0) return false
+      if (result.sessionId) {
+        await tx.agentChat.update({ where: { id: chat.id }, data: { sidecarSessionId: result.sessionId } })
+      }
+      if (keep.length) {
+        await tx.agentFile.createMany({
+          data: keep.map((f) => ({
+            chatId: chat.id,
+            messageId: message.id,
+            name: f.name,
+            size: f.data.length,
+            mimeType: mimeTypeFor(f.name),
+            data: new Uint8Array(f.data),
+          })),
+        })
+      }
+      await tx.agentDeliverable.updateMany(link)
+      await tx.agentProposal.updateMany(link)
+      return true
+    })
+    if (!finished) {
+      console.error('[agent-chat] reply ended elsewhere before the run finished:', message.id)
+      return
+    }
 
     const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
     await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
@@ -278,15 +284,19 @@ export async function runChatMessage(
     const stopped = controller.signal.aborted
     const error = stopped ? RUN_STOPPED : publicAgentError(err)
     if (stopped) console.error('[agent-chat] run stopped:', err)
+    // Only while still RUNNING: a Stop's own fallback or the stale check may have ended it already
+    // (and told the stream), so a second error isn't sent.
+    let ended = true
     try {
-      await prisma.agentChatMessage.update({
-        where: { id: message.id },
+      const res = await prisma.agentChatMessage.updateMany({
+        where: { id: message.id, status: 'RUNNING' },
         data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now() },
       })
+      ended = res.count > 0
     } catch (e) {
       console.error('[agent-chat] failed run not saved:', e)
     }
-    send({ type: 'error', message: error })
+    if (ended) send({ type: 'error', message: error })
   } finally {
     unregisterRun(message.id)
   }

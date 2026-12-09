@@ -6,9 +6,8 @@ const chatUpdate = jest.fn()
 const fileCreateMany = jest.fn()
 const deliverableUpdateMany = jest.fn()
 const proposalUpdateMany = jest.fn()
-jest.mock('@/lib/prisma', () => ({
-  __esModule: true,
-  default: {
+jest.mock('@/lib/prisma', () => {
+  const client = {
     agentChatMessage: {
       findUnique: (...a: unknown[]) => msgFindUnique(...a),
       findMany: (...a: unknown[]) => msgFindMany(...a),
@@ -19,9 +18,11 @@ jest.mock('@/lib/prisma', () => ({
     agentFile: { createMany: (...a: unknown[]) => fileCreateMany(...a) },
     agentDeliverable: { updateMany: (...a: unknown[]) => deliverableUpdateMany(...a) },
     agentProposal: { updateMany: (...a: unknown[]) => proposalUpdateMany(...a) },
-    $transaction: (ops: unknown[]) => Promise.all(ops),
-  },
-}))
+    // Interactive transactions get the same client; array ones run their operations.
+    $transaction: (arg: unknown) => (typeof arg === 'function' ? arg(client) : Promise.all(arg as unknown[])),
+  }
+  return { __esModule: true, default: client }
+})
 
 const recordAgentRun = jest.fn()
 const addAgentRunSeconds = jest.fn()
@@ -109,9 +110,13 @@ function writes(): string {
   ])
 }
 
+/** The last write that set a status (update or updateMany), in call order. */
 function finalUpdate() {
-  const calls = msgUpdate.mock.calls.filter((c) => (c[0] as { data: { status?: string } }).data.status)
-  return calls[calls.length - 1][0] as { where: { id: string }; data: Record<string, unknown> }
+  const all = [msgUpdate, msgUpdateMany].flatMap((m) => m.mock.calls.map((c, i) => ({ arg: c[0], order: m.mock.invocationCallOrder[i] })))
+  const calls = all
+    .filter((c) => (c.arg as { data: { status?: string } }).data.status)
+    .sort((a, b) => a.order - b.order)
+  return calls[calls.length - 1].arg as { where: { id: string; status?: string }; data: Record<string, unknown> }
 }
 
 beforeEach(() => {
@@ -175,7 +180,7 @@ describe('runChatMessage', () => {
     expect(addAgentRunSeconds).toHaveBeenCalledWith('a1', 90)
 
     const done = finalUpdate()
-    expect(done.where).toEqual({ id: 'm2' })
+    expect(done.where).toEqual({ id: 'm2', status: 'RUNNING' })
     expect(done.data).toMatchObject({ status: 'DONE', content: 'Here is the plan.', finishedAt: ENDED })
     expect(done.data.toolEvents).toEqual(expect.arrayContaining(["Reading the client's Brain…"]))
     expect(chatUpdate).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { sidecarSessionId: 'sess-new' } })
@@ -273,6 +278,33 @@ describe('runChatMessage', () => {
     expect(broadcastRunEvent).toHaveBeenCalledWith('agent-chat:c1', { type: 'error', message: 'Stopped.' })
     // Unregistered afterwards.
     expect(abortRun('m2')).toBe(false)
+  })
+
+  it('saves no DONE, session, files or links when the reply was stopped meanwhile', async () => {
+    // Claimed (QUEUED -> RUNNING), then a Stop marked it STOPPED before the run's DONE write.
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    const run = jest.fn(async () => result())
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(msgUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: 'm2', status: 'RUNNING' }, data: expect.objectContaining({ status: 'DONE' }) }),
+    )
+    expect(chatUpdate).not.toHaveBeenCalled()
+    expect(fileCreateMany).not.toHaveBeenCalled()
+    expect(deliverableUpdateMany).not.toHaveBeenCalled()
+    expect(proposalUpdateMany).not.toHaveBeenCalled()
+    expect(addAgentRunSeconds).not.toHaveBeenCalled()
+    expect(broadcastRunEvent.mock.calls.map((c) => (c[1] as { type: string }).type)).not.toContain('done')
+    expect(abortRun('m2')).toBe(false)
+  })
+
+  it('sends no second error when the reply was already ended elsewhere', async () => {
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    const run = jest.fn(async () => {
+      throw new Error('boom')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate()).toMatchObject({ where: { id: 'm2', status: 'RUNNING' }, data: { status: 'FAILED' } })
+    expect(broadcastRunEvent.mock.calls.map((c) => (c[1] as { type: string }).type)).not.toContain('error')
   })
 
   it('skips a message that is not QUEUED', async () => {

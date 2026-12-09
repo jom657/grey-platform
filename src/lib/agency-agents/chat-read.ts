@@ -72,9 +72,12 @@ export const ACTIVE_RUN_STATUSES = ['QUEUED', 'RUNNING'] as const
 const MESSAGES_SHOWN = 200
 const UNNAMED_CLIENT = 'Unnamed client'
 
-/** The chat's title after its first message: the text's first 60 characters, on one line. */
+/**
+ * The chat's title after its first message: the text's first 60 characters, on one line. Counted
+ * by code point, so an emoji is never cut in half.
+ */
 export function chatTitleFrom(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, 60) || NEW_CHAT_TITLE
+  return Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 60).join('') || NEW_CHAT_TITLE
 }
 
 export function toChatSummary(c: {

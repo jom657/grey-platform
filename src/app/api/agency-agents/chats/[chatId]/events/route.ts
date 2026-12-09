@@ -27,29 +27,42 @@ export async function GET(_req: Request, ctx: { params: Promise<{ chatId: string
   const db = tenantDb(me.agencyId);
   const chat = await db.agentChat.findFirst({ where: { id: chatId }, select: { id: true } });
   if (!chat) return notFound();
-  const latest = await db.agentChatMessage.findFirst({
-    where: { chatId, role: "ASSISTANT" },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { status: true, content: true },
-  });
-  const snapshot: ChatEvent = { type: "snapshot", status: latest?.status ?? "", content: latest?.content ?? "" };
 
+  // Subscribe before reading the snapshot, holding events until the snapshot is sent, so a
+  // `done` or `error` broadcast between the read and the subscription isn't lost.
   const encoder = new TextEncoder();
   const channel = chatChannel(chatId);
-  let sink: RunSink | null = null;
+  const held: Uint8Array[] = [];
+  let forward: ((chunk: Uint8Array) => void) | null = null;
+  const sink: RunSink = { enqueue: (chunk) => (forward ? forward(chunk) : void held.push(chunk)) };
+  subscribeRun(channel, sink);
+
+  let latest: { status: string | null; content: string } | null;
+  try {
+    latest = await db.agentChatMessage.findFirst({
+      where: { chatId, role: "ASSISTANT" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { status: true, content: true },
+    });
+  } catch (e) {
+    unsubscribeRun(channel, sink);
+    throw e;
+  }
+  const snapshot: ChatEvent = { type: "snapshot", status: latest?.status ?? "", content: latest?.content ?? "" };
+
   let ping: ReturnType<typeof setInterval> | null = null;
   const stop = () => {
     if (ping) clearInterval(ping);
     ping = null;
-    if (sink) unsubscribeRun(channel, sink);
-    sink = null;
+    forward = null;
+    unsubscribeRun(channel, sink);
   };
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(snapshot)}\n\n`));
-      sink = { enqueue: (chunk) => controller.enqueue(chunk) };
-      subscribeRun(channel, sink);
+      for (const chunk of held.splice(0)) controller.enqueue(chunk);
+      forward = (chunk) => controller.enqueue(chunk);
       ping = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(": ping\n\n"));
