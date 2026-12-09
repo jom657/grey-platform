@@ -45,9 +45,16 @@ jest.mock("@/components/tool-pages/lsa/LsaClientsTab", () => ({ LsaClientsTab: f
 jest.mock("@/components/tool-pages/AddClientsDialog", () => ({ AddClientsDialog: function AddClientsDialog() { return null; } }));
 jest.mock("@/components/tools/lsa/ClientLeadsView", () => ({ ClientLeadsView: function ClientLeadsView() { return null; } }));
 jest.mock("@/components/tools/lsa/LeadDetailView", () => ({ LeadDetailView: function LeadDetailView() { return null; } }));
-// Never the team's actions on a portal page.
+// The team's LSA actions: only a team ADMIN / MANAGER (host "team") gets them, as extras on top of
+// the portal actions (Task 10 I1). Bound like the portal ones so the test sees which id they carry.
 jest.mock("@/actions/lsa-automation", () => {
-  throw new Error("the portal must not import the team LSA actions");
+  const bound = (name: string) => ({ bind: (_t: unknown, id: string) => ({ action: name, id }) });
+  return {
+    reconcileClientLsaMessages: bound("reconcileClientLsaMessages"),
+    pushLeadStatusToGoogle: bound("pushLeadStatusToGoogle"),
+    transcribeClientLsaCall: bound("transcribeClientLsaCall"),
+    archiveClientLsaCall: bound("archiveClientLsaCall"),
+  };
 });
 
 import Page from "../lsa/page";
@@ -151,9 +158,42 @@ describe("the leads inbox and a lead", () => {
     const actions = view.props.actions as Record<string, { action: string; id: string }>;
     expect(actions.reply).toEqual({ action: "sendPortalLsaReply", id: "111" });
     expect(actions.load).toEqual({ action: "listPortalLsaLeads", id: "111" });
-    // Team-only actions are left out.
-    expect(actions.reconcile).toBeUndefined();
-    expect(actions.transcribeCall).toBeUndefined();
+    // An agency user never gets the team-only actions.
+    for (const k of TEAM_ONLY) expect(actions[k]).toBeUndefined();
+  });
+
+  const TEAM_ONLY = ["reconcile", "pushStatus", "transcribeCall", "archiveCall"] as const;
+  const viewers = {
+    admin: { viewer: "team", agencyId: "agA", userId: "t1", teamRole: "ADMIN", canWrite: true },
+    manager: { viewer: "team", agencyId: "agA", userId: "t2", teamRole: "MANAGER", canWrite: true },
+    member: { viewer: "team", agencyId: "agA", userId: "m1", teamRole: "MEMBER", canWrite: false },
+  };
+  const leadsActions = async () =>
+    named(elements(await LeadsPage({ params: Promise.resolve({ lsaCustomerId: "111" }) })), "ClientLeadsView")[0].props.actions as Record<string, unknown>;
+  const leadActions = async () =>
+    named(elements(await LeadPage({ params: Promise.resolve({ lsaCustomerId: "111", leadId: "L1" }) })), "LeadDetailView")[0].props.actions as Record<string, unknown>;
+
+  it.each(["admin", "manager"] as const)("a team %s gets the team lead actions on top of the portal ones", async (who) => {
+    portalAuth.mockResolvedValue(viewers[who]);
+    getPortalLsaAccount.mockResolvedValue({ lsaCustomerId: "111", businessName: "Alpha" });
+    listPortalLsaLeads.mockResolvedValue([]);
+    getPortalLsaLead.mockResolvedValue({ id: "L1", messages: [] });
+    for (const actions of [await leadsActions(), await leadActions()]) {
+      expect(actions.reconcile).toEqual({ action: "reconcileClientLsaMessages", id: "111" });
+      expect(actions.pushStatus).toEqual({ action: "pushLeadStatusToGoogle", id: "111" });
+      expect(actions.transcribeCall).toEqual({ action: "transcribeClientLsaCall", id: "111" });
+      expect(actions.archiveCall).toEqual({ action: "archiveClientLsaCall", id: "111" });
+      // Everyday actions still go through the portal (write guard, ownership).
+      expect(actions.reply).toEqual({ action: "sendPortalLsaReply", id: "111" });
+    }
+  });
+
+  it("a read-only MEMBER gets no team lead actions", async () => {
+    portalAuth.mockResolvedValue(viewers.member);
+    getPortalLsaAccount.mockResolvedValue({ lsaCustomerId: "111", businessName: "Alpha" });
+    listPortalLsaLeads.mockResolvedValue([]);
+    getPortalLsaLead.mockResolvedValue({ id: "L1", messages: [] });
+    for (const actions of [await leadsActions(), await leadActions()]) for (const k of TEAM_ONLY) expect(actions[k]).toBeUndefined();
   });
 
   it("a read-only MEMBER sees the lead without the buttons", async () => {

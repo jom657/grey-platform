@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { portalAuth } from "@/lib/auth";
 import { getPortalLsaAccount, listPortalLsaLeads } from "@/actions/portal-tools/lsa";
 import { ClientLeadsView } from "@/components/tools/lsa/ClientLeadsView";
-import { portalLsaLeadActions } from "@/components/tool-pages/lsa/portal-lead-actions";
+import { lsaLeadActionsFor } from "@/components/tool-pages/lsa/lead-actions-for";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function PortalLsaLeadsPage({ params }: { params: Promise<{
         lsaCustomerId={account.lsaCustomerId}
         businessName={account.businessName}
         leads={leads}
-        actions={portalLsaLeadActions(account.lsaCustomerId)}
+        actions={lsaLeadActionsFor(account.lsaCustomerId, me)}
         basePath="/portal/tools/lsa"
         markReadOnOpen={me.canWrite}
       />

@@ -16,6 +16,7 @@ jest.mock("../seo-fixes", () => ({ seoFixesCounts: (a: unknown) => seoFixesCount
 jest.mock("../map-grids", () => ({ mapGridsCounts: (a: unknown) => mapGridsCounts(a) }));
 
 import { loadToolOverview, isOverviewTool, sortOverviewRows } from "../overview";
+import { toolPageHref } from "../types";
 
 const A = "agA";
 const B = "agB";
@@ -97,5 +98,13 @@ describe("helpers", () => {
     expect(["gbp", "lsa", "content", "seo-fixes", "map-grids"].every(isOverviewTool)).toBe(true);
     expect(isOverviewTool("photos")).toBe(false);
     expect(isOverviewTool("__proto__")).toBe(false);
+  });
+});
+
+describe("toolPageHref", () => {
+  it("opens the agency's portal tool page when the agency is known, else the team overview", () => {
+    expect(toolPageHref("agA", "content")).toBe("/admin/agencies/agA/tools/content");
+    expect(toolPageHref("a b", "gbp")).toBe("/admin/agencies/a%20b/tools/gbp");
+    expect(toolPageHref(null, "seo-fixes")).toBe("/tools/seo-fixes");
   });
 });

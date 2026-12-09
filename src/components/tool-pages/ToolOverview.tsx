@@ -8,7 +8,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { OverviewRow } from "@/lib/tool-pages/overview";
-import type { ToolKey, ToolStatus } from "@/lib/tool-pages/types";
+import { toolPageHref, type ToolKey, type ToolStatus } from "@/lib/tool-pages/types";
 import { ToolStatusChip } from "./ToolStatusChip";
 
 type Props = {
@@ -36,10 +36,6 @@ function Count({ n, tone }: { n: number; tone?: "bad" }) {
       {n}
     </span>
   );
-}
-
-export function openToolHref(agencyId: string, tool: ToolKey): string {
-  return `/admin/agencies/${encodeURIComponent(agencyId)}/tools/${tool}`;
 }
 
 export function ToolOverview({ tool, title, description, rows, off, actions, children }: Props) {
@@ -84,7 +80,7 @@ export function ToolOverview({ tool, title, description, rows, off, actions, chi
                   <TableCell className="text-right"><Count n={r.review} /></TableCell>
                   <TableCell className="pr-4 text-right">
                     <Link
-                      href={openToolHref(r.agencyId, tool)}
+                      href={toolPageHref(r.agencyId, tool)}
                       prefetch={false}
                       aria-label={`Open ${title} for ${r.name}`}
                       className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"

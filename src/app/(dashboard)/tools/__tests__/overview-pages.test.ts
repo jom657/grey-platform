@@ -27,6 +27,11 @@ jest.mock("@/actions/gbp", () => ({
   suggestGbpBackfill: jest.fn(),
   applyGbpBackfill: jest.fn(),
 }));
+jest.mock("@/actions/lsa-automation", () => ({
+  reconcileAllActiveLsa: jest.fn(),
+  getLsaSchedulerDiagnostics: jest.fn(),
+  runLsaAutoFetchNow: jest.fn(),
+}));
 jest.mock("@/actions/seo-fixes", () => ({ updateSeoAutopilotDailyCap: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/limits", () => ({ checkAutopilotRunAllowed: jest.fn(async () => ({ ok: true, used: 3, cap: 20 })) }));
 jest.mock("@/components/shared/FeatureNotEnabled", () => ({ FeatureNotEnabled: () => "FEATURE-OFF" }));
@@ -116,6 +121,19 @@ describe("team-only header controls", () => {
     const unlinked = await html(GbpUnlinkedPage());
     expect(unlinked).toContain("Loose Location");
     expect(unlinked).toContain("Suggest matches");
+  });
+
+  it("LSA: Reconcile all and the auto-fetch check for ADMIN / MANAGER only", async () => {
+    for (const role of ["ADMIN", "MANAGER"]) {
+      requireAdminOrManager.mockResolvedValue({ userId: "u1", role });
+      const out = text(await html(LsaPage()));
+      expect(out).toContain("Reconcile all");
+      expect(out).toContain("Auto-fetch");
+    }
+    requireAdminOrManager.mockResolvedValue({ userId: "u1", role: "MEMBER" });
+    const member = text(await html(LsaPage()));
+    expect(member).not.toContain("Reconcile all");
+    expect(member).not.toContain("Auto-fetch");
   });
 
   it("Content: writing rules link for ADMIN / MANAGER only", async () => {

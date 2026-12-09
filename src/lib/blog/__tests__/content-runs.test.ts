@@ -32,7 +32,7 @@ const run = runBlogSkillFor as jest.Mock;
 const flush = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
-const client = { businessName: "Acme", aiContext: "ctx", website: "acme.com", brain: {}, status: "ACTIVE" };
+const client = { businessName: "Acme", agencyId: "agA", aiContext: "ctx", website: "acme.com", brain: {}, status: "ACTIVE" };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -168,7 +168,8 @@ it("finishing with a draft marks DONE, clears flags and notifies the starter", a
     userId: "u1",
     type: "PROJECT_UPDATED",
     title: "Your blog draft is ready",
-    linkUrl: "/tools/content",
+    // Opens the client's agency's portal Content page (Task 10 M3).
+    linkUrl: "/admin/agencies/agA/tools/content",
   });
 });
 

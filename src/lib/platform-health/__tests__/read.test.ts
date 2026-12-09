@@ -15,7 +15,7 @@ const senderMock = jest.fn();
 jest.mock("@/lib/platform/sender", () => ({ senderStatesForAgencies: (...a: unknown[]) => senderMock(...a) }));
 
 import prisma from "@/lib/prisma";
-import { readHealth } from "../read";
+import { fixHrefFor, readHealth } from "../read";
 
 const p = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const SINCE = new Date("2026-12-01T00:00:00Z");
@@ -257,5 +257,13 @@ describe("readHealth under an agency scope", () => {
     expect(h.openCount).toBe(0);
     const all = await readHealth({ agencyId: null, role: "ADMIN" });
     expect(all.needsAttention[0].agencyName).toBe("No client");
+  });
+});
+
+describe("fixHrefFor and the agency tool links (Task 10 M3)", () => {
+  it("every team role keeps a Fix link that opens an agency's portal tool page", () => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"] as const) {
+      expect(fixHrefFor(role, "/admin/agencies/agA/tools/content", false)).toBe("/admin/agencies/agA/tools/content");
+    }
   });
 });

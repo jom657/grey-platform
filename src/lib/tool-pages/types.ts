@@ -27,6 +27,14 @@ export function isOverviewTool(tool: string): tool is ToolKey {
   return (RUN_NOW_TOOLS as readonly string[]).includes(tool);
 }
 
+/**
+ * Where a link about one tool should go: the agency's portal tool page (through the team route that
+ * sets the switcher scope) when the agency is known, else the team's cross-agency overview.
+ */
+export function toolPageHref(agencyId: string | null | undefined, tool: ToolKey): string {
+  return agencyId ? `/admin/agencies/${encodeURIComponent(agencyId)}/tools/${tool}` : `/tools/${tool}`;
+}
+
 export function clampPage(raw: string | undefined, total: number): number {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const n = Number.parseInt(raw ?? "", 10);

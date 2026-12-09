@@ -30,6 +30,7 @@ import { clientEmailStatus } from "@/lib/agencies/client-email-notice";
 import { LIVE_CHECK_MAX_TRIES } from "@/lib/seo-autopilot/constants";
 import { addDays } from "@/lib/analytics-store/fetch/types";
 import { expectedLoadedThrough, listPlanSources, loginSkipCode, readWatermarks, type PlanSource, type Watermark } from "@/lib/analytics-store/jobs";
+import { toolPageHref } from "@/lib/tool-pages/types";
 
 export type IssueDraft = {
   kind: string;
@@ -489,11 +490,11 @@ export async function collectAutomations(now: Date): Promise<IssueDraft[]> {
       fixHref: `/automations/${encodeURIComponent(r.key)}`,
       adminOnlyFix: false,
     })),
-    ...blogs.map((r) => draft(r, `publish:blog:${r.id}`, `Blog publish failed ("${clip(r.title, 60)}")${why(r.error)}`, "/tools/content")),
+    ...blogs.map((r) => draft(r, `publish:blog:${r.id}`, `Blog publish failed ("${clip(r.title, 60)}")${why(r.error)}`, toolPageHref(r.agencyId, "content"))),
     ...socials.map((r) =>
-      draft(r, `publish:social:${r.id}`, `${serviceLabel(r.channel)} post failed ("${clip(r.title, 60)}")${why(r.error)}`, "/tools/content"),
+      draft(r, `publish:social:${r.id}`, `${serviceLabel(r.channel)} post failed ("${clip(r.title, 60)}")${why(r.error)}`, toolPageHref(r.agencyId, "content")),
     ),
-    ...fixes.map((r) => draft(r, `seofix:${r.id}`, `SEO fix not live on ${clip(r.pageUrl, 80)}`, "/tools/seo-fixes")),
+    ...fixes.map((r) => draft(r, `seofix:${r.id}`, `SEO fix not live on ${clip(r.pageUrl, 80)}`, toolPageHref(r.agencyId, "seo-fixes"))),
   ];
 }
 

@@ -11,6 +11,7 @@ import { runBlogSkillFor } from "@/lib/blog/run";
 import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
 import { activeRunsByClient } from "@/lib/automations/run-client";
 import { readServiceList } from "@/lib/clients/service-list";
+import { toolPageHref } from "@/lib/tool-pages/types";
 
 /** Protects the Max subscription: runs at once across all clients. */
 export const MAX_ACTIVE_CONTENT_RUNS = 3;
@@ -65,7 +66,8 @@ const restoreTopic = async (run: { topicId: string | null; previousTopicStatus: 
     await prisma.blogTopic.updateMany({ where: { id: run.topicId, status: "QUEUED" }, data: { status: "PARKED" } });
 };
 
-async function notifyStarter(run: { startedById: string; kind: BlogContentRunKind; label: string }, ok: boolean) {
+/** `agencyId` (the client's) makes the link open that agency's portal Content page. */
+async function notifyStarter(run: { startedById: string; kind: BlogContentRunKind; label: string }, ok: boolean, agencyId: string | null) {
   const title = !ok ? "A blog run didn't finish" : run.kind === "RESEARCH" ? "New blog ideas are ready" : "Your blog draft is ready";
   const message = !ok
     ? `"${run.label}" didn't finish. You can try again from the Content page.`
@@ -74,7 +76,7 @@ async function notifyStarter(run: { startedById: string; kind: BlogContentRunKin
       : `"${run.label}" is ready for you to read.`;
   try {
     await prisma.notification.create({
-      data: { userId: run.startedById, type: "PROJECT_UPDATED", title, message, linkUrl: "/tools/content" },
+      data: { userId: run.startedById, type: "PROJECT_UPDATED", title, message, linkUrl: toolPageHref(agencyId, "content") },
     });
   } catch (e) {
     console.error("[blog] content run notification failed:", e);
@@ -92,7 +94,7 @@ type StartedRun = {
 };
 
 /** Runs the skill, then records what came of it. Never throws: nothing awaits it. */
-async function finish(run: StartedRun, clientName: string): Promise<void> {
+async function finish(run: StartedRun, clientName: string, agencyId: string | null): Promise<void> {
   let outcome: { ok: true; blogPostId?: string; researchId?: string; label?: string } | { ok: false; message: string };
   try {
     const r = await runBlogSkillFor(run.clientAccountId, clientName);
@@ -131,7 +133,7 @@ async function finish(run: StartedRun, clientName: string): Promise<void> {
     if (claimed.count !== 1) return;
     await clearFlags(run.clientAccountId);
     if (!outcome.ok) await restoreTopic(run);
-    await notifyStarter({ ...run, label: (outcome.ok && outcome.label) || run.label }, outcome.ok);
+    await notifyStarter({ ...run, label: (outcome.ok && outcome.label) || run.label }, outcome.ok, agencyId);
   } catch (e) {
     console.error("[blog] content run finish failed:", run.id, e);
   }
@@ -193,7 +195,7 @@ export async function blogRunRefusal(clientAccountId: string): Promise<Extract<S
 export async function startBlogRun(clientAccountId: string, input: StartRunInput, userId: string): Promise<StartRunResult> {
   const refusal = await blogRunRefusal(clientAccountId);
   if (refusal) return refusal;
-  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { businessName: true } });
+  const client = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { businessName: true, agencyId: true } });
   if (!client) return refuse("GONE", "Client not found");
 
   let label: string;
@@ -266,7 +268,7 @@ export async function startBlogRun(clientAccountId: string, input: StartRunInput
     return refuse("FAILED", message);
   }
 
-  void finish(run, client.businessName);
+  void finish(run, client.businessName, client.agencyId ?? null);
   return { ok: true, runId: run.id };
 }
 
