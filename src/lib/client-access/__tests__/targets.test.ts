@@ -92,7 +92,9 @@ test("offered follows features", async () => {
   agencies.B.features = ["automation:blog-social"];
   expect((await accessTargets("B")).offered).toEqual(["WORDPRESS"]);
   agencies.B.kind = "HOUSE";
-  expect((await accessTargets("B")).offered).toEqual(["GBP", "GSC", "GA", "ADS", "WORDPRESS"]);
+  agencies.B.features = ["tool:analytics"];
+  // The house agency gets only what its features offer, like any agency.
+  expect((await accessTargets("B")).offered).toEqual(["GBP", "GSC", "GA", "ADS"]);
 });
 
 test("offeredAccessItems matches accessTargets' offered list, with no secret read", async () => {

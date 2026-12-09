@@ -1,7 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
-  NO_HOUSE_EXEMPTION,
   RUN_NOW_TOOL_FEATURE,
   runNowPermission,
   type RunNowTool,
@@ -10,15 +9,16 @@ import type { PortalContext } from "@/lib/auth";
 
 /**
  * What an agency gets. These rules are the real limit: the sidebar only hides
- * things to match, and nothing here reads the switcher except the two scope
- * helpers at the bottom, which only decide what a person sees.
+ * things to match, and nothing here reads the switcher except the scope
+ * helpers at the bottom, which only decide what a person sees. Every agency,
+ * the house agency (Magnet) included, has exactly its stored `features`.
  */
 
 export function agencyHasFeature(
   agency: { kind: string; features: string[] },
   feature: string,
 ): boolean {
-  return (agency.kind === "HOUSE" && !NO_HOUSE_EXEMPTION.includes(feature)) || agency.features.includes(feature);
+  return agency.features.includes(feature);
 }
 
 /** Run now for an agency: the tool must be on and the team must have switched Run now on. */
@@ -36,11 +36,9 @@ export async function portalMayRunNow(me: PortalContext, tool: RunNowTool): Prom
   return !!agency && agencyMayRunNow(agency, tool);
 }
 
-/** Clients who may use this feature: all house clients, and agencies that have it. */
+/** Clients who may use this feature: those whose agency has it stored. */
 export function featureClientWhere(feature: string): Prisma.ClientAccountWhereInput {
-  // Paid features: the house agency needs the stored key too.
-  if (NO_HOUSE_EXEMPTION.includes(feature)) return { agency: { features: { has: feature } } };
-  return { OR: [{ agency: { kind: "HOUSE" } }, { agency: { features: { has: feature } } }] };
+  return { agency: { features: { has: feature } } };
 }
 
 export async function clientHasFeature(clientAccountId: string, feature: string): Promise<boolean> {
@@ -77,22 +75,22 @@ export async function scopedFeatures(scope: string | null): Promise<string[] | n
     where: { id: scope },
     select: { kind: true, features: true },
   });
-  if (!agency || agency.kind === "HOUSE") return null;
+  if (!agency) return null;
   return agency.features;
 }
 
-/** True when the switcher is on a white-label agency, so company-only pages stay shut. */
+/**
+ * True when the switcher is on a white-label agency, so company-only pages
+ * (Billing, Settings, project management) stay shut. Not about features: the
+ * house agency is our own company, so its view keeps those pages.
+ */
 export async function scopeIsWhiteLabel(scope: string | null): Promise<boolean> {
-  return (await scopedFeatures(scope)) !== null;
+  if (!scope) return false;
+  const agency = await prisma.agency.findUnique({ where: { id: scope }, select: { kind: true } });
+  return !!agency && agency.kind !== "HOUSE";
 }
 
 export async function scopeAllowsFeature(scope: string | null, feature: string): Promise<boolean> {
-  // No-exemption features need the stored key even on the house agency.
-  if (NO_HOUSE_EXEMPTION.includes(feature)) {
-    if (!scope) return true; // all-agencies view: per-client checks decide
-    const agency = await prisma.agency.findUnique({ where: { id: scope }, select: { features: true } });
-    return !!agency && agency.features.includes(feature);
-  }
   const features = await scopedFeatures(scope);
   return features === null || features.includes(feature);
 }

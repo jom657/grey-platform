@@ -10,7 +10,6 @@ export { formatManagerId } from "./types";
 function offeredFor(agency: { kind: string; features: string[] }): AccessItemKey[] {
   const has = (f: string) => agencyHasFeature(agency, f);
   const wp =
-    agency.kind === "HOUSE" ||
     has("tool:content") ||
     has("tool:photos") ||
     agency.features.some((f) => f.startsWith("automation:blog") || f.startsWith("automation:photo"));

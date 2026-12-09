@@ -24,7 +24,7 @@ const ids = clientExternalIds as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  agency.mockResolvedValue({ kind: "HOUSE", features: [] });
+  agency.mockResolvedValue({ kind: "HOUSE", features: ["tool:lsa"] });
   ids.mockResolvedValue(["1110000001"]);
 });
 

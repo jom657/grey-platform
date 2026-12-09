@@ -161,7 +161,7 @@ beforeEach(() => {
   process.env.PLATFORM_GOOGLE_ADS_DEVELOPER_TOKEN = "plat-dev-token";
   state.clients = { [C_MAGNET]: { agencyId: MAGNET }, [C_B]: { agencyId: AGENCY_B }, [C_OFF]: { agencyId: AGENCY_OFF } };
   state.agencies = {
-    [MAGNET]: { kind: "HOUSE", features: [] },
+    [MAGNET]: { kind: "HOUSE", features: ["tool:gbp", "tool:lsa", "tool:analytics"] },
     [AGENCY_B]: { kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa", "tool:analytics"] },
     [AGENCY_OFF]: { kind: "WHITE_LABEL", features: [] },
   };
@@ -287,12 +287,18 @@ describe("feature gate", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("Magnet (HOUSE) has every feature", async () => {
+  it("Magnet (HOUSE) gets what its stored features allow, like any agency", async () => {
     greyConnected();
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GBP")).kind).toBe("GREY");
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_ADS")).kind).toBe("GREY");
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GA")).kind).toBe("GREY");
     expect((await resolveClientLogin(C_MAGNET, "GOOGLE_GSC")).kind).toBe("GREY");
+  });
+
+  it("Magnet (HOUSE) without a stored feature is refused like any agency", async () => {
+    state.agencies[MAGNET] = { kind: "HOUSE", features: [] };
+    greyConnected();
+    expect(await codeOf(resolveClientLogin(C_MAGNET, "GOOGLE_GBP"))).toBe("feature_off");
   });
 
   it("GA and GSC need tool:analytics only: an agency with just tool:analytics gets them, not GBP", async () => {

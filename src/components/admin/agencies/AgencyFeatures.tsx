@@ -15,7 +15,6 @@ import {
   RUN_NOW_TOOLS,
   RUN_NOW_TOOL_FEATURE,
   runNowPermission,
-  NO_HOUSE_EXEMPTION,
   automationFeature,
   missingLoginFor,
   type RunNowTool,
@@ -109,9 +108,8 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
   const working: string[] = agency.connections.filter((c) => c.status !== "BROKEN").map((c) => c.service);
   // Work on the platform grey account still runs.
   working.push(...agency.onPlatform);
-  // The house agency has every feature already; it only chooses the paid ones.
-  const isHouse = agency.kind === "HOUSE";
-  const tools = TOOL_FEATURES.filter((f) => !isHouse || NO_HOUSE_EXEMPTION.includes(f));
+  // Every agency, the house agency included, chooses from the same list.
+  const tools = TOOL_FEATURES;
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
   const spend = agency.mapGridSpend;
@@ -138,11 +136,7 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
       <SectionHeader
         icon={SlidersHorizontal}
         title="Features"
-        subtitle={
-          isHouse
-            ? "The house agency has every feature except these paid ones, which are off until you turn them on."
-            : "What this agency's clients can use. Turning something off also stops its scheduled runs."
-        }
+        subtitle="What this agency's clients can use. Turning something off also stops its scheduled runs."
       />
       <div className="grid gap-x-10 gap-y-6 p-5 lg:grid-cols-2">
         <div>
@@ -174,8 +168,7 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
             );
           })}
         </div>
-        {!isHouse && (
-          <div>
+        <div>
           <GroupHeading title="Automations" on={automationsOn} total={agency.automations.length} />
           {agency.automations.map((a) => (
             <FeatureRow
@@ -186,8 +179,7 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
               onChange={(on) => toggle(automationFeature(a.key), on)}
             />
           ))}
-          </div>
-        )}
+        </div>
       </div>
       <div className="flex items-center justify-end gap-3 border-t border-border/50 px-5 py-3">
         {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes</p>}

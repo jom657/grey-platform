@@ -79,7 +79,7 @@ const idRows = (prisma as unknown as { clientDataSourceId: { findMany: jest.Mock
 const fetchMock = jest.fn();
 const ENV = { ...process.env };
 
-const MAGNET_CLIENT = { agencyId: "agency_magnet", agency: { kind: "HOUSE", features: [] } };
+const MAGNET_CLIENT = { agencyId: "agency_magnet", agency: { kind: "HOUSE", features: ["tool:lsa"] } };
 const GREY_CLIENT = { agencyId: "agency_b", agency: { kind: "WHITE_LABEL", features: ["tool:lsa"] } };
 
 function ok(json: unknown) {

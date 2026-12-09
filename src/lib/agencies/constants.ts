@@ -91,11 +91,8 @@ export const TOOL_FEATURE_LABELS: Record<ToolFeature, string> = {
   "tool:map-grids": "Map rank grids",
 };
 
-/** Paid per scan: off by default for every agency, the house agency included. */
+/** Paid per scan: off by default for every agency (not in DEFAULT_AGENCY_FEATURES). */
 export const MAP_GRID_FEATURE = "tool:map-grids";
-
-/** Features the house agency does NOT get for free: it needs the stored key like any agency. */
-export const NO_HOUSE_EXEMPTION: readonly string[] = [MAP_GRID_FEATURE];
 
 /** What a new white-label agency starts with (analytics: parity spec §6.4, on by default). */
 export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp", "tool:analytics", "tool:tasks"];

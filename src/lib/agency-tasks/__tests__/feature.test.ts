@@ -6,8 +6,10 @@ import { agencyHasTasks } from "../feature";
 describe("agencyHasTasks", () => {
   beforeEach(() => findUnique.mockReset());
 
-  it("is true for a house agency", async () => {
+  it("follows the house agency's stored list like any agency", async () => {
     findUnique.mockResolvedValue({ kind: "HOUSE", features: [] });
+    expect(await agencyHasTasks("a")).toBe(false);
+    findUnique.mockResolvedValue({ kind: "HOUSE", features: ["tool:tasks"] });
     expect(await agencyHasTasks("a")).toBe(true);
   });
   it("is true for a white-label agency with tool:tasks", async () => {

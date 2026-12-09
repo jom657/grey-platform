@@ -57,6 +57,25 @@ describe("AgencyFeatures run now switches", () => {
   });
 });
 
+describe("AgencyFeatures on the house agency", () => {
+  it("renders like any agency: every tool, the Automations column and the Run now switches", () => {
+    const agency = {
+      ...agencyWith(["tool:gbp", "automation:blog-social"]),
+      id: "agency_magnet",
+      kind: "HOUSE",
+      automations: [{ key: "blog-social", name: "Blog & Social" }],
+    } as unknown as AgencyDetail;
+    const html = renderToStaticMarkup(React.createElement(AgencyFeatures, { agency }));
+    expect(html).toContain('id="feature-tool:lsa"');
+    expect(html).toContain('id="feature-tool:content"');
+    expect(html).toContain('id="feature-tool:map-grids"');
+    expect(html).toContain("Automations");
+    expect(html).toContain('id="feature-blog-social"');
+    expect(html).toContain('id="run-gbp"');
+    expect(html).not.toContain("The house agency has every feature");
+  });
+});
+
 describe("toggleFeature", () => {
   it("adds and removes run keys, leaving the rest", () => {
     const start = new Set(["tool:map-grids"]);

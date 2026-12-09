@@ -4,11 +4,10 @@ import { ANALYTICS_FEATURE } from "@/lib/analytics-store/feature";
 // Small platform-side reads the portal needs for models tenantDb refuses
 // (Agency, LsaAutomationConfig). Each returns only the fields named here.
 
-/** The agency's feature keys; the HOUSE agency has everything ("*"). */
+/** The agency's stored feature keys (the house agency too: no implicit features). */
 export async function getAgencyFeatures(agencyId: string): Promise<string[]> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } });
-  if (!agency) return [];
-  return agency.kind === "HOUSE" ? ["*"] : agency.features;
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { features: true } });
+  return agency?.features ?? [];
 }
 
 /**

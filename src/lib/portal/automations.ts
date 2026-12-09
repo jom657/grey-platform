@@ -46,7 +46,7 @@ export async function getPortalAutomations(agencyId: string, clientId: string): 
   if (!client) return null;
 
   const features = await getAgencyFeatures(agencyId);
-  const has = (f: string) => features.includes("*") || features.includes(f);
+  const has = (f: string) => features.includes(f);
   const where = { clientAccountId: client.id };
   const rows: PortalAutomationRow[] = [];
 

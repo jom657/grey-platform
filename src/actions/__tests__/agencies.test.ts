@@ -203,10 +203,10 @@ describe("features", () => {
     expect(db.agency.update).not.toHaveBeenCalled();
   });
 
-  it("setAgencyFeatures on the house ignores ordinary features", async () => {
+  it("setAgencyFeatures on the house stores its features like any agency", async () => {
     db.agency.findUnique.mockResolvedValue({ id: HOUSE_AGENCY_ID, kind: "HOUSE", features: [] });
-    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:lsa"])).toMatchObject({ ok: true });
-    expect(db.agency.update.mock.calls[0][0].data.features).toEqual([]);
+    expect(await setAgencyFeatures(HOUSE_AGENCY_ID, ["tool:gbp"])).toMatchObject({ ok: true });
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:gbp"]);
   });
 
   it("setAgencyFeatures drops unknown keys", async () => {

@@ -110,7 +110,7 @@ There is no UI to create agency users today (only `prisma/seed-canary.ts`). New:
 ### 5.3 Magnet is a regular agency
 
 - Remove the HOUSE exemption from `agencyHasFeature`, `featureClientWhere`, `clientHasFeature`, `scopedFeatures` and the `isHouse` branches in `AgencyFeatures` / `AgencyAccounts`. `NO_HOUSE_EXEMPTION` goes.
-- Data migration: add to `agency_magnet.features` every `TOOL_FEATURES` entry except `tool:map-grids` (keeps its current value), and `automation:blog-social` / `automation:seo-autopilot` from a fixed list in the migration (`BLOG_AUTOMATION_KEY`, `SEO_AUTOPILOT_KEY`; `Automation` rows come only from the seed, so prod has none to read), so nothing Magnet uses turns off. Idempotent; runs on prod via `deploy-migrate`. One-time grant: an automation added later is switched on for Magnet like for any agency (Claude's call).
+- Data migration: add to `agency_magnet.features` every `TOOL_FEATURES` entry except `tool:map-grids` (keeps its current value), and the four automation keys in code from a fixed list in the migration: `automation:blog-social`, `automation:seo-autopilot`, `automation:monthly-highlights`, `automation:photo-optimization` (`BLOG_AUTOMATION_KEY`, `SEO_AUTOPILOT_KEY`, `HIGHLIGHTS_KEY`, `PHOTO_AUTOMATION_KEY`; `Automation` rows come only from the seed, so prod has none to read), so nothing Magnet uses turns off. Idempotent; runs on prod via `deploy-migrate`. One-time grant: an automation added later is switched on for Magnet like for any agency (Claude's call).
 - `HOUSE_AGENCY_ID` keeps its other meanings (client-less team work belongs to the house agency).
 
 ## 6. Tool pages

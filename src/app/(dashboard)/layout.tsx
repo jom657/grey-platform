@@ -7,7 +7,7 @@ import { NotificationInitializer } from "@/components/notifications/notification
 import { TaskSelectionBar } from "@/components/board/task-selection-bar";
 import { ClientTourProvider } from "@/components/tour/ClientTourProvider";
 import { CatalogProvider } from "@/components/onboarding/catalog-context";
-import { scopedFeatures } from "@/lib/agencies/features";
+import { scopeIsWhiteLabel, scopedFeatures } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
@@ -57,7 +57,10 @@ export default async function DashboardLayout({
         getAgencyScope(),
       ])
     : [[], null];
-  const enabledFeatures = await scopedFeatures(agencyScope);
+  const [enabledFeatures, whiteLabelView] = await Promise.all([
+    scopedFeatures(agencyScope),
+    scopeIsWhiteLabel(agencyScope),
+  ]);
 
   // The client portal (CLIENT role) shows its agency's brand, sidebar included
   // (E2): the agency of the client's oldest portal project. The team keeps the
@@ -95,6 +98,7 @@ export default async function DashboardLayout({
           agencies={agencies}
           agencyScope={agencyScope}
           enabledFeatures={enabledFeatures}
+          whiteLabelView={whiteLabelView}
         />
         <div className="flex flex-1 flex-col overflow-hidden">
           {/* The top navbar has been retired — its utility cluster + user

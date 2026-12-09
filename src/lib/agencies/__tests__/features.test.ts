@@ -36,8 +36,9 @@ it("names an automation's feature", () => {
 });
 
 describe("agencyHasFeature", () => {
-  it("the house agency has everything, whatever its list says", () => {
-    expect(agencyHasFeature({ kind: "HOUSE", features: [] }, "tool:content")).toBe(true);
+  it("the house agency has only its stored list, like any agency", () => {
+    expect(agencyHasFeature({ kind: "HOUSE", features: [] }, "tool:gbp")).toBe(false);
+    expect(agencyHasFeature({ kind: "HOUSE", features: ["tool:gbp"] }, "tool:gbp")).toBe(true);
   });
 
   it("a white-label agency has only its list", () => {
@@ -47,10 +48,11 @@ describe("agencyHasFeature", () => {
   });
 });
 
-it("featureClientWhere keeps house clients and clients of agencies with the feature", () => {
-  expect(featureClientWhere("tool:gbp")).toEqual({
-    OR: [{ agency: { kind: "HOUSE" } }, { agency: { features: { has: "tool:gbp" } } }],
+it("featureClientWhere includes Magnet clients once the key is stored", () => {
+  expect(featureClientWhere("automation:blog-social")).toEqual({
+    agency: { features: { has: "automation:blog-social" } },
   });
+  expect(featureClientWhere("tool:gbp")).toEqual({ agency: { features: { has: "tool:gbp" } } });
 });
 
 describe("clientHasFeature", () => {
@@ -67,8 +69,10 @@ describe("clientHasFeature", () => {
 });
 
 describe("featureBlockFor", () => {
-  it("is null for a house client", async () => {
+  it("blocks a house client whose agency doesn't have the feature stored", async () => {
     db.clientAccount.findUnique.mockResolvedValue({ agency: { kind: "HOUSE", name: "Magnet", features: [] } });
+    expect(await featureBlockFor("c1", ["tool:content"], "Content")).toEqual(expect.any(String));
+    db.clientAccount.findUnique.mockResolvedValue({ agency: { kind: "HOUSE", name: "Magnet", features: ["tool:content"] } });
     expect(await featureBlockFor("c1", ["tool:content"], "Content")).toBeNull();
   });
 
@@ -93,11 +97,20 @@ describe("featureBlockFor", () => {
 });
 
 describe("scopedFeatures", () => {
-  it("is null for all agencies and for the house agency", async () => {
+  it("is null for all agencies", async () => {
     expect(await scopedFeatures(null)).toBeNull();
     expect(db.agency.findUnique).not.toHaveBeenCalled();
-    db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: [] });
-    expect(await scopedFeatures(HOUSE_AGENCY_ID)).toBeNull();
+  });
+
+  it("is Magnet's stored list for the house agency", async () => {
+    db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: ["tool:gbp"] });
+    expect(await scopedFeatures(HOUSE_AGENCY_ID)).toEqual(["tool:gbp"]);
+  });
+
+  it("scopeAllowsFeature on the house agency follows its stored list", async () => {
+    db.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: ["tool:gbp"] });
+    expect(await scopeAllowsFeature(HOUSE_AGENCY_ID, "tool:gbp")).toBe(true);
+    expect(await scopeAllowsFeature(HOUSE_AGENCY_ID, "tool:content")).toBe(false);
   });
 
   it("is the agency's list for a white-label agency", async () => {

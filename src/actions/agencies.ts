@@ -22,7 +22,6 @@ import {
   type AgencyService,
   type AgencySummary,
   type WhatsappMode,
-  NO_HOUSE_EXEMPTION,
   RUN_NOW_PERMISSIONS,
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
@@ -195,24 +194,11 @@ export async function updateAgency(
   return { ok: true };
 }
 
-/** Choose an agency's tools and automations. Unknown keys are dropped. */
+/** Choose an agency's tools and automations (the house agency too). Unknown keys are dropped. */
 export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
   await requireAgencyManager();
   const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true, features: true } });
   if (!agency) return { ok: false, error: "Agency not found" };
-  if (agency.kind === "HOUSE") {
-    // The house agency has every feature (agencyHasFeature) except the no-exemption ones,
-    // which it switches on and off like any agency. Everything else stays as stored.
-    const keep = agency.features.filter((f) => !NO_HOUSE_EXEMPTION.includes(f) && !RUN_NOW_PERMISSIONS.includes(f));
-    const chosen = [...new Set(features)].filter(
-      (f) => NO_HOUSE_EXEMPTION.includes(f) || RUN_NOW_PERMISSIONS.includes(f),
-    );
-    await prisma.agency.update({ where: { id }, data: { features: [...keep, ...chosen] } });
-    revalidatePath(PATH);
-    revalidatePath(`${PATH}/${id}`);
-    revalidatePath("/", "layout");
-    return { ok: true };
-  }
   const automations = await prisma.automation.findMany({ select: { key: true } });
   const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, ...automations.map((a) => automationFeature(a.key))]);
   const saved = [...new Set(features)].filter((f) => known.has(f));

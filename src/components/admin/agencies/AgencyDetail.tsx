@@ -62,8 +62,6 @@ type ServiceRow = {
   service: AgencyService;
   title: string;
   usedFor: string;
-  /** Shown instead of usedFor on a white-label agency's page. */
-  whiteLabelUsedFor?: string;
   icon: ComponentType<{ className?: string }>;
   /** Only the services that connect with a pasted key; the rest sign in with Google. */
   secretLabel?: string;
@@ -92,8 +90,7 @@ const SERVICES: ServiceRow[] = [
   {
     service: "GOOGLE_GMAIL",
     title: "Gmail",
-    usedFor: "Email to this agency's clients goes out from this address, in the agency's name.",
-    whiteLabelUsedFor: "Used for email to this agency's clients, in its name, once client email is turned on.",
+    usedFor: "Used for email to this agency's clients, in its name, once client email is turned on.",
     icon: Mail,
   },
   {
@@ -242,7 +239,6 @@ function ServiceCard({
   openLink,
   onPlatform = false,
   whatsappMode = null,
-  isHouse = false,
   blockedReason = null,
 }: {
   agencyId: string;
@@ -251,7 +247,6 @@ function ServiceCard({
   openLink: OpenLink | undefined;
   onPlatform?: boolean;
   whatsappMode?: "READ_ONLY" | "FULL" | null;
-  isHouse?: boolean;
   /** Set when this agency can't connect this login at all (the card is shown disabled with the reason). */
   blockedReason?: string | null;
 }) {
@@ -348,7 +343,7 @@ function ServiceCard({
         <div className="min-w-[220px] flex-1 basis-0">
           <p className="text-[13.5px] font-semibold leading-tight">{row.title}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">
-            {!isHouse && row.whiteLabelUsedFor ? row.whiteLabelUsedFor : row.usedFor}
+            {row.usedFor}
           </p>
           {blockedReason && <p className="mt-1 text-xs text-muted-foreground">{blockedReason}</p>}
           {connection?.label && <p className="mt-1 text-xs font-medium">{connection.label}</p>}
@@ -600,7 +595,6 @@ export function AgencyHeader({
   agency: AgencyDetail;
   reportingLogins: ReportingLogin[];
 }) {
-  const isHouse = agency.kind === "HOUSE";
   const params = useSearchParams();
   const googleResult = GOOGLE_RESULT[params.get("google") ?? ""] ?? META_RESULT[params.get("meta") ?? ""];
   const clientCount = agency._count.clients;
@@ -621,9 +615,7 @@ export function AgencyHeader({
               aria-hidden
               className={cn(
                 "flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-2xl font-bold ring-1 ring-inset",
-                isHouse
-                  ? "bg-primary/12 text-primary ring-primary/25"
-                  : "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
+                "bg-violet-500/15 text-violet-700 ring-violet-500/30 dark:text-violet-200",
               )}
             >
               {agency.name.trim().charAt(0).toUpperCase()}
@@ -799,7 +791,6 @@ export function AgencyAccounts({
   reportingLogins: ReportingLogin[];
   canConnectReporting: boolean;
 }) {
-  const isHouse = agency.kind === "HOUSE";
   return (
     <div className="min-w-0 space-y-6">
       {agency.leadProblems.length > 0 && (
@@ -844,7 +835,6 @@ export function AgencyAccounts({
             openLink={agency.openLinks.find((l) => l.service === row.service)}
             onPlatform={agency.onPlatform.includes(row.service)}
             whatsappMode={row.service === "WHATSAPP" ? agency.whatsappMode : null}
-            isHouse={isHouse}
           />
         ))}
       </Card>
@@ -863,6 +853,7 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
   const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
   const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
   const [pending, start] = useTransition();
+  // The house agency can't be deleted (deleteAgency refuses it too), so it has no Delete card.
   const isHouse = agency.kind === "HOUSE";
   const clientCount = agency._count.clients;
   const dirty =
