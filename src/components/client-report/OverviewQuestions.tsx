@@ -21,9 +21,10 @@ export type QuestionWords = {
   since: string;
 };
 
-const SECTION = "border-t border-border pt-8";
+const SECTION = "report-card";
 const CHANNEL_LABEL: Record<Channel, string> = { lsa: "Local Services", "google-ads": "Google Ads", "facebook-ads": "Facebook" };
-const GOOD = "font-medium text-[color:var(--report-accent)]";
+/** A gain, in the agency accent (darkened or lightened to read as text); a drop stays muted, never red. */
+const GOOD = "report-good";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -39,7 +40,7 @@ function Change({ value, prev, suffix }: { value: number; prev: number | null; s
   const d = delta(value, prev);
   if (!d) return null;
   return (
-    <p className={`mt-1 text-sm ${d.good ? GOOD : "text-muted-foreground"}`}>
+    <p className={`mt-2 text-sm tabular-nums ${d.good ? GOOD : "text-muted-foreground"}`}>
       {d.text}
       {suffix && d.text !== "No change" ? ` ${suffix}` : ""}
     </p>
@@ -49,22 +50,24 @@ function Change({ value, prev, suffix }: { value: number; prev: number | null; s
 function Heading({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="mb-4">
-      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-      <p className="text-sm text-muted-foreground">{subtitle}</p>
+      <h2 className="text-[17px] font-semibold tracking-tight text-foreground">{title}</h2>
+      <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
     </div>
   );
 }
 
-/** One divided box of stats, like the old headline strip: stacked on a phone, side by side from 760px. */
+/** The stats as sunk tiles inside the card: stacked on a phone, side by side from 560px. */
 function Stats({ children, count }: { children: React.ReactNode; count: number }) {
-  const cols = count >= 3 ? "min-[760px]:grid-cols-3" : count === 2 ? "min-[760px]:grid-cols-2" : "";
-  return <div className={`grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border ${cols}`}>{children}</div>;
+  const cols = count >= 3 ? "min-[560px]:grid-cols-2 min-[900px]:grid-cols-3" : count === 2 ? "min-[560px]:grid-cols-2" : "";
+  return <div className={`grid grid-cols-1 gap-2 ${cols}`}>{children}</div>;
 }
+
+const TILE = "report-well sm:p-5";
 
 function Big({ value, unit }: { value: string; unit: string }) {
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2">
-      <span className="text-4xl font-semibold tabular-nums text-foreground">
+    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <span className="text-[34px] font-semibold leading-none tracking-tight tabular-nums text-foreground sm:text-[40px]">
         <AnimatedNumber value={value} />
       </span>
       <span className="text-[15px] text-foreground">{unit}</span>
@@ -81,7 +84,7 @@ export function CustomersSection({ q, words }: { q: NonNullable<ReportQuestions[
       {count > 0 && (
         <Stats count={count}>
           {leads && (
-            <div className="min-w-0 bg-card p-4 sm:p-5">
+            <div className={TILE}>
               <Big value={fmtNumber(leads.value)} unit={plural(leads.value, "lead", "leads")} />
               <Change value={leads.value} prev={leads.prev} suffix={words.compare} />
               {byChannel.length > 0 && (
@@ -102,7 +105,7 @@ export function CustomersSection({ q, words }: { q: NonNullable<ReportQuestions[
             </div>
           )}
           {calls && (
-            <div className="min-w-0 bg-card p-4 sm:p-5">
+            <div className={TILE}>
               <Big value={fmtNumber(calls.value)} unit={`${plural(calls.value, "call", "calls")} from your Google profile`} />
               <Change value={calls.value} prev={calls.prev} suffix={words.compare} />
               {calls.lastYear !== null && (
@@ -115,11 +118,11 @@ export function CustomersSection({ q, words }: { q: NonNullable<ReportQuestions[
         </Stats>
       )}
       {latest.length > 0 && (
-        <div className="mt-4">
-          <p className="mb-1 text-sm text-muted-foreground">Latest Local Services leads</p>
+        <div className="mt-5">
+          <h3 className="mb-1 text-sm font-medium text-muted-foreground">Latest Local Services leads</h3>
           <ul className="grid gap-x-8 min-[760px]:grid-cols-2">
             {latest.map((l, i) => (
-              <li key={`${l.at}-${i}`} className="flex items-center justify-between gap-3 border-b border-border py-2 text-[15px]">
+              <li key={`${l.at}-${i}`} className="flex min-h-[44px] items-center justify-between gap-3 border-b border-[color:var(--rp-line)] py-2 text-[15px] last:border-b-0">
                 <span className="min-w-0 truncate text-foreground">{l.name}</span>
                 <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{fmtDay(l.at)}</span>
               </li>
@@ -135,16 +138,17 @@ export function ValueSection({ q }: { q: NonNullable<ReportQuestions["value"]> }
   return (
     <section className={SECTION} data-question="value">
       <Heading title="Worth it" subtitle="What each new lead cost from your ads" />
-      <p className="mb-1 text-sm text-muted-foreground">Cost per lead</p>
-      <ul className="grid gap-x-8 min-[760px]:grid-cols-3">
+      <h3 className="mb-2 text-sm font-medium text-muted-foreground">Cost per lead</h3>
+      <ul className={`grid grid-cols-1 gap-2 ${q.byChannel.length >= 3 ? "min-[560px]:grid-cols-3" : q.byChannel.length === 2 ? "min-[560px]:grid-cols-2" : ""}`}>
         {q.byChannel.map((c) => {
           const cheaper = c.prev !== null && Math.round(c.costPerLead) < Math.round(c.prev);
           return (
-            <li key={c.channel} className="flex items-baseline justify-between gap-3 border-b border-border py-2 text-[15px]">
-              <span className="text-foreground">
-                {CHANNEL_LABEL[c.channel]} <span className="font-semibold tabular-nums">{fmtMoney(c.costPerLead)}</span>
+            <li key={c.channel} className="report-well flex items-baseline justify-between gap-3 min-[560px]:block">
+              <span className="text-[15px] text-foreground min-[560px]:text-sm min-[560px]:text-muted-foreground">{CHANNEL_LABEL[c.channel]}</span>{" "}
+              <span className="text-right min-[560px]:mt-1 min-[560px]:block min-[560px]:text-left">
+                <span className="text-xl font-semibold tabular-nums text-foreground min-[560px]:text-[26px]">{fmtMoney(c.costPerLead)}</span>
+                {c.prev !== null && <span className={`block text-sm tabular-nums ${cheaper ? GOOD : "text-muted-foreground"}`}>was {fmtMoney(c.prev)}</span>}
               </span>
-              {c.prev !== null && <span className={`shrink-0 text-sm tabular-nums ${cheaper ? GOOD : "text-muted-foreground"}`}>was {fmtMoney(c.prev)}</span>}
             </li>
           );
         })}
@@ -176,16 +180,16 @@ export function FoundSection({ q, words, grids, mapHref }: { q: ReportQuestions[
       {count > 0 && (
         <Stats count={count}>
           {pageOne && (
-            <div className="min-w-0 bg-card p-4 sm:p-5">
+            <div className={TILE}>
               <Big value={fmtNumber(pageOne.value)} unit={`${plural(pageOne.value, "search", "searches")} on page 1`} />
               <Change value={pageOne.value} prev={pageOne.prev} suffix={words.since} />
             </div>
           )}
           {rating && (
-            <div className="min-w-0 bg-card p-4 sm:p-5">
+            <div className={TILE}>
               <p className="flex flex-wrap items-baseline gap-x-2">
-                <span className="inline-flex items-baseline gap-1.5 text-4xl font-semibold tabular-nums text-foreground">
-                  <Star className="h-6 w-6 self-center fill-current text-[color:var(--report-accent)]" aria-hidden />
+                <span className="inline-flex items-baseline gap-1.5 text-[34px] font-semibold leading-none tracking-tight tabular-nums text-foreground sm:text-[40px]">
+                  <Star className="h-6 w-6 self-center fill-current report-accent-ink" aria-hidden />
                   {rating.average.toFixed(1)}
                 </span>
                 <span className="text-[15px] text-foreground">
@@ -198,7 +202,7 @@ export function FoundSection({ q, words, grids, mapHref }: { q: ReportQuestions[
         </Stats>
       )}
       {traffic && (
-        <p className="mt-3 text-[15px] text-muted-foreground">
+        <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
           {traffic.searchClicks && trafficPart(traffic.searchClicks, "clicks from Google")}
           {traffic.searchClicks && traffic.visits && " · "}
           {traffic.visits && trafficPart(traffic.visits, "website visits")}

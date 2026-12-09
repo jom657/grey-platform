@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { ChevronRight } from "lucide-react";
 import { auth, clientAuth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ClientReportView } from "@/components/client-report/ClientReportView";
@@ -36,9 +37,11 @@ const myClients = cache(async (userId: string) => {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
-      {children}
-      <SignOutButton />
+    <main className="client-report report-page flex h-dvh flex-col items-center justify-center overflow-auto px-4 py-10 text-foreground">
+      <div className="report-panel grid w-full max-w-md gap-4 p-5 text-center sm:p-6">{children}</div>
+      <div className="mt-3">
+        <SignOutButton />
+      </div>
     </main>
   );
 }
@@ -59,7 +62,7 @@ export default async function MyReportPage({ searchParams }: Props) {
   if (clients.length === 0) {
     return (
       <Shell>
-        <p className="text-sm text-muted-foreground">No report yet. Ask your agency.</p>
+        <p className="py-4 text-[15px] text-muted-foreground">No report yet. Ask your agency.</p>
       </Shell>
     );
   }
@@ -73,12 +76,13 @@ export default async function MyReportPage({ searchParams }: Props) {
   if (!chosen) {
     return (
       <Shell>
-        <h1 className="text-lg font-semibold">Choose a report</h1>
-        <ul className="w-full max-w-sm space-y-2">
+        <h1 className="text-xl font-semibold tracking-tight">Choose a report</h1>
+        <ul className="grid gap-2 text-left">
           {clients.map((c) => (
             <li key={c.id}>
-              <a href={`/my-report?client=${encodeURIComponent(c.id)}`} className="block rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium hover:bg-muted">
-                {c.businessName}
+              <a href={`/my-report?client=${encodeURIComponent(c.id)}`} className="report-card an-press flex min-h-[52px] items-center justify-between gap-3 !py-3 text-[15px] font-medium hover:bg-[color:var(--rp-sunk)]">
+                <span className="min-w-0 truncate">{c.businessName}</span>
+                <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
               </a>
             </li>
           ))}

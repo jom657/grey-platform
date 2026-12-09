@@ -28,41 +28,41 @@ export function WorkView({ report, today }: { report: ClientReport; today?: stri
   const tasks = thisMonth && !published ? report.comingUpTasks : [];
   const hasWork = report.workDone.items.some((i) => !i.hidden);
   return (
-    <div className="grid max-w-[1040px] gap-8">
-      <div className="grid gap-2">
-        <p className="text-sm text-muted-foreground">Your plan, and everything we&apos;ve done for it</p>
+    <div className="grid grid-cols-1 gap-3 sm:gap-4">
+      <div className="grid gap-3 px-2 pb-3 pt-4 sm:px-4 sm:pb-5 sm:pt-6">
         {goal ? (
-          <h1 className="report-serif text-[clamp(28px,4.4vw,44px)] leading-tight text-foreground">{goal}</h1>
+          <h1 className="report-serif max-w-[22ch] text-[clamp(30px,5.6vw,48px)] leading-[1.05] text-foreground">{goal}</h1>
         ) : (
-          <h1 className="text-[clamp(24px,3.6vw,34px)] font-semibold leading-tight text-foreground">{workTitle}</h1>
+          <h1 className="text-[clamp(26px,4vw,36px)] font-semibold leading-tight tracking-tight text-foreground">{workTitle}</h1>
         )}
+        <p className="text-sm text-muted-foreground">Your plan, and everything we&apos;ve done for it</p>
       </div>
       {(hasPlan || hasWork) && (
-        <div className={`grid items-start gap-8 ${hasPlan && hasWork ? "min-[760px]:grid-cols-2" : ""}`}>
+        <div className={`grid grid-cols-1 items-start gap-3 sm:gap-4 ${hasPlan && hasWork ? "min-[900px]:grid-cols-2" : ""}`}>
           {hasPlan && goals && (
-            <div>
-              <h2 className="text-lg font-semibold text-foreground">The plan</h2>
-              <p className="text-sm text-muted-foreground">Started {longDate(goals.startedOn)}</p>
+            <section className="report-card">
+              <h2 className="text-[17px] font-semibold tracking-tight text-foreground">The plan</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">Started {longDate(goals.startedOn)}</p>
               <Roadmap goals={goals} />
               {goals.strategy && (
                 <>
-                  <h2 className="mt-6 text-lg font-semibold text-foreground">How we&apos;ll get there</h2>
-                  <p className="mt-1 max-w-[60ch] whitespace-pre-wrap text-[15px] text-foreground">{goals.strategy}</p>
+                  <h3 className="mt-6 border-t border-[color:var(--rp-line)] pt-5 text-[15px] font-semibold text-foreground">How we&apos;ll get there</h3>
+                  <p className="mt-1 max-w-[60ch] whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">{goals.strategy}</p>
                 </>
               )}
-            </div>
+            </section>
           )}
           {hasWork && <WorkDone workDone={report.workDone} subtitle={doneSubtitle} title="Work done" today={thisMonth ? now : undefined} />}
         </div>
       )}
       <ComingUp plan={plan} tasks={tasks} subtitle={published ? "What we're working on next" : undefined} />
       {sortedNotes.length > 0 && (
-        <section className="grid gap-3">
-          <h2 className="text-lg font-semibold text-foreground">{published ? "A note from your team" : "Notes from your team"}</h2>
+        <section className="report-card grid gap-5">
+          <h2 className="text-[17px] font-semibold tracking-tight text-foreground">{published ? "A note from your team" : "Notes from your team"}</h2>
           {sortedNotes.map((n) => (
-            <blockquote key={n.createdAt + n.body} className="max-w-[65ch] border-l-2 border-[color:var(--report-accent)] pl-4">
-              <p className="whitespace-pre-wrap text-[15px] text-foreground">{n.body}</p>
-              <footer className="mt-2 text-sm text-muted-foreground">
+            <blockquote key={n.createdAt + n.body} className="max-w-[65ch] border-t border-[color:var(--rp-line)] pt-4 first-of-type:border-t-0 first-of-type:pt-0">
+              <p className="report-serif whitespace-pre-wrap text-[20px] leading-snug text-foreground">{n.body}</p>
+              <footer className="mt-3 text-sm text-muted-foreground">
                 {report.agency.brandName}, {fmtDate(n.createdAt)}
               </footer>
             </blockquote>
