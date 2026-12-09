@@ -8,6 +8,10 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     "/r/sometoken",
     "/api/auth/session",
     "/api/auth/callback/client-code",
+    "/api/integrations/google/connect",
+    "/api/integrations/google/oauth/callback",
+    "/api/integrations/meta/agency/connect",
+    "/api/integrations/meta/oauth/callback",
     "/login",
     "/client-login",
     "/_next/static/chunks/app.js",
@@ -22,7 +26,7 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     expect(agencyRouteDecision(p)).toBe("redirect");
   });
 
-  it.each(["/api/ext/projects", "/api/files/a.png", "/api/mcp", "/api/upload", "/api/portalx"])("forbids API %s", (p) => {
+  it.each(["/api/ext/projects", "/api/files/a.png", "/api/mcp", "/api/upload", "/api/portalx", "/api/integrations/google/link", "/api/integrations/meta/connect", "/api/integrations/youtube/connect", "/api/integrations/google/connect/x", "/api/integrations/platform-google/connect"])("forbids API %s", (p) => {
     expect(agencyRouteDecision(p)).toBe("forbid");
   });
 

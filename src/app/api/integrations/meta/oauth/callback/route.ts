@@ -1,13 +1,16 @@
-// Facebook redirects here after the team member signs in. Verifies the signed
+// Facebook redirects here after the team member (or, for an agency's own login,
+// the agency user) signs in. Verifies the signed
 // state against the signed-in user, then either:
 // - a client's Page (purpose "meta"): saves the Page (one Page) or keeps the user
 //   token so the team can pick the Page in Blog settings (several Pages);
 // - an agency's own Facebook login (purpose "agency-meta", agency page Meta card):
-//   keeps the long-lived user token as the agency's META connection.
+//   keeps the long-lived user token as the agency's META connection. Started
+//   from the portal (state host "portal"), the portal session must match.
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyOAuthState } from "@/lib/oauth-state";
 import { appUrl } from "@/lib/app-url";
 import { saveConnection } from "@/lib/agencies/connections";
+import { connectReturnPath, portalSessionMatches } from "@/lib/agencies/connect-actor";
 import { AGENCY_META_PURPOSE, exchangeCodeForUserToken, listPages } from "@/lib/meta/oauth";
 import { saveMetaPage, savePendingUserToken } from "@/lib/meta/connection";
 import { metaConnectErrorCode } from "@/lib/meta/connect-messages";
@@ -17,11 +20,23 @@ import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 
 export const dynamic = "force-dynamic";
 
-async function agencyCallback(url: URL, state: { clientAccountId: string; userId: string }) {
+async function agencyCallback(
+  url: URL,
+  state: { clientAccountId: string; userId: string; extra?: Record<string, string> },
+) {
   const agencyId = state.clientAccountId;
-  const back = (r: string) => NextResponse.redirect(appUrl(`/admin/agencies/${agencyId}?meta=${r}`));
-  const user = await signedInTeamUser();
-  if (!user || user.id !== state.userId || !user.isTeam) return back("error");
+  // "portal" = started from the portal; anything else (or none, states signed
+  // before the portal could connect) is the team's agency page.
+  const host = state.extra?.host === "portal" ? "portal" : "admin";
+  const back = (r: string) => NextResponse.redirect(appUrl(connectReturnPath(host, agencyId, "meta", r)));
+  if (host === "portal") {
+    // The signed-in agency user, or a team viewer with write rights, must be the
+    // one who started it, in the same agency.
+    if (!(await portalSessionMatches({ userId: state.userId, agencyId }))) return back("error");
+  } else {
+    const user = await signedInTeamUser();
+    if (!user || user.id !== state.userId || !user.isTeam) return back("error");
+  }
   const code = url.searchParams.get("code");
   if (url.searchParams.get("error") || !code) return back("error");
   try {

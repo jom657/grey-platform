@@ -1,7 +1,10 @@
-// Start connecting an agency's Google login (Settings → Agencies).
+// Start connecting an agency's Google login: from the team's agency page, from an
+// agency user's own portal (their agency, whatever the query says), or from a
+// team viewer in the portal (`host=portal`, the agency picked in the switcher).
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { appUrl } from "@/lib/app-url";
+import { connectReturnPath, resolveConnectActor } from "@/lib/agencies/connect-actor";
 import {
   agencyMayConnect,
   buildAgencyGoogleAuthUrl,
@@ -13,18 +16,15 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) return NextResponse.redirect(new URL("/login", req.url));
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-  if (user?.role !== "ADMIN" && user?.role !== "MANAGER" && user?.role !== "MEMBER") {
-    return new NextResponse("Only admins and managers can connect agency accounts", { status: 403 });
-  }
+  const actor = await resolveConnectActor(req);
+  if (!actor) return new NextResponse("Only the agency, or admins and managers, can connect agency accounts", { status: 403 });
 
   const params = new URL(req.url).searchParams;
   const service = params.get("service");
   if (!isAgencyGoogleService(service)) return new NextResponse("Unknown service", { status: 400 });
 
-  const agencyId = params.get("agencyId") ?? "";
+  // Agency and portal sessions: the agency comes from the session, never the query.
+  const agencyId = actor.agencyId;
   const agency = agencyId
     ? await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true, kind: true } })
     : null;
@@ -38,14 +38,15 @@ export async function GET(req: NextRequest) {
     return new NextResponse("Enter the agency's Google Ads manager account id", { status: 400 });
   }
   if (!googleClientFor(service)) {
-    return NextResponse.redirect(new URL(`/admin/agencies/${agencyId}?google=not_configured`, req.url));
+    return NextResponse.redirect(appUrl(connectReturnPath(actor.host, agency.id, "google", "not_configured")));
   }
 
   const state = signAgencyGoogleState({
-    agencyId,
+    agencyId: agency.id,
     service,
-    userId: session.user.id,
+    userId: actor.userId,
     ...(service === "GOOGLE_ADS" ? { managerCustomerId } : {}),
+    host: actor.host,
   });
   return NextResponse.redirect(buildAgencyGoogleAuthUrl(service, state));
 }

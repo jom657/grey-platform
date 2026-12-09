@@ -10,6 +10,16 @@ function under(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
+// The agency's own Google and Facebook connects (exact paths). Each route takes the
+// agency from the session (src/lib/agencies/connect-actor.ts) and each callback
+// re-checks the session against the signed state.
+const AGENCY_CONNECT_ROUTES = new Set([
+  "/api/integrations/google/connect",
+  "/api/integrations/google/oauth/callback",
+  "/api/integrations/meta/agency/connect",
+  "/api/integrations/meta/oauth/callback",
+]);
+
 export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "forbid" {
   if (under(pathname, "/portal") || under(pathname, "/start")) return "allow";
   // Public, secret client report links (/r/<token>) open for everyone, agency staff included.
@@ -19,6 +29,7 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   // And agency invite links (/join/<token>): Join signs in as the invited person.
   if (pathname.startsWith("/join/")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
+  if (AGENCY_CONNECT_ROUTES.has(pathname)) return "allow";
   if (pathname === "/login" || pathname === "/client-login") return "allow";
   if (under(pathname, "/_next")) return "allow";
   if (under(pathname, "/api")) return "forbid";
