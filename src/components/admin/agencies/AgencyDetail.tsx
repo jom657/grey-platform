@@ -47,7 +47,6 @@ import {
   type AgencyService,
 } from "@/lib/agencies/constants";
 import { cn } from "@/lib/utils";
-import { AgencyFeatures } from "./AgencyFeatures";
 import { SectionHeader } from "./SectionHeader";
 
 type Connection = AgencyDetail["connections"][number];
@@ -839,7 +838,6 @@ export function AgencyAccounts({
         ))}
       </Card>
 
-      <AgencyFeatures agency={agency} />
     </div>
   );
 }
