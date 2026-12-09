@@ -21,6 +21,12 @@ export function agencyHasFeature(
   return agency.features.includes(feature);
 }
 
+/** The agency's stored feature keys (empty for an unknown agency). */
+export async function agencyFeatures(agencyId: string): Promise<string[]> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { features: true } });
+  return agency?.features ?? [];
+}
+
 /** Run now for an agency: the tool must be on and the team must have switched Run now on. */
 export function agencyMayRunNow(agency: { kind: string; features: string[] }, tool: RunNowTool): boolean {
   return agencyHasFeature(agency, RUN_NOW_TOOL_FEATURE[tool]) && agency.features.includes(runNowPermission(tool));

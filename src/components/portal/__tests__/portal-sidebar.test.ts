@@ -1,33 +1,55 @@
 import { isPortalNavActive, portalNav } from "../portal-nav";
 
+import { Briefcase, Megaphone } from "lucide-react";
+
+const base = { features: [] as string[], viewer: "agency" as const, tasks: false };
+const flat = (n: ReturnType<typeof portalNav>) => [...n.main, ...n.tools, n.settings].map((i) => i.href);
+
 describe("portalNav", () => {
-  it("is Clients then Analytics", () => {
-    expect(portalNav().map(({ title, href }) => ({ title, href }))).toEqual([
+  it("main is Clients then Analytics, with icons", () => {
+    const nav = portalNav(base);
+    expect(nav.main.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: "Clients", href: "/portal" },
       { title: "Analytics", href: "/portal/analytics" },
     ]);
-    for (const item of portalNav()) expect(item.icon).toBeTruthy();
+    for (const item of [...nav.main, nav.settings]) expect(item.icon).toBeTruthy();
   });
 
-  it("adds Accounts and Settings after the agency items for a team member who can manage", () => {
-    const base = portalNav().map((n) => n.href);
-    const team = portalNav({ team: { canManage: true } }).map(({ title, href }) => [title, href]);
-    expect(team.slice(-2)).toEqual([["Accounts", "/portal/accounts"], ["Settings", "/portal/settings"]]);
-    expect(team.slice(0, -2).map((t) => t[1])).toEqual(base);
-    expect(portalNav({ team: { canManage: false } }).map((n) => n.href)).toEqual(base);
-    expect(isPortalNavActive("/portal/accounts", "/portal/accounts/x")).toBe(true);
-    expect(isPortalNavActive("/portal/settings", "/portal/settings")).toBe(true);
+  it("agency viewer gets Settings and no allAgencies", () => {
+    const nav = portalNav(base);
+    expect(nav.settings).toMatchObject({ title: "Settings", href: "/portal/settings" });
+    expect(nav.allAgencies).toBe(false);
+  });
+
+  it("team viewer gets allAgencies and Settings", () => {
+    const nav = portalNav({ ...base, viewer: "team" });
+    expect(nav.allAgencies).toBe(true);
+    expect(nav.settings.href).toBe("/portal/settings");
+  });
+
+  it("has no Accounts item", () => {
+    for (const viewer of ["agency", "team"] as const) {
+      expect(flat(portalNav({ ...base, viewer }))).not.toContain("/portal/accounts");
+    }
+  });
+
+  it("tools lists only registry pages whose feature is on", () => {
+    const toolPages = [
+      { feature: "tool:gbp" as const, title: "Business Profile", href: "/portal/tools/gbp", icon: Briefcase },
+      { feature: "tool:lsa" as const, title: "Local Services Ads", href: "/portal/tools/lsa", icon: Megaphone },
+    ];
+    expect(portalNav({ ...base, features: ["tool:gbp"], toolPages }).tools.map((t) => t.href)).toEqual(["/portal/tools/gbp"]);
+    expect(portalNav({ ...base, features: [], toolPages }).tools).toEqual([]);
+    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa"] }).tools).toEqual([]);
   });
 
   it("adds Projects between Clients and Analytics only with tasks: true", () => {
-    expect(portalNav({ tasks: true }).map((n) => [n.title, n.href])).toEqual([
+    expect(portalNav({ ...base, tasks: true }).main.map((n) => [n.title, n.href])).toEqual([
       ["Clients", "/portal"],
       ["Projects", "/portal/projects"],
       ["Analytics", "/portal/analytics"],
     ]);
-    expect(portalNav({ tasks: false }).some((n) => n.title === "Projects")).toBe(false);
-    expect(portalNav().some((n) => n.title === "Projects")).toBe(false);
-    expect(portalNav({ tasks: true }).some((n) => n.title === "Tasks")).toBe(false);
+    expect(portalNav(base).main.some((n) => n.title === "Projects")).toBe(false);
   });
 
   it("marks Projects active on its pages and on the Tasks page", () => {
@@ -53,6 +75,6 @@ describe("portalNav", () => {
   });
 
   it("names no platform", () => {
-    expect(JSON.stringify(portalNav().map((n) => n.title)).toLowerCase()).not.toMatch(/magnet/);
+    expect(JSON.stringify(portalNav(base).main.map((n) => n.title)).toLowerCase()).not.toMatch(/magnet/);
   });
 });
