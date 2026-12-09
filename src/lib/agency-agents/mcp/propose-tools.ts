@@ -7,6 +7,11 @@ import { err, ok, type AgentToolServer } from './tool-kit'
 
 const clientId = z.string().min(1).max(64)
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/
+
+/** An agent output file name: letters, numbers, dots, dashes and underscores, no "..". Chat runs store files by the same rule. */
+export function isAgentFileName(name: string): boolean {
+  return FILE_NAME.test(name) && !name.includes('..')
+}
 const KINDS = ['blog_post', 'page', 'ad_copy', 'audit', 'plan', 'social', 'other'] as const
 const NEVER = new Set(['credentials', 'legacy'])
 const BRAIN_KEYS = new Set<string>([...BRAIN_SECTIONS.map((s) => s.key), ...BRAIN_LISTS.map((l) => l.key)])
@@ -24,7 +29,7 @@ const deliverableInput = z.object({
   body: z.string().min(1, 'Body is required.').max(150_000, 'Body is over 150,000 characters.'),
   files: z
     .array(
-      z.string().refine((f) => FILE_NAME.test(f) && !f.includes('..'), {
+      z.string().refine(isAgentFileName, {
         message: 'File names may use only letters, numbers, dots, dashes and underscores, and no "..".',
       }),
     )
