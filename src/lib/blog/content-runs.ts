@@ -66,7 +66,15 @@ const restoreTopic = async (run: { topicId: string | null; previousTopicStatus: 
     await prisma.blogTopic.updateMany({ where: { id: run.topicId, status: "QUEUED" }, data: { status: "PARKED" } });
 };
 
-/** `agencyId` (the client's) makes the link open that agency's portal Content page. */
+/**
+ * An agency starter's link opens their own portal Content page; a team starter's link opens the
+ * client's agency's portal through `toolPageHref` (which sets the team's switcher first).
+ */
+async function notifyLink(userId: string, agencyId: string | null): Promise<string> {
+  const starter = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  return starter?.role === "AGENCY" ? "/portal/tools/content" : toolPageHref(agencyId, "content");
+}
+
 async function notifyStarter(run: { startedById: string; kind: BlogContentRunKind; label: string }, ok: boolean, agencyId: string | null) {
   const title = !ok ? "A blog run didn't finish" : run.kind === "RESEARCH" ? "New blog ideas are ready" : "Your blog draft is ready";
   const message = !ok
@@ -76,7 +84,7 @@ async function notifyStarter(run: { startedById: string; kind: BlogContentRunKin
       : `"${run.label}" is ready for you to read.`;
   try {
     await prisma.notification.create({
-      data: { userId: run.startedById, type: "PROJECT_UPDATED", title, message, linkUrl: toolPageHref(agencyId, "content") },
+      data: { userId: run.startedById, type: "PROJECT_UPDATED", title, message, linkUrl: await notifyLink(run.startedById, agencyId) },
     });
   } catch (e) {
     console.error("[blog] content run notification failed:", e);
@@ -192,6 +200,30 @@ export async function blogRunRefusal(clientAccountId: string): Promise<Extract<S
   return null;
 }
 
+const waitingListFor = (clientAccountId: string) =>
+  prisma.blogKeywordResearch.findFirst({
+    where: { clientAccountId, status: "PENDING_APPROVAL" },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+
+/**
+ * Why "write the next post" can't start: the client approves ideas first and none is queued. Run now
+ * calls it before taking the agency's run for the day, so this refusal doesn't use it up.
+ */
+export async function writeNextRefusal(
+  clientAccountId: string,
+  config?: { approveTopicsFirst: boolean },
+): Promise<Extract<StartRunResult, { ok: false }> | null> {
+  const c = config ?? (await getOrCreateBlogConfig(clientAccountId));
+  if (!c.approveTopicsFirst) return null;
+  if ((await prisma.blogTopic.count({ where: { clientAccountId, status: "QUEUED" } })) > 0) return null;
+  const list = await waitingListFor(clientAccountId);
+  return list
+    ? { ...refuse("LIST_WAITING", "New ideas are waiting. Choose which ones to keep, then write one."), researchId: list.id }
+    : refuse("NEEDS_IDEAS", "This client chooses ideas before writing, and none are saved yet. Find new ideas first, or type what the post should be about.");
+}
+
 export async function startBlogRun(clientAccountId: string, input: StartRunInput, userId: string): Promise<StartRunResult> {
   const refusal = await blogRunRefusal(clientAccountId);
   if (refusal) return refusal;
@@ -203,12 +235,7 @@ export async function startBlogRun(clientAccountId: string, input: StartRunInput
   let previousTopicStatus: BlogTopicStatus | null = null;
   let seed: string | null = null;
   const config = await getOrCreateBlogConfig(clientAccountId);
-  const waitingList = () =>
-    prisma.blogKeywordResearch.findFirst({
-      where: { clientAccountId, status: "PENDING_APPROVAL" },
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
+  const waitingList = () => waitingListFor(clientAccountId);
 
   if (input.kind === "WRITE_TOPIC") {
     const topic = await prisma.blogTopic.findFirst({
@@ -220,12 +247,8 @@ export async function startBlogRun(clientAccountId: string, input: StartRunInput
     previousTopicStatus = topic.status;
     label = topic.topic;
   } else if (input.kind === "WRITE_NEXT") {
-    if (config.approveTopicsFirst && (await prisma.blogTopic.count({ where: { clientAccountId, status: "QUEUED" } })) === 0) {
-      const list = await waitingList();
-      return list
-        ? { ...refuse("LIST_WAITING", "New ideas are waiting. Choose which ones to keep, then write one."), researchId: list.id }
-        : refuse("NEEDS_IDEAS", "This client chooses ideas before writing, and none are saved yet. Find new ideas first, or type what the post should be about.");
-    }
+    const waiting = await writeNextRefusal(clientAccountId, config);
+    if (waiting) return waiting;
     label = "New post";
   } else if (input.kind === "WRITE_LOCAL") {
     seed = input.area?.trim() || null;

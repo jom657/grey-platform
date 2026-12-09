@@ -100,7 +100,11 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
       select: { clientAccountId: true, cadence: true, autoPublish: true, nextDueAt: true },
     }),
     db.blogContentRun.groupBy({ by: ["clientAccountId"], where: inIds, _max: { startedAt: true } }),
-    db.blogContentRun.findMany({ where: { ...inIds, status: "FAILED" }, select: { clientAccountId: true, startedAt: true } }),
+    // Only the problem window: a latest run that failed longer ago isn't a problem, and the read stays small.
+    db.blogContentRun.findMany({
+      where: { ...inIds, status: "FAILED", startedAt: { gte: new Date(now.getTime() - PROBLEM_WINDOW_MS) } },
+      select: { clientAccountId: true, startedAt: true },
+    }),
     db.blogPost.findMany({
       where: { ...inIds, status: "FAILED", updatedAt: { gte: new Date(now.getTime() - PROBLEM_WINDOW_MS) } },
       select: { clientAccountId: true },

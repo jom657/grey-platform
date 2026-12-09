@@ -56,7 +56,8 @@ function matches(rec: Row | undefined, where: Row | undefined): boolean {
       }
     } else if (isPlain(cond)) {
       if (!matches(v, cond)) return false;
-    } else if (v !== cond) {
+    } else if (cond === null ? v != null : v !== cond) {
+      // A field never set reads as null, as in Postgres.
       return false;
     }
   }

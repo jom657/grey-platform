@@ -121,11 +121,51 @@ describe("updateBlogConfigWith", () => {
         findFirst: jest.fn().mockResolvedValue({ id: "cfg" }),
         create: jest.fn().mockResolvedValue({}),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
   }
   beforeEach(() => contentBlock.mockClear());
-  const updateData = (d: ReturnType<typeof makeDb>) => d.blogAutomationConfig.update.mock.calls[0][0].data;
+  const updateData = (d: ReturnType<typeof makeDb>) => d.blogAutomationConfig.updateMany.mock.calls[0][0].data;
+
+  it("never stores a whitespace-only password: blank means keep", async () => {
+    const d = makeDb();
+    expect(await updateBlogConfigWith(d as never, "c1", { autoPublish: true, wpAppPassword: "   " }, BLOG_AGENCY_FIELDS)).toEqual({ ok: true });
+    expect(updateData(d)).toEqual({ autoPublish: true });
+    const d2 = makeDb();
+    await updateBlogConfigWith(d2 as never, "c1", { wpAppPassword: "" }, BLOG_AGENCY_FIELDS);
+    expect(updateData(d2)).not.toHaveProperty("wpAppPasswordEnc");
+  });
+  it("null still clears the password", async () => {
+    const d = makeDb();
+    await updateBlogConfigWith(d as never, "c1", { wpAppPassword: null }, BLOG_AGENCY_FIELDS);
+    expect(updateData(d)).toEqual({ wpAppPasswordEnc: null });
+  });
+  it("writes only if the site is still the one it read", async () => {
+    const d = makeDb();
+    d.blogAutomationConfig.findFirst.mockResolvedValue({ id: "cfg", wpSiteUrl: "https://client.com", wpUsername: "a", wpAppPasswordEnc: "enc(p)" });
+    await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS);
+    expect(d.blogAutomationConfig.updateMany.mock.calls[0][0].where).toEqual({ clientAccountId: "c1", wpSiteUrl: "https://client.com" });
+    expect(d.blogAutomationConfig.update).not.toHaveBeenCalled();
+  });
+  it("loses cleanly when the site changed between the read and the write", async () => {
+    const d = makeDb();
+    d.blogAutomationConfig.findFirst.mockResolvedValue({ id: "cfg", wpSiteUrl: "https://client.com", wpUsername: "a", wpAppPasswordEnc: "enc(p)" });
+    d.blogAutomationConfig.updateMany.mockResolvedValue({ count: 0 });
+    expect(await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://client.com/", wpAppPassword: "x" }, BLOG_AGENCY_FIELDS)).toEqual({ ok: false, error: "Already handled" });
+  });
+  it("a new row is written on the condition that it still has no site", async () => {
+    const d = makeDb();
+    d.blogAutomationConfig.findFirst.mockResolvedValue(null);
+    await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS);
+    expect(d.blogAutomationConfig.updateMany.mock.calls[0][0].where).toEqual({ clientAccountId: "c1", wpSiteUrl: null });
+  });
+  it("a row created by someone else meanwhile is not an error", async () => {
+    const d = makeDb();
+    d.blogAutomationConfig.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "cfg", wpSiteUrl: null });
+    d.blogAutomationConfig.create.mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }));
+    expect(await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS)).toEqual({ ok: true });
+  });
 
   it("drops cadence from an agency patch and never returns the WordPress password", async () => {
     const d = makeDb();
@@ -152,7 +192,7 @@ describe("updateBlogConfigWith", () => {
     d.clientAccount.findFirst.mockResolvedValue(null);
     expect(await updateBlogConfigWith(d as never, "x", { autoPublish: true }, BLOG_AGENCY_FIELDS)).toEqual({ ok: false, error: "Not found" });
     expect(contentBlock).not.toHaveBeenCalled();
-    expect(d.blogAutomationConfig.update).not.toHaveBeenCalled();
+    expect(d.blogAutomationConfig.updateMany).not.toHaveBeenCalled();
   });
   it("creates the row first when missing and turns a config error into a message", async () => {
     const d = makeDb();

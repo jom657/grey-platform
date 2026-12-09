@@ -68,7 +68,7 @@ export type BlogConfigInput = {
   channels?: SocialChannel[];
   wpSiteUrl?: string | null;
   wpUsername?: string | null;
-  wpAppPassword?: string | null; // undefined = keep, "" / null = clear
+  wpAppPassword?: string | null; // undefined / blank = keep, null = clear
   wpCategoryId?: number | null;
   youtubeChannel?: string | null;
   /** wp-blog-template design; null = back to the defaults (Overview colours / navy + blue). */
@@ -118,8 +118,9 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     patch.wpSiteUrl = v;
   }
   if (input.wpUsername !== undefined) patch.wpUsername = input.wpUsername?.trim() || null;
-  if (input.wpAppPassword !== undefined)
-    patch.wpAppPasswordEnc = input.wpAppPassword ? encryptKey(input.wpAppPassword.trim()) : null;
+  if (input.wpAppPassword === null) patch.wpAppPasswordEnc = null;
+  else if (input.wpAppPassword?.trim()) patch.wpAppPasswordEnc = encryptKey(input.wpAppPassword.trim());
+  // A blank or whitespace-only password keeps the saved one (never stores an empty secret).
   if (input.wpCategoryId !== undefined) patch.wpCategoryId = input.wpCategoryId || null;
   if (input.youtubeChannel !== undefined) {
     const v = input.youtubeChannel?.trim() || null;
@@ -190,9 +191,22 @@ export async function updateBlogConfigWith(
       where: { clientAccountId },
       select: { id: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
     });
-    dropLoginForNewSite(data, existing?.wpSiteUrl ?? null);
-    if (!existing) await db.blogAutomationConfig.create({ data: { clientAccountId } });
-    await db.blogAutomationConfig.update({ where: { clientAccountId }, data });
+    let siteRead: string | null = existing?.wpSiteUrl ?? null;
+    if (!existing) {
+      try {
+        await db.blogAutomationConfig.create({ data: { clientAccountId } });
+      } catch (e) {
+        // Someone else created the row meanwhile: read what they stored and carry on.
+        if ((e as { code?: string })?.code !== "P2002") throw e;
+        const row = await db.blogAutomationConfig.findFirst({ where: { clientAccountId }, select: { wpSiteUrl: true } });
+        if (!row) throw e;
+        siteRead = row.wpSiteUrl ?? null;
+      }
+    }
+    dropLoginForNewSite(data, siteRead);
+    // Write only if the site is still the one read, so a login can't land on a site changed meanwhile.
+    const res = await db.blogAutomationConfig.updateMany({ where: { clientAccountId, wpSiteUrl: siteRead }, data });
+    if (res.count === 0) return { ok: false, error: "Already handled" };
     return { ok: true };
   } catch (e) {
     if (e instanceof BlogConfigError) return { ok: false, error: e.message };

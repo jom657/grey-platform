@@ -106,7 +106,7 @@ export function ContentClientSheet({
           deliverToDrive: s.deliverToDrive,
           wpSiteUrl: wp.url.trim() || null,
           wpUsername: wp.user.trim() || null,
-          ...(wp.password ? { wpAppPassword: wp.password } : {}),
+          ...(wp.password.trim() ? { wpAppPassword: wp.password.trim() } : {}),
           location: s.location?.trim() || null,
           youtubeChannel: s.youtubeChannel?.trim() || null,
           localAreas: areasText.split("\n"),

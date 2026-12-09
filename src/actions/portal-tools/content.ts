@@ -11,7 +11,7 @@
 // Agency users never see raw provider errors, the WordPress password or the writer's reviewer notes.
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { SocialChannel } from "@prisma/client";
+import type { Prisma, SocialChannel } from "@prisma/client";
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
@@ -24,7 +24,7 @@ import { rejectBlogPostWith, updateBlogDraftWith } from "@/lib/blog/post-review"
 import { rejectResearchWith } from "@/lib/blog/research/reject";
 import { approveResearch } from "@/lib/blog/research/approve";
 import { publishBlogTargets } from "@/lib/blog/publish";
-import { blogRunRefusal, startBlogRun, type StartRunResult } from "@/lib/blog/content-runs";
+import { blogRunRefusal, startBlogRun, writeNextRefusal, type StartRunResult } from "@/lib/blog/content-runs";
 import { setEnrollment } from "@/lib/automations/enrollment";
 import { chooserRows } from "@/lib/blog/content-row";
 import { parseMedia, portalBlogMediaUrl, previewBlogHtml } from "@/lib/blog/media";
@@ -237,6 +237,17 @@ export async function getPortalChooser(researchId: string): Promise<ChooserView 
 }
 
 /** One client's earlier keyword lists (decided ones), newest first. Empty when it isn't the agency's. */
+/**
+ * What an agency user may see of a list's steps: `auto` and `picked`. `task` is the team board's
+ * outcome ("Task created", "Failed: <raw error>"), so it stays with the team.
+ */
+function agencySteps(steps: Prisma.JsonValue): Prisma.JsonValue {
+  if (!steps || typeof steps !== "object" || Array.isArray(steps)) return steps;
+  const { task: _task, ...rest } = steps;
+  void _task;
+  return rest;
+}
+
 export async function listPortalKeywordResearch(clientAccountId: string): Promise<KeywordRunView[]> {
   const r = await reader(await portalAuth());
   if (!r || !(await ownedClient(clientAccountId)(r.db))) return [];
@@ -260,6 +271,7 @@ export async function listPortalKeywordResearch(clientAccountId: string): Promis
       clientAccount: { select: { businessName: true } },
     },
   });
+  const team = r.me.viewer === "team";
   return runs.map((run) => ({
     id: run.id,
     clientAccountId: run.clientAccountId,
@@ -270,7 +282,7 @@ export async function listPortalKeywordResearch(clientAccountId: string): Promis
     summary: run.summary,
     notes: run.notes,
     rejectNote: run.rejectNote,
-    steps: run.steps,
+    steps: team ? run.steps : agencySteps(run.steps),
     decidedAt: run.decidedAt,
     createdAt: run.createdAt,
     clientAccount: { businessName: run.clientAccount.businessName },
@@ -530,7 +542,11 @@ export async function enrolPortalContentClients(clientIds: string[], enabled: bo
 }
 
 /** What a refused run says: its own text when written for people, else the plain text for agency users. */
+/** Agency users can't find ideas from the portal; they can add a topic idea on the client's sheet. */
+const NEEDS_IDEAS_PORTAL = "This client chooses ideas before writing. Add a topic idea first.";
+
 function runRefusal(me: PortalContext, res: Extract<StartRunResult, { ok: false }>): string {
+  if (res.code === "NEEDS_IDEAS" && me.viewer !== "team") return NEEDS_IDEAS_PORTAL;
   return res.code === "FAILED" ? shown(me, res.message, "other") : res.message;
 }
 
@@ -547,7 +563,7 @@ export async function runPortalContentNow(clientAccountId: string): Promise<Resu
   if (!g.automation) return { ok: false, error: AUTOMATION_OFF };
   if (!(await portalMayRunNow(g.me, "content"))) return { ok: false, error: RUN_NOW_REFUSED };
   // A client that can't run yet says why without using the agency's run for the day.
-  const refusal = await blogRunRefusal(clientAccountId);
+  const refusal = (await blogRunRefusal(clientAccountId)) ?? (await writeNextRefusal(clientAccountId));
   if (refusal) return { ok: false, error: runRefusal(g.me, refusal) };
   const limited = await takeAgencyRunNow(g.me, g.db, clientAccountId, "content");
   if (limited) return { ok: false, error: limited };

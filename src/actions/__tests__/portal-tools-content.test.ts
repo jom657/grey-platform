@@ -302,6 +302,29 @@ describe("Run now", () => {
     expect(startBlogRun).not.toHaveBeenCalled();
   });
 
+  describe("approve topics first with an empty queue: refused before the day's run is taken", () => {
+    beforeEach(() => {
+      features(A, ["tool:content", "automation:blog-social", "run:content"]);
+      t.blogAutomationConfig[0].approveTopicsFirst = true;
+      for (const x of t.blogTopic) if (x.status === "QUEUED") x.status = "PARKED";
+      // What the old flow did: startBlogRun refused only after the run was taken.
+      startBlogRun.mockResolvedValue({ ok: false, code: "NEEDS_IDEAS", message: "This client chooses ideas before writing, and none are saved yet. Find new ideas first, or type what the post should be about." });
+    });
+
+    it("no ideas: the agency is told to add one, and no PortalRunNow row is created", async () => {
+      t.blogKeywordResearch = [];
+      expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "This client chooses ideas before writing. Add a topic idea first." });
+      expect(t.portalRunNow).toEqual([]);
+      expect(startBlogRun).not.toHaveBeenCalled();
+    });
+
+    it("a list waiting: says so, and no PortalRunNow row is created", async () => {
+      expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "New ideas are waiting. Choose which ones to keep, then write one." });
+      expect(t.portalRunNow).toEqual([]);
+      expect(startBlogRun).not.toHaveBeenCalled();
+    });
+  });
+
   it("a raw failure is plain for agency users and raw for the team", async () => {
     features(A, ["tool:content", "automation:blog-social", "run:content"]);
     startBlogRun.mockResolvedValue({ ok: false, code: "FAILED", message: "connect ECONNREFUSED 10.0.0.4:8080" });
@@ -392,6 +415,13 @@ describe("settings", () => {
     expect(JSON.stringify(r)).not.toMatch(/new-pass|hunter2/);
   });
 
+  it("a whitespace-only password is not stored and hasWpPassword is unchanged", async () => {
+    expect(await savePortalBlogSettings(clientOfA, { autoPublish: true, wpAppPassword: "   " })).toEqual({ ok: true, hasWpPassword: true });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ autoPublish: true, wpAppPasswordEnc: "enc:hunter2" });
+    expect(await savePortalBlogSettings("cA2", { wpAppPassword: "  " })).toEqual({ ok: true, hasWpPassword: false });
+    expect(t.blogAutomationConfig.find((c) => c.clientAccountId === "cA2")?.wpAppPasswordEnc ?? null).toBeNull();
+  });
+
   it("creates the config row for a client without one, through the agency's db", async () => {
     expect(await savePortalBlogSettings("cA2", { location: "Tampa,Florida,United States" })).toEqual({ ok: true, hasWpPassword: false });
     expect(t.blogAutomationConfig.find((c) => c.clientAccountId === "cA2")).toMatchObject({ location: "Tampa,Florida,United States" });
@@ -460,6 +490,19 @@ describe("reads", () => {
     asAgency(B);
     expect(await getPortalChooser(researchOfA)).toBeNull();
     expect(await listPortalKeywordResearch(clientOfA)).toEqual([]);
+  });
+
+  it("keyword history: steps.task (team board text, raw errors) is stripped for agency users; auto and picked stay", async () => {
+    t.blogKeywordResearch.push({ ...t.blogKeywordResearch[0], id: "kTask", status: "APPROVED", steps: { task: "Failed: 500 from https://internal/board for info@team.marketing" } });
+    t.blogKeywordResearch.push({ ...t.blogKeywordResearch[0], id: "kAuto", status: "APPROVED", steps: { auto: true, picked: "drain cleaning", task: "Task created" } });
+    db = fakeContentDb(t);
+    const byId = async () => Object.fromEntries((await listPortalKeywordResearch(clientOfA)).map((r) => [r.id, r.steps]));
+    const agency = await byId();
+    expect(agency.kAuto).toEqual({ auto: true, picked: "drain cleaning" });
+    expect(agency.kTask).toEqual({});
+    expect(JSON.stringify(agency)).not.toMatch(/Failed|Task created|info@team\.marketing/);
+    asTeam("ADMIN");
+    expect((await byId()).kTask).toEqual({ task: "Failed: 500 from https://internal/board for info@team.marketing" });
   });
 
   it("reads need a session", async () => {

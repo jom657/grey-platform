@@ -30,6 +30,7 @@ export type BlogDb = {
     findFirst(args: any): Promise<any>;
     create(args: any): Promise<any>;
     update(args: any): Promise<any>;
+    updateMany(args: any): Promise<any>;
   };
   $transaction(ops: any[]): Promise<any>;
 };

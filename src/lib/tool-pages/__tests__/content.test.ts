@@ -118,6 +118,20 @@ describe("loadContentPage", () => {
     expect(d.clients!.items.find((r) => r.clientAccountId === "cA1")).toMatchObject({ status: "problem", problem: "The last run failed" });
   });
 
+  it("failed runs are read for the last 7 days only (the list can't grow forever)", async () => {
+    const t = tables();
+    // cA1's latest run failed, but 9 days ago: outside the problem window.
+    t.blogContentRun = t.blogContentRun.filter((r) => r.clientAccountId !== "cA1");
+    t.blogContentRun.push({ id: "rOld", clientAccountId: "cA1", kind: "WRITE_NEXT", status: "FAILED", startedAt: daysAgo(9) });
+    db = fakeContentDb(t);
+    const d = await loadContentPage(A, "clients", 1, { rawErrors: false });
+    expect(d.clients!.items.find((r) => r.clientAccountId === "cA1")).toMatchObject({ status: "on", problem: null });
+    const failedQuery = db.scoped(A).blogContentRun.findMany.mock.calls.map((c: unknown[]) => c[0] as { where: Record<string, unknown> }).find((a) => a.where.status === "FAILED");
+    expect(failedQuery!.where.startedAt).toEqual({ gte: expect.any(Date) });
+    const since = (failedQuery!.where.startedAt as { gte: Date }).gte.getTime();
+    expect(Math.abs(since - (Date.now() - 7 * 86_400_000))).toBeLessThan(60_000);
+  });
+
   it("one batched query per count: no per-client reads", async () => {
     await loadContentPage(A, "clients", 1, { rawErrors: false });
     const s = db.scoped(A);
