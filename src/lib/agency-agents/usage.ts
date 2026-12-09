@@ -7,17 +7,18 @@ export function usageMonth(now: Date = new Date()): string {
   return now.toISOString().slice(0, 7)
 }
 
-async function capFor(agencyId: string): Promise<{ house: boolean; cap: number | null }> {
+async function capFor(agencyId: string): Promise<{ cap: number | null }> {
   const agency = await prisma.agency.findUnique({
     where: { id: agencyId },
     select: { kind: true, agentMonthlyRunCap: true },
   })
-  if (!agency || agency.kind === 'HOUSE') return { house: agency?.kind === 'HOUSE', cap: null }
-  if (agency.agentMonthlyRunCap !== null && agency.agentMonthlyRunCap !== undefined) {
-    return { house: false, cap: agency.agentMonthlyRunCap }
+  if (agency?.kind === 'HOUSE') return { cap: null }
+  // An unknown agency is not unlimited: it gets the default cap.
+  if (agency && agency.agentMonthlyRunCap !== null && agency.agentMonthlyRunCap !== undefined) {
+    return { cap: agency.agentMonthlyRunCap }
   }
   const s = await prisma.systemSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton' }, update: {} })
-  return { house: false, cap: s.agentDefaultMonthlyRunCap }
+  return { cap: s.agentDefaultMonthlyRunCap }
 }
 
 async function runsThisMonth(agencyId: string, now: Date): Promise<number> {

@@ -54,6 +54,14 @@ describe('agentRunCapBlock', () => {
     expect(await agentRunCapBlock('a', NOW)).toBe(MSG)
   })
 
+  it('applies the default cap to an unknown agency (never unlimited)', async () => {
+    agencyFindUnique.mockResolvedValue(null)
+    usageFindUnique.mockResolvedValue({ runs: 200 })
+    expect(await agentRunCapBlock('ghost', NOW)).toBe(MSG)
+    usageFindUnique.mockResolvedValue({ runs: 3 })
+    expect(await agentRunCapBlock('ghost', NOW)).toBeNull()
+  })
+
   it('treats no usage row as zero runs', async () => {
     agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyRunCap: 5 })
     usageFindUnique.mockResolvedValue(null)

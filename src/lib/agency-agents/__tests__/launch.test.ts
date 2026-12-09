@@ -1,16 +1,10 @@
 const settingsUpsert = jest.fn()
-const agencyFindMany = jest.fn()
-const agencyUpdate = jest.fn()
-const tx = jest.fn()
+const executeRaw = jest.fn()
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
   default: {
     systemSettings: { upsert: (...a: unknown[]) => settingsUpsert(...a) },
-    agency: {
-      findMany: (...a: unknown[]) => agencyFindMany(...a),
-      update: (...a: unknown[]) => agencyUpdate(...a),
-    },
-    $transaction: (...a: unknown[]) => tx(...a),
+    $executeRaw: (...a: unknown[]) => executeRaw(...a),
   },
 }))
 
@@ -21,8 +15,6 @@ const FIVE = [AGENTS_FEATURE, ...AGENT_FEATURE_KEYS]
 
 beforeEach(() => {
   jest.resetAllMocks()
-  tx.mockImplementation(async (ops: unknown[]) => ops)
-  agencyUpdate.mockImplementation((a: unknown) => a)
 })
 
 describe('launchAgents', () => {
@@ -30,30 +22,34 @@ describe('launchAgents', () => {
     expect(FIVE).toHaveLength(5)
   })
 
-  it('adds the keys once, without duplicates, and sets the switch', async () => {
-    agencyFindMany.mockResolvedValue([
-      { id: 'a', features: ['tool:lsa'] },
-      { id: 'b', features: ['tool:agents', 'agent:seo', 'tool:gbp'] },
-    ])
-    const r = await launchAgents()
-    expect(r).toEqual({ agencies: 2 })
-    const saved = agencyUpdate.mock.calls.map((c) => c[0].data.features as string[])
-    for (const f of saved) {
-      expect(new Set(f).size).toBe(f.length)
-      for (const k of FIVE) expect(f).toContain(k)
-    }
-    expect(saved[0]).toContain('tool:lsa')
-    expect(saved[1]).toContain('tool:gbp')
-    expect(settingsUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { agentsLaunched: true } }),
-    )
+  it('sets the switch before the backfill, then backfills with the 5 keys in one statement', async () => {
+    const order: string[] = []
+    settingsUpsert.mockImplementation(async () => void order.push('switch'))
+    executeRaw.mockImplementation(async () => {
+      order.push('backfill')
+      return 2
+    })
+    expect(await launchAgents()).toEqual({ agencies: 2 })
+    expect(order).toEqual(['switch', 'backfill'])
+    expect(settingsUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: { agentsLaunched: true } }))
+    expect(executeRaw).toHaveBeenCalledTimes(1)
+    const [strings, ...params] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    expect(strings.join('?')).toContain('UPDATE "Agency"')
+    expect(params[0]).toEqual(FIVE)
   })
 
-  it('running twice leaves no duplicates', async () => {
-    agencyFindMany.mockResolvedValue([{ id: 'a', features: [...FIVE] }])
+  it('an agency created in the backfill window gets the keys: the switch is already on', async () => {
+    let on = false
+    settingsUpsert.mockImplementation(async (a: { update: { agentsLaunched?: boolean } }) => {
+      if (a.update.agentsLaunched) on = true
+      return { agentsLaunched: on }
+    })
+    executeRaw.mockImplementation(async () => {
+      // an agency is created while the backfill runs
+      expect(await defaultFeaturesForNewAgency(['tool:lsa'])).toEqual(['tool:lsa', ...FIVE])
+      return 0
+    })
     await launchAgents()
-    const f = agencyUpdate.mock.calls[0][0].data.features as string[]
-    expect(f.length).toBe(5)
   })
 })
 
