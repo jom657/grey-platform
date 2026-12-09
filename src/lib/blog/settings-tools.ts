@@ -4,6 +4,9 @@ import { wpListCategories, wpTestConnection } from "@/lib/wordpress/client";
 import { detectSiteBrand } from "@/lib/blog/template/detect";
 import { buildPalette, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
 import { siteSetupCss } from "@/lib/blog/template/site-css";
+import { sameWpSite } from "@/lib/wordpress/same-site";
+
+export { sameWpSite };
 
 // The Blog settings tools (WordPress test, brand detect, palette preview), shared by the team's
 // actions (src/actions/blog.ts) and the agency portal's (src/actions/portal-tools/content.ts).
@@ -17,26 +20,9 @@ export type PaletteResult = { ok: true; palette: Palette; siteCss: string } | { 
 /** The saved password only goes to the saved site: typing another site needs its own password. */
 export const OTHER_SITE_NEEDS_PASSWORD = "Type the app password to test a different site.";
 
-/** One site key: scheme, lowercase host, port, path without trailing slashes. Null when it isn't a URL. */
-function siteKey(raw: string): string | null {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    return `${u.protocol}//${u.hostname.toLowerCase()}:${u.port}${u.pathname.replace(/\/+$/, "")}`;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether two WordPress site URLs are the same site (trim, host case and trailing slashes ignored). */
-export function sameWpSite(a: string, b: string): boolean {
-  const ka = siteKey(a);
-  return ka !== null && ka === siteKey(b);
-}
-
 /**
  * Tests the typed login, falling back to the saved one for empty fields. The saved app password is used
- * only when the URL is left empty or is the saved site: for any other URL a password must be typed, and
+ * (and username) only when the URL is left empty or is the saved site: for any other URL a password must be typed, and
  * nothing is fetched without one (else a typed URL would receive the client's saved password).
  */
 export async function testWordPressLogin(
@@ -50,7 +36,8 @@ export async function testWordPressLogin(
   if (!typedPassword && s && !savedSite) return { ok: false, error: OTHER_SITE_NEEDS_PASSWORD };
   const creds = {
     siteUrl: typedUrl || s?.siteUrl || "",
-    username: draft.user?.trim() || s?.username || "",
+    // The saved username, like the password, only goes to the saved site.
+    username: draft.user?.trim() || (savedSite ? s?.username : "") || "",
     appPassword: typedPassword || (savedSite ? s?.appPassword : "") || "",
   };
   if (!creds.siteUrl || !creds.username || !creds.appPassword) return { ok: false, error: "Enter the site URL, username and app password" };

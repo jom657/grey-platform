@@ -40,6 +40,14 @@ describe("testWordPressLogin: the saved app password only goes to the saved site
     }
   });
 
+  it("a different URL with a typed password but no username: the saved username isn't used", async () => {
+    expect(await testWordPressLogin(saved, { url: "https://other.example", password: "typed-pass" })).toEqual({
+      ok: false,
+      error: "Enter the site URL, username and app password",
+    });
+    expect(wpTestConnection).not.toHaveBeenCalled();
+  });
+
   it("a different URL with a typed password: the typed one", async () => {
     expect(await testWordPressLogin(saved, { url: "https://other.example", user: "ed", password: "typed-pass" })).toMatchObject({ ok: true });
     expect(wpTestConnection).toHaveBeenCalledWith({ siteUrl: "https://other.example", username: "ed", appPassword: "typed-pass" });

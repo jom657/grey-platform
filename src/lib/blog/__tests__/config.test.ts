@@ -162,6 +162,39 @@ describe("updateBlogConfigWith", () => {
     const r = await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "http://x.com" }, BLOG_AGENCY_FIELDS);
     expect(r).toEqual({ ok: false, error: "WordPress URL must start with https://" });
   });
+  describe("a new WordPress site drops the saved login (team fields too)", () => {
+    const stored = { id: "cfg", wpSiteUrl: "https://client.com", wpUsername: "admin", wpAppPasswordEnc: "enc(old)" };
+    const withStored = () => {
+      const d = makeDb();
+      d.blogAutomationConfig.findFirst.mockResolvedValue(stored);
+      return d;
+    };
+    it("another site with no password clears the password and the username", async () => {
+      const d = withStored();
+      await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://attacker.example" }, BLOG_TEAM_FIELDS);
+      expect(updateData(d)).toEqual({ wpSiteUrl: "https://attacker.example", wpUsername: null, wpAppPasswordEnc: null });
+    });
+    it("another site keeps a username given with it, still clearing the password", async () => {
+      const d = withStored();
+      await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://new.example", wpUsername: "ed" }, BLOG_AGENCY_FIELDS);
+      expect(updateData(d)).toEqual({ wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPasswordEnc: null });
+    });
+    it("another site with a typed password stores the new one", async () => {
+      const d = withStored();
+      await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPassword: "newpass" }, BLOG_TEAM_FIELDS);
+      expect(updateData(d)).toEqual({ wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPasswordEnc: "enc(newpass)" });
+    });
+    it("the same site in another form keeps both", async () => {
+      const d = withStored();
+      await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://CLIENT.com/" }, BLOG_TEAM_FIELDS);
+      expect(updateData(d)).toEqual({ wpSiteUrl: "https://CLIENT.com" });
+    });
+    it("an empty site clears the password", async () => {
+      const d = withStored();
+      await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "" }, BLOG_TEAM_FIELDS);
+      expect(updateData(d)).toEqual({ wpSiteUrl: null, wpUsername: null, wpAppPasswordEnc: null });
+    });
+  });
   it("refuses when Content is off", async () => {
     contentBlock.mockResolvedValueOnce("Content is off");
     const d = makeDb();

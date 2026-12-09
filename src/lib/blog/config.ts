@@ -3,6 +3,7 @@ import { buildPalette, parseDesign, PaletteError, type BlogDesign } from "@/lib/
 import prisma from "@/lib/prisma";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
+import { sameWpSite } from "@/lib/wordpress/same-site";
 import { ALL_CHANNELS } from "@/lib/blog/constants";
 import { parseChannelInput } from "@/lib/youtube/channel";
 import { contentFeatureBlock } from "@/lib/blog/content-feature";
@@ -185,7 +186,11 @@ export async function updateBlogConfigWith(
     const picked: BlogConfigInput = {};
     for (const k of allowed) if (input[k] !== undefined) (picked as Record<string, unknown>)[k] = input[k];
     const data = buildBlogConfigPatch(picked);
-    const existing = await db.blogAutomationConfig.findFirst({ where: { clientAccountId }, select: { id: true } });
+    const existing = await db.blogAutomationConfig.findFirst({
+      where: { clientAccountId },
+      select: { id: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+    });
+    dropLoginForNewSite(data, existing?.wpSiteUrl ?? null);
     if (!existing) await db.blogAutomationConfig.create({ data: { clientAccountId } });
     await db.blogAutomationConfig.update({ where: { clientAccountId }, data });
     return { ok: true };
@@ -193,6 +198,21 @@ export async function updateBlogConfigWith(
     if (e instanceof BlogConfigError) return { ok: false, error: e.message };
     throw e;
   }
+}
+
+/**
+ * A saved WordPress login belongs to its site. When the patch moves to another site (or clears it)
+ * without a new password, the saved password goes, and so does the username unless a new one is given;
+ * else a later test or publish would send the saved password to the new host. The same site in another
+ * form (host case, trailing slash) keeps both.
+ */
+export function dropLoginForNewSite(data: Prisma.BlogAutomationConfigUpdateInput, storedSiteUrl: string | null): void {
+  if (data.wpSiteUrl === undefined) return;
+  const next = data.wpSiteUrl as string | null;
+  if (next && storedSiteUrl && sameWpSite(next, storedSiteUrl)) return;
+  if (!next && !storedSiteUrl) return;
+  if (typeof data.wpAppPasswordEnc !== "string") data.wpAppPasswordEnc = null;
+  if (typeof data.wpUsername !== "string") data.wpUsername = null;
 }
 
 export function getBlogWpCreds(

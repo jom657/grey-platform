@@ -528,8 +528,33 @@ describe("review fixes", () => {
     expect(wpTestConnection).not.toHaveBeenCalled();
     expect(await testPortalBlogWordPress(clientOfA, { url: "https://A.example/" })).toMatchObject({ ok: true });
     expect(wpTestConnection).toHaveBeenLastCalledWith({ siteUrl: "https://A.example", username: "admin", appPassword: "hunter2" });
-    expect(await testPortalBlogWordPress(clientOfA, { url: "https://other.example", password: "typed" })).toMatchObject({ ok: true });
-    expect(wpTestConnection).toHaveBeenLastCalledWith({ siteUrl: "https://other.example", username: "admin", appPassword: "typed" });
+    // Another site needs its own username too: the saved one isn't sent there.
+    wpTestConnection.mockClear();
+    expect(await testPortalBlogWordPress(clientOfA, { url: "https://other.example", password: "typed" })).toEqual({
+      ok: false,
+      error: "Enter the site URL, username and app password",
+    });
+    expect(wpTestConnection).not.toHaveBeenCalled();
+    expect(await testPortalBlogWordPress(clientOfA, { url: "https://other.example", user: "ed", password: "typed" })).toMatchObject({ ok: true });
+    expect(wpTestConnection).toHaveBeenLastCalledWith({ siteUrl: "https://other.example", username: "ed", appPassword: "typed" });
+  });
+
+  it("N1b: saving another site without a password clears the saved login, so a test sends nothing", async () => {
+    expect(await savePortalBlogSettings(clientOfA, { wpSiteUrl: "https://attacker.example" })).toEqual({ ok: true, hasWpPassword: false });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ wpSiteUrl: "https://attacker.example", wpUsername: null, wpAppPasswordEnc: null });
+    const r = await testPortalBlogWordPress(clientOfA, {});
+    expect(r).toMatchObject({ ok: false });
+    expect(wpTestConnection).not.toHaveBeenCalled();
+  });
+
+  it("N1b: another site with a typed password stores it; the same site in another form keeps the old one", async () => {
+    expect(await savePortalBlogSettings(clientOfA, { wpSiteUrl: "https://A.example/" })).toEqual({ ok: true, hasWpPassword: true });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ wpUsername: "admin", wpAppPasswordEnc: "enc:hunter2" });
+    expect(await savePortalBlogSettings(clientOfA, { wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPassword: "fresh" })).toEqual({
+      ok: true,
+      hasWpPassword: true,
+    });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPasswordEnc: "enc:fresh" });
   });
 
   it("N3: no website is told to agency users without the team's Clients page", async () => {
