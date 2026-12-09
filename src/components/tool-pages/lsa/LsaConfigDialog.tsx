@@ -30,11 +30,11 @@ export type LsaConfigActions = {
 
 /** Team-only switches: never shown or sent in portal mode. */
 const TEAM_ONLY_KEYS = ["rateMessageAnalysis", "rateCallAnalysis", "callTranscription", "portalSyncEnabled", "alertsEnabled"] as const;
-/** The team's starting reply is unchanged; the portal's has no placeholders (the drafter may send it as is). */
-const STARTER_TEMPLATE: Record<LsaConfigHost, string> = {
-  team: "Hi {name}, thanks for reaching out! When's a good time to talk?",
-  portal: "Hi, thanks for reaching out. We got your message and will get back to you shortly.",
-};
+/**
+ * The form's starting reply for an account with no settings yet. No placeholders: nothing fills them
+ * in, and when the sidecar is down the reply drafter sends the template as it is.
+ */
+export const LSA_STARTER_TEMPLATE = "Hi, thanks for reaching out. We got your message and will get back to you shortly.";
 
 type Followup = { delayMinutes: number; template: string };
 
@@ -180,6 +180,7 @@ export function LsaConfigDialog({
   onClose,
   onSaved,
   readOnly = false,
+  showEnabledSwitch = host === "portal",
 }: {
   /** `projectId` null shows the "link a WhatsApp group" note; leave it out to skip the note. */
   account: { lsaCustomerId: string; businessName: string; projectId?: string | null };
@@ -188,6 +189,11 @@ export function LsaConfigDialog({
   onClose: () => void;
   onSaved?: () => void;
   readOnly?: boolean;
+  /**
+   * Show the Auto-reply on/off switch and send `enabled` with the save. On by default in the portal;
+   * the team's /tools/lsa page switches accounts on its rows instead.
+   */
+  showEnabledSwitch?: boolean;
 }) {
   const team = host === "team";
   const [enabled, setEnabled] = useState(false);
@@ -256,7 +262,7 @@ export function LsaConfigDialog({
         setWeeklyReportEnabled(cfg.weeklyReportEnabled ?? false);
         setPortalSyncEnabled(cfg.portalSyncEnabled ?? false);
       } else {
-        setInitialTemplate(STARTER_TEMPLATE[host]);
+        setInitialTemplate(LSA_STARTER_TEMPLATE);
       }
     });
     // Load once per account; `actions` is a new object on every parent render.
@@ -291,10 +297,8 @@ export function LsaConfigDialog({
       weeklyReportEnabled,
       portalSyncEnabled,
     };
-    if (!team) {
-      for (const k of TEAM_ONLY_KEYS) delete input[k];
-      input.enabled = enabled;
-    }
+    if (!team) for (const k of TEAM_ONLY_KEYS) delete input[k];
+    if (showEnabledSwitch) input.enabled = enabled;
     startTransition(async () => {
       const res = await actions.save(input);
       if ("error" in res) {
@@ -341,7 +345,7 @@ export function LsaConfigDialog({
               <span className="text-foreground/80 font-medium">
                 These messages go to real customers on the client&apos;s behalf
               </span>{" "}
-              {team ? (
+              {!showEnabledSwitch ? (
                 <>
                   — review the templates carefully. Saving here does <em>not</em> turn
                   it on; flip the Auto-reply switch on the client&apos;s row.
@@ -350,7 +354,7 @@ export function LsaConfigDialog({
                 <>— review the templates carefully before you turn it on.</>
               )}
             </TabIntro>
-            {team ? null : (
+            {!showEnabledSwitch ? null : (
               <div className="analytics-subcard flex items-center justify-between gap-3 rounded-xl border border-border/60 px-4 py-3">
                 <div>
                   <p className="text-[13px] font-medium">Auto-reply</p>

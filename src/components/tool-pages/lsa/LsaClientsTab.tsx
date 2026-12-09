@@ -2,17 +2,37 @@
 
 // The Clients tab of the portal's Local Services Ads page: one row per linked LSA account. The name
 // opens the account's settings (also opened by ?settings=<id>, the Fix link of a row without
-// settings), Leads opens the account's inbox, and Run now pulls its new leads.
+// settings), Leads opens the account's inbox, and Run now pulls its new leads. A team ADMIN /
+// MANAGER (host "team") loads and saves settings through the team actions, so the team-only switches
+// they see really save; everyone else goes through the portal action, which takes the agency's fields
+// only. Either way the dialog has the on/off switch.
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { getPortalLsaSettings, runPortalLsaNow, savePortalLsaSettings } from "@/actions/portal-tools/lsa";
+import { getLsaConfig, toggleLsaAutomation, upsertLsaConfig } from "@/actions/lsa-automation";
 import { portalErrorText, type Paged, type ToolClientRow } from "@/lib/tool-pages/types";
 import { ToolClientsTable } from "../ToolClientsTable";
-import { LsaConfigDialog, type LsaConfigHost } from "./LsaConfigDialog";
+import { LsaConfigDialog, type LsaConfigActions, type LsaConfigHost } from "./LsaConfigDialog";
 
 type Open = { lsaCustomerId: string; businessName: string };
+
+/** The settings dialog's load / save for this host. */
+function settingsActions(host: LsaConfigHost, id: string): LsaConfigActions {
+  if (host === "portal") {
+    return { load: () => getPortalLsaSettings(id), save: (patch) => savePortalLsaSettings(id, patch) };
+  }
+  return {
+    load: () => getLsaConfig(id),
+    // Save the form, then switch the account on or off (the team action that also checks the tool).
+    save: async ({ enabled, ...patch }) => {
+      const res = await upsertLsaConfig({ ...patch, lsaCustomerId: id });
+      if ("error" in res || enabled === undefined) return res;
+      return toggleLsaAutomation(id, enabled);
+    },
+  };
+}
 
 /** The client's own name: a client with two ids has rows named "Name · <id>" (saved as the config's business name). */
 const openFor = (row: ToolClientRow): Open => {
@@ -74,10 +94,8 @@ export function LsaClientsTab({
           account={open}
           host={host}
           readOnly={!canWrite}
-          actions={{
-            load: () => getPortalLsaSettings(open.lsaCustomerId),
-            save: (patch) => savePortalLsaSettings(open.lsaCustomerId, patch),
-          }}
+          showEnabledSwitch
+          actions={settingsActions(host, open.lsaCustomerId)}
           onClose={() => setOpen(null)}
           onSaved={() => router.refresh()}
         />

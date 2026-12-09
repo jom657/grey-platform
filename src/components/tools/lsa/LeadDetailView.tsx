@@ -254,7 +254,8 @@ export function LeadDetailView({
                         {detail.rationale}
                       </p>
                     )}
-                    <div className={`mt-2.5 flex flex-col gap-2 ${readOnly ? "hidden" : ""}`}>
+                    {readOnly ? null : (
+                    <div className="mt-2.5 flex flex-col gap-2">
                       <Button
                         size="sm"
                         onClick={() =>
@@ -283,6 +284,7 @@ export function LeadDetailView({
                         Dismiss
                       </Button>
                     </div>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-1.5 text-[12px] text-muted-foreground/70">
@@ -343,6 +345,8 @@ export function LeadDetailView({
                     </div>
                   )}
 
+                {/* A read-only viewer sees the status, not the buttons (ruling R10). */}
+                {readOnly ? null : (
                 <div className="mt-2.5 flex flex-col gap-2">
                   <Button
                     size="sm"
@@ -402,6 +406,7 @@ export function LeadDetailView({
                     </Button>
                   )}
                 </div>
+                )}
 
                 {pushStatus &&
                   detail.portalSyncEnabled &&
