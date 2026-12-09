@@ -14,16 +14,44 @@ export type WpTestResult = { ok: true; user: string; categories: { id: number; n
 export type BrandResult = { ok: true; accent: string | null; dark: string | null; found: { name: string; hex: string }[] } | { ok: false; error: string };
 export type PaletteResult = { ok: true; palette: Palette; siteCss: string } | { ok: false; error: string };
 
-/** Tests the typed login, falling back field by field to the saved one (an empty password uses the saved). */
+/** The saved password only goes to the saved site: typing another site needs its own password. */
+export const OTHER_SITE_NEEDS_PASSWORD = "Type the app password to test a different site.";
+
+/** One site key: scheme, lowercase host, port, path without trailing slashes. Null when it isn't a URL. */
+function siteKey(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return `${u.protocol}//${u.hostname.toLowerCase()}:${u.port}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two WordPress site URLs are the same site (trim, host case and trailing slashes ignored). */
+export function sameWpSite(a: string, b: string): boolean {
+  const ka = siteKey(a);
+  return ka !== null && ka === siteKey(b);
+}
+
+/**
+ * Tests the typed login, falling back to the saved one for empty fields. The saved app password is used
+ * only when the URL is left empty or is the saved site: for any other URL a password must be typed, and
+ * nothing is fetched without one (else a typed URL would receive the client's saved password).
+ */
 export async function testWordPressLogin(
   saved: Pick<BlogAutomationConfig, "wpSiteUrl" | "wpUsername" | "wpAppPasswordEnc"> | null,
   draft: WpDraft = {}
 ): Promise<WpTestResult> {
   const s = saved ? getBlogWpCreds(saved) : null;
+  const typedUrl = draft.url?.trim().replace(/\/+$/, "") || "";
+  const typedPassword = draft.password?.trim() || "";
+  const savedSite = !typedUrl || (!!s && sameWpSite(typedUrl, s.siteUrl));
+  if (!typedPassword && s && !savedSite) return { ok: false, error: OTHER_SITE_NEEDS_PASSWORD };
   const creds = {
-    siteUrl: draft.url?.trim().replace(/\/+$/, "") || s?.siteUrl || "",
+    siteUrl: typedUrl || s?.siteUrl || "",
     username: draft.user?.trim() || s?.username || "",
-    appPassword: draft.password?.trim() || s?.appPassword || "",
+    appPassword: typedPassword || (savedSite ? s?.appPassword : "") || "",
   };
   if (!creds.siteUrl || !creds.username || !creds.appPassword) return { ok: false, error: "Enter the site URL, username and app password" };
   if (!/^https:\/\//.test(creds.siteUrl)) return { ok: false, error: "WordPress URL must start with https://" };
@@ -34,8 +62,10 @@ export async function testWordPressLogin(
 }
 
 /** Brand colours from the client's own website. */
+export const NO_WEBSITE = "No website on the client record (Clients page)";
+
 export async function detectBrandFrom(website: string | null | undefined): Promise<BrandResult> {
-  if (!website) return { ok: false, error: "No website on the client record (Clients page)" };
+  if (!website) return { ok: false, error: NO_WEBSITE };
   try {
     const r = await detectSiteBrand(website);
     if (!r.accent && !r.dark) return { ok: false, error: "No brand colours found on the site. Enter them by hand (the site's button and header colours)." };

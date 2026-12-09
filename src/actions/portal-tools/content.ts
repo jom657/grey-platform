@@ -30,7 +30,7 @@ import { chooserRows } from "@/lib/blog/content-row";
 import { parseMedia, portalBlogMediaUrl, previewBlogHtml } from "@/lib/blog/media";
 import { designFromBrandColors, renderDesignedPost } from "@/lib/blog/template/post";
 import { DEFAULT_DESIGN, parseDesign, type BlogDesign } from "@/lib/blog/template/brand";
-import { detectBrandFrom, previewPalette, testWordPressLogin, type BrandResult, type PaletteResult, type WpDraft, type WpTestResult } from "@/lib/blog/settings-tools";
+import { NO_WEBSITE, OTHER_SITE_NEEDS_PASSWORD, detectBrandFrom, previewPalette, testWordPressLogin, type BrandResult, type PaletteResult, type WpDraft, type WpTestResult } from "@/lib/blog/settings-tools";
 import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import type { ResearchRow } from "@/lib/blog/research/score";
 import { takeAgencyRunNow } from "@/lib/tool-pages/run-now";
@@ -576,7 +576,7 @@ export async function testPortalBlogWordPress(clientAccountId: string, draft: Wp
   });
   const r = await testWordPressLogin(saved, d.data);
   if (r.ok) return r;
-  const plainTexts = ["Enter the site URL, username and app password", "WordPress URL must start with https://"];
+  const plainTexts = ["Enter the site URL, username and app password", "WordPress URL must start with https://", OTHER_SITE_NEEDS_PASSWORD];
   return { ok: false, error: plainTexts.includes(r.error) ? r.error : shown(g.me, r.error, "other") };
 }
 
@@ -586,6 +586,8 @@ export async function detectPortalBlogBrand(clientAccountId: string): Promise<Br
   if (!g.ok) return g;
   const c = await g.db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { website: true } });
   const r = await detectBrandFrom(c?.website);
+  // The team's text points at its Clients page; agency users add the website on the client's Setup tab.
+  if (!r.ok && r.error === NO_WEBSITE && g.me.viewer !== "team") return { ok: false, error: "No website on this client yet. Add it on the client's Setup tab." };
   if (r.ok || r.error.startsWith("No ")) return r;
   return { ok: false, error: shown(g.me, r.error, "other") };
 }

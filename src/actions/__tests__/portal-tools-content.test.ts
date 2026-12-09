@@ -520,6 +520,26 @@ describe("review fixes", () => {
     });
   });
 
+  it("N1: the saved password never goes to a site the agency typed", async () => {
+    expect(await testPortalBlogWordPress(clientOfA, { url: "https://attacker.example", user: "x" })).toEqual({
+      ok: false,
+      error: "Type the app password to test a different site.",
+    });
+    expect(wpTestConnection).not.toHaveBeenCalled();
+    expect(await testPortalBlogWordPress(clientOfA, { url: "https://A.example/" })).toMatchObject({ ok: true });
+    expect(wpTestConnection).toHaveBeenLastCalledWith({ siteUrl: "https://A.example", username: "admin", appPassword: "hunter2" });
+    expect(await testPortalBlogWordPress(clientOfA, { url: "https://other.example", password: "typed" })).toMatchObject({ ok: true });
+    expect(wpTestConnection).toHaveBeenLastCalledWith({ siteUrl: "https://other.example", username: "admin", appPassword: "typed" });
+  });
+
+  it("N3: no website is told to agency users without the team's Clients page", async () => {
+    t.clientAccount[0].website = null;
+    const r = await detectPortalBlogBrand(clientOfA);
+    expect(r).toEqual({ ok: false, error: "No website on this client yet. Add it on the client's Setup tab." });
+    asTeam("ADMIN");
+    expect(await detectPortalBlogBrand(clientOfA)).toEqual({ ok: false, error: "No website on the client record (Clients page)" });
+  });
+
   it("I3: a failed WordPress test is plain for agency users", async () => {
     wpTestConnection.mockResolvedValue({ ok: false, error: "401 rest_forbidden for admin" });
     expect(await testPortalBlogWordPress(clientOfA, {})).toEqual({ ok: false, error: "Something went wrong. Ask your account manager." });
