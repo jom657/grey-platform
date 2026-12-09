@@ -1,21 +1,19 @@
 "use server";
 
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { clearAgencyGoogleCache, locationUsableByClient } from "@/lib/agencies/google";
+import { clearAgencyGoogleCache } from "@/lib/agencies/google";
 import { agencyHasGbpLogin, pushClientGbpIds } from "@/lib/clients/sync-magnet";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { clientScopeWhere, getAgencyScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
-import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import { updateMagnetClient } from "@/lib/magnet/clients-admin";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured, isGbpSetUp } from "@/lib/gbp/oauth";
-import { listLocations, listReviews, replyToReview, deleteReply } from "@/lib/gbp/api";
-import { draftReviewReply } from "@/lib/gbp/reply-drafter";
-import { pickVoiceExamples } from "@/lib/gbp/voice-examples";
-import { getOrCreateGbpConfig, pickGbpConfigPatch, type GbpConfigInput } from "@/lib/gbp/config";
+import { listLocations, listReviews } from "@/lib/gbp/api";
+import { getOrCreateGbpConfig, updateGbpConfigWith, GBP_TEAM_FIELDS, type GbpConfigInput } from "@/lib/gbp/config";
+import { draftGbpReplyWith, postGbpReplyWith, deleteGbpReplyWith } from "@/lib/gbp/reply-actions";
 import { suggestLocationMatches } from "@/lib/gbp/mapping";
 import { resolveGbpLinkage, getClientGbpLocations } from "@/lib/gbp/linkage";
 import {
@@ -235,10 +233,10 @@ export async function getGbpOverviewSummary(): Promise<GbpOverviewSummary> {
 /** Flip the master automation switch for one client (lazily creates config). */
 export async function toggleGbpAutomation(clientAccountId: string, enabled: boolean) {
   await requireAdminOrManager();
-  await getOrCreateGbpConfig(clientAccountId);
-  const cfg = await prisma.gbpAutomationConfig.update({ where: { clientAccountId }, data: { enabled } });
+  const res = await updateGbpConfigWith(prisma, clientAccountId, { enabled }, GBP_TEAM_FIELDS);
+  if ("error" in res) throw new Error(res.error);
   revalidatePath(GBP_PATH);
-  return { ok: true as const, enabled: cfg.enabled };
+  return { ok: true as const, enabled };
 }
 
 // ---------------------------------------------------------------------------
@@ -254,19 +252,10 @@ export async function getGbpConfig(clientAccountId: string) {
 /** Update whitelisted config fields for one client. */
 export async function updateGbpConfig(clientAccountId: string, patch: Partial<GbpConfigInput>) {
   await requireAdminOrManager();
-  await getOrCreateGbpConfig(clientAccountId); // ensure the row exists
-  const { notifyWhatsapp, postTopics, ...rest } = pickGbpConfigPatch(patch);
-  const data: Prisma.GbpAutomationConfigUpdateInput = { ...rest };
-  if (notifyWhatsapp !== undefined) {
-    // A nullable Json column needs Prisma.JsonNull to clear, not raw null.
-    data.notifyWhatsapp = notifyWhatsapp === null ? Prisma.JsonNull : notifyWhatsapp;
-  }
-  if (postTopics !== undefined) {
-    data.postTopics = postTopics === null ? Prisma.JsonNull : postTopics;
-  }
-  const cfg = await prisma.gbpAutomationConfig.update({ where: { clientAccountId }, data });
+  const res = await updateGbpConfigWith(prisma, clientAccountId, patch, GBP_TEAM_FIELDS);
+  if ("error" in res) throw new Error(res.error);
   revalidatePath(GBP_PATH);
-  return cfg;
+  return getOrCreateGbpConfig(clientAccountId);
 }
 
 // ---------------------------------------------------------------------------
@@ -481,58 +470,14 @@ export async function listGbpRecords(clientAccountId: string) {
   });
 }
 
-/** Rebuild a GbpReview shape from a stored record (for the drafter). */
-function recordToReview(rec: {
-  reviewId: string;
-  locationName: string;
-  reviewer: string;
-  starRating: number;
-  comment: string | null;
-  reviewCreateTime: Date | null;
-}): GbpReview {
-  return {
-    reviewId: rec.reviewId,
-    name: rec.locationName,
-    reviewer: rec.reviewer,
-    starRating: rec.starRating,
-    comment: rec.comment ?? "",
-    createTime: rec.reviewCreateTime?.toISOString() ?? "",
-    reply: null,
-  };
-}
-
 /** Draft an AI reply for a stored review and queue it (replyState=DRAFTED). */
 export async function draftGbpReplyForRecord(
   reviewId: string
 ): Promise<{ text: string } | { error: string }> {
   await requireAdminOrManager();
-  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
-  if (!rec) return { error: "Review not found" };
-  if (!(await isGbpConfigured({ clientAccountId: rec.clientAccountId }))) return { error: "GBP is not configured" };
-  const [cfg, account, examples] = await Promise.all([
-    getOrCreateGbpConfig(rec.clientAccountId),
-    prisma.clientAccount.findUnique({
-      where: { id: rec.clientAccountId },
-      select: { aiContext: true },
-    }),
-    pickVoiceExamples(rec.clientAccountId, rec.starRating),
-  ]);
-  try {
-    const text = await draftReviewReply(recordToReview(rec), {
-      businessInfo: account?.aiContext ?? null,
-      signature: cfg.signature,
-      replyInstructions: cfg.replyInstructions,
-      examples,
-    });
-    await prisma.gbpReviewRecord.update({
-      where: { reviewId },
-      data: { draftText: text, replyState: "DRAFTED", draftedAt: new Date() },
-    });
-    revalidatePath(GBP_PATH);
-    return { text };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Draft failed" };
-  }
+  const res = await draftGbpReplyWith(prisma, reviewId);
+  revalidatePath(GBP_PATH);
+  return res;
 }
 
 /** Post a reply for a stored review to Google, then mark it POSTED. */
@@ -541,32 +486,9 @@ export async function postGbpReplyForRecord(
   text: string
 ): Promise<{ ok: true } | { error: string }> {
   const { userId } = await requireAdminOrManager();
-  const body = text.trim();
-  if (!body) return { error: "Reply text is required" };
-  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
-  if (!rec) return { error: "Review not found" };
-  if (!(await isGbpConfigured({ clientAccountId: rec.clientAccountId }))) return { error: "GBP is not configured" };
-  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
-    return { error: "This location isn't linked to the client's agency any more" };
-  }
-  try {
-    await replyToReview(rec.locationName, reviewId, body);
-    await prisma.gbpReviewRecord.update({
-      where: { reviewId },
-      data: {
-        replyState: "POSTED",
-        ownerReplyComment: body,
-        ownerReplyUpdateTime: new Date(),
-        postedAt: new Date(),
-        postedByUserId: userId,
-        autoPosted: false,
-      },
-    });
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Failed to post reply" };
-  }
+  const res = await postGbpReplyWith(prisma, reviewId, text, userId);
+  revalidatePath(GBP_PATH);
+  return res;
 }
 
 /** Delete the owner reply for a stored review on Google, then reset its state. */
@@ -574,30 +496,7 @@ export async function deleteGbpReplyForRecord(
   reviewId: string
 ): Promise<{ ok: true } | { error: string }> {
   await requireAdminOrManager();
-  const rec = await prisma.gbpReviewRecord.findUnique({ where: { reviewId } });
-  if (!rec) return { error: "Review not found" };
-  if (!(await isGbpConfigured({ clientAccountId: rec.clientAccountId }))) return { error: "GBP is not configured" };
-  if (!(await locationUsableByClient(rec.clientAccountId, rec.locationName))) {
-    return { error: "This location isn't linked to the client's agency any more" };
-  }
-  try {
-    await deleteReply(rec.locationName, reviewId);
-    await prisma.gbpReviewRecord.update({
-      where: { reviewId },
-      data: {
-        replyState: "NONE",
-        ownerReplyComment: null,
-        ownerReplyUpdateTime: null,
-        draftText: null,
-        draftedAt: null,
-        postedAt: null,
-        postedByUserId: null,
-        autoPosted: false,
-      },
-    });
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Failed to delete reply" };
-  }
+  const res = await deleteGbpReplyWith(prisma, reviewId);
+  revalidatePath(GBP_PATH);
+  return res;
 }

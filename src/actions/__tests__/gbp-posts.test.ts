@@ -1,22 +1,24 @@
+jest.mock("@/lib/agencies/features", () => ({ featureBlockFor: jest.fn().mockResolvedValue(null), featureClientWhere: () => ({}) }));
 jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: async () => true }));
 jest.mock("@/lib/agents/auth", () => ({
   requireAdminOrManager: jest.fn().mockResolvedValue({ userId: "u1", role: "ADMIN" }),
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { gbpPost: { updateMany: jest.fn(), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
+  default: { gbpPost: { updateMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
 }));
 jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(), uploadMedia: jest.fn() }));
 jest.mock("@/lib/gbp/notify", () => ({ notifyGbpPost: jest.fn() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
-import { approveGbpPost } from "@/actions/gbp-posts";
+import { approveGbpPost, attachGbpPostImage } from "@/actions/gbp-posts";
 import prisma from "@/lib/prisma";
+import { featureBlockFor } from "@/lib/agencies/features";
 import { createLocalPost } from "@/lib/gbp/api";
 
 const db = prisma as unknown as {
-  gbpPost: { updateMany: jest.Mock; findUnique: jest.Mock; update: jest.Mock };
+  gbpPost: { updateMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
 };
 
 const queuedPost = {
@@ -32,7 +34,7 @@ const queuedPost = {
 beforeEach(() => jest.clearAllMocks());
 
 it("publishes a queued post once and stamps the approver", async () => {
-  db.gbpPost.findUnique.mockResolvedValue(queuedPost);
+  db.gbpPost.findFirst.mockResolvedValue(queuedPost);
   db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
   (createLocalPost as jest.Mock).mockResolvedValue("accounts/1/locations/2/localPosts/9");
 
@@ -54,7 +56,7 @@ it("publishes a queued post once and stamps the approver", async () => {
 });
 
 it("does not publish when the atomic claim is lost", async () => {
-  db.gbpPost.findUnique.mockResolvedValue(queuedPost);
+  db.gbpPost.findFirst.mockResolvedValue(queuedPost);
   db.gbpPost.updateMany.mockResolvedValue({ count: 0 });
   const res = await approveGbpPost("p1");
   expect(res.ok).toBe(false);
@@ -62,7 +64,7 @@ it("does not publish when the atomic claim is lost", async () => {
 });
 
 it("reverts to QUEUED when the Google publish fails", async () => {
-  db.gbpPost.findUnique.mockResolvedValue(queuedPost);
+  db.gbpPost.findFirst.mockResolvedValue(queuedPost);
   db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
   (createLocalPost as jest.Mock).mockRejectedValue(new Error("google 403"));
 
@@ -74,8 +76,16 @@ it("reverts to QUEUED when the Google publish fails", async () => {
 });
 
 it("refuses a post that is not awaiting approval", async () => {
-  db.gbpPost.findUnique.mockResolvedValue({ ...queuedPost, status: "PUBLISHED" });
+  db.gbpPost.findFirst.mockResolvedValue({ ...queuedPost, status: "PUBLISHED" });
   const res = await approveGbpPost("p1");
   expect(res.ok).toBe(false);
   expect(db.gbpPost.updateMany).not.toHaveBeenCalled();
+});
+
+it("refuses to attach an image when the client's agency has tool:gbp off", async () => {
+  (prisma.gbpPost as unknown as { findUnique: jest.Mock }).findUnique.mockResolvedValue({ clientAccountId: "c1" });
+  (featureBlockFor as jest.Mock).mockResolvedValueOnce("off");
+  const res = await attachGbpPostImage("p1", { publicUrl: "https://img" });
+  expect(res).toEqual({ ok: false, error: "off" });
+  expect(db.gbpPost.update).not.toHaveBeenCalled();
 });

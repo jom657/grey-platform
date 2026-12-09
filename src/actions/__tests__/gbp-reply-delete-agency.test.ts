@@ -1,13 +1,14 @@
 /**
  * @jest-environment node
  */
+jest.mock("@/lib/agencies/features", () => ({ featureBlockFor: jest.fn().mockResolvedValue(null), featureClientWhere: () => ({}) }));
 jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: jest.fn(), clearAgencyGoogleCache: jest.fn() }));
 jest.mock("@/lib/clients/sync-magnet", () => ({ agencyHasGbpLogin: jest.fn() }));
 jest.mock("@/lib/agencies/scope", () => ({ clientScopeWhere: () => ({}), getAgencyScope: jest.fn() }));
 jest.mock("@/lib/agents/auth", () => ({ requireAdminOrManager: jest.fn().mockResolvedValue({ userId: "u1" }) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { gbpReviewRecord: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
+  default: { gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
 }));
 jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: () => false }));
 jest.mock("@/lib/magnet/clients-admin", () => ({ updateMagnetClient: jest.fn() }));
@@ -24,11 +25,11 @@ import { locationUsableByClient } from "@/lib/agencies/google";
 import { deleteReply } from "@/lib/gbp/api";
 import { deleteGbpReplyForRecord } from "@/actions/gbp";
 
-const db = prisma as unknown as { gbpReviewRecord: { findUnique: jest.Mock } };
+const db = prisma as unknown as { gbpReviewRecord: { findFirst: jest.Mock } };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  db.gbpReviewRecord.findUnique.mockResolvedValue({ reviewId: "r1", clientAccountId: "c1", locationName: "accounts/1/locations/9" });
+  db.gbpReviewRecord.findFirst.mockResolvedValue({ reviewId: "r1", clientAccountId: "c1", locationName: "accounts/1/locations/9" });
 });
 
 it("refuses to delete a reply on a location the client's agency no longer owns", async () => {

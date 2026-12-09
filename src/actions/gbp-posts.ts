@@ -1,19 +1,22 @@
 "use server";
 
-import { locationUsableByClient } from "@/lib/agencies/google";
+import { featureBlockFor } from "@/lib/agencies/features";
 import { revalidatePath } from "next/cache";
 import type { GbpPostState } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
-import { createLocalPost, uploadMedia } from "@/lib/gbp/api";
-import { getPostProvider } from "@/lib/gbp/content";
-import { pickPostImage } from "@/lib/gbp/media";
+import { uploadMedia } from "@/lib/gbp/api";
+import {
+  approveGbpPostWith,
+  editGbpPostWith,
+  discardGbpPostWith,
+  regenerateGbpPostWith,
+  type ActionResult,
+} from "@/lib/gbp/post-actions";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 
 const GBP_PATH = "/tools/gbp";
-
-type ActionResult = { ok: true } | { ok: false; error: string };
 
 /** List a client's posts, newest first, optionally filtered by status. */
 export async function listGbpPosts(clientAccountId: string, status?: GbpPostState) {
@@ -25,43 +28,12 @@ export async function listGbpPosts(clientAccountId: string, status?: GbpPostStat
   });
 }
 
-/**
- * Approve + publish a QUEUED post. Atomic status claim so overlapping approvals
- * (or an auto-tick) can't double-publish; reverts to QUEUED on a Google failure.
- */
+/** Approve + publish a QUEUED post (see `approveGbpPostWith`). */
 export async function approveGbpPost(postId: string): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
-  const post = await prisma.gbpPost.findUnique({ where: { id: postId } });
-  if (!post) return { ok: false, error: "Post not found" };
-  if (!(await isGbpConfigured({ clientAccountId: post.clientAccountId }))) return { ok: false, error: "GBP is not configured" };
-  if (post.status !== "QUEUED") return { ok: false, error: "Post is not awaiting approval" };
-  if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) {
-    return { ok: false, error: "This location isn't linked to the client's agency any more" };
-  }
-
-  const claim = await prisma.gbpPost.updateMany({
-    where: { id: postId, status: "QUEUED" },
-    data: { status: "PUBLISHED", publishedByUserId: userId, publishedAt: new Date() },
-  });
-  if (claim.count !== 1) return { ok: false, error: "Post already handled" };
-
-  try {
-    const name = await createLocalPost(post.locationName, {
-      summary: post.body,
-      cta: post.ctaUrl ? { actionType: post.ctaType ?? "LEARN_MORE", url: post.ctaUrl } : null,
-      mediaSourceUrl: post.imageUrl,
-    });
-    await prisma.gbpPost.update({ where: { id: postId }, data: { googlePostName: name, error: null } });
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    const error = e instanceof Error ? e.message : "Publish failed";
-    await prisma.gbpPost.update({
-      where: { id: postId },
-      data: { status: "QUEUED", publishedByUserId: null, publishedAt: null, error },
-    });
-    return { ok: false, error };
-  }
+  const res = await approveGbpPostWith(prisma, postId, userId);
+  revalidatePath(GBP_PATH);
+  return res;
 }
 
 /** Edit a queued post's copy / CTA before approval. */
@@ -70,58 +42,25 @@ export async function editGbpPost(
   patch: { body?: string; ctaType?: string | null; ctaUrl?: string | null }
 ): Promise<ActionResult> {
   await requireAdminOrManager();
-  const data: Record<string, unknown> = {};
-  if (patch.body !== undefined) data.body = patch.body;
-  if (patch.ctaType !== undefined) data.ctaType = patch.ctaType;
-  if (patch.ctaUrl !== undefined) data.ctaUrl = patch.ctaUrl;
-  await prisma.gbpPost.update({ where: { id: postId }, data });
+  const res = await editGbpPostWith(prisma, postId, patch);
   revalidatePath(GBP_PATH);
-  return { ok: true };
+  return res;
 }
 
 /** Discard a queued (or failed) post so it leaves the approval queue. */
 export async function discardGbpPost(postId: string): Promise<ActionResult> {
   await requireAdminOrManager();
-  await prisma.gbpPost.update({ where: { id: postId }, data: { status: "DISCARDED" } });
+  const res = await discardGbpPostWith(prisma, postId);
   revalidatePath(GBP_PATH);
-  return { ok: true };
+  return res;
 }
 
 /** Re-run the client's content provider to replace a queued post's copy. */
 export async function regenerateGbpPost(postId: string): Promise<ActionResult> {
   await requireAdminOrManager();
-  const post = await prisma.gbpPost.findUnique({ where: { id: postId } });
-  if (!post) return { ok: false, error: "Post not found" };
-  const config = await prisma.gbpAutomationConfig.findUnique({ where: { clientAccountId: post.clientAccountId } });
-  if (!config) return { ok: false, error: "No GBP config for this client" };
-  const account = await prisma.clientAccount.findUnique({
-    where: { id: post.clientAccountId },
-    select: { aiContext: true },
-  });
-  try {
-    const draft = await getPostProvider(config.postContentStrategy).generate({
-      config,
-      businessInfo: account?.aiContext ?? null,
-      services: null,
-    });
-    // If the post has no image yet, try to grab one now (e.g. the team just
-    // added photos to the Drive folder) so it can be published.
-    const image = post.imageUrl ? null : await pickPostImage(config);
-    await prisma.gbpPost.update({
-      where: { id: postId },
-      data: {
-        body: draft.body,
-        angle: draft.angle,
-        status: "QUEUED",
-        error: null,
-        ...(image ? { imageUrl: image.publicUrl, imageDriveFileId: image.driveFileId, imageSource: "DRIVE" } : {}),
-      },
-    });
-    revalidatePath(GBP_PATH);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Regenerate failed" };
-  }
+  const res = await regenerateGbpPostWith(prisma, postId);
+  revalidatePath(GBP_PATH);
+  return res;
 }
 
 /** Manually attach an image (already in Drive, anyone-viewable) to a queued post. */
@@ -130,6 +69,10 @@ export async function attachGbpPostImage(
   image: { driveFileId?: string | null; publicUrl: string }
 ): Promise<ActionResult> {
   await requireAdminOrManager();
+  const post = await prisma.gbpPost.findUnique({ where: { id: postId }, select: { clientAccountId: true } });
+  if (!post) return { ok: false, error: "Not found" };
+  const blocked = await featureBlockFor(post.clientAccountId, ["tool:gbp"], "Business Profile");
+  if (blocked) return { ok: false, error: blocked };
   await prisma.gbpPost.update({
     where: { id: postId },
     data: { imageUrl: image.publicUrl, imageDriveFileId: image.driveFileId ?? null, imageSource: "MANUAL" },
