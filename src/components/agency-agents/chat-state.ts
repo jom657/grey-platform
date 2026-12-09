@@ -46,6 +46,26 @@ export function applyChatEvent(run: LiveRun, e: ChatEvent): LiveRun {
   }
 }
 
+/** How often the panel re-reads a chat while its run is live, in case a stream event was missed. */
+export const RUN_POLL_MS = 12_000
+
+const ACTIVE_STATUSES = ['QUEUED', 'RUNNING']
+
+/**
+ * The assistant reply that is queued or running, when the chat says a run is live; else null.
+ * The panel follows the stream while there is one and reloads (stops polling) once there isn't.
+ */
+export function activeReply<M extends { id: string; role: string; status: string | null }>(view: {
+  running: boolean
+  messages: M[]
+}): M | null {
+  if (!view.running) return null
+  return (
+    view.messages.find((m) => m.role === 'ASSISTANT' && m.status !== null && ACTIVE_STATUSES.includes(m.status)) ??
+    null
+  )
+}
+
 /** True once the run ended: the panel then reloads the chat for the saved reply and its work. */
 export function shouldReload(run: LiveRun): boolean {
   return run.ended !== null

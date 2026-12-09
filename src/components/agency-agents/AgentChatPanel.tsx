@@ -3,7 +3,8 @@
 // One agent's chat for one client (or the whole agency, clientAccountId null): past chats, the
 // messages with the work each reply made, and the composer. A run's progress comes from the chat's
 // event stream (/api/agency-agents/chats/<id>/events); when the run ends the chat is reloaded, so
-// the saved reply and its files, deliverables and proposals replace the live text.
+// the saved reply and its files, deliverables and proposals replace the live text. While a run is
+// live the chat is also re-read every RUN_POLL_MS, so a missed event never leaves a spinner.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import Link from 'next/link'
 import { Loader2, Plus, Send, Sparkles, Square } from 'lucide-react'
@@ -18,7 +19,7 @@ import type { ChatMessageView, ChatSummary, ChatView } from '@/lib/agency-agents
 import type { RunnableAgentKey } from '@/lib/agency-agents/features'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
-import { applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
+import { RUN_POLL_MS, activeReply, applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
 import { DeliverableCard, FileLinks } from './DeliverableCard'
 import { Markdown } from './Markdown'
 import { ProposalCard } from './ProposalCard'
@@ -75,7 +76,28 @@ export function AgentChatPanel({
     }
   }, [clientAccountId, agentKey])
 
-  // Loads a chat and, while its reply is queued or running, follows the run's stream.
+  // Shows a loaded chat (still the one on screen) and, while its reply is queued or running,
+  // follows the run's stream.
+  const showChat = useCallback(
+    (id: string, res: ChatView) => {
+      setView(res)
+      const active = activeReply(res)
+      if (active) {
+        if (stream.current?.chatId !== id) {
+          setLive(newLiveRun(active.id))
+          openStream(id)
+        }
+      } else {
+        closeStream()
+        setLive(null)
+      }
+    },
+    // openStream is declared below and only uses refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [closeStream],
+  )
+
+  // Loads a chat and shows it if it is still the one on screen.
   const loadChat = useCallback(
     async (id: string) => {
       let res: Result<ChatView>
@@ -96,21 +118,9 @@ export function AgentChatPanel({
         setLive(null)
         return
       }
-      setView(res)
-      const active = res.messages.find((m) => m.role === 'ASSISTANT' && m.status !== null && ACTIVE.includes(m.status))
-      if (res.running && active) {
-        if (stream.current?.chatId !== id) {
-          setLive(newLiveRun(active.id))
-          openStream(id)
-        }
-      } else {
-        closeStream()
-        setLive(null)
-      }
+      showChat(id, res)
     },
-    // openStream is declared below and only uses refs and setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [closeStream],
+    [showChat],
   )
 
   function openStream(id: string) {
@@ -217,6 +227,31 @@ export function AgentChatPanel({
   const running = !!view?.running || (!!live && !live.ended)
   const composerOff = !canWrite || running || sending || loading
 
+  // Safety net: while a run is live, re-read the chat every RUN_POLL_MS and show it once the reply
+  // is no longer queued or running, so a missed `done` / `error` event never leaves a spinner.
+  // Errors are quiet here (the next tick or the stream covers them). Cleared when the run ends,
+  // the chat changes or the panel unmounts.
+  useEffect(() => {
+    if (!running || !chatId) return
+    const id = chatId
+    let busy = false
+    const timer = setInterval(() => {
+      if (busy || currentChat.current !== id) return
+      busy = true
+      void getAgentChat(id)
+        .then((res) => {
+          if (currentChat.current !== id || isError(res) || activeReply(res)) return
+          showChat(id, res)
+          void refreshList()
+        })
+        .catch(() => {})
+        .finally(() => {
+          busy = false
+        })
+    }, RUN_POLL_MS)
+    return () => clearInterval(timer)
+  }, [running, chatId, showChat, refreshList])
+
   async function send() {
     const text = draft.trim()
     if (!text || composerOff) return
@@ -254,8 +289,11 @@ export function AgentChatPanel({
     if (!chatId) return
     setStopping(true)
     try {
-      const res = await stopAgentRun(chatId)
+      const id = chatId
+      const res = await stopAgentRun(id)
       if (isError(res)) toast.error(res.error)
+      // Show the stopped reply now rather than waiting for the stream's event.
+      else if (currentChat.current === id) void loadChat(id)
     } catch {
       toast.error(FAILED)
     } finally {

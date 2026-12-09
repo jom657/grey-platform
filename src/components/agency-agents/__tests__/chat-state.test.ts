@@ -1,4 +1,13 @@
-import { applyChatEvent, fileSizeLabel, kindLabel, newLiveRun, shouldReload, type LiveRun } from '../chat-state'
+import {
+  RUN_POLL_MS,
+  activeReply,
+  applyChatEvent,
+  fileSizeLabel,
+  kindLabel,
+  newLiveRun,
+  shouldReload,
+  type LiveRun,
+} from '../chat-state'
 import type { ChatEvent } from '@/lib/agency-agents/chat-events'
 
 function run(events: ChatEvent[], start: LiveRun = newLiveRun('m1')): LiveRun {
@@ -88,5 +97,35 @@ describe('kindLabel', () => {
     expect(kindLabel('BLOG_POST')).toBe('Blog post')
     expect(kindLabel('PAGE')).toBe('Page')
     expect(kindLabel('')).toBe('')
+  })
+})
+
+describe('activeReply', () => {
+  const msg = (id: string, role: 'USER' | 'ASSISTANT', status: string | null) => ({ id, role, status })
+
+  it('returns the queued or running assistant reply while the chat says a run is live', () => {
+    const view = { running: true, messages: [msg('u1', 'USER', null), msg('a1', 'ASSISTANT', 'RUNNING')] }
+    expect(activeReply(view)?.id).toBe('a1')
+    expect(activeReply({ running: true, messages: [msg('a2', 'ASSISTANT', 'QUEUED')] })?.id).toBe('a2')
+  })
+
+  it('returns null once the reply ended (done, failed or stopped)', () => {
+    for (const status of ['DONE', 'FAILED', 'STOPPED']) {
+      expect(activeReply({ running: false, messages: [msg('a1', 'ASSISTANT', status)] })).toBeNull()
+    }
+  })
+
+  it('returns null when the chat is not running even if a row still reads RUNNING', () => {
+    expect(activeReply({ running: false, messages: [msg('a1', 'ASSISTANT', 'RUNNING')] })).toBeNull()
+  })
+
+  it('ignores user messages', () => {
+    expect(activeReply({ running: true, messages: [msg('u1', 'USER', 'RUNNING')] })).toBeNull()
+  })
+})
+
+describe('RUN_POLL_MS', () => {
+  it('polls a live run about every 12 seconds', () => {
+    expect(RUN_POLL_MS).toBe(12_000)
   })
 })
