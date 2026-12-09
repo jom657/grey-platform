@@ -12,9 +12,13 @@ import {
   TOOL_FEATURES,
   TOOL_FEATURE_LABELS,
   MAP_GRID_FEATURE,
+  RUN_NOW_TOOLS,
+  RUN_NOW_TOOL_FEATURE,
+  runNowPermission,
   NO_HOUSE_EXEMPTION,
   automationFeature,
   missingLoginFor,
+  type RunNowTool,
   type ToolFeature,
 } from "@/lib/agencies/constants";
 import { SectionHeader } from "./SectionHeader";
@@ -32,6 +36,16 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:map-grids": "Google Maps rank grid scans, monthly and on demand (paid per scan)",
 };
 
+const RUN_NOW_BY_FEATURE = new Map<string, RunNowTool>(RUN_NOW_TOOLS.map((t) => [RUN_NOW_TOOL_FEATURE[t], t]));
+
+/** A copy of `prev` with `feature` switched on or off. */
+export function toggleFeature(prev: ReadonlySet<string>, feature: string, on: boolean): Set<string> {
+  const next = new Set(prev);
+  if (on) next.add(feature);
+  else next.delete(feature);
+  return next;
+}
+
 function FeatureRow({
   id,
   label,
@@ -40,6 +54,7 @@ function FeatureRow({
   note,
   checked,
   onChange,
+  nested,
 }: {
   id: string;
   label: string;
@@ -48,9 +63,14 @@ function FeatureRow({
   note?: string | null;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  nested?: boolean;
 }) {
   return (
-    <div className="-mx-2 flex min-h-[56px] items-center gap-4 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40">
+    <div
+      className={`-mx-2 flex items-center gap-4 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40 ${
+        nested ? "ml-4 min-h-[44px] border-l border-border/60 pl-4" : "min-h-[56px]"
+      }`}
+    >
       <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
         <span className="block text-[13.5px] font-semibold leading-tight">{label}</span>
         {description && (
@@ -98,12 +118,7 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
   const spendNote = `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})`;
 
   function toggle(feature: string, on: boolean) {
-    setFeatures((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(feature);
-      else next.delete(feature);
-      return next;
-    });
+    setFeatures((prev) => toggleFeature(prev, feature, on));
   }
 
   function save() {
@@ -134,17 +149,28 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
           <GroupHeading title="Tools" on={toolsOn} total={tools.length} />
           {tools.map((f) => {
             const login = features.has(f) ? missingLoginFor(f, working) : null;
+            const runTool = RUN_NOW_BY_FEATURE.get(f);
             return (
-              <FeatureRow
-                key={f}
-                id={`feature-${f}`}
-                label={TOOL_FEATURE_LABELS[f]}
-                description={TOOL_DESCRIPTIONS[f]}
-                note={f === MAP_GRID_FEATURE ? spendNote : null}
-                warning={login && `Won't run until the ${login} is connected.`}
-                checked={features.has(f)}
-                onChange={(on) => toggle(f, on)}
-              />
+              <div key={f}>
+                <FeatureRow
+                  id={`feature-${f}`}
+                  label={TOOL_FEATURE_LABELS[f]}
+                  description={TOOL_DESCRIPTIONS[f]}
+                  note={f === MAP_GRID_FEATURE ? spendNote : null}
+                  warning={login && `Won't run until the ${login} is connected.`}
+                  checked={features.has(f)}
+                  onChange={(on) => toggle(f, on)}
+                />
+                {runTool && features.has(f) && (
+                  <FeatureRow
+                    nested
+                    id={`run-${runTool}`}
+                    label="Agency can press Run now"
+                    checked={features.has(runNowPermission(runTool))}
+                    onChange={(on) => toggle(runNowPermission(runTool), on)}
+                  />
+                )}
+              </div>
             );
           })}
         </div>

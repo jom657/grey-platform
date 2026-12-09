@@ -37,6 +37,7 @@ import { clientSetupSteps, loadClientLinkedAccounts, pickClientTab, type ClientT
 
 import { getPortalMapGridLocations, getPortalMapGrids } from "@/lib/portal/map-grids";
 import { loadTeamGbpPicks } from "@/lib/agencies/team-portal";
+import { portalMayRunNow } from "@/lib/agencies/features";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
 import {
@@ -121,6 +122,7 @@ export default async function PortalClientPage({
       : null,
   ]);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
+  const mapGridsCanRunNow = mapGridsOn ? await portalMayRunNow(me, "map-grids") : false;
   const [mapGrids, mapGridLocations] = mapGridsOn
     ? await Promise.all([
         getPortalMapGrids(me.agencyId, client.id, { rawErrors: team }),
@@ -262,6 +264,7 @@ export default async function PortalClientPage({
               <MapGridPanel
                 initialGrids={mapGrids}
                 canEdit={me.canWrite}
+                canRunNow={mapGridsCanRunNow}
                 gbpLocations={mapGridLocations}
                 competitorsNote="Not shown to the client."
                 actions={{

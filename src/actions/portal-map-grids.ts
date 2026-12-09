@@ -7,6 +7,8 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { portalAuth } from "@/lib/auth";
+import { portalMayRunNow } from "@/lib/agencies/features";
+import { RUN_NOW_REFUSED } from "@/lib/agencies/constants";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { getPortalMapGrids } from "@/lib/portal/map-grids";
@@ -106,8 +108,11 @@ export async function deletePortalMapGrid(clientId: string, gridId: string): Pro
 }
 
 export async function runPortalMapGridNow(clientId: string, gridId: string): Promise<SimpleResult> {
-  const gate = await ownedClientGate(await requirePortalWrite(), clientId);
+  const write = await requirePortalWrite();
+  const gate = await ownedClientGate(write, clientId);
   if (!gate.ok) return gate;
+  // Ownership and the feature are checked above; now the team's Run now switch (a team viewer always may).
+  if (!write.ok || !(await portalMayRunNow(write.me, "map-grids"))) return { ok: false, error: RUN_NOW_REFUSED };
   const owned = await tenantDb(gate.agencyId).mapGrid.findFirst({
     where: { id: gridId, clientAccountId: clientId },
     select: { id: true },

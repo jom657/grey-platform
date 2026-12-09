@@ -48,12 +48,15 @@ export function MapGridPanel({
   gbpLocations,
   actions,
   competitorsNote,
+  canRunNow = true,
 }: {
   initialGrids: MapGridView[];
   canEdit: boolean;
   gbpLocations: GbpPick[];
   actions: MapGridActions;
   competitorsNote?: string;
+  /** False hides the Run now button (the team hasn't switched it on for this agency). */
+  canRunNow?: boolean;
 }) {
   const [grids, setGrids] = useState(initialGrids);
   const [editing, setEditing] = useState<"new" | string | null>(null);
@@ -195,16 +198,18 @@ export function MapGridPanel({
             </div>
             {canEdit && editing !== g.gridId && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!g.canRunNow || busy === g.gridId}
-                  title={g.runNowBlockedReason ?? `Runs one scan now (≈ $${g.costPerScanUsd.toFixed(2)})`}
-                  onClick={() => void runNow(g.gridId)}
-                >
-                  {busy === g.gridId ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
-                  Run now
-                </Button>
+                {canRunNow && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!g.canRunNow || busy === g.gridId}
+                    title={g.runNowBlockedReason ?? `Runs one scan now (≈ $${g.costPerScanUsd.toFixed(2)})`}
+                    onClick={() => void runNow(g.gridId)}
+                  >
+                    {busy === g.gridId ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
+                    Run now
+                  </Button>
+                )}
                 <Button size="icon-sm" variant="ghost" aria-label="Edit grid" title="Edit" onClick={() => setEditing(g.gridId)}>
                   <Pencil aria-hidden />
                 </Button>
@@ -232,7 +237,7 @@ export function MapGridPanel({
             )}
           </div>
 
-          {canEdit && !g.canRunNow && g.runNowBlockedReason && !g.running && editing !== g.gridId && (
+          {canEdit && canRunNow && !g.canRunNow && g.runNowBlockedReason && !g.running && editing !== g.gridId && (
             <p className="mt-1 text-right text-[11.5px] text-muted-foreground">{g.runNowBlockedReason}</p>
           )}
 
