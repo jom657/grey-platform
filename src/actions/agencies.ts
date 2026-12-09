@@ -1,5 +1,6 @@
 "use server";
 
+import { greyServices, connectionNeedsReconnect } from "@/lib/agencies/grey-services";
 import { updateAgencyBrandFields } from "@/lib/agencies/settings-writes";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
@@ -29,7 +30,6 @@ import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
 import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
   googleClientFor,
-  googleReconnectNeeded,
   isAgencyGoogleService,
   type AgencyGoogleService,
 } from "@/lib/agencies/google-oauth";
@@ -39,7 +39,6 @@ import {
   createReportingSignInLink,
   createSignInLink,
   hasWorkingConnection,
-  hasWorkingGoogle,
   lastLinkSignIns,
   listOpenSignInLinks,
   signInLinkUrl,
@@ -195,15 +194,6 @@ function webhookUrl(connectionId: string, service: string): string | null {
   return null;
 }
 
-/** Which grey-capable services this agency runs on the grey account (no own row, grey connected). */
-async function greyServices(agencyId: string, own: string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const service of ["GOOGLE_GBP", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const) {
-    if (!own.includes(service) && (await hasWorkingGoogle(agencyId, service))) out.push(service);
-  }
-  return out;
-}
-
 export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
 
 export async function getAgencyDetail(id: string) {
@@ -257,7 +247,7 @@ export async function getAgencyDetail(id: string) {
       return {
         ...c,
         // A Google grant not made on the platform OAuth client: the resolver refuses it (B4).
-        reconnectNeeded: c.status === "CONNECTED" && googleReconnectNeeded(c.service, oauthClientId),
+        reconnectNeeded: connectionNeedsReconnect(c.service, c.status, oauthClientId),
         webhookUrl: webhookUrl(c.id, c.service),
         connectedViaLinkAt: viaLink ? usedAt.toISOString() : null,
       };

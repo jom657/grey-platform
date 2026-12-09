@@ -73,7 +73,7 @@ export function AgencyPlaybookCard({
           <p className="text-xs text-muted-foreground">
             {meta.at ? `Updated by ${meta.by ?? "Team"} on ${new Date(meta.at).toLocaleDateString()}` : "Not saved yet"}
           </p>
-          <Button onClick={save} disabled={pending}>
+          <Button onClick={save} disabled={pending || readOnly}>
             {pending ? "Saving…" : "Save playbook"}
           </Button>
         </div>

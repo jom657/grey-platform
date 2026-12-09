@@ -844,10 +844,9 @@ export function AgencyAccounts({
 }
 
 /** The Settings tab: agency details and delete. The page adds the intake link below. */
-export type AgencySettingsData = Pick<
-  AgencyDetail,
-  "id" | "kind" | "name" | "brandName" | "reportEmail" | "replyToEmail" | "accentColor" | "_count"
->;
+/** The portal's copy carries no internal name, kind or client count (those are the team's). */
+export type AgencySettingsData = Pick<AgencyDetail, "id" | "brandName" | "logoUrl" | "reportEmail" | "replyToEmail" | "accentColor"> &
+  Partial<Pick<AgencyDetail, "name" | "kind" | "_count">>;
 
 /** `host: "portal"` is the agency editing itself: brand fields only (no internal name, no Delete). */
 export function AgencySettings({
@@ -861,7 +860,7 @@ export function AgencySettings({
 }) {
   const portal = host === "portal";
   const router = useRouter();
-  const [name, setName] = useState(agency.name);
+  const [name, setName] = useState(agency.name ?? "");
   const [brandName, setBrandName] = useState(agency.brandName);
   const [reportEmail, setReportEmail] = useState(agency.reportEmail ?? "");
   const [replyToEmail, setReplyToEmail] = useState(agency.replyToEmail ?? "");
@@ -869,9 +868,11 @@ export function AgencySettings({
   const [pending, start] = useTransition();
   // The house agency can't be deleted (deleteAgency refuses it too), so it has no Delete card.
   const isHouse = agency.kind === "HOUSE" || portal;
-  const clientCount = agency._count.clients;
+  const clientCount = agency._count?.clients ?? 0;
+  const [logoUrl, setLogoUrl] = useState(agency.logoUrl ?? "");
   const dirty =
-    (!portal && name !== agency.name) ||
+    (!portal && name !== (agency.name ?? "")) ||
+    logoUrl !== (agency.logoUrl ?? "") ||
     brandName !== agency.brandName ||
     reportEmail !== (agency.reportEmail ?? "") ||
     replyToEmail !== (agency.replyToEmail ?? "") ||
@@ -887,8 +888,8 @@ export function AgencySettings({
     }
     start(async () => {
       const r = portal
-        ? await updatePortalAgencySettings({ brandName, reportEmail, replyToEmail, accentColor })
-        : await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
+        ? await updatePortalAgencySettings({ brandName, logoUrl, reportEmail, replyToEmail, accentColor })
+        : await updateAgency(agency.id, { name, brandName, logoUrl, reportEmail, replyToEmail, accentColor });
       if (r.ok) {
         toast.success("Details saved");
         router.refresh();
@@ -899,7 +900,7 @@ export function AgencySettings({
   }
 
   function remove() {
-    if (!window.confirm(`Delete ${agency.name}? This can't be undone.`)) return;
+    if (!window.confirm(`Delete ${agency.name ?? "this agency"}? This can't be undone.`)) return;
     start(async () => {
       const r = await deleteAgency(agency.id);
       if (!r.ok) toast.error(r.error);
@@ -926,6 +927,17 @@ export function AgencySettings({
                 <p className="text-xs text-muted-foreground">
                   {portal ? "The name on your clients' emails, reports and portal." : "Clients never see the house agency's name."}
                 </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="agency-logo">Logo link</Label>
+                <Input
+                  id="agency-logo"
+                  type="url"
+                  value={logoUrl}
+                  placeholder="https://example.com/logo.png"
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">A link to your logo image. Leave empty for none.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="agency-report">Owner&apos;s report email</Label>

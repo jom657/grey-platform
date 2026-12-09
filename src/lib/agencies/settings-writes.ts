@@ -12,6 +12,15 @@ export type SettingsResult = { ok: true } | { ok: false; error: string };
 
 export const REPLY_TO_RE = /^[^\s@,<>"]+@[^\s@,<>"]+\.[^\s@,<>"]+$/;
 
+function isHttpUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const clean = (v: string | null | undefined): string | null => v?.trim() || null;
 
 export type BrandFieldsInput = {
@@ -49,7 +58,11 @@ export async function updateAgencyBrandFields(
     if (!brandName) return { ok: false, error: "Brand name is required" };
     data.brandName = brandName;
   }
-  if (input.logoUrl !== undefined) data.logoUrl = clean(input.logoUrl);
+  if (input.logoUrl !== undefined) {
+    const logo = clean(input.logoUrl);
+    if (logo && !isHttpUrl(logo)) return { ok: false, error: "Enter a logo link starting with http:// or https://" };
+    data.logoUrl = logo;
+  }
   if (input.reportEmail !== undefined) data.reportEmail = clean(input.reportEmail);
   if (input.replyToEmail !== undefined) {
     // Written into the Reply-To header of client email (Task E1): one plain address.

@@ -63,6 +63,16 @@ describe("updatePortalAgencySettings", () => {
     expect(agencyUpdate).toHaveBeenCalledWith({ where: { id: "agB" }, data: { brandName: "New" } });
   });
 
+  it("stores a valid logo link and refuses a non-http(s) one", async () => {
+    await expect(updatePortalAgencySettings({ logoUrl: "javascript:alert(1)" })).resolves.toMatchObject({ ok: false });
+    await expect(updatePortalAgencySettings({ logoUrl: "ftp://x/y.png" })).resolves.toMatchObject({ ok: false });
+    expect(agencyUpdate).not.toHaveBeenCalled();
+    await expect(updatePortalAgencySettings({ logoUrl: "https://x.com/l.png" })).resolves.toEqual({ ok: true });
+    expect(agencyUpdate).toHaveBeenCalledWith({ where: { id: "agB" }, data: { logoUrl: "https://x.com/l.png" } });
+    await updatePortalAgencySettings({ logoUrl: "" });
+    expect(agencyUpdate).toHaveBeenLastCalledWith({ where: { id: "agB" }, data: { logoUrl: null } });
+  });
+
   it("a team MEMBER is refused and nothing is written", async () => {
     portalAuth.mockResolvedValue(member);
     await expect(updatePortalAgencySettings({ brandName: "x" })).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
@@ -139,5 +149,22 @@ describe("Plan & features for an agency viewer", () => {
   it("no warning when the connection is there", () => {
     const out = html({ ...base, connections: [{ service: "GOOGLE_GBP", status: "CONNECTED" }] });
     expect(out).not.toContain("Won&#x27;t run");
+  });
+});
+
+describe("the portal's agency data carries no internal name", () => {
+  it("selects no name, kind or client count and returns none", async () => {
+    agencyFindUnique.mockResolvedValue({ id: "agB", brandName: "Brand", logoUrl: null, reportEmail: null, replyToEmail: null, accentColor: null, features: [] });
+    const prisma = jest.requireMock("@/lib/prisma").default;
+    prisma.agencyConnection = { findMany: jest.fn(async () => []) };
+    prisma.automation = { findMany: jest.fn(async () => []) };
+    jest.doMock("@/lib/agencies/grey-services", () => ({ greyServices: async () => [], connectionNeedsReconnect: () => false }));
+    const { loadPortalAgencySettings } = await import("@/lib/agencies/portal-settings-data");
+    const data = await loadPortalAgencySettings("agB");
+    const select = agencyFindUnique.mock.calls[0][0].select;
+    expect(select).not.toHaveProperty("name");
+    expect(select).not.toHaveProperty("kind");
+    expect(data).not.toHaveProperty("name");
+    expect(JSON.stringify(data)).not.toContain("Internal");
   });
 });
