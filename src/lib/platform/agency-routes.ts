@@ -16,6 +16,8 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   if (pathname.startsWith("/r/")) return "allow";
   // So are the client's access page links (/access/<token>).
   if (pathname.startsWith("/access/")) return "allow";
+  // And agency invite links (/join/<token>): Join signs in as the invited person.
+  if (pathname.startsWith("/join/")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
   if (pathname === "/login" || pathname === "/client-login") return "allow";
   if (under(pathname, "/_next")) return "allow";
