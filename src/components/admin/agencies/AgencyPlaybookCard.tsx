@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateAgencyPlaybook } from "@/actions/agency-playbook";
+import { updatePortalAgencyPlaybook } from "@/actions/portal-agency-settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -16,7 +17,17 @@ const FIELDS = [
   { key: "neverDo", label: "Never do" },
 ] as const;
 
-export function AgencyPlaybookCard({ agencyId, initial }: { agencyId: string; initial: AgencyPlaybook | null }) {
+export function AgencyPlaybookCard({
+  agencyId,
+  initial,
+  host = "team",
+  readOnly = false,
+}: {
+  agencyId: string;
+  initial: AgencyPlaybook | null;
+  host?: "team" | "portal";
+  readOnly?: boolean;
+}) {
   const [values, setValues] = useState({
     voice: initial?.voice ?? "",
     rules: initial?.rules ?? "",
@@ -28,7 +39,7 @@ export function AgencyPlaybookCard({ agencyId, initial }: { agencyId: string; in
 
   function save() {
     start(async () => {
-      const res = await updateAgencyPlaybook(agencyId, values);
+      const res = host === "portal" ? await updatePortalAgencyPlaybook(values) : await updateAgencyPlaybook(agencyId, values);
       if ("error" in res) {
         toast.error(res.error);
         return;
@@ -42,7 +53,7 @@ export function AgencyPlaybookCard({ agencyId, initial }: { agencyId: string; in
     <Card>
       <CardHeader>
         <CardTitle>Agent playbook</CardTitle>
-        <CardDescription>Every AI agent run for this agency&apos;s clients follows this. A client&apos;s Brain overrides it.</CardDescription>
+        <CardDescription>Every AI agent run for {host === "portal" ? "your" : "this agency's"} clients follows this. A client&apos;s Brain overrides it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {FIELDS.map((f) => (
@@ -52,6 +63,7 @@ export function AgencyPlaybookCard({ agencyId, initial }: { agencyId: string; in
               id={`playbook-${f.key}`}
               value={values[f.key]}
               maxLength={4000}
+              readOnly={readOnly}
               rows={4}
               onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
             />

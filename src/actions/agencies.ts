@@ -1,6 +1,6 @@
 "use server";
 
-import { parseAccentColor } from "@/lib/agencies/accent";
+import { updateAgencyBrandFields } from "@/lib/agencies/settings-writes";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -74,7 +74,6 @@ async function requireTeam(): Promise<void> {
 
 const clean = (v: string | null | undefined): string | null => v?.trim() || null;
 /** One plain address: no display name, spaces, commas or line breaks. */
-const REPLY_TO_RE = /^[^\s@,<>"]+@[^\s@,<>"]+\.[^\s@,<>"]+$/;
 
 /** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
 export async function setAgencyScope(agencyId: string | null): Promise<void> {
@@ -146,49 +145,9 @@ export async function updateAgency(
   },
 ): Promise<Result> {
   await requireAgencyManager();
-  const data: {
-    name?: string;
-    brandName?: string;
-    logoUrl?: string | null;
-    reportEmail?: string | null;
-    replyToEmail?: string | null;
-    accentColor?: string | null;
-  } = {};
-  if (patch.name !== undefined) {
-    const name = clean(patch.name);
-    if (!name) return { ok: false, error: "Agency name is required" };
-    data.name = name;
-  }
-  if (patch.brandName !== undefined) {
-    const brandName = clean(patch.brandName);
-    if (!brandName) return { ok: false, error: "Brand name is required" };
-    data.brandName = brandName;
-  }
-  if (patch.logoUrl !== undefined) data.logoUrl = clean(patch.logoUrl);
-  if (patch.reportEmail !== undefined) data.reportEmail = clean(patch.reportEmail);
-  if (patch.replyToEmail !== undefined) {
-    // Written into the Reply-To header of client email (Task E1): one plain address.
-    const replyTo = clean(patch.replyToEmail)?.toLowerCase() ?? null;
-    if (replyTo && !REPLY_TO_RE.test(replyTo)) return { ok: false, error: "Enter a valid reply-to email address" };
-    data.replyToEmail = replyTo;
-  }
-  if (patch.accentColor !== undefined) {
-    try {
-      data.accentColor = parseAccentColor(patch.accentColor);
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-  }
-  try {
-    await prisma.agency.update({ where: { id }, data });
-  } catch (e) {
-    if ((e as { code?: string }).code === "P2002") {
-      return { ok: false, error: "An agency with that name already exists" };
-    }
-    throw e;
-  }
-  // A reply-to is the Fix for "client email off": re-check it now.
-  if (patch.replyToEmail !== undefined) await reconcileAfterFix([`sender:${id}`]);
+  const { name, ...brand } = patch;
+  const r = await updateAgencyBrandFields(id, brand, { name });
+  if (!r.ok) return r;
   revalidatePath(PATH);
   revalidatePath(`${PATH}/${id}`);
   return { ok: true };

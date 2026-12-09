@@ -5,7 +5,8 @@ import { headers } from "next/headers";
 import { createHash } from "crypto";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { findAgencyByIntakeToken, rotateIntakeLink } from "@/lib/intake/links";
+import { findAgencyByIntakeToken } from "@/lib/intake/links";
+import { rotateIntakeLink, setIntakeOfferings } from "@/lib/agencies/settings-writes";
 import { allowedSelections, buildIntakeForm } from "@/lib/intake/form";
 import { checkIntakeRateLimit, recordIntakeSubmission } from "@/lib/intake/rate-limit";
 import { provisionProject, ProvisionError } from "@/lib/projects/provision";
@@ -196,8 +197,7 @@ export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: tr
 
 export async function setAgencyIntakeOfferings(agencyId: string, offerings: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!(await teamUserId())) return { ok: false, error: "Forbidden" };
-  const clean = [...new Set((offerings ?? []).filter((o) => typeof o === "string" && /^[A-Z0-9_]+:[\w-]+$/.test(o)))].slice(0, 50);
-  await prisma.agency.update({ where: { id: agencyId }, data: { intakeOfferings: clean } });
+  const r = await setIntakeOfferings(agencyId, offerings);
   revalidatePath("/portal/settings");
-  return { ok: true };
+  return r;
 }

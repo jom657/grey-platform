@@ -7,18 +7,44 @@ import { AgencyIntakeSection } from "@/components/admin/agencies/AgencyIntakeSec
 import { AgencyPlaybookCard } from "@/components/admin/agencies/AgencyPlaybookCard";
 import { SettingsTabs } from "@/components/portal/settings/SettingsTabs";
 import { readAgencyPlaybook } from "@/lib/agencies/playbook";
+import { PortalConnectedAccounts } from "@/components/portal/settings/PortalConnectedAccounts";
+import { loadPortalAgencySettings } from "@/lib/agencies/portal-settings-data";
 import { pickSettingsTab } from "@/lib/portal/settings-tabs";
 
-// Team only for now (an active ADMIN or MANAGER working in this agency's portal). Agency staff and a
-// team MEMBER get a 404. One page, one tab at a time (?tab=), and each tab loads only its own data.
-export default async function PortalSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+// Agency staff, and a team viewer (ADMIN or MANAGER edits; a MEMBER reads). One page, one tab at a
+// time (?tab=), and each tab loads only its own data. An agency viewer reads its own settings
+// through the portal helpers (brand fields only, Connected accounts and Plan read-only); the team
+// keeps the full cards.
+export default async function PortalSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; focus?: string }> }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
-  if (me.viewer !== "team" || !me.canWrite) notFound();
-  const tab = pickSettingsTab((await searchParams).tab);
+  const sp = await searchParams;
+  const tab = pickSettingsTab(sp.tab);
+  const readOnly = !me.canWrite;
 
   let body: React.ReactNode;
-  if (tab === "playbook") {
+  // An agency user and a read-only team MEMBER get the portal view: its writes go through the portal
+  // guard (a MEMBER is refused there), unlike the team actions.
+  if (me.viewer === "agency" || readOnly) {
+    if (tab === "playbook") {
+      const playbook = await readAgencyPlaybook(me.agencyId);
+      body = <AgencyPlaybookCard key={me.agencyId} host="portal" agencyId={me.agencyId} initial={playbook} readOnly={readOnly} />;
+    } else if (tab === "intake") {
+      body = <AgencyIntakeSection host="portal" agencyId={me.agencyId} readOnly={readOnly} />;
+    } else if (tab === "team") {
+      body = <p className="text-sm text-muted-foreground">Agency users are managed here.</p>;
+    } else {
+      const data = await loadPortalAgencySettings(me.agencyId);
+      if (!data) notFound();
+      if (tab === "accounts") {
+        body = <PortalConnectedAccounts connections={data.connections} onPlatform={data.onPlatform} focus={sp.focus} />;
+      } else if (tab === "features") {
+        body = <AgencyFeatures host="portal" agency={data} />;
+      } else {
+        body = <AgencySettings host="portal" agency={data} readOnly={readOnly} />;
+      }
+    }
+  } else if (tab === "playbook") {
     const playbook = await readAgencyPlaybook(me.agencyId);
     body = <AgencyPlaybookCard key={me.agencyId} agencyId={me.agencyId} initial={playbook} />;
   } else if (tab === "intake") {

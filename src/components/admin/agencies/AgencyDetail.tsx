@@ -41,6 +41,7 @@ import {
   type AgencyDetail,
 } from "@/actions/agencies";
 import { startReportingLogin } from "@/actions/agency-workspace";
+import { updatePortalAgencySettings } from "@/actions/portal-agency-settings";
 import {
   agencyMayConnect,
   isSignInLinkService,
@@ -843,7 +844,22 @@ export function AgencyAccounts({
 }
 
 /** The Settings tab: agency details and delete. The page adds the intake link below. */
-export function AgencySettings({ agency }: { agency: AgencyDetail }) {
+export type AgencySettingsData = Pick<
+  AgencyDetail,
+  "id" | "kind" | "name" | "brandName" | "reportEmail" | "replyToEmail" | "accentColor" | "_count"
+>;
+
+/** `host: "portal"` is the agency editing itself: brand fields only (no internal name, no Delete). */
+export function AgencySettings({
+  agency,
+  host = "team",
+  readOnly = false,
+}: {
+  agency: AgencySettingsData;
+  host?: "team" | "portal";
+  readOnly?: boolean;
+}) {
+  const portal = host === "portal";
   const router = useRouter();
   const [name, setName] = useState(agency.name);
   const [brandName, setBrandName] = useState(agency.brandName);
@@ -852,10 +868,10 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
   const [accentColor, setAccentColor] = useState(agency.accentColor ?? "");
   const [pending, start] = useTransition();
   // The house agency can't be deleted (deleteAgency refuses it too), so it has no Delete card.
-  const isHouse = agency.kind === "HOUSE";
+  const isHouse = agency.kind === "HOUSE" || portal;
   const clientCount = agency._count.clients;
   const dirty =
-    name !== agency.name ||
+    (!portal && name !== agency.name) ||
     brandName !== agency.brandName ||
     reportEmail !== (agency.reportEmail ?? "") ||
     replyToEmail !== (agency.replyToEmail ?? "") ||
@@ -863,8 +879,16 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
 
   function save(e: React.FormEvent) {
     e.preventDefault();
+    if (
+      replyToEmail !== (agency.replyToEmail ?? "") &&
+      !window.confirm("Change the reply-to email? Client replies will go to the new address.")
+    ) {
+      return;
+    }
     start(async () => {
-      const r = await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
+      const r = portal
+        ? await updatePortalAgencySettings({ brandName, reportEmail, replyToEmail, accentColor })
+        : await updateAgency(agency.id, { name, brandName, reportEmail, replyToEmail, accentColor });
       if (r.ok) {
         toast.success("Details saved");
         router.refresh();
@@ -887,16 +911,21 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <Card className="!gap-0 !py-0 overflow-hidden">
             <SectionHeader icon={UserRound} title="Agency details" />
-            <form onSubmit={save} className="space-y-4 p-5">
-              <div className="space-y-1.5">
-                <Label htmlFor="agency-name">Agency name</Label>
-                <Input id="agency-name" value={name} onChange={(e) => setName(e.target.value)} />
-                <p className="text-xs text-muted-foreground">What your team sees.</p>
-              </div>
+            <form onSubmit={save} className="p-5">
+              <fieldset disabled={readOnly} className="min-w-0 space-y-4 border-0 p-0">
+              {!portal && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="agency-name">Agency name</Label>
+                  <Input id="agency-name" value={name} onChange={(e) => setName(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">What your team sees.</p>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="agency-brand">Name clients see</Label>
                 <Input id="agency-brand" value={brandName} onChange={(e) => setBrandName(e.target.value)} />
-                <p className="text-xs text-muted-foreground">Clients never see the house agency&apos;s name.</p>
+                <p className="text-xs text-muted-foreground">
+                  {portal ? "The name on your clients' emails, reports and portal." : "Clients never see the house agency's name."}
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="agency-report">Owner&apos;s report email</Label>
@@ -941,10 +970,11 @@ export function AgencySettings({ agency }: { agency: AgencyDetail }) {
                 <p className="text-xs text-muted-foreground">Used for this agency&apos;s reports. Leave empty for the default.</p>
               </div>
               <div className="flex justify-end pt-1">
-                <Button type="submit" size="sm" disabled={pending || !dirty}>
+                <Button type="submit" size="sm" disabled={pending || !dirty || readOnly}>
                   {pending ? "Saving..." : "Save details"}
                 </Button>
               </div>
+            </fieldset>
             </form>
           </Card>
 

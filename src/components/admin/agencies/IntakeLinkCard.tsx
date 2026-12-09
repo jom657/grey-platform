@@ -7,14 +7,19 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { rotateAgencyIntakeLink, setAgencyIntakeOfferings } from "@/actions/intake";
+import { rotatePortalIntakeLink, setPortalIntakeOfferings } from "@/actions/portal-agency-settings";
 
 export function IntakeLinkCard({
   agencyId,
   linkCreatedAt,
   options,
   selected,
+  host = "team",
+  readOnly = false,
 }: {
   agencyId: string;
+  host?: "team" | "portal";
+  readOnly?: boolean;
   linkCreatedAt: string | null;
   options: { id: string; label: string }[];
   selected: string[];
@@ -26,7 +31,7 @@ export function IntakeLinkCard({
   function rotate() {
     if (linkCreatedAt && !confirm("Make a new link? The current one stops working.")) return;
     startTransition(async () => {
-      const r = await rotateAgencyIntakeLink(agencyId);
+      const r = host === "portal" ? await rotatePortalIntakeLink() : await rotateAgencyIntakeLink(agencyId);
       if (r.ok) setUrl(r.url);
       else toast.error(r.error);
     });
@@ -36,7 +41,7 @@ export function IntakeLinkCard({
     const next = on ? [...picked, id] : picked.filter((p) => p !== id);
     setPicked(next);
     startTransition(async () => {
-      const r = await setAgencyIntakeOfferings(agencyId, next);
+      const r = host === "portal" ? await setPortalIntakeOfferings(next) : await setAgencyIntakeOfferings(agencyId, next);
       if (!r.ok) toast.error(r.error);
     });
   }
@@ -74,7 +79,7 @@ export function IntakeLinkCard({
               {linkCreatedAt ? `Link created ${new Date(linkCreatedAt).toLocaleDateString()}.` : "No link yet."}
             </p>
           )}
-          <Button size="sm" className="mt-3" variant={linkCreatedAt ? "outline" : "default"} onClick={rotate} disabled={pending}>
+          <Button size="sm" className="mt-3" variant={linkCreatedAt ? "outline" : "default"} onClick={rotate} disabled={pending || readOnly}>
             {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {linkCreatedAt ? "Make a new link" : "Create link"}
           </Button>
@@ -86,7 +91,7 @@ export function IntakeLinkCard({
           <div className="mt-2 grid max-h-64 gap-2 overflow-auto pr-1 sm:grid-cols-2">
             {options.map((o) => (
               <label key={o.id} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
-                <Checkbox checked={picked.includes(o.id)} onCheckedChange={(c) => toggle(o.id, c === true)} />
+                <Checkbox disabled={readOnly} checked={picked.includes(o.id)} onCheckedChange={(c) => toggle(o.id, c === true)} />
                 {o.label}
               </label>
             ))}

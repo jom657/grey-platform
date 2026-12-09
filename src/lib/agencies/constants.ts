@@ -165,6 +165,11 @@ export function missingLoginFor(feature: string, workingServices: readonly strin
   return login && !workingServices.includes(login.service) ? login.name : null;
 }
 
+/** The service a feature's missing login belongs to (for a Connect link), or null. */
+export function missingLoginServiceFor(feature: string): AgencyService | null {
+  return FEATURE_LOGIN[feature]?.service ?? null;
+}
+
 export type AgencyKind = "HOUSE" | "WHITE_LABEL";
 
 export type AgencySummary = {

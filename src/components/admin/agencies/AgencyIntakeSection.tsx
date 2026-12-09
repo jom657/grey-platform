@@ -5,7 +5,15 @@ import { IntakeLinkCard } from "./IntakeLinkCard";
 import { IntakeQueueCard, type IntakeRow } from "./IntakeQueueCard";
 
 /** Intake link, offerings and review queue for one agency (team page, server component). */
-export async function AgencyIntakeSection({ agencyId }: { agencyId: string }) {
+export async function AgencyIntakeSection({
+  agencyId,
+  host = "team",
+  readOnly = false,
+}: {
+  agencyId: string;
+  host?: "team" | "portal";
+  readOnly?: boolean;
+}) {
   const [agency, link, catalog, submissions] = await Promise.all([
     prisma.agency.findUnique({ where: { id: agencyId }, select: { intakeOfferings: true } }),
     hasIntakeLink(agencyId),
@@ -45,14 +53,17 @@ export async function AgencyIntakeSection({ agencyId }: { agencyId: string }) {
   }));
 
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-2">
+    <div className={host === "portal" ? "grid gap-6" : "mt-8 grid gap-6 lg:grid-cols-2"}>
       <IntakeLinkCard
         agencyId={agencyId}
         linkCreatedAt={(link?.rotatedAt ?? link?.createdAt)?.toISOString() ?? null}
         options={options}
         selected={agency.intakeOfferings}
+        host={host}
+        readOnly={readOnly}
       />
-      <IntakeQueueCard rows={rows} />
+      {/* Reviewing submissions is the team's for now (approve and reject are team actions). */}
+      {host === "team" && <IntakeQueueCard rows={rows} />}
     </div>
   );
 }
