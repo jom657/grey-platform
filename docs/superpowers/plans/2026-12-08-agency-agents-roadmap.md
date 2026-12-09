@@ -10,7 +10,7 @@ The spec covers five subsystems in two repos. Each gets its own plan, written wh
 | 2 | **Agent MCP** | grey-platform | 1 | `/api/agent-mcp`: run tokens, read and propose tools on `tenantDb`, cross-agency tests. **Status: built** (branch `feat/agency-agents-mcp`, plan `2026-12-09-agency-agents-2-agent-mcp.md`); `generate_image` moved to Plan 5. |
 | 3 | **Sidecar agent runner** | claude-sidecar | 2 (token format, MCP URL) | `/platform/agent`: sandboxed `claude -p` per run, env allowlist, allowed tools, channels (edge/stable), cross-caller priority queue, `AGENT_BILLING`. The Sonic container moved to 3b. **Status: built** (sidecar branch `feat/agent-runner`, platform branch `feat/agency-agents-runner`); live checks (Task 12) pending. |
 | 3b | **Sonic container** | claude-sidecar | 3 | `agency-sonic` container on 31.220.63.80 (§5.4.1), written after on-server discovery. |
-| 4 | **Skill library** | claude-sidecar | 3 (folder layout) | Scanner + CI gate, `platform-agents/{sonic,seo,content,ads}` with `AGENT.md`, ported first-wave skills with test cases, provenance check against Sonic's plugin, Magnet client knowledge collected for Magnet's Brains. Partly human work (review of each skill). **Status: plan written** (`2026-12-09-agency-agents-4-skill-library.md`); the Sonic layer's skills move to 3b. |
+| 4 | **Skill library** | claude-sidecar | 3 (folder layout) | Scanner + CI gate, `platform-agents/{sonic,seo,content,ads}` with `AGENT.md`, ported first-wave skills with test cases, provenance check against Sonic's plugin, Magnet client knowledge collected for Magnet's Brains. Partly human work (review of each skill). **Status: built, drafts awaiting review** (sidecar branch `feat/skill-library`, plan `2026-12-09-agency-agents-4-skill-library.md`): scanner, CI gate, 40 draft skills (SEO 20, Content 10, Ads 9, shared `client-voice-rules`), test cases, offline eval. A person reviews each skill using `platform-agents/REVIEW.md`. The Sonic layer's skills move to 3b. |
 | 5 | **Chat** | grey-platform | 1, 2, 3 | Chat models, `agency-agent` queue and worker, `AGENTS=on` carve-out, streaming, Clients table "Chat with AI" sheet, `/portal/agents` (with the portal playbook editor), team equivalents, deliverable cards (Copy, Drive, WordPress draft), Brain suggestions, caps, usage, feature keys, launch switch. |
 
 Carried from Plan 1's final review (branch `feat/agency-agents-brain-v2`):
@@ -41,3 +41,11 @@ Carried from Plan 3's final review (branches `feat/agency-agents-runner`, sideca
 Known modelling question for Plan 5: only `ClientAccount` and `Project` carry `agencyId` in the tenant layer (`src/lib/tenant/model-paths.ts`). Agency-level chats have no client, so chat models either add a third carrier or live in `PLATFORM_ONLY_MODELS` behind dedicated helpers that take `agencyId` from `agencyAuth()`. Decide in Plan 5.
 
 All implementation happens in a fresh worktree off `staging`, not on `feat/reporting-sign-in-link`, which has unrelated uncommitted work.
+
+Carried from Plan 4's final review (sidecar branch `feat/skill-library`):
+- (a) The Sonic layer's first-wave skills move to Plan 3b.
+- (b) Enter `~/brain-notes/` (on the agent server) into the house agency's Brains once its clients exist in `platform_prod` (spec §5.8.7): match by name or domain, a person checks each, logins go to Vaultwarden, never into Brains.
+- (c) Sweep `~/clients/<slug>/` notes into `~/brain-notes/` the same way.
+- (d) Promote `agents-stable` only after review and the house agency's use of the drafts.
+- (e) Merge the list of client display names and team names into the scanner's deny-list (the build reads `~/clients` folder names only).
+- (f) Each AGENT.md `brainSections` must match `AGENT_BRAIN_SECTIONS` (`brain-profile.ts`); change both together.
