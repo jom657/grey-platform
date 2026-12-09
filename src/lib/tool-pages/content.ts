@@ -87,8 +87,8 @@ const CLIENT_SELECT = { id: true, businessName: true, aiContext: true, website: 
 
 const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 
-/** The settings sheet of one client on this page (its Fix link). */
-export const contentSettingsHref = (clientAccountId: string) => `/portal/tools/content?tab=clients&settings=${clientAccountId}`;
+/** The setup fix: the client's Setup tab, the same as the other tool pages. */
+export const contentSettingsHref = (clientAccountId: string) => `/portal/clients/${clientAccountId}?tab=setup`;
 
 /** One row per enrolled client: status, fix link, last / next run and mode (definitions in the tool-pages plan, Task 7). */
 async function clientRows(db: Reader, clients: Client[], now: Date): Promise<ToolClientRow[]> {

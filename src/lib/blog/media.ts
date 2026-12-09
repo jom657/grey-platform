@@ -164,9 +164,12 @@ export function renderBlogHtml(html: string, media: MediaItem[] | null | undefin
 /** The MagnetOS preview route for a post's body image (team, or the client on a shared draft). */
 export const blogMediaUrl = (postId: string) => (n: number) => `/api/blog/posts/${postId}/media/${n}`;
 
-/** A post body ready for the MagnetOS panels (markers → images through the preview route). */
-export const previewBlogHtml = (post: { id: string; html: string; media: unknown }) =>
-  renderBlogHtml(post.html, parseMedia(post.media), { mode: "preview", imageUrl: blogMediaUrl(post.id) });
+/** The agency portal's media route (tenant-scoped); "featured" is the post's featured image. */
+export const portalBlogMediaUrl = (postId: string) => (n: number | "featured") => `/portal/tools/content/media/${postId}/${n}`;
+
+/** A post body ready for the MagnetOS panels (markers → images through the preview route, or `imageUrl`). */
+export const previewBlogHtml = (post: { id: string; html: string; media: unknown }, imageUrl: (n: number) => string = blogMediaUrl(post.id)) =>
+  renderBlogHtml(post.html, parseMedia(post.media), { mode: "preview", imageUrl });
 
 /** Parses BlogPost.media (Json) defensively. */
 export function parseMedia(raw: unknown): MediaItem[] {

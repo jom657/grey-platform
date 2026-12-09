@@ -62,3 +62,13 @@ describe("portalTeamDecision (team sessions on /portal)", () => {
     }
   });
 });
+
+describe("the portal Content media route", () => {
+  const path = "/portal/tools/content/media/post-1/featured";
+  it("is open to agency sessions and to team viewers with an agency picked", () => {
+    expect(agencyRouteDecision(path)).toBe("allow");
+    expect(portalTeamDecision(path, { role: "MANAGER" }, "agA")).toBe("pass");
+    expect(portalTeamDecision(path, { role: "MEMBER" }, null)).toBe("pick");
+    expect(portalTeamDecision(path, { role: "CLIENT" }, "agA")).toBe("signin");
+  });
+});

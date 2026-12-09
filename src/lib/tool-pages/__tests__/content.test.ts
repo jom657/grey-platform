@@ -96,7 +96,7 @@ describe("loadContentPage", () => {
     ]);
     const [charlie, bravo, alpha] = d.clients!.items;
     expect(charlie).toMatchObject({ problem: "A post failed to publish", mode: "Monthly · you approve", next: null, last: daysAgo(1).toISOString() });
-    expect(bravo.fixHref).toBe("/portal/tools/content?tab=clients&settings=cA2");
+    expect(bravo.fixHref).toBe("/portal/clients/cA2?tab=setup");
     expect(bravo.problem).toBe("Finish this client's setup: AI context, website, services");
     expect(alpha).toMatchObject({
       fixHref: null,
