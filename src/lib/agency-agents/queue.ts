@@ -2,6 +2,7 @@
 // in-process (local development only), like src/lib/email-replies/queue.ts.
 import { Queue } from "bullmq";
 import { getRedisConnection } from "@/lib/agents/queue";
+import { addWithTimeout } from "@/lib/platform/queue-add";
 
 export const AGENCY_AGENT_QUEUE = "agency-agent";
 
@@ -35,7 +36,9 @@ let inline: Promise<void> = Promise.resolve();
  */
 export async function enqueueAgentRun(messageId: string): Promise<void> {
   try {
-    await agencyAgentQueue.add("run", { messageId }, { jobId: `run:${messageId}` });
+    // Bounded: a plain add waits forever while Redis reconnects. A late add after the timeout is
+    // harmless (the run claim is QUEUED -> RUNNING only, and the jobId dedupes).
+    await addWithTimeout(agencyAgentQueue, "run", { messageId }, { jobId: `run:${messageId}` });
     return;
   } catch (err) {
     console.error("[agency-agent] enqueue failed:", (err as Error).message);

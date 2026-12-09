@@ -2,6 +2,7 @@
 // when Redis is up; otherwise an in-process chain keeps the same one-at-a-time rule.
 import { Queue } from "bullmq";
 import { getRedisConnection } from "@/lib/agents/queue";
+import { addWithTimeout } from "@/lib/platform/queue-add";
 
 export type EmailReplyJob = { replyId: string };
 
@@ -16,7 +17,8 @@ let inline: Promise<void> = Promise.resolve();
 
 export async function enqueueDraft(replyId: string): Promise<void> {
   try {
-    await emailReplyQueue.add("draft", { replyId }, { jobId: `draft:${replyId}` });
+    // Bounded: a plain add waits forever while Redis reconnects (src/lib/platform/queue-add.ts).
+    await addWithTimeout(emailReplyQueue, "draft", { replyId }, { jobId: `draft:${replyId}` });
   } catch {
     const { runDraft } = await import("@/lib/email-replies/draft");
     inline = inline

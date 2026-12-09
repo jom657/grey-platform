@@ -14,8 +14,11 @@ function redisUrl(): string {
 
 /**
  * Producer connection: queues, rate limits, health. Reconnects forever with a
- * capped backoff (final review I-1), but commands fail fast while Redis is down
- * (offline queue off), so an enqueue from a request never hangs (O2 ruling).
+ * capped backoff (final review I-1); plain commands fail fast while Redis is down
+ * (offline queue off). BullMQ's Queue.add is the exception: it waits for the
+ * connection to be ready while it reconnects, so with the forever retry it can
+ * hang. An enqueue from a request goes through addWithTimeout
+ * (src/lib/platform/queue-add.ts) so it gives up after a few seconds.
  */
 export function getRedisConnection(): IORedis {
   if (!connection) connection = createRedisConnection('producer', redisUrl())
