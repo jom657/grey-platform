@@ -1,9 +1,14 @@
 // In-process bookkeeping for agent chat runs: the abort controller of each running message (so
-// Stop can cancel it) and how many runs each agency has going. Single instance only: with more
-// than one replica, Stop and the per-agency limit would only see this process's runs.
+// Stop can cancel it) and how many runs each agency has going. Kept on globalThis: Next loads
+// separate copies of this module for instrumentation (the worker that registers runs) and server
+// actions (Stop), so plain module state wouldn't be shared between them. One process only: with
+// more than one replica, Stop and the per-agency limit would only see this process's runs.
 
-const runs = new Map<string, AbortController>()
-const agencySlots = new Map<string, number>()
+type Shared = { runs: Map<string, AbortController>; agencySlots: Map<string, number> }
+const g = globalThis as typeof globalThis & { __agencyAgentRuns?: Shared }
+const shared = (g.__agencyAgentRuns ??= { runs: new Map(), agencySlots: new Map() })
+const runs = shared.runs
+const agencySlots = shared.agencySlots
 
 /** A fresh abort controller for this message's run. Replaces any earlier one. */
 export function registerRun(messageId: string): AbortController {

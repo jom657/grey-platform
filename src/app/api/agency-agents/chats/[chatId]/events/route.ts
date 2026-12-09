@@ -16,8 +16,9 @@ function notFound() {
 // that agency's portal (read-only viewers included). The chat is looked up through
 // tenantDb(portal agency): another agency's chat and a missing one both 404. The first event is a
 // snapshot of the latest reply, then the run's events; a `: ping` comment every 25 s keeps proxies
-// from closing the connection. In-memory broadcaster: relies on the worker and this route sharing
-// one process (single Railway instance); the chat panel reloads the chat when a run ends.
+// from closing the connection. In-memory broadcaster kept on globalThis (Next loads separate module
+// copies for the worker and this route): relies on both running in one process (single Railway
+// instance); the chat panel reloads the chat when a run ends and polls while one is live.
 export async function GET(_req: Request, ctx: { params: Promise<{ chatId: string }> }) {
   const me = await portalAuth();
   if (!me) return notFound();

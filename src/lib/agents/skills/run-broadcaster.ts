@@ -1,6 +1,10 @@
 export type RunSink = { enqueue: (chunk: Uint8Array) => void }
 
-const channels = new Map<string, Set<RunSink>>()
+// Kept on globalThis: Next loads separate copies of this module for instrumentation (the workers
+// that broadcast), server actions and route handlers (the SSE streams that subscribe). One
+// process (single Railway instance), but not one module instance.
+const g = globalThis as typeof globalThis & { __runChannels?: Map<string, Set<RunSink>> }
+const channels = (g.__runChannels ??= new Map<string, Set<RunSink>>())
 const encoder = new TextEncoder()
 
 export function subscribeRun(runId: string, sink: RunSink): void {
