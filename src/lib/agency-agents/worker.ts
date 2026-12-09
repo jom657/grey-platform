@@ -32,6 +32,25 @@ export async function processAgentJob(job: Job<AgencyAgentJob>, token?: string):
   }
 }
 
+/** Local-development inline path: waits for the agency's slot (runs are already chained one at a time). */
+export async function processAgentJobInline(messageId: string): Promise<void> {
+  const message = await prisma.agentChatMessage.findUnique({
+    where: { id: messageId },
+    select: { chat: { select: { agencyId: true, agency: { select: { kind: true } } } } },
+  });
+  if (!message) return;
+  const { agencyId, agency } = message.chat;
+  for (let i = 0; i < 60 && !acquireAgencySlot(agencyId, agency.kind === "HOUSE"); i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (i === 59) return;
+  }
+  try {
+    await runChatMessage(messageId);
+  } finally {
+    releaseAgencySlot(agencyId);
+  }
+}
+
 export function startAgencyAgentWorker() {
   const worker = new Worker<AgencyAgentJob>(AGENCY_AGENT_QUEUE, processAgentJob, {
     connection: getWorkerRedisConnection(),

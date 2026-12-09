@@ -35,6 +35,19 @@ describe("AGENTS=on carve-out", () => {
     expect(() => assertOutboundAllowed("wordpress", "https://x.test")).toThrow();
     expect(() => assertOutboundAllowed("email", "a@b.test", { reason: "agent-deliverable" })).toThrow();
   });
+  it('only the exact value "on" counts', () => {
+    for (const v of ["ON", "true", "1", ""]) {
+      process.env.AGENTS = v;
+      expect(outboundAllowed("drive", "f1", { reason: "agent-deliverable" })).toBe(false);
+      expect(agentWorkerExpected()).toBe(false);
+    }
+  });
+  it("allows the deliverable Drive write under test, but not other channels", () => {
+    process.env.OUTBOUND_MODE = "test";
+    process.env.AGENTS = "on";
+    expect(outboundAllowed("drive", "f1", { reason: "agent-deliverable" })).toBe(true);
+    expect(outboundAllowed("wordpress", "https://x.test")).toBe(false);
+  });
   it("agentWorkerExpected is live or AGENTS=on", () => {
     expect(agentsCarveOut()).toBe(false);
     expect(agentWorkerExpected()).toBe(false);

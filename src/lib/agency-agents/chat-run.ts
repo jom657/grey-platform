@@ -12,7 +12,7 @@ import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agen
 import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
-const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
+export const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
 const TIMED_OUT = 'The agent took too long and was stopped.'
 const STOPPED = 'Stopped.'
 const GENERIC = 'Something went wrong. Please try again.'

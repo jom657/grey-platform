@@ -12,11 +12,40 @@ export const agencyAgentQueue = new Queue<AgencyAgentJob>(AGENCY_AGENT_QUEUE, {
   defaultJobOptions: { attempts: 1, removeOnComplete: 200, removeOnFail: 200 },
 });
 
+let inline: Promise<void> = Promise.resolve();
+
+/**
+ * Production never runs inline (the caps live in the worker): with Redis down the reply is marked
+ * FAILED with a public message. Local development chains runs one at a time and honours the slots.
+ */
 export async function enqueueAgentRun(messageId: string): Promise<void> {
   try {
     await agencyAgentQueue.add("run", { messageId }, { jobId: `run:${messageId}` });
-  } catch {
-    const { runChatMessage } = await import("@/lib/agency-agents/chat-run");
-    runChatMessage(messageId).catch((err) => console.error("[agency-agent] inline run failed:", err));
+    return;
+  } catch (err) {
+    console.error("[agency-agent] enqueue failed:", (err as Error).message);
   }
+  if (process.env.NODE_ENV === "production") {
+    const { default: prisma } = await import("@/lib/prisma");
+    const { RUNNER_UNAVAILABLE } = await import("@/lib/agency-agents/chat-run");
+    const { broadcastRunEvent } = await import("@/lib/agents/skills/run-broadcaster");
+    const failed = await prisma.agentChatMessage.updateMany({
+      where: { id: messageId, status: "QUEUED" },
+      data: { status: "FAILED", error: RUNNER_UNAVAILABLE, finishedAt: new Date() },
+    });
+    if (failed.count > 0) {
+      const m = await prisma.agentChatMessage.findUnique({ where: { id: messageId }, select: { chatId: true } });
+      if (m) {
+        const { chatChannel } = await import("@/lib/agency-agents/chat-events");
+        broadcastRunEvent(chatChannel(m.chatId), { type: "error", message: RUNNER_UNAVAILABLE });
+      }
+    }
+    return;
+  }
+  inline = inline
+    .then(async () => {
+      const { processAgentJobInline } = await import("@/lib/agency-agents/worker");
+      await processAgentJobInline(messageId);
+    })
+    .catch((e) => console.error("[agency-agent] inline run failed:", e));
 }

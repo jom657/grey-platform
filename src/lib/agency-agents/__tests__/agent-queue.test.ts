@@ -8,9 +8,11 @@ jest.mock("bullmq", () => ({
 jest.mock("@/lib/agents/queue", () => ({ getRedisConnection: jest.fn(), getWorkerRedisConnection: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { agentChatMessage: { findUnique: jest.fn() } },
+  default: { agentChatMessage: { findUnique: jest.fn(), updateMany: jest.fn() } },
 }));
-jest.mock("@/lib/agency-agents/chat-run", () => ({ runChatMessage: jest.fn() }));
+jest.mock("@/lib/agency-agents/chat-run", () => ({ runChatMessage: jest.fn(), RUNNER_UNAVAILABLE: "unavailable" }));
+const broadcast = jest.fn();
+jest.mock("@/lib/agents/skills/run-broadcaster", () => ({ broadcastRunEvent: (...a: unknown[]) => broadcast(...a) }));
 
 import { DelayedError } from "bullmq";
 import prisma from "@/lib/prisma";
@@ -34,11 +36,31 @@ describe("enqueueAgentRun", () => {
     expect(add).toHaveBeenCalledWith("run", { messageId: "m1" }, { jobId: "run:m1" });
     expect(run).not.toHaveBeenCalled();
   });
-  it("runs inline when add rejects", async () => {
+  it("runs inline in development when add rejects", async () => {
     add.mockRejectedValue(new Error("redis down"));
     run.mockResolvedValue(undefined);
     await enqueueAgentRun("m1");
+    await new Promise((r) => setTimeout(r, 50));
     expect(run).toHaveBeenCalledWith("m1");
+  });
+  it("in production marks the reply FAILED and does not run inline", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const old = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      add.mockRejectedValue(new Error("redis down"));
+      (prisma.agentChatMessage.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      find.mockResolvedValue({ chatId: "c1" });
+      await expect(enqueueAgentRun("m1")).resolves.toBeUndefined();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(run).not.toHaveBeenCalled();
+      expect(prisma.agentChatMessage.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: "FAILED", error: "unavailable" }) }),
+      );
+      expect(broadcast).toHaveBeenCalledWith(expect.any(String), { type: "error", message: "unavailable" });
+    } finally {
+      env.NODE_ENV = old;
+    }
   });
 });
 

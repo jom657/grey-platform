@@ -45,6 +45,7 @@ export async function register() {
       const { redisMissingInProduction } = await import("@/lib/platform/redis-config");
       if (redisMissingInProduction()) {
         console.error("[instrumentation] ANALYTICS_FETCH=on but REDIS_URL is not set in production: analytics worker not started");
+        if (agentsCarveOut()) console.error("[instrumentation] AGENTS=on but REDIS_URL is not set in production: agent worker not started");
         return;
       }
       try {
@@ -198,7 +199,7 @@ export async function register() {
             console.error("[agency-agent] worker error:", err.message);
           }
         });
-        console.log("[agency-agent] BullMQ worker started (Redis optional)");
+        console.log("[agency-agent] agent worker started");
       } catch (err) {
         console.warn("[agency-agent] worker could not start — inline fallback active:", (err as Error).message);
       }
