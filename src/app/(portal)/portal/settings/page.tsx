@@ -11,6 +11,7 @@ import { SettingsTabs } from "@/components/portal/settings/SettingsTabs";
 import { readAgencyPlaybook } from "@/lib/agencies/playbook";
 import { loadPortalAccounts, loadPortalAgencySettings } from "@/lib/agencies/portal-settings-data";
 import { pickSettingsTab } from "@/lib/portal/settings-tabs";
+import { enabledModuleKeys } from "@/lib/platform/modules";
 
 // Agency staff, and a team viewer (ADMIN or MANAGER edits; a MEMBER reads). One page, one tab at a
 // time (?tab=), and each tab loads only its own data. An agency viewer reads its own settings
@@ -50,7 +51,7 @@ export default async function PortalSettingsPage({ searchParams }: { searchParam
       const data = await loadPortalAgencySettings(me.agencyId);
       if (!data) notFound();
       if (tab === "features") {
-        body = <AgencyFeatures host="portal" agency={data} />;
+        body = <AgencyFeatures host="portal" viewer={me.viewer} enabledModules={enabledModuleKeys()} agency={data} />;
       } else {
         body = <AgencySettings host="portal" agency={data} readOnly={readOnly} />;
       }

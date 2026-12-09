@@ -10,9 +10,11 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     agencyConnection: { findMany: connFindMany },
     agencyGoogleLogin: { findMany: loginFindMany },
-    callrailLead: { findMany: leadFindMany },
+    callrailLead: { findMany: jest.fn(() => { throw new Error("CallrailLead must be read through tenantDb"); }) },
   },
 }));
+const tenantDb = jest.fn((agencyId: string) => ({ agencyId, callrailLead: { findMany: leadFindMany } }));
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
 jest.mock("@/lib/agencies/grey-services", () => ({
   greyServices: jest.fn(async () => ["GOOGLE_GMAIL"]),
   connectionNeedsReconnect: (_s: string, status: string, oauthClientId: string | null) => status === "CONNECTED" && oauthClientId === "old",
@@ -61,7 +63,9 @@ describe("lead problems", () => {
     ] as never);
     const data = await loadPortalAccounts("agB");
     const args = (leadFindMany.mock.calls[0] as unknown as [{ where: unknown; select: Record<string, unknown> }])[0];
-    expect(args.where).toMatchObject({ clientAccount: { agencyId: "agB" } });
+    // Scoped by tenantDb (it adds the clientAccount.agencyId filter), not by a hand-written filter.
+    expect(tenantDb).toHaveBeenCalledWith("agB");
+    expect(args.where).not.toHaveProperty("clientAccount");
     expect(Object.keys(args.select).sort()).toEqual(["callStartedAt", "clientAccount", "id", "status"]);
     expect(data.agency.leadProblems).toEqual([{ id: "l1", status: "FAILED", callStartedAt: when, clientAccount: { businessName: "Acme" } }]);
     const json = JSON.stringify(data);

@@ -75,9 +75,17 @@ const mockPrisma: Record<string, unknown> = {
     ),
   },
 };
-mockPrisma.$transaction = jest.fn(async (arg: unknown) =>
-  typeof arg === "function" ? (arg as (tx: unknown) => unknown)(mockPrisma) : Promise.all(arg as unknown[]),
-);
+// An interactive transaction rolls the store back when its callback throws, like Postgres.
+mockPrisma.$transaction = jest.fn(async (arg: unknown) => {
+  if (typeof arg !== "function") return Promise.all(arg as unknown[]);
+  const snapshot = (Object.keys(mockStore) as (keyof typeof mockStore)[]).map((k) => [k, mockStore[k].map((r) => ({ ...r }))] as const);
+  try {
+    return await (arg as (tx: unknown) => unknown)(mockPrisma);
+  } catch (e) {
+    for (const [k, rows] of snapshot) mockStore[k].splice(0, mockStore[k].length, ...rows);
+    throw e;
+  }
+});
 
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: mockPrisma, prisma: mockPrisma }));
 const mockBaseAuth = jest.fn();
@@ -261,6 +269,21 @@ describe("claimAgencyInvite", () => {
     if (!res.ok) throw new Error("create failed");
     await expect(claimAgencyInvite(tokenOf(res.url), Date.now() + INVITE_TTL_MS + 1000)).resolves.toBeNull();
     expect(mockStore.users.find((u) => u.id === res.userId)!.isActive).toBe(false);
+  });
+
+  it("a failed activation rolls the claim back: the invite stays usable", async () => {
+    const res = await createAgencyInvite("A", { email: "new@a.test", name: "Nia" }, "a-owner");
+    if (!res.ok) throw new Error("create failed");
+    const token = tokenOf(res.url);
+    const user = mockStore.users.find((u) => u.id === res.userId)!;
+    user.agencyId = "B"; // the user no longer matches the invite's agency: activation updates nothing
+    await expect(claimAgencyInvite(token)).resolves.toBeNull();
+    expect(mockStore.invites.find((i) => i.userId === res.userId)!.usedAt).toBeNull();
+    // The rollback restored copies of the rows: look the user up again.
+    const after = mockStore.users.find((u) => u.id === res.userId)!;
+    expect(after.isActive).toBe(false);
+    after.agencyId = "A";
+    await expect(claimAgencyInvite(token)).resolves.toEqual({ userId: res.userId, agencyId: "A" });
   });
 
   it("is null for garbage", async () => {

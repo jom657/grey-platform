@@ -15,39 +15,24 @@ import { cn } from "@/lib/utils";
 
 export type SwitcherAgency = { id: string; name: string };
 
-/**
- * Where the switcher sits: the team sidebar (sidebar tokens) or a page bar such as the portal's
- * team bar (page tokens, readable in light and dark on bg-primary/10).
- */
-export type SwitcherVariant = "sidebar" | "bar";
-
-const VARIANT_CLASSES: Record<SwitcherVariant, { trigger: string; icon: string; label: string; chevron: string }> = {
-  sidebar: {
-    trigger: "border-sidebar-border hover:bg-sidebar-accent/60",
-    icon: "text-sidebar-foreground/60",
-    label: "text-sidebar-foreground/90",
-    chevron: "text-sidebar-foreground/50",
-  },
-  bar: {
-    trigger: "border-border bg-card hover:bg-foreground/5",
-    icon: "text-muted-foreground",
-    label: "text-foreground",
-    chevron: "text-muted-foreground",
-  },
+/** Sidebar tokens: the switcher sits in the team sidebar and the portal sidebar. */
+const SWITCHER_CLASSES = {
+  trigger: "border-sidebar-border hover:bg-sidebar-accent/60",
+  icon: "text-sidebar-foreground/60",
+  label: "text-sidebar-foreground/90",
+  chevron: "text-sidebar-foreground/50",
 };
 
 export function AgencySwitcher({
   agencies,
   current,
   collapsed = false,
-  variant = "sidebar",
 }: {
   agencies: SwitcherAgency[];
   current: string | null;
   collapsed?: boolean;
-  variant?: SwitcherVariant;
 }) {
-  const v = VARIANT_CLASSES[variant];
+  const v = SWITCHER_CLASSES;
   const router = useRouter();
   const pathname = usePathname();
   const [pending, start] = useTransition();
@@ -78,8 +63,8 @@ export function AgencySwitcher({
           "flex items-center rounded-md border text-left transition-colors disabled:opacity-60",
           v.trigger,
           collapsed ? "h-8 w-[38px] justify-center" : "w-full gap-2 px-2.5 py-1.5",
-          // The sidebar marks a picked agency; on the bar an agency is always picked.
-          variant === "sidebar" && current && "border-primary/40 bg-primary/[0.06]",
+          // A picked agency is marked.
+          current && "border-primary/40 bg-primary/[0.06]",
         )}
       >
         <Building className={cn("h-3.5 w-3.5 shrink-0", v.icon)} />

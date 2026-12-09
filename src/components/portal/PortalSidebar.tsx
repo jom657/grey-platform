@@ -120,7 +120,7 @@ function SidebarHeader({
   return (
     <div className="flex shrink-0 flex-col gap-1 px-3 py-2.5">
       <span className="text-[11px] font-semibold uppercase tracking-wide text-sidebar-foreground/50">Team view</span>
-      <AgencySwitcher agencies={team.agencies} current={team.currentAgencyId} variant="sidebar" />
+      <AgencySwitcher agencies={team.agencies} current={team.currentAgencyId} />
     </div>
   );
 }

@@ -139,30 +139,39 @@ export async function cancelAgencyInvite(agencyId: string, inviteId: string): Pr
   return count === 1 ? { ok: true } : { ok: false, error: "This invite is no longer active." };
 }
 
+/** Thrown inside claimAgencyInvite's transaction so a failed activation rolls the claim back. */
+class InviteActivationFailed extends Error {}
+
 /**
  * Uses the invite up and activates its user, in one transaction. The claim is a
  * single conditional update (open + unexpired), so of two racing clicks only
- * one wins. Null for an unknown, used, cancelled or expired token.
+ * one wins. Null for an unknown, used, cancelled or expired token. If the user
+ * can't be activated the transaction is rolled back, so the invite stays usable.
  */
 export async function claimAgencyInvite(token: string, now = Date.now()): Promise<{ userId: string; agencyId: string } | null> {
   if (typeof token !== "string" || !token) return null;
   const tokenHash = hashSignInToken(token);
-  return prisma.$transaction(async (tx) => {
-    const { count } = await tx.agencyInvite.updateMany({
-      where: { tokenHash, ...openWhere(now) },
-      data: { usedAt: new Date(now) },
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const { count } = await tx.agencyInvite.updateMany({
+        where: { tokenHash, ...openWhere(now) },
+        data: { usedAt: new Date(now) },
+      });
+      if (count !== 1) return null;
+      const invite = await tx.agencyInvite.findUnique({ where: { tokenHash }, select: { userId: true, agencyId: true } });
+      if (!invite) throw new InviteActivationFailed();
+      // Only the invite's own agency user is activated (never a team or client user).
+      const activated = await tx.user.updateMany({
+        where: { id: invite.userId, role: "AGENCY", agencyId: invite.agencyId },
+        data: { isActive: true },
+      });
+      if (activated.count !== 1) throw new InviteActivationFailed();
+      return { userId: invite.userId, agencyId: invite.agencyId };
     });
-    if (count !== 1) return null;
-    const invite = await tx.agencyInvite.findUnique({ where: { tokenHash }, select: { userId: true, agencyId: true } });
-    if (!invite) return null;
-    // Only the invite's own agency user is activated (never a team or client user).
-    const activated = await tx.user.updateMany({
-      where: { id: invite.userId, role: "AGENCY", agencyId: invite.agencyId },
-      data: { isActive: true },
-    });
-    if (activated.count !== 1) return null;
-    return { userId: invite.userId, agencyId: invite.agencyId };
-  });
+  } catch (e) {
+    if (e instanceof InviteActivationFailed) return null;
+    throw e;
+  }
 }
 
 /** The agency's brand name for the join page while the invite is open. Never claims. */

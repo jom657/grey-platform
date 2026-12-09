@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 jest.mock("sonner", () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
 jest.mock("@/actions/agencies", () => ({ setAgencyFeatures: jest.fn() }));
 
-import { AgencyFeatures, toggleFeature } from "../AgencyFeatures";
+import { AgencyFeatures, toggleFeature, visibleTools } from "../AgencyFeatures";
 import { RUN_NOW_TOOLS, RUN_NOW_TOOL_FEATURE, runNowPermission } from "@/lib/agencies/constants";
 import type { AgencyDetail } from "@/actions/agencies";
 
@@ -83,5 +83,45 @@ describe("toggleFeature", () => {
     expect([...on].sort()).toEqual(["run:map-grids", "tool:map-grids"]);
     expect(start.has("run:map-grids")).toBe(false);
     expect([...toggleFeature(on, "run:map-grids", false)]).toEqual(["tool:map-grids"]);
+  });
+});
+
+describe("AgencyFeatures in portal mode", () => {
+  const on = ["tool:gbp", "run:gbp", "tool:photos", "tool:video", "tool:vault"];
+
+  it("hides the Run now row from an agency viewer; a team viewer (read-only) keeps it", () => {
+    const agencyHtml = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(on), host: "portal", viewer: "agency", enabledModules: [] }),
+    );
+    expect(count(agencyHtml)).toBe(0);
+    const teamHtml = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(on), host: "portal", viewer: "team", enabledModules: [] }),
+    );
+    expect(count(teamHtml)).toBe(1);
+  });
+
+  it("doesn't list tools whose module is hidden platform-wide", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(on), host: "portal", viewer: "agency", enabledModules: [] }),
+    );
+    for (const f of ["tool:photos", "tool:video", "tool:vault"]) expect(html).not.toContain(`"feature-${f}"`);
+    expect(html).toContain('"feature-tool:gbp"');
+    const withPhotos = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(on), host: "portal", viewer: "agency", enabledModules: ["photos"] }),
+    );
+    expect(withPhotos).toContain('"feature-tool:photos"');
+    expect(withPhotos).not.toContain('"feature-tool:vault"');
+  });
+
+  it("the team editor still lists every tool", () => {
+    const html = renderToStaticMarkup(React.createElement(AgencyFeatures, { agency: agencyWith(on), enabledModules: [] }));
+    for (const f of ["tool:photos", "tool:video", "tool:vault"]) expect(html).toContain(`id="feature-${f}"`);
+  });
+});
+
+describe("visibleTools", () => {
+  it("drops tools on hidden modules only", () => {
+    expect(visibleTools([])).not.toEqual(expect.arrayContaining(["tool:photos"]));
+    expect(visibleTools(["photos", "video", "vault"])).toEqual(expect.arrayContaining(["tool:photos", "tool:video", "tool:vault"]));
   });
 });

@@ -156,7 +156,13 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
   if (!agency) return { ok: false, error: "Agency not found" };
   const automations = await prisma.automation.findMany({ select: { key: true } });
   const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, ...automations.map((a) => automationFeature(a.key))]);
-  const saved = [...new Set(features)].filter((f) => known.has(f));
+  const chosen = [...new Set(features)].filter((f) => known.has(f));
+  // The editor only shows automations that have an Automation row. A stored
+  // automation key without one can't be ticked or unticked there, so a save keeps it.
+  const kept = (agency.features ?? []).filter(
+    (f) => f.startsWith(automationFeature("")) && !known.has(f) && !chosen.includes(f),
+  );
+  const saved = [...chosen, ...kept];
   await prisma.agency.update({ where: { id }, data: { features: saved } });
   // Analytics only gets an agency's GBP ids while it has GBP turned on.
   if (saved.includes("tool:gbp")) await pushAgencyGbpIds(id).catch(() => {});

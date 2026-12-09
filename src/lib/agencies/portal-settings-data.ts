@@ -3,6 +3,7 @@
 // no internal name or kind, no error text, no OAuth client ids, no spend, no caller details. The
 // accounts tab carries the agency's own webhook URLs (it pastes them into CallRail / Whapi).
 import prisma from "@/lib/prisma";
+import { tenantDb } from "@/lib/tenant/db";
 import { connectionNeedsReconnect, greyServices } from "@/lib/agencies/grey-services";
 import { agencyWebhookUrl } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
@@ -60,10 +61,9 @@ export async function loadPortalAccounts(agencyId: string) {
       orderBy: { createdAt: "asc" },
     }),
     // Call leads that didn't reach the client's group: view only, allow-listed (no error text,
-    // no caller name or number).
-    prisma.callrailLead.findMany({
+    // no caller name or number). CallrailLead is a tenant model: tenantDb scopes it to the agency.
+    tenantDb(agencyId).callrailLead.findMany({
       where: {
-        clientAccount: { agencyId },
         OR: [{ status: { in: ["FAILED", "SKIPPED"] } }, { status: "PENDING", error: { not: null } }],
       },
       orderBy: { callStartedAt: "desc" },

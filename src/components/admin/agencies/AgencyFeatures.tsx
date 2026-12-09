@@ -13,6 +13,7 @@ import { settingsTabHref } from "@/lib/portal/settings-tabs";
 import {
   TOOL_FEATURES,
   TOOL_FEATURE_LABELS,
+  TOOL_HREF_FEATURE,
   MAP_GRID_FEATURE,
   RUN_NOW_TOOLS,
   RUN_NOW_TOOL_FEATURE,
@@ -23,6 +24,7 @@ import {
   type RunNowTool,
   type ToolFeature,
 } from "@/lib/agencies/constants";
+import { isPathHidden } from "@/lib/platform/modules";
 import { SectionHeader } from "./SectionHeader";
 
 const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
@@ -41,6 +43,16 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
 export const CONTACT_MANAGER = "Contact your account manager to add this";
 
 const RUN_NOW_BY_FEATURE = new Map<string, RunNowTool>(RUN_NOW_TOOLS.map((t) => [RUN_NOW_TOOL_FEATURE[t], t]));
+
+const TOOL_HREF = new Map<string, string>(Object.entries(TOOL_HREF_FEATURE).map(([href, f]) => [f, href]));
+
+/** The tools whose page isn't on a module hidden platform-wide (Photos, Video editor, Vault while off). */
+export function visibleTools(enabledModules: readonly string[]): ToolFeature[] {
+  return TOOL_FEATURES.filter((f) => {
+    const href = TOOL_HREF.get(f);
+    return !href || !isPathHidden(href, enabledModules);
+  });
+}
 
 /** A copy of `prev` with `feature` switched on or off. */
 export function toggleFeature(prev: ReadonlySet<string>, feature: string, on: boolean): Set<string> {
@@ -127,9 +139,24 @@ export type AgencyFeaturesData = Pick<AgencyDetail, "id" | "features" | "onPlatf
   mapGridSpend?: AgencyDetail["mapGridSpend"];
 };
 
-/** `host: "portal"` is the agency's own read-only view: no switches, no spend, no Save. */
-export function AgencyFeatures({ agency, host = "team" }: { agency: AgencyFeaturesData; host?: "team" | "portal" }) {
+/**
+ * `host: "portal"` is the read-only view (an agency viewer, or a team MEMBER): no switches, no
+ * spend, no Save, and no tools on modules hidden platform-wide (`enabledModules`, from the server).
+ * An agency viewer doesn't see the "Agency can press Run now" rows (spec §6.4); team viewers do.
+ */
+export function AgencyFeatures({
+  agency,
+  host = "team",
+  viewer = "team",
+  enabledModules,
+}: {
+  agency: AgencyFeaturesData;
+  host?: "team" | "portal";
+  viewer?: "agency" | "team";
+  enabledModules?: readonly string[];
+}) {
   const portal = host === "portal";
+  const showRunNow = !(portal && viewer === "agency");
   const [features, setFeatures] = useState(() => new Set(agency.features));
   const [saved, setSaved] = useState(() => new Set(agency.features));
   const [pending, start] = useTransition();
@@ -139,7 +166,7 @@ export function AgencyFeatures({ agency, host = "team" }: { agency: AgencyFeatur
   // Work on the platform grey account still runs.
   working.push(...agency.onPlatform);
   // Every agency, the house agency included, chooses from the same list.
-  const tools = TOOL_FEATURES;
+  const tools = portal && enabledModules ? visibleTools(enabledModules) : TOOL_FEATURES;
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
   const spend = agency.mapGridSpend;
@@ -193,7 +220,7 @@ export function AgencyFeatures({ agency, host = "team" }: { agency: AgencyFeatur
                   readOnly={portal}
                   connectHref={portal && loginService ? settingsTabHref("accounts", loginService) : null}
                 />
-                {runTool && features.has(f) && (
+                {showRunNow && runTool && features.has(f) && (
                   <FeatureRow
                     nested
                     id={`run-${runTool}`}
