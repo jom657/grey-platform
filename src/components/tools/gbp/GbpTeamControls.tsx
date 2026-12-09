@@ -1,8 +1,8 @@
 "use client";
 
-// Team-only Business Profile controls that used to live on the old all-client GBP page
-// (GbpManagerView): Sync all (overview header) and the unlinked locations list with the
-// auto-match backfill (/tools/gbp/unlinked). Both run on the team's GBP actions.
+// Team-only Business Profile controls from the old all-client GBP page (its component
+// was deleted when the page became a cross-agency overview): Sync all
+// (overview header) and the unlinked locations list with the auto-match backfill (/tools/gbp/unlinked). Both run on the team's GBP actions.
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";

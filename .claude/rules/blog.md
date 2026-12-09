@@ -40,3 +40,5 @@ Per-client cadence (weekly / biweekly / monthly) automation (Bryce roadmap #5, i
 - **Independent** of GBP Posts and Photo Optimization (no shared state).
 
 Video, YouTube, Facebook/Instagram and Placements: see `.claude/rules/blog-media-social.md`.
+
+- **Portal page and write helpers**: topic, draft, reject, research and settings writes go through `src/lib/blog/{topic-actions,post-review,config}.ts` and `research/reject.ts` (`*With(db, ...)`, shared by the team actions and `src/actions/portal-tools/content.ts`); agency page `/portal/tools/content`. See `.claude/rules/agency-tool-pages.md`.

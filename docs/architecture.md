@@ -9,16 +9,21 @@ Moved out of CLAUDE.md. Directory map and key components.
   - `(dashboard)/admin/whatsapp/` - WhatsApp QR pairing admin page
   - `(dashboard)/agents/` - AI Agents module (clients, agents, conversations, knowledge, skills, content, tasks, settings, help)
   - `(dashboard)/analytics/` - cross-client marketing analytics. Admin/manager portfolio; CLIENT users get the same UI scoped to their linked magnet client. KPIs, health scoring, per-platform breakdowns. See "Analytics Module" section below.
+  - `(portal)/portal/tools/` - Agency portal tool pages: gbp, lsa (with per-account inbox and lead pages), content (plus `media/` route for post images), seo-fixes, map-grids
+  - `(dashboard)/tools/` - Team tool pages. gbp, lsa, content and seo-fixes are cross-agency overviews (`gbp/unlinked`, `seo-fixes/all` are team-only views)
+  - `(dashboard)/admin/agencies/[agencyId]/tools/[tool]/` - Route that opens an agency's portal tool page for the team
   - `api/` - API routes (NextAuth, email, WhatsApp SSE feeds)
   - `api/whatsapp/` - QR stream, status, groups, link/unlink, SSE feed
   - `api/agents/` - Agent chat (SSE), KB upload, queue events, tool approval
 - **src/actions/** - Server actions for all data mutations
+  - `portal-tools/` - Agency portal tool page actions (gbp, lsa, content, seo-fixes, map-grids): reads with `portalAuth`, writes with `requirePortalWrite`, then tenant ownership, feature, shared helper
   - `agents/` - Per-feature server actions for the AI Agents module (clients, agents, knowledge, conversations, memories, skills, content, queue, activity, assistant, agent-projects, api-keys)
 - **src/components/** - React components
   - `ui/` - shadcn/ui components
   - `board/` - Kanban board components
   - `task/` - Task modal, subtasks, comments
   - `project/` - Project cards and modals
+  - `tool-pages/` - Shared tool page kit (ToolPageShell, ToolClientsTable, ToolOverview, AddClientsDialog) and per-tool views in `gbp/`, `lsa/`, `content/`, `seo-fixes/`, `map-grids/`
   - `shared/` - Navbar, sidebar, brand-logo, avatar
   - `chat/` - Floating chat widget (team + WhatsApp tabs)
   - `admin/` - Admin settings components (WhatsApp pairing UI)
@@ -30,6 +35,7 @@ Moved out of CLAUDE.md. Directory map and key components.
   - `agents/` - AI Agents core: agent-loop, prompt-builder, providers (anthropic/openai/openrouter), tools (registry, project-tools, self-management, web-search), retrieval (RAG), memory (extractor, summarizer), skills (executor, sandbox), ingestion (chunker, extractors, pipeline), embeddings, queue, workers, cost-calculator, model-constants, security/crypto
   - `magnet/` - Analytics core: read-only Postgres pool (`db.ts`), window math + KPI queries (`queries.ts`), per-platform breakdown queries (`detailed-queries.ts`), SEO-weighted health scoring (`health-score.ts`), winners/losers narrative (`analysis.ts`), project↔client mapping (`mapping.ts`), types. **Read-only — never writes back.**
   - `client-access/` - Client access page (`/access/[token]`): link tokens, per-client access rows, targets (agency's own logins), verification, WordPress check, public mapper
+  - `tool-pages/` - Tool page readers (`loadGbpPage` etc.), team `*Counts` and `loadToolOverview`, `takeAgencyRunNow` (PortalRunNow 24 h limit), `toolPageHref`
   - `scheduler.ts` - node-cron jobs (email digests)
 - **src/types/** - TypeScript type definitions (`agents.ts` for the agents module)
 - **prisma/** - Schema, migrations, seed script
