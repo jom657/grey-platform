@@ -100,7 +100,7 @@ describe("overview", () => {
   it("what improved: live only, at most 3", () => {
     const t = text(html(live));
     expect(t).toContain("What improved");
-    expect(html(live).match(/<li class="flex gap-2/g)).toHaveLength(3);
+    expect(html(live).match(/<li data-improved=""/g)).toHaveLength(3);
     expect(text(html(base))).not.toContain("What improved");
   });
 

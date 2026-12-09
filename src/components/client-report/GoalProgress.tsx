@@ -6,16 +6,16 @@ export function GoalProgress({ goals, planHref }: { goals: ReportGoals | null; p
   if (!goals || !goals.goal) return null;
   const { phase, fill, monthOfPhase, month } = goals.progress;
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-      <h2 className="text-lg font-semibold text-foreground">Where we are with your goal</h2>
-      <p className="report-serif mt-3 text-2xl leading-snug text-foreground">{goals.goal}</p>
-      <ol className="mt-5 grid gap-3 min-[760px]:grid-cols-4">
+    <div className="report-card">
+      <h2 className="text-[17px] font-semibold tracking-tight text-foreground">Where we are with your goal</h2>
+      <p className="report-serif mt-3 max-w-[28ch] text-[26px] leading-snug text-foreground sm:text-[30px]">{goals.goal}</p>
+      <ol className="mt-5 grid grid-cols-2 gap-x-3 gap-y-4 min-[760px]:grid-cols-4">
         {PHASES.map((label, i) => {
           const width = i < phase ? 100 : i === phase ? Math.round(fill * 100) : 0;
           const current = i === phase;
           return (
             <li key={label} className={`text-sm ${current ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-              <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-[color:var(--rp-sunk)]">
                 <div className="h-full rounded-full bg-[color:var(--report-accent)]" style={{ width: `${width}%` }} />
               </div>
               {current ? `${label}: month ${i === 3 ? month : monthOfPhase}` : label}

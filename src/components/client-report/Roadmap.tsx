@@ -28,7 +28,7 @@ export function Roadmap({ goals }: { goals: ReportGoals }) {
               </p>
               {texts[i] && <p className="mt-0.5 max-w-[60ch] whitespace-pre-wrap text-[15px] text-foreground">{texts[i]}</p>}
               {state === "current" && (
-                <p className="mt-1 text-sm font-medium text-[color:var(--report-accent)]">{`You're here: month ${phase === 0 ? `${monthOfPhase} of 3` : month}`}</p>
+                <p className="report-accent-ink mt-1 text-sm font-medium">{`You're here: month ${phase === 0 ? `${monthOfPhase} of 3` : month}`}</p>
               )}
             </div>
           </li>

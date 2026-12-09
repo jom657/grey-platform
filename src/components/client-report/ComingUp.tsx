@@ -21,11 +21,11 @@ export function ComingUp({
   const Wrap = bare ? "div" : "section";
   const sub = subtitle ?? (bare ? "What we're working on next" : hasPlan && plan ? `Updated ${fmtDay(plan.updatedAt)}` : null);
   return (
-    <Wrap className={bare ? undefined : "rounded-2xl border border-border bg-card p-5"}>
-      <h2 className="text-lg font-semibold text-foreground">Coming up</h2>
-      {sub && <p className="mb-3 text-sm text-muted-foreground">{sub}</p>}
+    <Wrap className={bare ? undefined : "report-card"}>
+      <h2 className="text-[17px] font-semibold tracking-tight text-foreground">Coming up</h2>
+      {sub && <p className="mb-3 mt-0.5 text-sm text-muted-foreground">{sub}</p>}
       {tasks.length > 0 && (
-        <ul className={`divide-y divide-border ${hasPlan ? "mb-4" : "mt-2"}`}>
+        <ul className={`divide-y divide-[color:var(--rp-line)] ${hasPlan ? "mb-4" : "mt-2"}`}>
           {tasks.map((t) => (
             <li key={t.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2 text-[15px]">
               <span className="min-w-0 text-foreground">{t.title}</span>
@@ -34,7 +34,7 @@ export function ComingUp({
           ))}
         </ul>
       )}
-      {hasPlan && plan && <p className="whitespace-pre-wrap text-[15px] text-foreground">{plan.body}</p>}
+      {hasPlan && plan && <p className="max-w-[65ch] whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">{plan.body}</p>}
     </Wrap>
   );
 }

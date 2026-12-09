@@ -99,10 +99,10 @@ it("shows no platform brand", async () => {
   expect(await render("c1")).not.toMatch(/reporting ceo|agency seo|magnet|info@team\.marketing/i);
 });
 
-it("the preview is embedded: no <main>, no h-screen", async () => {
+it("the preview is embedded: no <main>, no h-dvh", async () => {
   const html = await render("c1");
   expect(html).not.toContain("<main");
-  expect(html).not.toContain("h-screen");
+  expect(html).not.toContain("h-dvh");
   expect(html).toContain("client-report");
 });
 
@@ -127,5 +127,5 @@ it("the standalone view still renders <main>", () => {
   const { createElement } = jest.requireActual("react");
   const html = renderToStaticMarkup(createElement(ClientReportView, { report, view: "overview", linkFor: () => "?" }));
   expect(html).toContain("<main");
-  expect(html).toContain("h-screen");
+  expect(html).toContain("h-dvh");
 });

@@ -9,7 +9,8 @@ const TABS = [
 ] as const;
 
 /**
- * Desktop: a row under the header. Phones (<760px): a fixed bottom bar. Hidden in print.
+ * Desktop: pill tabs at the top of the panel (the active one on the sunk fill, its icon in the accent).
+ * Phones (<760px): a frosted bar fixed to the bottom, the active section marked by a short accent pill. Hidden in print.
  * Overview and Work keep the month between them; Analytics ignores it, so links to and from it carry none
  * (back from Analytics opens the default report).
  */
@@ -17,36 +18,35 @@ export function ReportTabs({ view, month, linkFor }: { view: ReportView; month?:
   const href = (v: ReportView) => linkFor({ month: v === "analytics" || view === "analytics" ? undefined : month, view: v });
   return (
     <>
-      <nav aria-label="Report sections" className="report-tabs hidden border-b border-border bg-card px-5 sm:px-7 min-[760px]:flex">
-        {TABS.map(({ view: v, label }) => {
-          const active = v === view;
-          return (
-            <Link
-              key={v}
-              href={href(v)}
-              aria-current={active ? "page" : undefined}
-              className={`an-press -mb-px flex min-h-[44px] items-center border-b-2 px-4 text-[15px] ${active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-            >
-              {label}
-            </Link>
-          );
-        })}
+      <nav aria-label="Report sections" className="report-tabs hidden gap-1 px-1 pb-3 pt-1 min-[760px]:flex">
+        {TABS.map(({ view: v, label, Icon }) => (
+          <Link
+            key={v}
+            href={href(v)}
+            aria-current={v === view ? "page" : undefined}
+            className={`report-tab an-press flex min-h-[44px] items-center gap-2 px-4 text-[15px] font-medium${v === view ? " text-foreground" : ""}`}
+          >
+            <Icon className="h-4 w-4" aria-hidden />
+            {label}
+          </Link>
+        ))}
       </nav>
-      <nav aria-label="Report sections" className="report-thumb-bar fixed inset-x-0 bottom-0 z-20 flex h-[58px] border-t border-border bg-card min-[760px]:hidden" style={{ boxSizing: "content-box", paddingBottom: "env(safe-area-inset-bottom)" }}>
-        {TABS.map(({ view: v, label, Icon }) => {
-          const active = v === view;
-          return (
-            <Link
-              key={v}
-              href={href(v)}
-              aria-current={active ? "page" : undefined}
-              className={`an-press flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 border-t-2 text-xs ${active ? "border-[color:var(--report-accent)] font-semibold text-foreground" : "border-transparent text-muted-foreground"}`}
-            >
-              <Icon className="h-5 w-5" aria-hidden />
-              {label}
-            </Link>
-          );
-        })}
+      <nav
+        aria-label="Report sections"
+        className="report-thumb-bar fixed inset-x-0 bottom-0 z-20 flex h-[58px] min-[760px]:hidden"
+        style={{ boxSizing: "content-box", paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {TABS.map(({ view: v, label, Icon }) => (
+          <Link
+            key={v}
+            href={href(v)}
+            aria-current={v === view ? "page" : undefined}
+            className={`an-press flex min-h-[44px] flex-1 flex-col items-center justify-center gap-1 text-xs${v === view ? " text-foreground" : ""}`}
+          >
+            <Icon className="h-5 w-5" aria-hidden />
+            {label}
+          </Link>
+        ))}
       </nav>
     </>
   );

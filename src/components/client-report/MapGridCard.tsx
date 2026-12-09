@@ -6,7 +6,7 @@ import type { MapGridView } from "@/lib/map-grids/types";
 export function MapGridCard({ grids }: { grids: MapGridView[] | undefined }) {
   if (!hasMapScans(grids)) return null;
   return (
-    <section className="max-w-[980px] border-t border-border pt-8">
+    <section className="report-card">
       <h2 className="text-lg font-semibold text-foreground">Map rankings</h2>
       <p className="mb-3 text-sm text-muted-foreground">How you rank on Google Maps around each location</p>
       <MapGridDetail grids={grids} />
