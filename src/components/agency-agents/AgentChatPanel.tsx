@@ -17,6 +17,7 @@ import { AGENT_LABELS } from '@/lib/agency-agents/brain-profile'
 import type { ChatEvent } from '@/lib/agency-agents/chat-events'
 import type { ChatMessageView, ChatSummary, ChatView } from '@/lib/agency-agents/chat-read'
 import type { RunnableAgentKey } from '@/lib/agency-agents/features'
+import { formatCost, formatDuration, formatTokens } from '@/lib/ai-usage/format'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
 import { RUN_POLL_MS, activeReply, applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
@@ -441,6 +442,7 @@ function MessageRow({
         {failed && <p className={cn('text-xs text-bad', text && 'mt-2')}>{m.error || 'The agent stopped before finishing. Please try again.'}</p>}
         {m.files.length > 0 && <FileLinks files={m.files} />}
       </div>
+      {m.usage && m.status !== null && ['DONE', 'STOPPED', 'FAILED'].includes(m.status) && <UsageLine usage={m.usage} />}
       {m.deliverables.map((d) => (
         <DeliverableCard key={d.id} d={d} canWrite={canWrite} />
       ))}
@@ -448,5 +450,18 @@ function MessageRow({
         <ProposalCard key={p.id} p={p} canWrite={canWrite} />
       ))}
     </div>
+  )
+}
+
+function UsageLine({ usage }: { usage: NonNullable<ChatMessageView['usage']> }) {
+  const parts = [`${formatTokens(usage.tokens)} tokens`]
+  if (usage.steps !== null) parts.push(`${usage.steps} ${usage.steps === 1 ? 'step' : 'steps'}`)
+  if (usage.seconds !== null) parts.push(formatDuration(usage.seconds))
+  if (usage.costUsd !== undefined) parts.push(formatCost(usage.costUsd))
+  const title = `Input ${usage.inputTokens} · Output ${usage.outputTokens} · Cache writes ${usage.cacheWrites} · Cache reads ${usage.cacheReads}`
+  return (
+    <p className="px-1 text-xs text-muted-foreground" title={title}>
+      {parts.join(' · ')}
+    </p>
   )
 }

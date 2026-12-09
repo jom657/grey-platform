@@ -8,6 +8,7 @@ import { AGENT_LABELS, missingForAgent } from '@/lib/agency-agents/brain-profile
 import type { RunnableAgentKey } from '@/lib/agency-agents/features'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
+import { newTokens } from '@/lib/ai-usage/usage'
 
 export type ChatSummary = {
   id: string
@@ -43,6 +44,18 @@ export type ProposalView = {
   status: string
 }
 
+export type ReplyUsageView = {
+  tokens: number
+  cacheReads: number
+  inputTokens: number
+  outputTokens: number
+  cacheWrites: number
+  steps: number | null
+  seconds: number | null
+  /** Only present for the platform team; the key is left out entirely for agency users. */
+  costUsd?: number
+}
+
 export type ChatMessageView = {
   id: string
   role: 'USER' | 'ASSISTANT'
@@ -54,6 +67,7 @@ export type ChatMessageView = {
   files: FileView[]
   deliverables: DeliverableView[]
   proposals: ProposalView[]
+  usage: ReplyUsageView | null
 }
 
 export type ChatView = {
@@ -271,8 +285,38 @@ export async function loadClientDeliverables(db: TenantDb, clientAccountId: stri
   return toDeliverableViews(db, rows as DeliverableRow[])
 }
 
+type UsageRow = {
+  inputTokens: number | null
+  outputTokens: number | null
+  cacheReadTokens: number | null
+  cacheWriteTokens: number | null
+  costUsd: number | null
+  numTurns: number | null
+  startedAt: Date | null
+  finishedAt: Date | null
+}
+
+/** A reply's usage for the screen; null when the run recorded none. The cost is decided here, on the server. */
+export function toUsageView(r: UsageRow, showCost: boolean): ReplyUsageView | null {
+  if (r.inputTokens === null && r.outputTokens === null && r.cacheWriteTokens === null && r.cacheReadTokens === null) return null
+  const inputTokens = r.inputTokens ?? 0
+  const outputTokens = r.outputTokens ?? 0
+  const cacheWrites = r.cacheWriteTokens ?? 0
+  const view: ReplyUsageView = {
+    tokens: newTokens({ inputTokens, outputTokens, cacheWriteTokens: cacheWrites }),
+    cacheReads: r.cacheReadTokens ?? 0,
+    inputTokens,
+    outputTokens,
+    cacheWrites,
+    steps: r.numTurns,
+    seconds: r.startedAt && r.finishedAt ? Math.max(0, Math.round((r.finishedAt.getTime() - r.startedAt.getTime()) / 1000)) : null,
+  }
+  if (showCost && r.costUsd !== null) view.costUsd = r.costUsd
+  return view
+}
+
 /** One chat as the chat panel shows it, or null when it isn't this agency's. */
-export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrite: boolean }): Promise<ChatView | null> {
+export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrite: boolean; showCost: boolean }): Promise<ChatView | null> {
   const chat = await db.agentChat.findFirst({
     where: { id: chatId },
     select: { id: true, title: true, agentKey: true, clientAccountId: true, updatedAt: true },
@@ -283,7 +327,17 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
     where: { chatId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: MESSAGES_SHOWN,
-    select: { id: true, role: true, content: true, status: true, error: true, toolEvents: true, createdAt: true },
+    select: { id: true, role: true, content: true, status: true, error: true, toolEvents: true,
+      createdAt: true,
+      startedAt: true,
+      finishedAt: true,
+      inputTokens: true,
+      outputTokens: true,
+      cacheReadTokens: true,
+      cacheWriteTokens: true,
+      costUsd: true,
+      numTurns: true,
+    },
   })
   rows.reverse()
   const replyIds = rows.filter((m) => m.role === 'ASSISTANT').map((m) => m.id)
@@ -336,6 +390,7 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
     files: files.filter((f) => f.messageId === m.id).map(({ id, name, size }) => ({ id, name, size })),
     deliverables: deliverableViews.filter((d) => deliverableMessage.get(d.id) === m.id),
     proposals: (proposals as ProposalRow[]).filter((p) => p.messageId === m.id).map(toProposalView),
+    usage: m.role === 'ASSISTANT' ? toUsageView(m, opts.showCost) : null,
   }))
 
   const agentKey = chat.agentKey as RunnableAgentKey

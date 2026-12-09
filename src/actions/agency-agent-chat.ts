@@ -105,7 +105,7 @@ export async function getAgentChat(chatId: string): Promise<Result<ChatView>> {
   const db = tenantDb(me.agencyId);
   // Scoped like every tenantDb write: another agency's chat id matches nothing here.
   await failStaleRuns(db, chatId);
-  const view = await loadChatView(db, chatId, { canWrite: me.canWrite });
+  const view = await loadChatView(db, chatId, { canWrite: me.canWrite, showCost: me.viewer === "team" });
   return view ?? { error: NOT_FOUND };
 }
 
