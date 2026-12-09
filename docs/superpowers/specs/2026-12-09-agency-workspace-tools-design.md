@@ -20,7 +20,7 @@ Non-goals
 - Agency-written AI prompts or skills (agencies shape output through per-client settings, the Brain and the playbook).
 - Billing / plans UI beyond showing what is on.
 - Photos, Video editor, Vault and SEO Utils pages (hidden platform-wide today; they follow this pattern when switched back on).
-- Changing the team's all-agency tool views at `/tools/*` (they stay for our own use).
+- ~~Changing the team's all-agency tool views at `/tools/*` (they stay for our own use).~~ Reversed by Jom (2026-12-09), see §6.5.
 
 Anti-goals (a failure even if it works)
 - An agency reading or changing another agency's client, setting or login by id.
@@ -66,7 +66,7 @@ Settings                   /portal/settings
 
 ### 4.2 All agencies (team, no agency picked)
 
-Agencies, Health, the team's all-agency tool views (`/tools/*`), Projects, My Tasks, Automations, platform Settings. Nothing per-agency lives here; picking an agency opens its portal (as today).
+Agencies, Health, the team's all-agency tool overviews (`/tools/*`, §6.5), Projects, My Tasks, Automations, platform Settings. Nothing per-agency lives here; picking an agency opens its portal (as today).
 
 ### 4.3 Settings (`/portal/settings`, tabs by `?tab=`)
 
@@ -166,6 +166,24 @@ Agencies could spam Run now (sidecar runs, DataForSEO spend), so pressing it is 
 - Map grids already has a portal Run now for agencies: it becomes subject to `run:map-grids`, so existing agencies lose it until switched on.
 - Tests: agency user without the key refused (each tool); with the key allowed once per 24 h per client; team viewer allowed without the key; agency B's key doesn't let agency B run agency A's client.
 
+### 6.5 Team tool overviews (Jom, 2026-12-09)
+
+The team's `/tools/<tool>` pages stop being MagnetOS's flat all-client lists (unusable at 100+ agencies, no agency column, nothing says what's waiting). Each becomes a cross-agency overview, the same shape as the Health page's Setup to finish:
+
+```
+Business Profile                                   12 agencies use it
+Agency            On   Needs setup   Problem   To review
+Agency Designs     3        1            0          4        →  opens /portal/tools/gbp for that agency
+Glos Digital       0        4            1          0        →
++ 6 agencies with the tool off
+```
+
+- One row per agency that has the tool's feature on: clients on, needing setup, with a problem, and items waiting for review (the same counts the portal page's Clients and To review tabs show, from the same lib readers, one grouped query per count).
+- Problem rows first, then most to review, then name. Agencies with the tool off fold into one line.
+- A row sets the agency scope and opens that agency's portal tool page (`/portal/tools/<tool>`), where the team manages it like the agency does, plus the team-only controls.
+- The old all-client views go. Anything only the team uses (GBP: Sync all and unlinked locations; Content: writing rules and models; SEO Fixes: daily run cap) moves to the portal page's team-only controls or the overview's header, nothing lost.
+- Team only (ADMIN / MANAGER / MEMBER read; writes as today).
+
 ## 7. White label
 
 1. **Whose accounts:** unchanged resolver order (client → agency → grey → fail). Agencies now connect their own `AgencyConnection` / reporting login themselves; the grey account is never shown to them.
@@ -200,6 +218,7 @@ Each step ships on its own.
 5. Content page.
 6. SEO Fixes page.
 7. Map grids page.
+8. Team tool overviews (§6.5), once each tool's portal page exists.
 
 ## 10. Approaches considered
 
@@ -223,3 +242,4 @@ Each step ships on its own.
 1. **Agency sign-in before switch-over:** copy invite link; opening it signs the user in (§5.1).
 2. **Content and SEO Fixes enrolment:** team only (§6.2).
 3. **Run now:** a per-agency, per-tool switch, off by default (§6.4).
+4. **Team `/tools/*` pages:** become cross-agency overviews that open each agency's portal tool page (§6.5).
