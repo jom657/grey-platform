@@ -98,6 +98,11 @@ export async function lsaClientRows(): Promise<LsaClientRow[]> {
   return rowsFor(await externalIdsByClient("GOOGLE_ADS"));
 }
 
+/** Rows for these clients' ids only (one agency's, say): one login check batch for those. */
+export async function lsaClientRowsFor(byClient: ClientIds[]): Promise<LsaClientRow[]> {
+  return rowsFor(byClient);
+}
+
 /** LSA ids our ticks run for (ready rows), every agency's. */
 export async function readyLsaCustomerIds(): Promise<Set<string>> {
   return new Set((await lsaClientRows()).filter((r) => r.ready).map((r) => r.lsaCustomerId));

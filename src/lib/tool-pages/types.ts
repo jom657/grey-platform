@@ -49,3 +49,19 @@ export function sortClientRows(rows: ToolClientRow[]): ToolClientRow[] {
     (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.businessName.localeCompare(b.businessName)
   );
 }
+
+/**
+ * One page of a list merged from two sources, newest first. Each source gives its newest
+ * `page * PAGE_SIZE` rows, which is enough to fill that page of the merged list.
+ */
+export async function mergedPage<T>(
+  total: number,
+  rawPage: number,
+  load: (take: number) => Promise<{ item: T; sortAt: string }[]>,
+): Promise<Paged<T>> {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number.isFinite(rawPage) ? Math.floor(rawPage) : 1), pages);
+  const merged = (await load(page * PAGE_SIZE)).sort((a, b) => (a.sortAt < b.sortAt ? 1 : a.sortAt > b.sortAt ? -1 : 0));
+  const items = merged.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((m) => m.item);
+  return { items, page, pages, total };
+}

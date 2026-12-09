@@ -14,6 +14,8 @@ import { lsaDigits } from "@/lib/lsa/clients";
 type Result = { ok: true } | { error: string };
 
 async function ownedLead(lsaCustomerId: string, leadId: string) {
+  // An id with no digits would match any lead stored without digits.
+  if (!lsaDigits(lsaCustomerId)) return null;
   const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
   if (!lead || lsaDigits(lead.lsaCustomerId) !== lsaDigits(lsaCustomerId)) return null;
   return lead;
@@ -80,6 +82,20 @@ export async function submitLsaProposalWith(lsaCustomerId: string, leadId: strin
     return { error: "No proposal to submit for this lead" };
   }
   const res = await submitRatingOnce(lead, lead.ratingProposal, lead.ratingRationale ?? undefined);
+  if ("error" in res) return { error: res.error };
+  return res.alreadySubmitted ? { error: "Already handled" } : { ok: true };
+}
+
+/** Rate a lead by hand (GOOD / BAD) at most once; a second rating is "Already handled". */
+export async function submitLsaFeedbackWith(
+  lsaCustomerId: string,
+  leadId: string,
+  rating: "GOOD" | "BAD",
+  reason?: string,
+): Promise<Result> {
+  const lead = await ownedLead(lsaCustomerId, leadId);
+  if (!lead) return { error: "Not found" };
+  const res = await submitRatingOnce(lead, rating, reason);
   if ("error" in res) return { error: res.error };
   return res.alreadySubmitted ? { error: "Already handled" } : { ok: true };
 }

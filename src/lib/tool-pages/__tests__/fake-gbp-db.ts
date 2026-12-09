@@ -64,9 +64,10 @@ function order(rows: Row[], orderBy: Row | Row[] | undefined): Row[] {
   });
 }
 
-function delegate(all: () => Row[], push: (r: Row) => void, canParent: (data: Row) => boolean) {
+export function delegate(all: () => Row[], push: (r: Row) => void, canParent: (data: Row) => boolean) {
   const find = (args: Row = {}) => {
     let rows = order(all().filter((r) => matches(r, args.where)), args.orderBy);
+    if (args.skip) rows = rows.slice(args.skip);
     if (args.take) rows = rows.slice(0, args.take);
     return rows;
   };
@@ -105,6 +106,14 @@ function delegate(all: () => Row[], push: (r: Row) => void, canParent: (data: Ro
       if (!row) throw new Error("Record to update not found");
       Object.assign(row, data);
       return row;
+    }),
+    upsert: jest.fn(async ({ where, create, update }: Row) => {
+      const row = all().find((r) => matches(r, where));
+      if (row) return Object.assign(row, update);
+      if (!canParent(create)) throw new Error("Tenant parent refused");
+      const created = { id: `new-${all().length + 1}`, createdAt: new Date(), updatedAt: new Date(), ...create };
+      push(created);
+      return created;
     }),
     updateMany: jest.fn(async ({ where, data }: Row) => {
       const rows = all().filter((r) => matches(r, where));

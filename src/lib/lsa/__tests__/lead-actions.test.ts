@@ -22,6 +22,7 @@ import {
   sendLsaReplyWith,
   dismissLsaProposalWith,
   submitLsaProposalWith,
+  submitLsaFeedbackWith,
 } from "../lead-actions";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
@@ -38,6 +39,14 @@ describe("ownership of the lead", () => {
     expect(await sendLsaReplyWith("999", "l1", "hi", "u")).toEqual({ error: "Not found" });
     expect(await dismissLsaProposalWith("999", "l1")).toEqual({ error: "Not found" });
     expect(await submitLsaProposalWith("999", "l1")).toEqual({ error: "Not found" });
+    expect(db.lsaLead.update).not.toHaveBeenCalled();
+    expect(appendLeadConversation).not.toHaveBeenCalled();
+  });
+  it("an id with no digits never matches, even a lead stored without digits", async () => {
+    db.lsaLead.findUnique.mockResolvedValue({ ...LEAD, lsaCustomerId: "n/a" });
+    expect(await setLsaLeadStatusWith("", "l1", "BOOKED")).toEqual({ error: "Not found" });
+    expect(await sendLsaReplyWith("abc", "l1", "hi", "u")).toEqual({ error: "Not found" });
+    expect(await submitLsaFeedbackWith("-", "l1", "GOOD")).toEqual({ error: "Not found" });
     expect(db.lsaLead.update).not.toHaveBeenCalled();
     expect(appendLeadConversation).not.toHaveBeenCalled();
   });
@@ -109,5 +118,21 @@ describe("submitLsaProposalWith", () => {
   it("passes Google's refusal through", async () => {
     (submitRatingOnce as jest.Mock).mockResolvedValue({ error: "nope" });
     expect(await submitLsaProposalWith("1234567890", "l1")).toEqual({ error: "nope" });
+  });
+});
+
+describe("submitLsaFeedbackWith", () => {
+  it("sends the rating once", async () => {
+    (submitRatingOnce as jest.Mock).mockResolvedValue({ ok: true, alreadySubmitted: false });
+    expect(await submitLsaFeedbackWith("1234567890", "l1", "BAD", "Spam")).toEqual({ ok: true });
+    expect(submitRatingOnce).toHaveBeenCalledWith(LEAD, "BAD", "Spam");
+  });
+  it("already submitted is Already handled", async () => {
+    (submitRatingOnce as jest.Mock).mockResolvedValue({ ok: true, alreadySubmitted: true });
+    expect(await submitLsaFeedbackWith("1234567890", "l1", "GOOD")).toEqual({ error: "Already handled" });
+  });
+  it("another customer's lead is Not found", async () => {
+    expect(await submitLsaFeedbackWith("999", "l1", "GOOD")).toEqual({ error: "Not found" });
+    expect(submitRatingOnce).not.toHaveBeenCalled();
   });
 });

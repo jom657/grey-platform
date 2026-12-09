@@ -554,7 +554,7 @@ async function loadClientOwnedLead(lsaCustomerId: string, leadId: string) {
   if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
     throw new Error("Lead not found for this account");
   }
-  return Object.assign(lead, { userId });
+  return { lead, userId };
 }
 
 export async function sendClientLsaReply(
@@ -587,7 +587,7 @@ export async function submitClientLsaFeedback(
   rating: "GOOD" | "BAD",
   reason?: string
 ): Promise<SubmitRatingResult> {
-  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
+  const { lead } = await loadClientOwnedLead(lsaCustomerId, leadId);
   const res = await submitRatingOnce(lead, rating, reason);
   if ("ok" in res) revalidatePath(TOOLS_PATH);
   return res;

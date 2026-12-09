@@ -65,6 +65,12 @@ const PORTAL_READS = new Set([
   "listPortalAgencyUsers",
   "getPortalGbpPage",
   "getPortalGbpSettings",
+  "getPortalLsaPage",
+  "getPortalLsaAccount",
+  "getPortalLsaSettings",
+  "listPortalLsaLeads",
+  "getPortalLsaLeadThread",
+  "getPortalLsaLead",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -215,6 +221,40 @@ describe("the Business Profile tool page actions are enumerated", () => {
       if (fn.name.startsWith("get")) continue;
       expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
     }
+  });
+});
+
+describe("the Local Services Ads tool page actions are enumerated", () => {
+  const READS = [
+    "getPortalLsaAccount",
+    "getPortalLsaLead",
+    "getPortalLsaLeadThread",
+    "getPortalLsaPage",
+    "getPortalLsaSettings",
+    "listPortalLsaLeads",
+  ];
+  const WRITES = [
+    "addPortalLsaClients",
+    "dismissPortalLsaProposal",
+    "markPortalLsaRead",
+    "runPortalLsaNow",
+    "savePortalLsaSettings",
+    "sendPortalLsaReply",
+    "setPortalLsaLeadStatus",
+    "submitPortalLsaFeedback",
+    "submitPortalLsaProposal",
+  ];
+
+  it("each write calls requirePortalWrite() and each read portalAuth()", () => {
+    const file = path.join(SRC, "actions", "portal-tools", "lsa.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual([...READS, ...WRITES].sort());
+    for (const fn of fns) {
+      const guard = READS.includes(fn.name) ? "portalAuth(" : "requirePortalWrite(";
+      expect([fn.name, fn.body.includes(guard)]).toEqual([fn.name, true]);
+    }
+    for (const r of READS) expect(PORTAL_READS.has(r)).toBe(true);
   });
 });
 
