@@ -15,7 +15,7 @@ export const AGENT_LABELS: Record<AgentKey, string> = {
 export const AGENT_BRAIN_SECTIONS: Record<AgentKey, readonly string[]> = {
   sonic: ['businessSnapshot', 'services', 'serviceAreas', 'brandLook', 'voiceTone', 'differentiators', 'priorityPages', 'dosDonts'],
   seo: ['businessSnapshot', 'services', 'serviceAreas', 'targetKeywords', 'priorityPages', 'competitorList', 'dosDonts'],
-  content: ['businessSnapshot', 'services', 'voiceTone', 'writingSamples', 'audience', 'offers', 'dosDonts'],
+  content: ['businessSnapshot', 'services', 'serviceAreas', 'voiceTone', 'writingSamples', 'audience', 'offers', 'differentiators', 'targetKeywords', 'priorityPages', 'dosDonts'],
   ads: ['businessSnapshot', 'services', 'voiceTone', 'writingSamples', 'priorityPages', 'serviceAreas', 'offers', 'conversionGoals', 'audience', 'competitorList', 'dosDonts'],
 }
 
