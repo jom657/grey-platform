@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PortalSignOut } from "./PortalSignOut";
-import { isPortalNavActive, portalNav, type PortalNav, type PortalNavItem } from "./portal-nav";
+import { isPortalNavActive, portalNav, type PortalNav, type PortalNavItem, type PortalNavOptions } from "./portal-nav";
 
 export { isPortalNavActive, portalNav };
 export type { PortalNavItem } from "./portal-nav";
@@ -138,15 +138,17 @@ export function PortalSidebar({
   brandName,
   logoUrl,
   showSignOut,
-  nav,
+  navOptions,
   team,
 }: {
   brandName: string;
   logoUrl: string | null;
   showSignOut: boolean;
-  nav: PortalNav;
+  /** Plain data from the layout; the nav (with its icons) is built here, on the client. */
+  navOptions: PortalNavOptions;
   team?: { agencies: SwitcherAgency[]; currentAgencyId: string };
 }) {
+  const nav = portalNav(navOptions);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
