@@ -71,6 +71,11 @@ const PORTAL_READS = new Set([
   "listPortalLsaLeads",
   "getPortalLsaLeadThread",
   "getPortalLsaLead",
+  "getPortalContentPage",
+  "getPortalBlogPost",
+  "getPortalChooser",
+  "listPortalKeywordResearch",
+  "getPortalBlogSettings",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */

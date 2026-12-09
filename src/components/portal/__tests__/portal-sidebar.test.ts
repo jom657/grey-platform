@@ -53,19 +53,23 @@ describe("portalNav", () => {
     ];
     expect(portalNav({ ...base, features: ["tool:gbp"], toolPages }).tools.map((t) => t.href)).toEqual(["/portal/tools/gbp"]);
     expect(portalNav({ ...base, features: [], toolPages }).tools).toEqual([]);
-    expect(portalNav({ ...base, features: ["tool:content"] }).tools).toEqual([]);
+    expect(portalNav({ ...base, features: ["tool:content"], toolPages }).tools).toEqual([]);
   });
 
-  it("the shipped registry has Business Profile and Local Services Ads, each shown only with its tool (a switched-off tool leaves the nav)", () => {
+  it("the shipped registry has Business Profile, Local Services Ads and Content, each shown only with its tool (a switched-off tool leaves the nav)", () => {
     expect(portalNav({ ...base, features: ["tool:gbp"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: "Business Profile", href: "/portal/tools/gbp" },
     ]);
     expect(portalNav({ ...base, features: ["tool:lsa"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: "Local Services Ads", href: "/portal/tools/lsa" },
     ]);
-    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa"] }).tools.map((t) => t.href)).toEqual([
+    expect(portalNav({ ...base, features: ["tool:content"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Content", href: "/portal/tools/content" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa", "tool:content"] }).tools.map((t) => t.href)).toEqual([
       "/portal/tools/gbp",
       "/portal/tools/lsa",
+      "/portal/tools/content",
     ]);
     expect(portalNav({ ...base, features: [] }).tools).toEqual([]);
   });

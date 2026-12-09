@@ -1,0 +1,450 @@
+import { fakeContentDb, type ContentTables } from "@/lib/tool-pages/__tests__/fake-content-db";
+
+let db: ReturnType<typeof fakeContentDb>;
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  get default() {
+    return db.root;
+  },
+}));
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => db.scoped(id) }));
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth() }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/agents/security/crypto", () => ({ encryptKey: (s: string) => `enc:${s}`, decryptKey: (s: string) => s.slice(4) }));
+jest.mock("@/lib/blog/run", () => ({ runBlogSkillFor: jest.fn() }));
+jest.mock("@/lib/clients/service-list", () => ({
+  readServiceList: (row: { brain: { serviceList?: string[] } | null }) => row.brain?.serviceList ?? [],
+}));
+jest.mock("@/lib/automations/run-client", () => ({ activeRunsByClient: jest.fn(async () => new Map()) }));
+const startBlogRun = jest.fn();
+const blogRunRefusal = jest.fn();
+jest.mock("@/lib/blog/content-runs", () => ({
+  ...jest.requireActual("@/lib/blog/content-runs"),
+  startBlogRun: (...a: unknown[]) => startBlogRun(...a),
+  blogRunRefusal: (...a: unknown[]) => blogRunRefusal(...a),
+}));
+const publishBlogTargets = jest.fn();
+jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: (...a: unknown[]) => publishBlogTargets(...a) }));
+const approveResearch = jest.fn();
+jest.mock("@/lib/blog/research/approve", () => ({ approveResearch: (...a: unknown[]) => approveResearch(...a) }));
+jest.mock("@/lib/blog/template/post", () => ({ renderDesignedPost: jest.fn(async () => null) }));
+jest.mock("@/lib/blog/media", () => ({ previewBlogHtml: () => "<p>Article</p>", parseMedia: () => [] }));
+jest.mock("@/lib/blog/drive-delivery", () => ({
+  driveDeliveryOn: (c: { deliverToDrive: boolean }, wp: boolean) => !wp || c.deliverToDrive,
+}));
+
+import {
+  addPortalBlogTopic,
+  approvePortalResearch,
+  deletePortalBlogTopic,
+  enrolPortalContentClients,
+  getPortalBlogPost,
+  getPortalBlogSettings,
+  getPortalChooser,
+  getPortalContentPage,
+  listPortalKeywordResearch,
+  movePortalBlogTopic,
+  publishPortalBlogPost,
+  rejectPortalBlogPost,
+  rejectPortalResearch,
+  runPortalContentNow,
+  savePortalBlogSettings,
+  setPortalBlogTopicParked,
+  updatePortalBlogDraft,
+} from "../portal-tools/content";
+import { loadContentPage } from "@/lib/tool-pages/content";
+
+const A = "agA";
+const B = "agB";
+const clientOfA = "cA";
+const postOfA = "pA";
+const researchOfA = "kA";
+const topicOfA = "tA";
+const NOT_FOUND = { ok: false, error: "Not found" };
+const READ_ONLY = { ok: false, error: "Only admins and managers can change this" };
+const FEATURE_OFF = { ok: false, error: "Content isn't turned on for your agency." };
+const ASK_TO_ADD = { ok: false, error: "Ask your account manager to add clients." };
+const ready = { aiContext: "Plumber", website: "https://a.example", brain: { serviceList: ["Drains"] } };
+
+let t: ContentTables;
+function tables(): ContentTables {
+  return {
+    agency: [
+      { id: A, name: "Agency Designs", kind: "WHITE_LABEL", features: ["tool:content", "automation:blog-social"] },
+      { id: B, name: "Glos Digital", kind: "WHITE_LABEL", features: ["tool:content", "automation:blog-social", "run:content"] },
+    ],
+    clientAccount: [
+      { id: clientOfA, agencyId: A, businessName: "Alpha", status: "ACTIVE", ...ready },
+      { id: "cA2", agencyId: A, businessName: "Alpha Two", status: "ACTIVE", ...ready },
+      { id: "cAx", agencyId: A, businessName: "Alpha Gone", status: "CANCELLED", ...ready },
+      { id: "cB", agencyId: B, businessName: "Bravo", status: "ACTIVE", ...ready },
+    ],
+    automation: [{ id: "auto-blog", key: "blog-social" }],
+    automationClient: [{ id: "ac1", automationId: "auto-blog", clientAccountId: clientOfA, enabled: true }],
+    blogAutomationConfig: [
+      {
+        id: "cfgA", clientAccountId: clientOfA, cadence: "WEEKLY", autoPublish: false, approveTopicsFirst: false, deliverToDrive: false,
+        channels: ["GBP"], wpSiteUrl: "https://a.example", wpUsername: "admin", wpAppPasswordEnc: "enc:hunter2", wpCategoryId: null,
+        youtubeChannel: null, location: null, localAreas: [], seoSheetId: null, design: null, nextDueAt: null,
+      },
+    ],
+    blogTopic: [
+      { id: topicOfA, clientAccountId: clientOfA, topic: "First", keyword: null, notes: null, position: 1, status: "QUEUED", createdAt: new Date() },
+      { id: "tA2", clientAccountId: clientOfA, topic: "Second", keyword: null, notes: null, position: 2, status: "QUEUED", createdAt: new Date() },
+      { id: "tPark", clientAccountId: clientOfA, topic: "Parked", keyword: null, notes: null, position: 3, status: "PARKED", createdAt: new Date() },
+    ],
+    blogPost: [
+      {
+        id: postOfA, clientAccountId: clientOfA, topicId: null, topicSource: "QUEUED", topic: "Drains", keyword: "drain cleaning", title: "Drain tips",
+        slug: "drain-tips", metaDescription: "m".repeat(140), html: "<p>x</p>", media: null, doc: null, status: "PENDING_APPROVAL",
+        wpPostId: null, wpUrl: null, error: null, warning: null, note: null, reviewNotes: "Check the price with the owner",
+        driveDeliveredAt: null, driveError: null, createdAt: new Date(), updatedAt: new Date(),
+      },
+    ],
+    socialPost: [],
+    blogKeywordResearch: [
+      {
+        id: researchOfA, clientAccountId: clientOfA, status: "PENDING_APPROVAL", location: "Tampa", seedTopic: null, notes: null, rejectNote: null,
+        rows: [{ keyword: "drain cleaning", workingTitle: "Drain cleaning", tier: "TIER_1", score: 80, signals: {}, paa: [], serpTop: [] }],
+        summary: { tier1: 1, tier2: 0, skip: 0, top3: [], patterns: [] }, steps: null, decidedAt: null, createdAt: new Date(),
+      },
+    ],
+    blogContentRun: [],
+    portalRunNow: [],
+  };
+}
+
+const agencyUser = (agencyId: string) => ({ viewer: "agency", userId: `u-${agencyId}`, agencyId, agencyRole: "OWNER", canWrite: true });
+const asAgency = (agencyId: string) => portalAuth.mockResolvedValue(agencyUser(agencyId));
+const asTeam = (role: "ADMIN" | "MANAGER" | "MEMBER", agencyId = A) =>
+  portalAuth.mockResolvedValue({ viewer: "team", userId: `t-${role}`, agencyId, teamRole: role, canWrite: role !== "MEMBER" });
+const features = (agencyId: string, f: string[]) => {
+  t.agency.find((a) => a.id === agencyId)!.features = f;
+};
+const post = () => t.blogPost.find((p) => p.id === postOfA)!;
+const topics = () => t.blogTopic.filter((x) => x.clientAccountId === clientOfA).map((x) => [x.id, x.position, x.status]);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  t = tables();
+  db = fakeContentDb(t);
+  asAgency(A);
+  startBlogRun.mockResolvedValue({ ok: true, runId: "run-1" });
+  blogRunRefusal.mockResolvedValue(null);
+  publishBlogTargets.mockResolvedValue({ ok: true, status: "PUBLISHED" });
+  approveResearch.mockResolvedValue({ queued: 1, parked: 0 });
+});
+
+/** Every portal write, called on agency A's records. */
+const writes: [string, () => Promise<unknown>][] = [
+  ["update draft", () => updatePortalBlogDraft(postOfA, { title: "New title" })],
+  ["publish", () => publishPortalBlogPost(postOfA, { wordpress: true, channels: [], drive: false })],
+  ["reject post", () => rejectPortalBlogPost(postOfA, "no")],
+  ["approve research", () => approvePortalResearch(researchOfA, ["drain cleaning"])],
+  ["reject research", () => rejectPortalResearch(researchOfA, "no")],
+  ["add topic", () => addPortalBlogTopic(clientOfA, { topic: "Third" })],
+  ["move topic", () => movePortalBlogTopic(topicOfA, "down")],
+  ["delete topic", () => deletePortalBlogTopic(topicOfA)],
+  ["park topic", () => setPortalBlogTopicParked(topicOfA, true)],
+  ["settings", () => savePortalBlogSettings(clientOfA, { autoPublish: true })],
+  ["run now", () => runPortalContentNow(clientOfA)],
+];
+
+const untouched = () => {
+  expect(post()).toMatchObject({ status: "PENDING_APPROVAL", title: "Drain tips" });
+  expect(t.blogKeywordResearch[0].status).toBe("PENDING_APPROVAL");
+  expect(topics()).toEqual([
+    [topicOfA, 1, "QUEUED"],
+    ["tA2", 2, "QUEUED"],
+    ["tPark", 3, "PARKED"],
+  ]);
+  expect(t.blogAutomationConfig[0].autoPublish).toBe(false);
+  expect(publishBlogTargets).not.toHaveBeenCalled();
+  expect(approveResearch).not.toHaveBeenCalled();
+  expect(startBlogRun).not.toHaveBeenCalled();
+  expect(t.portalRunNow).toEqual([]);
+};
+
+describe.each(writes)("%s", (_name, fn) => {
+  it("agency B can't touch agency A's record: Not found, nothing changes", async () => {
+    asAgency(B);
+    await expect(fn()).resolves.toEqual(NOT_FOUND);
+    untouched();
+  });
+
+  it("MEMBER is refused", async () => {
+    asTeam("MEMBER");
+    await expect(fn()).resolves.toEqual(READ_ONLY);
+    untouched();
+  });
+
+  it("is refused when tool:content is off", async () => {
+    features(A, ["automation:blog-social"]);
+    await expect(fn()).resolves.toEqual(FEATURE_OFF);
+    untouched();
+  });
+});
+
+describe("the agency's own cancelled client is Not found", () => {
+  beforeEach(() => {
+    t.blogPost.push({ ...t.blogPost[0], id: "pGone", clientAccountId: "cAx" });
+    t.blogTopic.push({ id: "tGone", clientAccountId: "cAx", topic: "x", position: 1, status: "QUEUED" });
+    db = fakeContentDb(t);
+  });
+  it.each([
+    ["run now", () => runPortalContentNow("cAx")],
+    ["settings", () => savePortalBlogSettings("cAx", { autoPublish: true })],
+    ["add topic", () => addPortalBlogTopic("cAx", { topic: "x" })],
+    ["publish", () => publishPortalBlogPost("pGone", { wordpress: true, channels: [] })],
+    ["delete topic", () => deletePortalBlogTopic("tGone")],
+  ] as [string, () => Promise<unknown>][])("%s", async (_n, fn) => {
+    await expect(fn()).resolves.toEqual(NOT_FOUND);
+    expect(publishBlogTargets).not.toHaveBeenCalled();
+    expect(startBlogRun).not.toHaveBeenCalled();
+  });
+  it("reads", async () => {
+    expect(await getPortalBlogPost("pGone")).toBeNull();
+    expect(await getPortalBlogSettings("cAx")).toBeNull();
+  });
+});
+
+describe("enrolment", () => {
+  it("agency user can't enrol; team ADMIN can", async () => {
+    expect(await enrolPortalContentClients([clientOfA], true)).toEqual(ASK_TO_ADD);
+    expect(await enrolPortalContentClients(["cA2"], true)).toEqual(ASK_TO_ADD);
+    expect(t.automationClient).toHaveLength(1);
+    asTeam("ADMIN");
+    expect((await enrolPortalContentClients(["cA2"], true)).ok).toBe(true);
+    expect(t.automationClient.find((r) => r.clientAccountId === "cA2")).toMatchObject({ automationId: "auto-blog", enabled: true });
+    expect(await enrolPortalContentClients([clientOfA], false)).toEqual({ ok: true });
+    expect(t.automationClient.find((r) => r.clientAccountId === clientOfA)!.enabled).toBe(false);
+  });
+
+  it("team MEMBER is refused; another agency's or a cancelled client is Not found", async () => {
+    asTeam("MEMBER");
+    expect(await enrolPortalContentClients(["cA2"], true)).toEqual(READ_ONLY);
+    asTeam("ADMIN", B);
+    expect(await enrolPortalContentClients(["cA2"], true)).toEqual(NOT_FOUND);
+    asTeam("ADMIN");
+    expect(await enrolPortalContentClients(["cA2", "cB"], true)).toEqual(NOT_FOUND);
+    expect(await enrolPortalContentClients(["cAx"], true)).toEqual(NOT_FOUND);
+    expect(t.automationClient).toHaveLength(1);
+  });
+
+  it("refused when the tool or the automation is off", async () => {
+    asTeam("ADMIN");
+    features(A, ["automation:blog-social"]);
+    expect(await enrolPortalContentClients(["cA2"], true)).toEqual(FEATURE_OFF);
+    features(A, ["tool:content"]);
+    expect(await enrolPortalContentClients(["cA2"], true)).toEqual({ ok: false, error: "Automatic runs are off for your plan." });
+    expect(t.automationClient).toHaveLength(1);
+  });
+});
+
+describe("Run now", () => {
+  it("refused without run:content, once per 24 h with it, team viewer unlimited", async () => {
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "Ask your account manager to run this." });
+    features(A, ["tool:content", "automation:blog-social", "run:content"]);
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: true });
+    expect(startBlogRun).toHaveBeenCalledWith(clientOfA, { kind: "WRITE_NEXT" }, `u-${A}`);
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: expect.stringMatching(/^You can run this again after .* UTC$/) });
+    asTeam("ADMIN");
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: true });
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: true });
+    expect(startBlogRun).toHaveBeenCalledTimes(3);
+    expect(t.portalRunNow).toEqual([expect.objectContaining({ clientAccountId: clientOfA, tool: "content", userId: `u-${A}` })]);
+  });
+
+  it("Run now refused when automation:blog-social is off, review still works", async () => {
+    features(A, ["tool:content", "run:content"]);
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "Automatic runs are off for your plan." });
+    expect(startBlogRun).not.toHaveBeenCalled();
+    const page = await getPortalContentPage();
+    expect(page).toMatchObject({ featureOn: true, automationOff: true, canRunNow: false, tab: "review" });
+    expect(await rejectPortalBlogPost(postOfA, "Not for us")).toEqual({ ok: true });
+    expect(await approvePortalResearch(researchOfA, ["drain cleaning"])).toEqual({ ok: true, message: "1 idea saved" });
+    expect(await getPortalContentPage("history")).toMatchObject({ tab: "history", automationOff: true });
+  });
+
+  it("a client that can't run yet says why and doesn't use the day's run", async () => {
+    features(A, ["tool:content", "automation:blog-social", "run:content"]);
+    blogRunRefusal.mockResolvedValue({ ok: false, code: "SETUP", message: "Finish this client's setup first: website." });
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "Finish this client's setup first: website." });
+    expect(t.portalRunNow).toEqual([]);
+    expect(startBlogRun).not.toHaveBeenCalled();
+  });
+
+  it("a raw failure is plain for agency users and raw for the team", async () => {
+    features(A, ["tool:content", "automation:blog-social", "run:content"]);
+    startBlogRun.mockResolvedValue({ ok: false, code: "FAILED", message: "connect ECONNREFUSED 10.0.0.4:8080" });
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "Something went wrong. Ask your account manager." });
+    asTeam("ADMIN");
+    expect(await runPortalContentNow(clientOfA)).toEqual({ ok: false, error: "connect ECONNREFUSED 10.0.0.4:8080" });
+  });
+
+  it("agency B's run:content doesn't let B run A's client", async () => {
+    asAgency(B);
+    expect(await runPortalContentNow(clientOfA)).toEqual(NOT_FOUND);
+    expect(t.portalRunNow).toEqual([]);
+  });
+});
+
+describe("review", () => {
+  it("edit and reject go through the agency's own db; a second reject is Already handled", async () => {
+    expect(await updatePortalBlogDraft(postOfA, { title: "Better drain tips" })).toEqual({ ok: true });
+    expect(post().title).toBe("Better drain tips");
+    expect(await rejectPortalBlogPost(postOfA, "Too short")).toEqual({ ok: true });
+    expect(post()).toMatchObject({ status: "REJECTED", note: "Too short", approvedById: `u-${A}` });
+    expect(await rejectPortalBlogPost(postOfA, "again")).toEqual({
+      ok: false,
+      error: "Only posts that haven't been published anywhere can be rejected",
+    });
+  });
+
+  it("two rejections racing: the second is Already handled", async () => {
+    // The second one read the post before the first one's claim landed.
+    const stale = { ...post(), socialPosts: [] };
+    expect(await rejectPortalBlogPost(postOfA, "x")).toEqual({ ok: true });
+    db.scoped(A).blogPost.findFirst.mockResolvedValueOnce({ id: postOfA }).mockResolvedValueOnce(stale);
+    expect(await rejectPortalBlogPost(postOfA, "y")).toEqual({ ok: false, error: "Already handled" });
+    expect(post().note).toBe("x");
+  });
+
+  it("publish proves ownership first, then publishes the chosen targets", async () => {
+    expect(await publishPortalBlogPost(postOfA, { wordpress: true, channels: [], drive: false })).toEqual({ ok: true, status: "PUBLISHED" });
+    expect(publishBlogTargets).toHaveBeenCalledWith(postOfA, { wordpress: true, channels: [], drive: false }, { userId: `u-${A}` });
+    expect(await publishPortalBlogPost(postOfA, { wordpress: false, channels: [] })).toEqual({ ok: false, error: "Choose at least one place to publish" });
+  });
+
+  it("a failed publish is plain for agency users and raw for the team", async () => {
+    publishBlogTargets.mockResolvedValue({ ok: false, error: "WordPress 401 for info@team.marketing" });
+    expect(await publishPortalBlogPost(postOfA, { wordpress: true, channels: [] })).toEqual({
+      ok: false,
+      error: "Publishing failed. Try again, or ask your account manager.",
+    });
+    asTeam("ADMIN");
+    expect(await publishPortalBlogPost(postOfA, { wordpress: true, channels: [] })).toEqual({ ok: false, error: "WordPress 401 for info@team.marketing" });
+  });
+
+  it("keyword lists: approve after ownership, reject once", async () => {
+    expect(await approvePortalResearch(researchOfA, ["drain cleaning"])).toEqual({ ok: true, message: "1 idea saved" });
+    expect(approveResearch).toHaveBeenCalledWith(researchOfA, ["drain cleaning"], `u-${A}`);
+    approveResearch.mockRejectedValue(new Error("This keyword list was already approved or rejected"));
+    expect(await approvePortalResearch(researchOfA, ["drain cleaning"])).toEqual({ ok: false, error: "Already handled" });
+    expect(await rejectPortalResearch(researchOfA, "Not these")).toEqual({ ok: true });
+    expect(t.blogKeywordResearch[0]).toMatchObject({ status: "REJECTED", rejectNote: "Not these", decidedById: `u-${A}` });
+    expect(await rejectPortalResearch(researchOfA, "again")).toEqual({ ok: false, error: "Already handled" });
+  });
+});
+
+describe("topics", () => {
+  it("add, move, park, unpark and delete", async () => {
+    expect(await addPortalBlogTopic(clientOfA, { topic: "Third" })).toEqual({ ok: true });
+    expect(t.blogTopic.find((x) => x.topic === "Third")).toMatchObject({ position: 3, createdById: `u-${A}` });
+    expect(await movePortalBlogTopic(topicOfA, "down")).toEqual({ ok: true });
+    expect(t.blogTopic.find((x) => x.id === topicOfA)!.position).toBe(2);
+    expect(await setPortalBlogTopicParked(topicOfA, true)).toEqual({ ok: true });
+    expect(await setPortalBlogTopicParked(topicOfA, true)).toEqual({ ok: false, error: "Already handled" });
+    expect(await setPortalBlogTopicParked(topicOfA, false)).toEqual({ ok: true });
+    expect(await deletePortalBlogTopic(topicOfA)).toEqual({ ok: true });
+    expect(t.blogTopic.find((x) => x.id === topicOfA)).toBeUndefined();
+  });
+
+  it("refuses a bad direction without writing", async () => {
+    expect((await movePortalBlogTopic(topicOfA, "sideways" as never)).ok).toBe(false);
+    expect(topics()[0]).toEqual([topicOfA, 1, "QUEUED"]);
+  });
+});
+
+describe("settings", () => {
+  it("saves agency fields only; cadence and makeDueNow are stripped; password is write-only", async () => {
+    const r = await savePortalBlogSettings(clientOfA, { autoPublish: true, cadence: "TWICE_WEEKLY", makeDueNow: true, wpAppPassword: "new-pass" } as never);
+    expect(r).toEqual({ ok: true, hasWpPassword: true });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ autoPublish: true, cadence: "WEEKLY", nextDueAt: null, wpAppPasswordEnc: "enc:new-pass" });
+    expect(JSON.stringify(r)).not.toMatch(/new-pass|hunter2/);
+  });
+
+  it("creates the config row for a client without one, through the agency's db", async () => {
+    expect(await savePortalBlogSettings("cA2", { location: "Tampa,Florida,United States" })).toEqual({ ok: true, hasWpPassword: false });
+    expect(t.blogAutomationConfig.find((c) => c.clientAccountId === "cA2")).toMatchObject({ location: "Tampa,Florida,United States" });
+    expect(db.root.blogAutomationConfig.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses invalid settings without writing", async () => {
+    expect((await savePortalBlogSettings(clientOfA, { autoPublish: "yes" } as never)).ok).toBe(false);
+    expect((await savePortalBlogSettings(clientOfA, { wpSiteUrl: "http://plain.example" })).ok).toBe(false);
+    expect(t.blogAutomationConfig[0]).toMatchObject({ autoPublish: false, wpSiteUrl: "https://a.example" });
+  });
+
+  it("reading settings never returns the password; cadence is shown", async () => {
+    const s = await getPortalBlogSettings(clientOfA);
+    expect(s).toMatchObject({ cadence: "WEEKLY", hasWpPassword: true, wpSiteUrl: "https://a.example", scheduled: true });
+    expect(s!.topics.map((x) => x.id)).toEqual([topicOfA, "tA2"]);
+    expect(s!.parked.map((x) => x.id)).toEqual(["tPark"]);
+    expect(JSON.stringify(s)).not.toMatch(/wpAppPassword|hunter2/);
+    asAgency(B);
+    expect(await getPortalBlogSettings(clientOfA)).toBeNull();
+  });
+});
+
+describe("reads", () => {
+  it("getPortalContentPage: feature off says so and loads nothing", async () => {
+    features(A, ["automation:blog-social"]);
+    expect(await getPortalContentPage()).toEqual({ featureOn: false });
+    expect(db.scoped(A).blogPost.count).not.toHaveBeenCalled();
+  });
+
+  it("getPortalContentPage: To review when there is something, else Clients; enrolment only for the team", async () => {
+    expect(await getPortalContentPage()).toMatchObject({
+      featureOn: true, tab: "review", automationOff: false, canRunNow: false, canWrite: true, canEnrol: false, host: "portal",
+    });
+    post().status = "REJECTED";
+    t.blogKeywordResearch[0].status = "APPROVED";
+    expect(await getPortalContentPage()).toMatchObject({ tab: "clients" });
+    asTeam("ADMIN");
+    expect(await getPortalContentPage()).toMatchObject({ canEnrol: true, canRunNow: true, host: "team" });
+    asTeam("MEMBER");
+    expect(await getPortalContentPage()).toMatchObject({ canEnrol: false, canWrite: false, host: "portal" });
+  });
+
+  it("getPortalBlogPost: no reviewNotes for agency users, never the WordPress password; another agency's is null", async () => {
+    const p = await getPortalBlogPost(postOfA);
+    expect(p).toMatchObject({ id: postOfA, title: "Drain tips", reviewNotes: null, wordpressConfigured: true, clientAccount: { businessName: "Alpha" } });
+    expect(JSON.stringify(p)).not.toMatch(/wpAppPassword|hunter2|Check the price/);
+    asTeam("ADMIN");
+    expect((await getPortalBlogPost(postOfA))!.reviewNotes).toBe("Check the price with the owner");
+    asAgency(B);
+    expect(await getPortalBlogPost(postOfA)).toBeNull();
+  });
+
+  it("getPortalBlogPost hides raw publish errors from agency users", async () => {
+    post().error = "401 rest_cannot_create for info@team.marketing";
+    expect((await getPortalBlogPost(postOfA))!.error).toBe("Publishing failed. Try again, or ask your account manager.");
+    asTeam("ADMIN");
+    expect((await getPortalBlogPost(postOfA))!.error).toContain("rest_cannot_create");
+  });
+
+  it("getPortalChooser and keyword history: the agency's own only", async () => {
+    expect(await getPortalChooser(researchOfA)).toMatchObject({ id: researchOfA, clientName: "Alpha" });
+    t.blogKeywordResearch.push({ ...t.blogKeywordResearch[0], id: "kOld", status: "APPROVED" });
+    db = fakeContentDb(t);
+    expect((await listPortalKeywordResearch(clientOfA)).map((r) => r.id)).toEqual(["kOld"]);
+    asAgency(B);
+    expect(await getPortalChooser(researchOfA)).toBeNull();
+    expect(await listPortalKeywordResearch(clientOfA)).toEqual([]);
+  });
+
+  it("reads need a session", async () => {
+    portalAuth.mockResolvedValue(null);
+    await expect(getPortalContentPage()).rejects.toThrow("Please sign in again.");
+    await expect(getPortalBlogPost(postOfA)).rejects.toThrow("Please sign in again.");
+  });
+});
+
+it("no payload contains wpAppPassword or wpAppPasswordEnc", async () => {
+  for (const tab of ["review", "clients", "history"] as const) {
+    expect(JSON.stringify(await loadContentPage(A, tab, 1, { rawErrors: false }))).not.toMatch(/wpAppPassword|hunter2/);
+    expect(JSON.stringify(await getPortalContentPage(tab))).not.toMatch(/wpAppPassword|hunter2|Check the price/);
+  }
+});
