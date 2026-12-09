@@ -105,8 +105,6 @@ export function AnalyticsOverviewView({
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
   const [clientId, setClientId] = useState<string | null>(initialClientId);
-  // Before vs after and Keyword rankings: read once per client, kept across tab switches.
-  const highlights = useHighlights(clientId);
   const [activeSource, setActiveSource] = useState<SourceId>(() =>
     resolveSource(parseSourceId(searchParams.get("source")), { clientId: initialClientId, agency: isAgency })
   );
@@ -134,21 +132,6 @@ export function AnalyticsOverviewView({
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
 
   useEffect(() => {
-    if (clientId == null) return;
-    let cancelled = false;
-    getClientActivity(clientId, data.window, customRange)
-      .then((result) => {
-        if (!cancelled) setActivity({ result, forClientId: clientId });
-      })
-      .catch(() => {
-        if (!cancelled) setActivity({ result: null, forClientId: clientId });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [clientId, data.window, customRange]);
-
-  useEffect(() => {
     let cancelled = false;
     getDetailedOverview(data.window, customRange, clientId)
       .then((d) => {
@@ -162,6 +145,27 @@ export function AnalyticsOverviewView({
       cancelled = true;
     };
   }, [data.window, customRange, clientId, dataKey]);
+
+  // Server actions run one at a time per tab (the Next.js router queues them), so the effects
+  // below fire in the order the page needs them: the trend and top searches (above) first, then
+  // Before vs after and Keyword rankings (read once per client, kept across tab switches), then
+  // reviews, leads and work done.
+  const highlights = useHighlights(clientId);
+
+  useEffect(() => {
+    if (clientId == null) return;
+    let cancelled = false;
+    getClientActivity(clientId, data.window, customRange)
+      .then((result) => {
+        if (!cancelled) setActivity({ result, forClientId: clientId });
+      })
+      .catch(() => {
+        if (!cancelled) setActivity({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, data.window, customRange]);
 
   // Overall analysis ranks the whole book (an agency's: its own clients), all clients only.
   useEffect(() => {

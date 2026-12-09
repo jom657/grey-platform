@@ -2,7 +2,7 @@
 // calendar month) and Keyword rankings (weekly position buckets). Stored data only, through the
 // caller's store access (team or the agency's tenant login). Each part fails on its own: null.
 import { withoutHighLevel } from "@/lib/portal/analytics";
-import { readSearchAndProfile, readWeeklyQueryPositions, withStore, type ReadAccess, type StoreClient } from "@/lib/analytics-store/read";
+import { readGscDailyClicks, readWeeklyQueryPositions, withStore, type ReadAccess, type StoreClient } from "@/lib/analytics-store/read";
 import { buildRankings, type Rankings } from "@/lib/reports/sections";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, shiftMonth } from "@/lib/reports/months";
 import type { WindowRange } from "@/lib/analytics/types";
@@ -44,8 +44,9 @@ export async function readClientHighlights(store: StoreClient, access: ReadAcces
     part("before/after", async () => {
       const latest = lastMonths(now)[0];
       const win = historyWindow(shiftMonth(latest, -MAX_LOOKBACK_MONTHS), latest);
-      const search = await withStore(access, (q) => readSearchAndProfile(q, readable, win));
-      const daily = search?.gsc?.daily ?? [];
+      // Daily clicks only: the full Search Console section would also total every query and page
+      // over the 19 months and the 19 before them, which kept this card loading for a long time.
+      const daily = await withStore(access, (q) => readGscDailyClicks(q, readable, win.currentStart, win.currentEnd));
       const first = firstFullMonth(daily);
       const to = daily.filter((d) => d.date.startsWith(latest)).reduce((sum, d) => sum + d.clicks, 0);
       if (!first || first.month >= latest || to <= 0) return null;

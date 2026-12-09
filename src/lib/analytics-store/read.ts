@@ -1957,6 +1957,22 @@ export async function readSearchAndProfile(
   return { gsc, gbp };
 }
 
+/**
+ * One client's Search Console clicks and impressions per day in [start, end), oldest first: one
+ * GROUP BY on `gsc_day`. For long histories (Before vs after) where `readSearchAndProfile` would
+ * also aggregate every query and page (`gsc_query_page_day`) over the window and its prior.
+ */
+export async function readGscDailyClicks(
+  q: Queryable,
+  client: StoreClient,
+  start: string,
+  end: string
+): Promise<{ date: string; clicks: number; impressions: number }[]> {
+  const scope = scopeOf([client], ["GOOGLE_GSC"]);
+  const daily = await dailySums(q, "gsc_day", { clicks: "clicks", impressions: "impressions" }, scope, start, end);
+  return [...daily.entries()].map(([date, n]) => ({ date, clicks: n.clicks ?? 0, impressions: n.impressions ?? 0 }));
+}
+
 // ── Project tab: rolling trends, recent leads, cost per lead ─────────────────
 
 export type TrendMetric =
