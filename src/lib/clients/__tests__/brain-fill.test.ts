@@ -6,6 +6,7 @@ const sidecarConfigured = jest.fn()
 jest.mock('@/lib/agents/skills/sidecar-request', () => ({ sidecarConfigured: () => sidecarConfigured() }))
 
 import {
+  BRAIN_FILL_TIMEOUT_MS,
   buildFillPrompt,
   draftBrainFromFacts,
   draftBrainFromWebsite,
@@ -170,6 +171,13 @@ describe('draftBrainFromFacts', () => {
     const arg = runSidecarPrompt.mock.calls[0][0]
     expect(arg.skillName).toBe('brain-fill')
     expect(arg.prompt).toContain('https://acme.test')
+  })
+
+  it('passes BRAIN_FILL_TIMEOUT_MS to the sidecar', async () => {
+    runSidecarPrompt.mockResolvedValue('{"core":{"audience":"Homeowners"}}')
+    await draftBrainFromFacts(c)
+    expect(BRAIN_FILL_TIMEOUT_MS).toBe(180_000)
+    expect(runSidecarPrompt.mock.calls[0][0].timeoutMs).toBe(BRAIN_FILL_TIMEOUT_MS)
   })
 })
 

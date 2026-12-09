@@ -65,14 +65,31 @@ export async function runSidecarPrompt(opts: {
   /** "video-editor" runs in the sidecar's herk-edit-kit checkout. */
   workspace?: string
   projectId?: string
+  /** Covers the POST and the whole stream read. Unset = unbounded. */
+  timeoutMs?: number
 }): Promise<string> {
+  try {
+    return await runSidecarPromptInner(opts)
+  } catch (err) {
+    const name = (err as { name?: string } | null)?.name
+    if (name === 'AbortError' || name === 'TimeoutError') throw new Error('Sidecar call timed out')
+    throw err
+  }
+}
+
+async function runSidecarPromptInner(opts: Parameters<typeof runSidecarPrompt>[0]): Promise<string> {
   // Signed, https-only request (sidecar-request.ts); throws when the sidecar isn't configured.
-  const res = await sidecarPost('/run', {
-    runId: opts.runId,
-    skillName: opts.skillName,
-    prompt: opts.prompt,
-    ...(opts.workspace ? { workspace: opts.workspace, projectId: opts.projectId } : {}),
-  })
+  const res = await sidecarPost(
+    '/run',
+    {
+      runId: opts.runId,
+      skillName: opts.skillName,
+      prompt: opts.prompt,
+      ...(opts.workspace ? { workspace: opts.workspace, projectId: opts.projectId } : {}),
+    },
+    new Date(),
+    opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : undefined,
+  )
   if (!res.ok || !res.body) {
     throw new Error(sidecarRefusal(res))
   }

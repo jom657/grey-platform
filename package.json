@@ -33,7 +33,8 @@
     "analytics:smoke": "tsx scripts/analytics-smoke-fetch.ts",
     "analytics:backfill": "tsx scripts/analytics-backfill.ts",
     "admin:create": "tsx scripts/create-admin.ts",
-    "agent:token": "tsx scripts/agent-run-token.ts"
+    "agent:token": "tsx scripts/agent-run-token.ts",
+    "agent:try": "tsx scripts/agent-try.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

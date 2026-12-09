@@ -1,4 +1,5 @@
 import { buildAgentContext, missingForAgent, renderClientFacts, AGENT_BRAIN_SECTIONS, type ClientFacts } from '../brain-profile'
+import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 
 const facts: ClientFacts = {
   businessName: 'Acme Plumbing',
@@ -48,8 +49,24 @@ describe('brain-profile', () => {
 
   it('missingForAgent lists empty profile keys in order', () => {
     const labels = missingForAgent({ version: 2, core: {}, extended: {}, marketing: {} }, 'ads').map((m) => m.label)
-    expect(labels.slice(0, 3)).toEqual(['Services & offers', 'Service areas', 'Offers & promotions'])
+    expect(labels.slice(0, 3)).toEqual(['Business snapshot', 'Services & offers', 'Voice & tone'])
+    expect(AGENT_BRAIN_SECTIONS.ads).toEqual(expect.arrayContaining(['voiceTone', 'priorityPages']))
     expect(missingForAgent(brain, 'seo').map((m) => m.key)).toEqual(['services', 'serviceAreas', 'priorityPages', 'competitorList', 'dosDonts'])
+  })
+
+  it('pins the content list (the sidecar content/AGENT.md and its test copy must match)', () => {
+    expect(AGENT_BRAIN_SECTIONS.content).toEqual([
+      'businessSnapshot', 'services', 'serviceAreas', 'voiceTone', 'writingSamples', 'audience', 'offers', 'differentiators', 'targetKeywords', 'priorityPages', 'dosDonts',
+    ])
+    const content = buildAgentContext({ agentKey: 'content', facts, brain, playbook: null })
+    expect(content).not.toContain('SECRET-LOGIN-123')
+  })
+
+  it('every listed key is a real Brain section or list', () => {
+    const known = new Set<string>([...BRAIN_SECTIONS.map((s) => s.key), ...BRAIN_LISTS.map((l) => l.key)])
+    for (const [agent, keys] of Object.entries(AGENT_BRAIN_SECTIONS)) {
+      expect({ agent, unknown: keys.filter((k) => !known.has(k)) }).toEqual({ agent, unknown: [] })
+    }
   })
 
   it('invalid brain falls back to facts', () => {
