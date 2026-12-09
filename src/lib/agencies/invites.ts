@@ -188,26 +188,26 @@ export async function removeAgencyUser(agencyId: string, userId: string, actorUs
   void actorUserId;
   try {
     return await prisma.$transaction(
-    async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { id: true, role: true, agencyId: true, isActive: true },
-      });
-      if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
-      if (user.isActive) {
-        const active = await tx.user.count({ where: { agencyId, role: "AGENCY", isActive: true } });
-        if (active <= 1) return { ok: false, error: LAST_PERSON } as const;
-        await tx.user.update({ where: { id: user.id }, data: { isActive: false } });
-      }
-      await tx.agencyInvite.updateMany({
-        where: { userId: user.id, usedAt: null, cancelledAt: null },
-        data: { cancelledAt: new Date() },
-      });
-      return { ok: true } as const;
-    },
-    // Two people removing each other at once can't both pass the last-person check.
-    SERIALIZABLE,
-    );
+      async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, role: true, agencyId: true, isActive: true },
+        });
+        if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
+        if (user.isActive) {
+          const active = await tx.user.count({ where: { agencyId, role: "AGENCY", isActive: true } });
+          if (active <= 1) return { ok: false, error: LAST_PERSON } as const;
+          await tx.user.update({ where: { id: user.id }, data: { isActive: false } });
+        }
+        await tx.agencyInvite.updateMany({
+          where: { userId: user.id, usedAt: null, cancelledAt: null },
+          data: { cancelledAt: new Date() },
+        });
+        return { ok: true } as const;
+      },
+      // Two people removing each other at once can't both pass the last-person check.
+      SERIALIZABLE,
+      );
   } catch (e) {
     if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
     throw e;

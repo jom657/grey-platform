@@ -66,7 +66,7 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
       () => invitePortalAgencyUser({ name, email }),
       (r) => {
         if (r.ok) {
-          setLink({ url: r.url, userId: null, email });
+          setLink({ url: r.url, userId: r.userId ?? null, email });
           setName("");
           setEmail("");
         }
@@ -107,8 +107,7 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
     }
   }
 
-  // The link's person: Email invite needs their user id, found by address for a fresh invite.
-  const linkUserId = link ? (link.userId ?? rows.find((r) => r.email.toLowerCase() === link.email.trim().toLowerCase())?.id ?? null) : null;
+    const linkUserId = link?.userId ?? null;
 
   return (
     <div className="space-y-6">

@@ -10,6 +10,7 @@ import { portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { sendEmail, TEAM_EMAIL } from "@/lib/email";
 import { outboundAllowed } from "@/lib/platform/outbound";
+import { platformSender } from "@/lib/platform/sender";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
 import { AgencyInviteEmail } from "@/lib/email-templates/agency-invite";
 import { withEmailBrand } from "@/lib/email-templates/base-layout";
@@ -27,9 +28,10 @@ import {
 
 const FORBIDDEN = "Forbidden";
 const SAFE_MODE_MESSAGE = "Email is switched off for now. Copy the link and send it yourself.";
+const NO_SENDER_MESSAGE = "Email isn't set up yet. Copy the link and send it yourself.";
 const SEND_FAILED = "Couldn't send the email. Copy the link and send it yourself.";
 
-type LinkResult = { ok: true; url: string } | { ok: false; error: string; url?: string };
+type LinkResult = { ok: true; url: string; userId?: string } | { ok: false; error: string; url?: string };
 type Done = { ok: true } | { ok: false; error: string };
 
 function refresh() {
@@ -53,7 +55,7 @@ export async function invitePortalAgencyUser(input: { email: string; name: strin
   const r = await createAgencyInvite(gate.me.agencyId, { email: input?.email, name: input?.name }, gate.me.userId);
   if (!r.ok) return r;
   refresh();
-  return { ok: true, url: r.url };
+  return { ok: true, url: r.url, userId: r.userId };
 }
 
 export async function emailPortalAgencyInvite(userId: string): Promise<LinkResult> {
@@ -65,6 +67,14 @@ export async function emailPortalAgencyInvite(userId: string): Promise<LinkResul
   if (person.isActive) return { ok: false, error: "Already on your team." };
   // Check first: a refused send must not cancel a link someone already copied.
   if (!outboundAllowed("email", person.email)) return { ok: false, error: SAFE_MODE_MESSAGE };
+  // Same for a missing platform sender: nothing is touched when the mail can't go out.
+  let hasSender = false;
+  try {
+    hasSender = !!(await platformSender());
+  } catch {
+    hasSender = false;
+  }
+  if (!hasSender) return { ok: false, error: NO_SENDER_MESSAGE };
   const r = await resendAgencyInvite(agencyId, person.id, actorId);
   if (!r.ok) return r;
   const brand = await getAgencyBrand(agencyId);

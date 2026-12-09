@@ -94,6 +94,8 @@ import {
   cancelAgencyInvite,
   claimAgencyInvite,
   createAgencyInvite,
+  findAgencyUser,
+  agencyOwnsInvite,
   findOpenInvite,
   inviteUrl,
   listAgencyUsers,
@@ -328,5 +330,26 @@ describe("listAgencyUsers", () => {
     expect(byId["a-old"]).toMatchObject({ status: "REMOVED", everJoined: false });
     expect(byId["a-owner"].everJoined).toBe(true);
     expect(byId[invited.userId].everJoined).toBe(false);
+  });
+});
+
+describe("ownership helpers (the portal's cross-agency boundary)", () => {
+  it("findAgencyUser: own users accepted; another agency's, team and CLIENT users refused", async () => {
+    await expect(findAgencyUser("A", "a-owner")).resolves.toMatchObject({ id: "a-owner", email: "owner@a.test", isActive: true });
+    await expect(findAgencyUser("B", "a-owner")).resolves.toBeNull();
+    await expect(findAgencyUser("A", "team1")).resolves.toBeNull();
+    await expect(findAgencyUser("A", "client1")).resolves.toBeNull();
+    await expect(findAgencyUser("A", "nope")).resolves.toBeNull();
+    await expect(findAgencyUser("A", "")).resolves.toBeNull();
+  });
+
+  it("agencyOwnsInvite: own invite accepted, another agency's refused", async () => {
+    const res = await createAgencyInvite("A", { email: "new@a.test", name: "Nia" }, "a-owner");
+    if (!res.ok) throw new Error("create failed");
+    const id = mockStore.invites[0].id as string;
+    await expect(agencyOwnsInvite("A", id)).resolves.toBe(true);
+    await expect(agencyOwnsInvite("B", id)).resolves.toBe(false);
+    await expect(agencyOwnsInvite("A", "nope")).resolves.toBe(false);
+    await expect(agencyOwnsInvite("A", "")).resolves.toBe(false);
   });
 });

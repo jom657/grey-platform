@@ -8,6 +8,8 @@ jest.mock("@/lib/auth", () => ({ portalAuth }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 const sendEmail = jest.fn();
 jest.mock("@/lib/email", () => ({ sendEmail, TEAM_EMAIL: "team" }));
+const platformSender = jest.fn();
+jest.mock("@/lib/platform/sender", () => ({ platformSender }));
 const getAgencyBrand = jest.fn();
 jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand }));
 const lib = {
@@ -43,6 +45,7 @@ beforeEach(() => {
   lib.resendAgencyInvite.mockResolvedValue({ ok: true, url: "https://app.test/join/tok", userId: "u1" });
   lib.createAgencyInvite.mockResolvedValue({ ok: true, url: "https://app.test/join/tok", userId: "u1" });
   sendEmail.mockResolvedValue({ success: true });
+  platformSender.mockResolvedValue({ email: "grey" });
   getAgencyBrand.mockResolvedValue({ name: "Kogan Digital", logoUrl: null });
 });
 afterAll(() => {
@@ -81,7 +84,7 @@ describe("writes", () => {
 
   it("invite uses the session's agency, never one from the input", async () => {
     const r = await invitePortalAgencyUser({ email: "a@b.co", name: "A", agencyId: "agA" } as never);
-    expect(r).toEqual({ ok: true, url: "https://app.test/join/tok" });
+    expect(r).toEqual({ ok: true, url: "https://app.test/join/tok", userId: "u1" });
     expect(lib.createAgencyInvite).toHaveBeenCalledWith("agB", { email: "a@b.co", name: "A" }, "uB");
   });
 
@@ -104,6 +107,15 @@ describe("emailPortalAgencyInvite", () => {
     process.env.OUTBOUND_MODE = "off";
     const r = await emailPortalAgencyInvite("u1");
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("switched off") });
+    expect(lib.resendAgencyInvite).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("with no platform sender connected touches nothing", async () => {
+    platformSender.mockResolvedValue(null);
+    const r = await emailPortalAgencyInvite("u1");
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("isn't set up") });
+    expect(r).not.toHaveProperty("url");
     expect(lib.resendAgencyInvite).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });
