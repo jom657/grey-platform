@@ -67,6 +67,8 @@ const teamExtras = jest.fn(async () => ({
   steps: [],
 }));
 jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamClientsExtras: () => teamExtras() }));
+// The agency's own logins (AgencyConnection) are a platform-only model read with the session's agency id.
+jest.mock("@/lib/agencies/portal-settings-data", () => ({ loadBrokenOwnLogins: jest.fn(async () => []) }));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";

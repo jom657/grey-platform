@@ -88,7 +88,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   ClientDataSourceId: "identity of a connected property: analytics rows keep its key, so it is deactivated, never deleted",
   GbpAutomationConfig: CONFIG,
   PhotoAutomationConfig: CONFIG, VaultCollection: CONFIG, BlogAutomationConfig: CONFIG, YoutubeConnection: CONFIG, Agency: CONFIG,
-  AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyConnection: CONFIG, AgencyGoogleLogin: CONFIG, ClientReportLink: CONFIG, ClientReportNote: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
+  AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyInvite: CONFIG, AgencyConnection: CONFIG, AgencyGoogleLogin: CONFIG, ClientReportLink: CONFIG, ClientReportNote: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
   ClientPlan: CONFIG, ClientGoals: CONFIG, ClientWorkHidden: CONFIG, ClientAccessLink: CONFIG, ClientAccessItem: CONFIG,
   SocialConnection: CONFIG, MuseKey: CONFIG, VideoPreset: CONFIG, SeoFixConfig: CONFIG, SeoUtilsLink: CONFIG, MapGrid: CONFIG,
   ProjectOnboarding: CONFIG, OnboardingStepState: CONFIG,

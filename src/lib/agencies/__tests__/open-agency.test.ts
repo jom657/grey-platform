@@ -9,7 +9,7 @@ const prismaMock = { user: { findUnique: userFindUnique }, agency: { findUnique:
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
 
 import { opensAgency } from "../constants";
-import { agencyScopeCookieOptions, isPrefetchRequest, openAgency, portalPathFor, portalPathForRole } from "../open-agency";
+import { agencyScopeCookieOptions, isPrefetchRequest, openAgency, portalPathFor } from "../open-agency";
 
 const q = (s: string) => new URLSearchParams(s);
 
@@ -139,17 +139,16 @@ describe("openAgency", () => {
     expect(isPrefetchRequest(new Request("http://x/", { headers: { "Sec-Purpose": "Prefetch" } }))).toBe(true);
   });
 
-  it("a MEMBER is sent to the portal home instead of Accounts or Settings, keeping the query", async () => {
+  it("a MEMBER lands on Accounts and Settings too (they render read-only for a MEMBER), keeping the query", async () => {
     auth.mockResolvedValue(session("u1", "MEMBER"));
     userFindUnique.mockResolvedValue({ role: "MEMBER", isActive: true });
     const res = await openAgency(req(), "agA", "/portal/accounts?google=ok");
     const loc = new URL(res.headers.get("location") ?? "");
-    expect(loc.pathname + loc.search).toBe("/portal?google=ok");
+    expect(loc.pathname + loc.search).toBe("/portal/accounts?google=ok");
     expect(res.headers.get("set-cookie")).toMatch(/^agency-scope=agA;/);
-    expect(portalPathForRole("/portal/settings", "MEMBER")).toBe("/portal");
-    expect(portalPathForRole("/portal/clients/c1?tab=setup", "MEMBER")).toBe("/portal/clients/c1?tab=setup");
-    expect(portalPathForRole("/portal/accounts?google=ok", "MANAGER")).toBe("/portal/accounts?google=ok");
-    expect(portalPathForRole("/portal/settings", "ADMIN")).toBe("/portal/settings");
+    const settings = await openAgency(req(), "agA", "/portal/settings?tab=team");
+    const sLoc = new URL(settings.headers.get("location") ?? "");
+    expect(sLoc.pathname + sLoc.search).toBe("/portal/settings?tab=team");
   });
 
   it("shares the cookie options with the switcher", () => {

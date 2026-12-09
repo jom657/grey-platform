@@ -12,6 +12,8 @@ export function isClientSurfacePath(pathname: string): boolean {
   return (
     pathname.startsWith("/r/") ||
     pathname.startsWith("/access/") ||
+    // Agency invite links: agency-facing, same rules (no platform brand, no-store, noindex).
+    pathname.startsWith("/join/") ||
     pathname === "/client-login" ||
     pathname.startsWith("/client-login/") ||
     pathname === "/my-report" ||

@@ -54,6 +54,9 @@ export const FILL_NO_SIDECAR = "The Claude Code sidecar isn't set up."
 export const FILL_MESSAGES = new Set<string>([FILL_NO_WEBSITE, FILL_NO_SIDECAR, "Client not found"])
 export const FILL_UNUSABLE = "Couldn't draft from the website. Fill it in by hand."
 
+/** Brain fill gives up after this long (covers the whole sidecar stream). */
+export const BRAIN_FILL_TIMEOUT_MS = 180_000
+
 /** Sidecar only, no database: what both the team and the portal action call. Saves nothing. */
 export async function draftBrainFromFacts(c: {
   businessName: string
@@ -68,6 +71,7 @@ export async function draftBrainFromFacts(c: {
   const out = await runSidecarPrompt({
     runId: `brain-fill-${randomUUID()}`,
     skillName: 'brain-fill',
+    timeoutMs: BRAIN_FILL_TIMEOUT_MS,
     prompt: buildFillPrompt({ businessName: c.businessName, website, serviceArea: c.serviceArea }),
   })
   const draft = parseFillResult(out)

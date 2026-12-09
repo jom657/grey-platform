@@ -1,3 +1,5 @@
+const agencyFindUnique = jest.fn();
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { agency: { findUnique: agencyFindUnique } } }));
 const portalAuth = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth }));
 const clientFindFirst = jest.fn();
@@ -54,6 +56,7 @@ beforeEach(() => {
   clientFindFirst.mockResolvedValue({ id: "cB" });
   agencyHasMapGrids.mockResolvedValue(true);
   isConfigured.mockReturnValue(true);
+  agencyFindUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:map-grids", "run:map-grids"] });
 });
 
 const writes: [string, () => Promise<unknown>][] = [
@@ -113,6 +116,40 @@ it("set active and delete go through tenantDb('B')", async () => {
 });
 
 describe("run now", () => {
+  it("is refused for agency staff when the team hasn't switched Run now on", async () => {
+    agencyFindUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:map-grids"] });
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    await expect(runPortalMapGridNow("cB", "g1")).resolves.toEqual({
+      ok: false,
+      error: "Ask your account manager to run this.",
+    });
+    expect(startMapGridRun).not.toHaveBeenCalled();
+    expect(gridFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("runs for agency staff with the run key on", async () => {
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    startMapGridRun.mockResolvedValue({ ok: true, runId: "r1" });
+    await expect(runPortalMapGridNow("cB", "g1")).resolves.toEqual({ ok: true });
+    expect(startMapGridRun).toHaveBeenCalledWith("g1", "uB");
+  });
+
+  it("a team ADMIN viewer runs with no run key", async () => {
+    portalAuth.mockResolvedValue({ agencyId: "B", viewer: "team", userId: "admin", teamRole: "ADMIN", canWrite: true });
+    agencyFindUnique.mockResolvedValue({ kind: "WHITE_LABEL", features: ["tool:map-grids"] });
+    gridFindFirst.mockResolvedValue({ id: "g1" });
+    startMapGridRun.mockResolvedValue({ ok: true, runId: "r1" });
+    await expect(runPortalMapGridNow("cB", "g1")).resolves.toEqual({ ok: true });
+    expect(startMapGridRun).toHaveBeenCalledWith("g1", "admin");
+  });
+
+  it("agency B with the run key can't run agency A's client: Client not found, ownership first", async () => {
+    clientFindFirst.mockResolvedValue(null);
+    await expect(runPortalMapGridNow("cA", "gA")).resolves.toEqual({ ok: false, error: "Client not found" });
+    expect(agencyFindUnique).not.toHaveBeenCalled();
+    expect(startMapGridRun).not.toHaveBeenCalled();
+  });
+
   it("agency B can't run agency A's grid id: not found, no startMapGridRun", async () => {
     gridFindFirst.mockResolvedValue(null);
     await expect(runPortalMapGridNow("cB", "gridOfA")).resolves.toEqual({ ok: false, error: "Grid not found" });

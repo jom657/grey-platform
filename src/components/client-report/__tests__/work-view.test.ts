@@ -102,7 +102,7 @@ describe("work and goals view", () => {
   it("without goals: no goal h1 or plan, the period line is the heading", () => {
     const h = html(base);
     expect(h).toMatch(/<h1[^>]*>Work done in November/);
-    expect(h).not.toContain("report-serif");
+    expect(h).not.toMatch(/<h1 class="report-serif/);
     expect(text(h)).not.toContain("The plan");
     expect(text(html(liveReport))).toContain("Work done so far this month");
     expect(text(html({ ...liveReport, goals }))).not.toContain("Work done so far this month");

@@ -25,6 +25,7 @@ export function buildSidebarNav({
   enabledFeatures,
   isHidden,
   agencyView = false,
+  whiteLabelView,
 }: {
   userRole?: string;
   hasClientProjects: boolean;
@@ -32,11 +33,17 @@ export function buildSidebarNav({
   isHidden: (href: string) => boolean;
   /** The team picked an agency in the switcher (Magnet included). */
   agencyView?: boolean;
+  /**
+   * The switcher is on a white-label agency, so company-only entries drop out.
+   * Defaults to "a feature list was given"; the house agency passes false, since
+   * it has a feature list like any agency but is still our own company.
+   */
+  whiteLabelView?: boolean;
 }) {
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER";
   const isAdmin = userRole === "ADMIN";
   const isClient = userRole === "CLIENT";
-  const isWhiteLabelView = enabledFeatures !== null;
+  const isWhiteLabelView = whiteLabelView ?? enabledFeatures !== null;
   const shown = <T extends { href: string }>(items: T[]): T[] => items.filter((i) => !isHidden(i.href));
 
   // Account section — CLIENT-only billing/plan surface, its own group.
@@ -78,7 +85,9 @@ export function buildSidebarNav({
       ? [{ title: "AI Settings", href: "/agents/settings", icon: Settings }]
       : []),
     { title: "Documentation", href: "/agents/help", icon: HelpCircle },
-  ], enabledFeatures));
+    // The AI Agents pages are company-only, not a per-agency feature: only a
+    // white-label view narrows this menu.
+  ], isWhiteLabelView ? enabledFeatures : null));
 
   // Tools — LSA/GBP are admin/manager only; Content, Photos and the Vault are
   // for the whole team (Blog settings + reveal tiers are enforced server-side).

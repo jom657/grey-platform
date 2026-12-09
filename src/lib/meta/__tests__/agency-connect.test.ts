@@ -3,7 +3,7 @@
  */
 // Task B4: the agency page's Meta card. An agency's own Facebook login, on the
 // platform Meta app (PLATFORM_META_APP_*); unset → refused. No real Meta calls.
-jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
+jest.mock("@/lib/auth", () => ({ auth: jest.fn(), agencyAuth: jest.fn(async () => null), portalAuth: jest.fn(async () => null) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { user: { findUnique: jest.fn() }, agency: { findUnique: jest.fn() } },

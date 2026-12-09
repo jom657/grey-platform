@@ -96,6 +96,15 @@ export function webhookTokenFor(connectionId: string): string {
   return createHmac("sha256", secret).update(`agency-webhook:${connectionId}`).digest("hex");
 }
 
+/** The URL the agency pastes into CallRail or its Whapi channel (null for other services). */
+export function agencyWebhookUrl(connectionId: string, service: string): string | null {
+  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const t = webhookTokenFor(connectionId);
+  if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
+  if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
+  return null;
+}
+
 export function verifyWebhookToken(connectionId: string, token: string): boolean {
   const expected = Buffer.from(webhookTokenFor(connectionId));
   const given = Buffer.from(token ?? "");

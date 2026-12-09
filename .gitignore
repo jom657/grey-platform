@@ -67,3 +67,4 @@ next-env.d.ts
 /.claude/skills/
 
 .superpowers/
+/agent-try-out/

@@ -62,6 +62,7 @@ const PORTAL_READS = new Set([
   "getPortalProjectOverview",
   "getPortalClientMapGrids",
   "getPortalClientBrain",
+  "listPortalAgencyUsers",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -140,6 +141,50 @@ describe("every portal write calls the shared guard", () => {
         expect([f, src.includes("requirePortalWrite(")]).toEqual([f, true]);
       }
     }
+  });
+});
+
+describe("the agency settings actions are enumerated", () => {
+  it("all four are exported from portal-agency-settings.ts and each calls requirePortalWrite()", () => {
+    const file = path.join(SRC, "actions", "portal-agency-settings.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      ["rotatePortalIntakeLink", "setPortalIntakeOfferings", "updatePortalAgencyPlaybook", "updatePortalAgencySettings"].sort(),
+    );
+    for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
+describe("the agency user actions are enumerated", () => {
+  it("each write calls requirePortalWrite() and only the list reads", () => {
+    const file = path.join(SRC, "actions", "portal-agency-users.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      [
+        "cancelPortalAgencyInvite",
+        "emailPortalAgencyInvite",
+        "invitePortalAgencyUser",
+        "listPortalAgencyUsers",
+        "removePortalAgencyUser",
+        "resendPortalAgencyInvite",
+      ].sort(),
+    );
+    for (const fn of fns) {
+      if (fn.name === "listPortalAgencyUsers") continue;
+      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+    }
+  });
+});
+
+describe("the agency connected-account actions are enumerated", () => {
+  it("all three are exported from portal-agency-accounts.ts and each calls requirePortalWrite()", () => {
+    const file = path.join(SRC, "actions", "portal-agency-accounts.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(["disconnectPortalService", "savePortalCallrail", "savePortalWhatsapp"]);
+    for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
   });
 });
 

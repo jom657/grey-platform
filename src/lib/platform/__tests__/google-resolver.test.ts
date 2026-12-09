@@ -200,9 +200,9 @@ describe("getAgencyGoogleToken resolution order", () => {
   });
 
   describe("Magnet (the house agency) resolves like any agency", () => {
-    const HOUSE = { kind: "HOUSE", features: [] as string[] };
+    const HOUSE = { kind: "HOUSE", features: ["tool:gbp", "tool:lsa"] };
 
-    it("its own CONNECTED GBP login, with no feature list needed (the house agency has every feature)", async () => {
+    it("its own CONNECTED GBP login (tool:gbp stored, like any agency)", async () => {
       agencyFind.mockResolvedValue(HOUSE);
       own({ GOOGLE_GBP: "CONNECTED" });
       platform("CONNECTED");

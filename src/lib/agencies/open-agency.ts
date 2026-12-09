@@ -87,22 +87,13 @@ export function isPrefetchRequest(req: Request): boolean {
   return purpose.includes("prefetch");
 }
 
-/** Accounts and Settings are ADMIN/MANAGER pages (a 404 for a MEMBER): a MEMBER lands on the portal home. */
-export function portalPathForRole(portalPath: string, role: string): string {
-  if (role !== "MEMBER") return portalPath;
-  const [pathname, ...rest] = portalPath.split("?");
-  if (pathname !== "/portal/accounts" && pathname !== "/portal/settings") return portalPath;
-  const qs = rest.join("?");
-  return qs ? `/portal?${qs}` : "/portal";
-}
-
 /**
  * An active team user (auth() + the database role, re-read) gets the agency-scope cookie
  * for `agencyId` and a redirect to `portalPath`; anyone else goes to /login (AGENCY and
  * CLIENT users never reach /admin: the proxy fences them, and auth() is null for them).
  * An unknown agency is a 404. A prefetch gets the same redirect without the cookie, so an
- * in-view link never switches the agency by itself. A MEMBER is never sent to Accounts or
- * Settings (portalPathForRole).
+ * in-view link never switches the agency by itself. A MEMBER lands on Accounts and Settings
+ * like anyone (they render read-only for a MEMBER).
  */
 export async function openAgency(req: Request, agencyId: string, portalPath: string): Promise<Response> {
   const session = await auth();
@@ -117,7 +108,7 @@ export async function openAgency(req: Request, agencyId: string, portalPath: str
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return new NextResponse("Agency not found", { status: 404 });
 
-  const res = NextResponse.redirect(appUrl(portalPathForRole(portalPath, user.role)), 307);
+  const res = NextResponse.redirect(appUrl(portalPath), 307);
   if (!isPrefetchRequest(req)) res.cookies.set(AGENCY_SCOPE_COOKIE, agency.id, agencyScopeCookieOptions());
   return res;
 }

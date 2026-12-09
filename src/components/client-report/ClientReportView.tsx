@@ -42,28 +42,35 @@ export function ClientReportView({
   ) : null;
   const Root = embedded ? "div" : "main";
   return (
-    <Root className={`client-report bg-background text-foreground${embedded ? "" : " h-screen overflow-auto"}`} style={{ "--report-accent": report.agency.accent } as CSSProperties}>
+    <Root
+      className={`client-report report-page text-foreground${embedded ? " rounded-[28px] p-2 sm:p-3" : " h-dvh overflow-auto"}`}
+      style={{ "--report-accent": report.agency.accent } as CSSProperties}
+    >
       {print && !embedded && <PrintOnLoad />}
-      <div className="mx-auto max-w-[1180px]">
+      <div className={`mx-auto grid max-w-[1180px] grid-cols-1 gap-3 ${embedded ? "" : "px-3 pt-3 sm:px-5 sm:pt-5 lg:px-7"}`}>
         <ReportHeader report={report} view={view} linkFor={linkFor} pdf={!embedded} />
-        {!all && <ReportTabs view={view} month={month} linkFor={linkFor} />}
-        {/* Keyed on what's shown: a new tab, source or period lands with one entrance. */}
-        <div key={`${view}:${analytics?.source ?? ""}:${analytics?.window ?? ""}`} className={`report-rise grid gap-4 px-5 py-6 sm:px-7 ${all ? "" : "report-pad-bottom"}`}>
-          {(all || view === "overview") && (
-            <section className="report-view grid gap-4">
-              {/* On screen the map summary sits in "Found on Google" (Analytics → Map Tracker has the heatmaps); the PDF keeps the heatmaps here. */}
-              <OverviewView report={report} linkFor={linkFor} map={all ? undefined : { grids: report.mapGrids, href: linkFor({ view: "analytics", source: "map" }) }} />
-              {all && <MapGridCard grids={report.mapGrids} />}
-            </section>
-          )}
-          {analyticsView && <section className="report-view grid gap-4">{analyticsView}</section>}
-          {(all || view === "work") && (
-            <section className="report-view grid gap-4">
-              <WorkView report={report} />
-            </section>
-          )}
-          <p className={footer ? "text-center text-sm text-muted-foreground" : "pb-4 text-center text-sm text-muted-foreground"}>Prepared by {report.agency.brandName}</p>
-          {footer && <div className="flex flex-wrap items-center justify-center gap-4 pb-4">{footer}</div>}
+        <div className="report-panel">
+          {!all && <ReportTabs view={view} month={month} linkFor={linkFor} />}
+          {/* Keyed on what's shown: a new tab, source or period lands with one entrance. */}
+          <div key={`${view}:${analytics?.source ?? ""}:${analytics?.window ?? ""}`} className="report-rise report-stack grid grid-cols-1 gap-3 sm:gap-4">
+            {(all || view === "overview") && (
+              <section className="report-view grid grid-cols-1 gap-3 sm:gap-4">
+                {/* On screen the map summary sits in "Found on Google" (Analytics → Map Tracker has the heatmaps); the PDF keeps the heatmaps here. */}
+                <OverviewView report={report} linkFor={linkFor} map={all ? undefined : { grids: report.mapGrids, href: linkFor({ view: "analytics", source: "map" }) }} />
+                {all && <MapGridCard grids={report.mapGrids} />}
+              </section>
+            )}
+            {analyticsView && <section className="report-view grid grid-cols-1 gap-3 sm:gap-4">{analyticsView}</section>}
+            {(all || view === "work") && (
+              <section className="report-view grid grid-cols-1 gap-3 sm:gap-4">
+                <WorkView report={report} />
+              </section>
+            )}
+          </div>
+        </div>
+        <div className={`grid gap-1 pb-6 pt-2 ${all ? "" : "report-pad-bottom"}`}>
+          <p className="text-center text-sm text-muted-foreground">Prepared by {report.agency.brandName}</p>
+          {footer && <div className="flex flex-wrap items-center justify-center gap-x-6">{footer}</div>}
         </div>
       </div>
     </Root>

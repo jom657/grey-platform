@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { fmtDay, safeHref } from "./format";
 import type { ClientReport } from "@/lib/reports/client-report";
 
@@ -42,11 +43,11 @@ export function groupByWeek(items: Item[], today?: string): { key: string; headi
 function WorkItem({ item }: { item: Item }) {
   const shares = (item.shares ?? []).filter((s) => !s.hidden);
   return (
-    <li className="flex gap-4 py-2 text-[15px]">
-      <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{fmtDay(item.day)}</span>
+    <li className="flex gap-3 py-2.5 text-[15px] leading-snug sm:gap-4">
+      <span className="w-12 shrink-0 pt-px tabular-nums text-muted-foreground sm:w-14">{fmtDay(item.day)}</span>
       <div className="min-w-0 text-foreground">
         <MaybeLink url={item.url}>{item.text}</MaybeLink>
-        {safeHref(item.url) && <span aria-hidden className="ml-1 text-muted-foreground">↗</span>}
+        {safeHref(item.url) && <ArrowUpRight aria-hidden className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-muted-foreground" />}
         {shares.length > 0 && (
           <p className="text-sm text-muted-foreground">
             Shared on{" "}
@@ -88,11 +89,11 @@ export function WorkDone({
   if (all.length === 0) return null;
   const short = limit !== undefined;
   return (
-    <section className={short ? "" : "rounded-2xl border border-border bg-card p-5"}>
-      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-      <p className="mb-3 text-sm text-muted-foreground">{subtitle}</p>
+    <section className="report-card">
+      <h2 className="text-[17px] font-semibold tracking-tight text-foreground">{title}</h2>
+      <p className="mb-2 mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
       {short ? (
-        <ul className="divide-y divide-border/60">
+        <ul className="divide-y divide-[color:var(--rp-line)]">
           {all.slice(0, limit).map((item, i) => (
             <WorkItem key={`${item.day}-${item.ref?.refId ?? i}`} item={item} />
           ))}
@@ -100,8 +101,8 @@ export function WorkDone({
       ) : (
         groupByWeek(all, today).map((g) => (
           <div key={g.key} className="mt-3 first:mt-0">
-            <h3 className="text-sm font-semibold text-muted-foreground">{g.heading}</h3>
-            <ul className="divide-y divide-border/60">
+            <h3 className="text-sm font-semibold tabular-nums text-muted-foreground">{g.heading}</h3>
+            <ul className="divide-y divide-[color:var(--rp-line)]">
               {g.items.map((item, i) => (
                 <WorkItem key={`${item.day}-${item.ref?.refId ?? i}`} item={item} />
               ))}

@@ -181,7 +181,7 @@ beforeEach(() => {
     [C_C]: { agencyId: C, status: "ACTIVE" },
   };
   state.agencies = {
-    [MAGNET]: { kind: "HOUSE", features: [] },
+    [MAGNET]: { kind: "HOUSE", features: ["tool:gbp", "tool:lsa", "tool:analytics"] },
     [B]: { kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] },
     [C]: { kind: "WHITE_LABEL", features: ["tool:gbp", "tool:lsa"] },
   };

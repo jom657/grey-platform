@@ -27,7 +27,13 @@ jest.mock("@/lib/tenant/db", () => ({
     };
   },
 }));
-jest.mock("@/lib/prisma", () => new Proxy({}, { get: () => jest.fn() }));
+// portalMayRunNow (map grids Run now) reads the agency: map grids on, Run now not switched on.
+const agencyFindUnique = jest.fn(async () => ({ kind: "WHITE_LABEL", features: ["tool:map-grids"] }));
+jest.mock("@/lib/prisma", () => {
+  const agency = { findUnique: (...a: unknown[]) => (agencyFindUnique as unknown as (...x: unknown[]) => unknown)(...a) };
+  const db: object = new Proxy({}, { get: (_t, key) => (key === "agency" ? agency : jest.fn()) });
+  return { __esModule: true, default: db };
+});
 const tasksOn = jest.fn(async () => false);
 jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: (...a: unknown[]) => (tasksOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }));
 jest.mock("@/lib/map-grids/feature", () => ({ agencyHasMapGrids: jest.fn(async () => false) }));
@@ -390,6 +396,7 @@ describe("map grid business picker (Results tab, map grids on)", () => {
     expect(portalLocations).toHaveBeenCalledWith("agA", "a1");
     expect(portalGrids).toHaveBeenCalledWith("agA", "a1", { rawErrors: false });
     expect(propsOf(tree, "MapGridPanel")[0].gbpLocations).toEqual(PORTAL_PICKS);
+    expect(propsOf(tree, "MapGridPanel")[0].canRunNow).toBe(false);
   });
 
   it("another agency's client never reaches the team picker", async () => {

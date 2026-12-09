@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { AlertTriangle, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,15 +9,22 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { setAgencyFeatures, type AgencyDetail } from "@/actions/agencies";
+import { settingsTabHref } from "@/lib/portal/settings-tabs";
 import {
   TOOL_FEATURES,
   TOOL_FEATURE_LABELS,
+  TOOL_HREF_FEATURE,
   MAP_GRID_FEATURE,
-  NO_HOUSE_EXEMPTION,
+  RUN_NOW_TOOLS,
+  RUN_NOW_TOOL_FEATURE,
+  runNowPermission,
   automationFeature,
   missingLoginFor,
+  missingLoginServiceFor,
+  type RunNowTool,
   type ToolFeature,
 } from "@/lib/agencies/constants";
+import { isPathHidden } from "@/lib/platform/modules";
 import { SectionHeader } from "./SectionHeader";
 
 const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
@@ -32,6 +40,28 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:map-grids": "Google Maps rank grid scans, monthly and on demand (paid per scan)",
 };
 
+export const CONTACT_MANAGER = "Contact your account manager to add this";
+
+const RUN_NOW_BY_FEATURE = new Map<string, RunNowTool>(RUN_NOW_TOOLS.map((t) => [RUN_NOW_TOOL_FEATURE[t], t]));
+
+const TOOL_HREF = new Map<string, string>(Object.entries(TOOL_HREF_FEATURE).map(([href, f]) => [f, href]));
+
+/** The tools whose page isn't on a module hidden platform-wide (Photos, Video editor, Vault while off). */
+export function visibleTools(enabledModules: readonly string[]): ToolFeature[] {
+  return TOOL_FEATURES.filter((f) => {
+    const href = TOOL_HREF.get(f);
+    return !href || !isPathHidden(href, enabledModules);
+  });
+}
+
+/** A copy of `prev` with `feature` switched on or off. */
+export function toggleFeature(prev: ReadonlySet<string>, feature: string, on: boolean): Set<string> {
+  const next = new Set(prev);
+  if (on) next.add(feature);
+  else next.delete(feature);
+  return next;
+}
+
 function FeatureRow({
   id,
   label,
@@ -40,6 +70,9 @@ function FeatureRow({
   note,
   checked,
   onChange,
+  nested,
+  readOnly,
+  connectHref,
 }: {
   id: string;
   label: string;
@@ -48,10 +81,19 @@ function FeatureRow({
   note?: string | null;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  nested?: boolean;
+  /** The agency's own view: no switch, just whether it is on. */
+  readOnly?: boolean;
+  /** With `warning`, a Connect link to the Connected accounts tab. */
+  connectHref?: string | null;
 }) {
   return (
-    <div className="-mx-2 flex min-h-[56px] items-center gap-4 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40">
-      <Label htmlFor={id} className="block min-w-0 flex-1 cursor-pointer font-normal">
+    <div
+      className={`-mx-2 flex items-center gap-4 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40 ${
+        nested ? "ml-4 min-h-[44px] border-l border-border/60 pl-4" : "min-h-[56px]"
+      }`}
+    >
+      <Label htmlFor={id} className={`block min-w-0 flex-1 font-normal ${readOnly ? "" : "cursor-pointer"}`}>
         <span className="block text-[13.5px] font-semibold leading-tight">{label}</span>
         {description && (
           <span className="mt-1 block text-xs leading-snug text-muted-foreground">{description}</span>
@@ -61,10 +103,22 @@ function FeatureRow({
           <span className="mt-1 flex items-start gap-1.5 text-xs leading-snug text-amber-700 dark:text-amber-300">
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
             {warning}
+            {connectHref && (
+              <Link href={connectHref} className="ml-1 font-semibold underline underline-offset-2">
+                Connect
+              </Link>
+            )}
           </span>
         )}
+        {readOnly && !checked && (
+          <span className="mt-1 block text-xs leading-snug text-muted-foreground">{CONTACT_MANAGER}</span>
+        )}
       </Label>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      {readOnly ? (
+        <span className="shrink-0 text-xs font-medium text-muted-foreground">{checked ? "On" : "Off"}</span>
+      ) : (
+        <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      )}
     </div>
   );
 }
@@ -80,7 +134,29 @@ function GroupHeading({ title, on, total }: { title: string; on: number; total: 
   );
 }
 
-export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
+export type AgencyFeaturesData = Pick<AgencyDetail, "id" | "features" | "onPlatform" | "automations"> & {
+  connections: { service: string; status: string }[];
+  mapGridSpend?: AgencyDetail["mapGridSpend"];
+};
+
+/**
+ * `host: "portal"` is the read-only view (an agency viewer, or a team MEMBER): no switches, no
+ * spend, no Save, and no tools on modules hidden platform-wide (`enabledModules`, from the server).
+ * An agency viewer doesn't see the "Agency can press Run now" rows (spec §6.4); team viewers do.
+ */
+export function AgencyFeatures({
+  agency,
+  host = "team",
+  viewer = "team",
+  enabledModules,
+}: {
+  agency: AgencyFeaturesData;
+  host?: "team" | "portal";
+  viewer?: "agency" | "team";
+  enabledModules?: readonly string[];
+}) {
+  const portal = host === "portal";
+  const showRunNow = !(portal && viewer === "agency");
   const [features, setFeatures] = useState(() => new Set(agency.features));
   const [saved, setSaved] = useState(() => new Set(agency.features));
   const [pending, start] = useTransition();
@@ -89,21 +165,16 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
   const working: string[] = agency.connections.filter((c) => c.status !== "BROKEN").map((c) => c.service);
   // Work on the platform grey account still runs.
   working.push(...agency.onPlatform);
-  // The house agency has every feature already; it only chooses the paid ones.
-  const isHouse = agency.kind === "HOUSE";
-  const tools = TOOL_FEATURES.filter((f) => !isHouse || NO_HOUSE_EXEMPTION.includes(f));
+  // Every agency, the house agency included, chooses from the same list.
+  const tools = portal && enabledModules ? visibleTools(enabledModules) : TOOL_FEATURES;
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
   const spend = agency.mapGridSpend;
-  const spendNote = `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})`;
+  // Our costs are never shown to the agency.
+  const spendNote = !portal && spend ? `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})` : null;
 
   function toggle(feature: string, on: boolean) {
-    setFeatures((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(feature);
-      else next.delete(feature);
-      return next;
-    });
+    setFeatures((prev) => toggleFeature(prev, feature, on));
   }
 
   function save() {
@@ -124,8 +195,8 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
         icon={SlidersHorizontal}
         title="Features"
         subtitle={
-          isHouse
-            ? "The house agency has every feature except these paid ones, which are off until you turn them on."
+          portal
+            ? "What your clients can use. Your account manager changes this."
             : "What this agency's clients can use. Turning something off also stops its scheduled runs."
         }
       />
@@ -134,22 +205,36 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
           <GroupHeading title="Tools" on={toolsOn} total={tools.length} />
           {tools.map((f) => {
             const login = features.has(f) ? missingLoginFor(f, working) : null;
+            const loginService = login ? missingLoginServiceFor(f) : null;
+            const runTool = RUN_NOW_BY_FEATURE.get(f);
             return (
-              <FeatureRow
-                key={f}
-                id={`feature-${f}`}
-                label={TOOL_FEATURE_LABELS[f]}
-                description={TOOL_DESCRIPTIONS[f]}
-                note={f === MAP_GRID_FEATURE ? spendNote : null}
-                warning={login && `Won't run until the ${login} is connected.`}
-                checked={features.has(f)}
-                onChange={(on) => toggle(f, on)}
-              />
+              <div key={f}>
+                <FeatureRow
+                  id={`feature-${f}`}
+                  label={TOOL_FEATURE_LABELS[f]}
+                  description={TOOL_DESCRIPTIONS[f]}
+                  note={f === MAP_GRID_FEATURE ? spendNote : null}
+                  warning={login && `Won't run until the ${login} is connected.`}
+                  checked={features.has(f)}
+                  onChange={(on) => toggle(f, on)}
+                  readOnly={portal}
+                  connectHref={portal && loginService ? settingsTabHref("accounts", loginService) : null}
+                />
+                {showRunNow && runTool && features.has(f) && (
+                  <FeatureRow
+                    nested
+                    id={`run-${runTool}`}
+                    label="Agency can press Run now"
+                    checked={features.has(runNowPermission(runTool))}
+                    onChange={(on) => toggle(runNowPermission(runTool), on)}
+                    readOnly={portal}
+                  />
+                )}
+              </div>
             );
           })}
         </div>
-        {!isHouse && (
-          <div>
+        <div>
           <GroupHeading title="Automations" on={automationsOn} total={agency.automations.length} />
           {agency.automations.map((a) => (
             <FeatureRow
@@ -158,17 +243,19 @@ export function AgencyFeatures({ agency }: { agency: AgencyDetail }) {
               label={a.name}
               checked={features.has(automationFeature(a.key))}
               onChange={(on) => toggle(automationFeature(a.key), on)}
+              readOnly={portal}
             />
           ))}
-          </div>
-        )}
+        </div>
       </div>
-      <div className="flex items-center justify-end gap-3 border-t border-border/50 px-5 py-3">
-        {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes</p>}
-        <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>
-          {pending ? "Saving..." : "Save features"}
-        </Button>
-      </div>
+      {!portal && (
+        <div className="flex items-center justify-end gap-3 border-t border-border/50 px-5 py-3">
+          {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes</p>}
+          <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>
+            {pending ? "Saving..." : "Save features"}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

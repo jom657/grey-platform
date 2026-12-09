@@ -41,6 +41,7 @@ model User {
   agencyId   String?
   agency     Agency?         @relation("AgencyUsers", fields: [agencyId], references: [id], onDelete: SetNull)
   agencyRole AgencyUserRole?
+  agencyInvites AgencyInvite[]
 
   videoProjects VideoProject[]
 
@@ -3033,6 +3034,7 @@ model Agency {
   googleLogins      AgencyGoogleLogin[]
   accentColor       String?
   signInLinks       AgencySignInLink[]
+  invites           AgencyInvite[]
   users             User[]             @relation("AgencyUsers")
   // Offerings shown on this agency's public intake form, as "CODE:packageKey".
   intakeOfferings   String[]           @default([])
@@ -3142,6 +3144,27 @@ model AgencySignInLink {
 
   @@index([agencyId, service])
   @@index([clientAccountId, service])
+}
+
+// A one-time link that adds a person to an agency's team (email is off until
+// launch, so the team copies the link). Opening the page never uses it; Join
+// does (claimAgencyInvite). 7 days, single use, cancellable, a resend cancels
+// the old one. Only the token's hash is stored. Platform-only.
+model AgencyInvite {
+  id          String    @id @default(cuid())
+  agencyId    String
+  agency      Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([agencyId])
+  @@index([userId])
 }
 
 // One agency's login for one outside service. secretsEnc is an encrypted JSON

@@ -27,3 +27,4 @@ export {
   type ApprovalChangesRequestedEmailProps,
 } from './approval-changes-requested';
 export { MonthlyReportEmail, monthlyReportText, type MonthlyReportEmailProps } from './monthly-report';
+export { AgencyInviteEmail, type AgencyInviteEmailProps } from './agency-invite';

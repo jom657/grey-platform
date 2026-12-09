@@ -1,15 +1,14 @@
 "use server";
 
-import { parseAccentColor } from "@/lib/agencies/accent";
+import { greyServices, connectionNeedsReconnect } from "@/lib/agencies/grey-services";
+import { updateAgencyBrandFields } from "@/lib/agencies/settings-writes";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { agencyScopeCookieOptions } from "@/lib/agencies/open-agency";
-import { getConnectionSecrets, saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { agencyWebhookUrl, getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
-import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { agencyFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   AGENCY_SCOPE_COOKIE,
@@ -22,14 +21,12 @@ import {
   type AgencyService,
   type AgencySummary,
   type WhatsappMode,
-  NO_HOUSE_EXEMPTION,
+  RUN_NOW_PERMISSIONS,
 } from "@/lib/agencies/constants";
-import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
 import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
   googleClientFor,
-  googleReconnectNeeded,
   isAgencyGoogleService,
   type AgencyGoogleService,
 } from "@/lib/agencies/google-oauth";
@@ -39,12 +36,11 @@ import {
   createReportingSignInLink,
   createSignInLink,
   hasWorkingConnection,
-  hasWorkingGoogle,
   lastLinkSignIns,
   listOpenSignInLinks,
   signInLinkUrl,
 } from "@/lib/agencies/sign-in-links";
-import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import { disconnectService, refuseMissing, saveCallrail, saveWhatsapp } from "@/lib/agencies/account-writes";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { platformGoogleClient } from "@/lib/platform/google";
 
@@ -74,7 +70,6 @@ async function requireTeam(): Promise<void> {
 
 const clean = (v: string | null | undefined): string | null => v?.trim() || null;
 /** One plain address: no display name, spaces, commas or line breaks. */
-const REPLY_TO_RE = /^[^\s@,<>"]+@[^\s@,<>"]+\.[^\s@,<>"]+$/;
 
 /** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
 export async function setAgencyScope(agencyId: string | null): Promise<void> {
@@ -146,73 +141,28 @@ export async function updateAgency(
   },
 ): Promise<Result> {
   await requireAgencyManager();
-  const data: {
-    name?: string;
-    brandName?: string;
-    logoUrl?: string | null;
-    reportEmail?: string | null;
-    replyToEmail?: string | null;
-    accentColor?: string | null;
-  } = {};
-  if (patch.name !== undefined) {
-    const name = clean(patch.name);
-    if (!name) return { ok: false, error: "Agency name is required" };
-    data.name = name;
-  }
-  if (patch.brandName !== undefined) {
-    const brandName = clean(patch.brandName);
-    if (!brandName) return { ok: false, error: "Brand name is required" };
-    data.brandName = brandName;
-  }
-  if (patch.logoUrl !== undefined) data.logoUrl = clean(patch.logoUrl);
-  if (patch.reportEmail !== undefined) data.reportEmail = clean(patch.reportEmail);
-  if (patch.replyToEmail !== undefined) {
-    // Written into the Reply-To header of client email (Task E1): one plain address.
-    const replyTo = clean(patch.replyToEmail)?.toLowerCase() ?? null;
-    if (replyTo && !REPLY_TO_RE.test(replyTo)) return { ok: false, error: "Enter a valid reply-to email address" };
-    data.replyToEmail = replyTo;
-  }
-  if (patch.accentColor !== undefined) {
-    try {
-      data.accentColor = parseAccentColor(patch.accentColor);
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-  }
-  try {
-    await prisma.agency.update({ where: { id }, data });
-  } catch (e) {
-    if ((e as { code?: string }).code === "P2002") {
-      return { ok: false, error: "An agency with that name already exists" };
-    }
-    throw e;
-  }
-  // A reply-to is the Fix for "client email off": re-check it now.
-  if (patch.replyToEmail !== undefined) await reconcileAfterFix([`sender:${id}`]);
+  const { name, ...brand } = patch;
+  const r = await updateAgencyBrandFields(id, brand, { name });
+  if (!r.ok) return r;
   revalidatePath(PATH);
   revalidatePath(`${PATH}/${id}`);
   return { ok: true };
 }
 
-/** Choose an agency's tools and automations. Unknown keys are dropped. */
+/** Choose an agency's tools and automations (the house agency too). Unknown keys are dropped. */
 export async function setAgencyFeatures(id: string, features: string[]): Promise<Result> {
   await requireAgencyManager();
   const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true, features: true } });
   if (!agency) return { ok: false, error: "Agency not found" };
-  if (agency.kind === "HOUSE") {
-    // The house agency has every feature (agencyHasFeature) except the no-exemption ones,
-    // which it switches on and off like any agency. Everything else stays as stored.
-    const keep = agency.features.filter((f) => !NO_HOUSE_EXEMPTION.includes(f));
-    const chosen = [...new Set(features)].filter((f) => NO_HOUSE_EXEMPTION.includes(f));
-    await prisma.agency.update({ where: { id }, data: { features: [...keep, ...chosen] } });
-    revalidatePath(PATH);
-    revalidatePath(`${PATH}/${id}`);
-    revalidatePath("/", "layout");
-    return { ok: true };
-  }
   const automations = await prisma.automation.findMany({ select: { key: true } });
-  const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
-  const saved = [...new Set(features)].filter((f) => known.has(f));
+  const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, ...automations.map((a) => automationFeature(a.key))]);
+  const chosen = [...new Set(features)].filter((f) => known.has(f));
+  // The editor only shows automations that have an Automation row. A stored
+  // automation key without one can't be ticked or unticked there, so a save keeps it.
+  const kept = (agency.features ?? []).filter(
+    (f) => f.startsWith(automationFeature("")) && !known.has(f) && !chosen.includes(f),
+  );
+  const saved = [...chosen, ...kept];
   await prisma.agency.update({ where: { id }, data: { features: saved } });
   // Analytics only gets an agency's GBP ids while it has GBP turned on.
   if (saved.includes("tool:gbp")) await pushAgencyGbpIds(id).catch(() => {});
@@ -237,23 +187,6 @@ export async function deleteAgency(id: string): Promise<Result> {
   await prisma.agency.delete({ where: { id } });
   revalidatePath(PATH);
   return { ok: true };
-}
-
-function webhookUrl(connectionId: string, service: string): string | null {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-  const t = webhookTokenFor(connectionId);
-  if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
-  if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
-  return null;
-}
-
-/** Which grey-capable services this agency runs on the grey account (no own row, grey connected). */
-async function greyServices(agencyId: string, own: string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const service of ["GOOGLE_GBP", "GOOGLE_GMAIL", "GOOGLE_DRIVE"] as const) {
-    if (!own.includes(service) && (await hasWorkingGoogle(agencyId, service))) out.push(service);
-  }
-  return out;
 }
 
 export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
@@ -309,8 +242,8 @@ export async function getAgencyDetail(id: string) {
       return {
         ...c,
         // A Google grant not made on the platform OAuth client: the resolver refuses it (B4).
-        reconnectNeeded: c.status === "CONNECTED" && googleReconnectNeeded(c.service, oauthClientId),
-        webhookUrl: webhookUrl(c.id, c.service),
+        reconnectNeeded: connectionNeedsReconnect(c.service, c.status, oauthClientId),
+        webhookUrl: agencyWebhookUrl(c.id, c.service),
         connectedViaLinkAt: viaLink ? usedAt.toISOString() : null,
       };
     }),
@@ -325,27 +258,11 @@ export async function getAgencyDetail(id: string) {
   };
 }
 
-/** Every agency connects its own logins (Magnet included, Task B0); only a missing agency is refused. */
-async function refuseMissing(agencyId: string): Promise<Result | null> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
-  return agency ? null : { ok: false, error: "Agency not found" };
-}
-
 export async function saveWhatsappConnection(agencyId: string, token: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseMissing(agencyId);
-  if (refused) return refused;
-  const trimmed = token.trim();
-  if (trimmed.length < 20) {
-    return { ok: false, error: "Token looks too short. Check the value from Whapi." };
-  }
-  const check = await checkWhapiToken(trimmed);
-  if (!check.ok) return { ok: false, error: "Whapi rejected this token" };
-  // Replacing the token keeps the number's mode; a new number starts READ_ONLY.
-  const mode = await whatsappModeFor(agencyId);
-  await saveConnection(agencyId, "WHATSAPP", { token: trimmed, mode }, check.phone);
-  revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  const r = await saveWhatsapp(agencyId, token);
+  if (r.ok) revalidatePath(`${PATH}/${agencyId}`);
+  return r;
 }
 
 /**
@@ -395,19 +312,9 @@ export async function saveLsaPortalConnection(agencyId: string, session: string)
 
 export async function saveCallrailConnection(agencyId: string, apiKey: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseMissing(agencyId);
-  if (refused) return refused;
-  const trimmed = apiKey.trim();
-  if (!trimmed) return { ok: false, error: "API key is required" };
-  let label: string;
-  try {
-    label = (await listAccounts(trimmed)).map((a) => a.name).join(", ");
-  } catch {
-    return { ok: false, error: "CallRail rejected this API key" };
-  }
-  await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
-  revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  const r = await saveCallrail(agencyId, apiKey);
+  if (r.ok) revalidatePath(`${PATH}/${agencyId}`);
+  return r;
 }
 
 /**
@@ -484,11 +391,7 @@ export async function disconnectAgencyService(
   service: AgencyService,
 ): Promise<Result> {
   await requireAgencyManager();
-  await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
-  clearAgencyGoogleCache();
-  if (service === "GOOGLE_GBP") await pullAgencyGbpIds(agencyId).catch(() => {});
-  // A removed login takes its problem with it (and may turn client email off).
-  await reconcileAfterFix(agencyFixSelectors(agencyId));
+  const r = await disconnectService(agencyId, service);
   revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  return r;
 }

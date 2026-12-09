@@ -3,6 +3,7 @@ paths:
   - "src/lib/agency-agents/**"
   - "src/app/api/agent-mcp/**"
   - "scripts/agent-run-token.ts"
+  - "scripts/agent-try.ts"
 ---
 
 # Agency agents (agent MCP)
@@ -23,7 +24,7 @@ Spec: `docs/superpowers/specs/2026-12-08-agency-agents-design.md` §5.5. Plan 2 
 Per request, in order:
 1. Bad or missing token: 401.
 2. Rate limit: 120 calls per 10 minutes per `chatId` (`mcp/rate-limit.ts`, Redis sorted set, in-memory when Redis is down): 429 with `Retry-After`.
-3. `loadRunContext` re-reads the agency from the database every request. It needs `tool:agents` and `agent:<agentKey>` (`agentAccessBlock`; the house agency passes every key through `agencyHasFeature`). Switching a key off stops a running agent at its next call: 403. A client-level token whose client isn't in the agency also gets 403.
+3. `loadRunContext` re-reads the agency from the database every request. It needs `tool:agents` and `agent:<agentKey>` (`agentAccessBlock`; until Plan 5's launch switch the house agency passes every key through a pre-launch exception in `agentAccessBlock` itself, since `agencyHasFeature` no longer exempts it). Switching a key off stops a running agent at its next call: 403. A client-level token whose client isn't in the agency also gets 403.
 4. Any other failure: 500 `Internal error` (details only in the server log).
 
 The server is built per request and stateless (JSON responses, no sessions).
@@ -67,6 +68,20 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 - Nothing an agency can read says "Magnet" or "MagnetOS" (tool descriptions and errors may show in Plan 5's tool-step UI).
 - New tools: register in the matching `mcp/*-tools.ts`, call `assertClientInScope` first, add a two-agency test (agency B's token is refused agency A's client by id), update `docs/MCP-REFERENCE.md`.
 - Feature keys `tool:agents` and `agent:sonic|seo|content|ads` are not in `DEFAULT_AGENCY_FEATURES` or the agency toggles UI until Plan 5's launch switch, so only the house agency passes today.
+
+## Sidecar runner (Plan 3)
+
+Plan: `docs/superpowers/plans/2026-12-09-agency-agents-3-sidecar-runner.md`. The sidecar side (`POST /platform/agent`) lives in the claude-sidecar repo; its env vars are in that repo's CLAUDE.md.
+
+- `runAgencyAgent` (`sidecar-run.ts`) posts `{ runId, agencyId, chatId, agentKey, channel, prompt, resume?, model?, mcp: { url, token } }` through `sidecarPost('/agent')` and reads the SSE stream (`parseSseFrames`), calling `onFrame` for every frame. `runId` must be unique per attempt. Timeout defaults to `AGENT_SIDECAR_TIMEOUT_MS` (25 min, under the token's 30); a timeout throws `Sidecar call timed out`; an abort of the caller's own `signal` throws `Sidecar call cancelled`. The sidecar gets the prompt on `claude -p`'s stdin (never argv), skips `out/` files that contain a secret (`skipped` reason `contains a secret`), and frees the chat only after the killed run has exited.
+- **Take the result and session id only from the `done` frame.** A resume that falls back to a fresh session forwards the failed attempt's own `system/init` and an error `result` frame before the retry's frames, so a Claude `result` frame never ends the run. An `error` frame throws its message; EOF without `done` throws `Sidecar stream ended without a result`. Returns `{ result, sessionId, files: [{name,size,base64}], skipped: [{name,reason}] }`.
+- Refusals before the stream use `sidecarRefusal` (429 busy, 401/403 credentials, 409 `This chat is already running`, 503 `The agent runner isn't configured`).
+- `agentChannelFor(agency)`: `kind` HOUSE gives `edge`, every other agency `stable`.
+- `agentMcpUrl()` reads `AGENT_MCP_URL`: a valid URL, https (http only for localhost), else null; `runAgencyAgent` throws `Agent MCP URL not configured` before any POST. The URL's origin must also be in the sidecar's `AGENT_MCP_ORIGINS`.
+- Nothing in the product calls it until Plan 5's worker.
+- Dev: `npm run agent:try -- --agency <id> [--client <id>] --agent <seo|content|ads> --prompt "<text>" [--chat <id>] [--resume <sessionId>]` mints a run token, runs the agent and prints one short line per frame (never the token or database URL), then the session id, file names and skipped list. Files go to `./agent-try-out/` (gitignored). Team only; refuses unless `DATABASE_URL` is a `platform_*` database.
+
+- **Skill library (Plan 4, sidecar repo):** skills live in the sidecar's `platform-agents/<agent>/.claude/skills/<name>/` (agents `seo`, `content`, `ads`) and, when several agents use one, `platform-agents/shared/<name>/` listed in the agent's `AGENT.md` `sharedSkills` (`prepareRunFolder` copies them into the run). Every skill has `status: draft` or `reviewed` (+ `reviewedBy`); drafts reach only the edge channel (house agency), and `bin/build-stable-agents.sh` drops anything not exactly `reviewed` from the stable export. A scanner (`npm run agents:scan`, in CI) fails on client names, domains, emails, phones, IDs, server paths and house/team names, and `npm run agents:check` enforces layout, provenance and test cases. `platform-agents/REVIEW.md` is the reviewer's checklist; `PORTING.md` the source record. Each AGENT.md `brainSections` must match `AGENT_BRAIN_SECTIONS` in `src/lib/agency-agents/brain-profile.ts` (it decides which Brain sections `get_client` returns); change both together. The sidecar test `test/agents-brain-sections.test.ts` holds a copy of the lists and checks each AGENT.md and every test-case fixture against it; `brain-profile.test.ts` pins the content list.
 
 ## Deferred to Plan 5
 

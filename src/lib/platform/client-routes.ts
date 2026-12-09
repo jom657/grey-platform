@@ -20,6 +20,7 @@ const ALLOWED = [
   "/_next",
   "/r", // public report links
   "/access", // public access page links
+  "/join", // agency invite links (Join signs in as the invited person)
   "/unsubscribe",
   "/privacy",
   "/terms",

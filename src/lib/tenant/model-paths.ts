@@ -146,7 +146,7 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "ApiKey",
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
-  "Agency", "AgencySignInLink", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",
+  "Agency", "AgencySignInLink", "AgencyInvite", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",
   "AgencyPreviewAudit", "PlatformIssue", "AgencyGoogleLogin", "ClientReportLink", "ClientAccessLink",
   // Templates and team libraries
   "ProjectTemplate", "TemplateColumn", "TemplateTask", "TemplateSubtask", "TemplateSubtaskLink", "EmailTemplate",

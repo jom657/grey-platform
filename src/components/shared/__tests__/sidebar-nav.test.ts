@@ -4,7 +4,7 @@ import { isPathHidden } from "@/lib/platform/modules";
 const build = (
   role: string,
   enabled: string[] = [],
-  extra: { features?: string[] | null; clientProjects?: boolean; agencyView?: boolean } = {},
+  extra: { features?: string[] | null; clientProjects?: boolean; agencyView?: boolean; whiteLabelView?: boolean } = {},
 ) =>
   buildSidebarNav({
     userRole: role,
@@ -12,6 +12,7 @@ const build = (
     enabledFeatures: extra.features ?? null,
     isHidden: (h) => isPathHidden(h, enabled),
     agencyView: extra.agencyView,
+    whiteLabelView: extra.whiteLabelView,
   });
 const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 
@@ -81,6 +82,16 @@ describe("agency-first sidebar (team roles)", () => {
     );
     expect(hrefs(build("MEMBER", [], { agencyView: true }).troubleshoot)).not.toContain("/tools/gbp");
     expect(hrefs(build("MANAGER", [], { agencyView: true }).troubleshoot)).toContain("/tools/gbp");
+  });
+});
+
+describe("house agency view (Magnet is a regular agency for features)", () => {
+  it("filters tools by Magnet's stored features but keeps company pages", () => {
+    const nav = build("ADMIN", [], { agencyView: true, features: ["tool:content"], whiteLabelView: false });
+    const t = hrefs(nav.troubleshoot);
+    expect(t).toContain("/tools/content");
+    expect(t).not.toContain("/tools/gbp");
+    expect(t).toContain("/projects");
   });
 });
 

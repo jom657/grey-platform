@@ -41,6 +41,8 @@ interface SidebarProps {
   agencyScope?: string | null;
   /** What the selected agency has; null means no limit. */
   enabledFeatures?: string[] | null;
+  /** The switcher is on a white-label agency (not the house agency): company-only entries drop out. */
+  whiteLabelView?: boolean;
 }
 
 // ─── Nav item ──────────────────────────────────────────────────────────────────
@@ -135,7 +137,7 @@ function SectionLabel({ children, first = false }: { children: React.ReactNode; 
 
 // ─── Sidebar ───────────────────────────────────────────────────────────────────
 
-export function Sidebar({ userRole, clientProjects = [], agencies = [], agencyScope = null, enabledFeatures = null }: SidebarProps) {
+export function Sidebar({ userRole, clientProjects = [], agencies = [], agencyScope = null, enabledFeatures = null, whiteLabelView }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeTab = searchParams.get("tab");
@@ -154,7 +156,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
   // Viewing a white-label agency: Billing, Settings, the Agents menu and project
   // management are for our own company, so they drop out (the pages also refuse
   // direct links).
-  const isWhiteLabelView = enabledFeatures !== null;
+  const isWhiteLabelView = whiteLabelView ?? enabledFeatures !== null;
   // Admins get all of Settings; the rest of the team only manages agencies.
   const showSettings = !isClient && !isWhiteLabelView;
   // Modules hidden for now (src/lib/platform/modules.ts): their entries drop out,
@@ -229,6 +231,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
     userRole,
     hasClientProjects: clientProjects.length > 0,
     enabledFeatures,
+    whiteLabelView: isWhiteLabelView,
     isHidden,
     agencyView: !isClient && agencyScope != null,
   });

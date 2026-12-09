@@ -47,15 +47,26 @@ export function signSidecarRequest(secret: string, ts: string, nonce: string, me
 
 /** A signed JSON POST to the platform's endpoint on the sidecar (`path` like "/run" → /platform/run).
  *  Throws when it isn't configured or the URL isn't https. */
-export async function sidecarPost(path: string, payload: unknown, now: Date = new Date()): Promise<Response> {
+export async function sidecarPost(
+  path: string,
+  payload: unknown,
+  now: Date = new Date(),
+  opts?: { timeoutMs?: number; signal?: AbortSignal },
+): Promise<Response> {
   const cfg = sidecarConfig();
   if (!cfg) throw new Error("Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)");
   const body = JSON.stringify(payload);
   const ts = String(Math.floor(now.getTime() / 1000));
   const nonce = crypto.randomBytes(16).toString("hex");
   const url = new URL(`${cfg.url}${SIDECAR_CALLER_PREFIX}${path}`);
+  // No signal unless asked: long automation runs stay unbounded.
+  const signals: AbortSignal[] = [];
+  if (opts?.signal) signals.push(opts.signal);
+  if (opts?.timeoutMs !== undefined) signals.push(AbortSignal.timeout(opts.timeoutMs));
+  const signal = signals.length ? AbortSignal.any(signals) : undefined;
   return fetch(url.toString(), {
     method: "POST",
+    ...(signal ? { signal } : {}),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${cfg.token}`,
@@ -75,5 +86,7 @@ export function sidecarRefusal(res: Response): string {
   }
   if (res.status === 401) return "The Claude Code sidecar refused this app's credentials (check CLAUDE_SIDECAR_TOKEN)";
   if (res.status === 403) return "The Claude Code sidecar refused this endpoint for this app's key (check CLAUDE_SIDECAR_TOKEN is the platform secret)";
+  if (res.status === 409) return "This chat is already running";
+  if (res.status === 503) return "The agent runner isn't configured";
   return `Sidecar responded ${res.status} ${res.statusText}`;
 }

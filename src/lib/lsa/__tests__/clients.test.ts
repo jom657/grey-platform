@@ -99,9 +99,9 @@ describe("lsaClientRows", () => {
     expect(magnetQuery).not.toHaveBeenCalled();
   });
 
-  it("lists Magnet's client like any agency's (the house agency has every feature)", async () => {
+  it("lists Magnet's client like any agency's (tool:lsa stored, like any agency)", async () => {
     clients([
-      { id: "c_magnet", agencyId: "agency_magnet", kind: "HOUSE", features: [], ids: ["111"] },
+      { id: "c_magnet", agencyId: "agency_magnet", kind: "HOUSE", features: ["tool:lsa"], ids: ["111"] },
       { id: "c_b", agencyId: "agency_b", ids: ["222"] },
     ]);
     expect((await lsaClientRows()).map((r) => [r.lsaCustomerId, r.agencyId, r.ready])).toEqual([
