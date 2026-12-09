@@ -1,4 +1,4 @@
-import type { RunNowTool } from "@/lib/agencies/constants";
+import { RUN_NOW_TOOLS, type RunNowTool } from "@/lib/agencies/constants";
 
 export type ToolKey = RunNowTool;
 export type ToolStatus = "on" | "off" | "setup" | "problem";
@@ -21,6 +21,11 @@ export type Paged<T> = { items: T[]; page: number; pages: number; total: number 
 export type ToolCounts = { agencyId: string; on: number; setup: number; problem: number; review: number };
 
 export const PAGE_SIZE = 50;
+
+/** A tool with a portal tool page (`/portal/tools/<tool>`). */
+export function isOverviewTool(tool: string): tool is ToolKey {
+  return (RUN_NOW_TOOLS as readonly string[]).includes(tool);
+}
 
 export function clampPage(raw: string | undefined, total: number): number {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));

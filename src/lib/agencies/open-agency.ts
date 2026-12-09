@@ -87,6 +87,23 @@ export function isPrefetchRequest(req: Request): boolean {
   return purpose.includes("prefetch");
 }
 
+/** An active team user: auth() plus the database role, re-read (it must still match the token). */
+export async function isActiveTeamUser(): Promise<boolean> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  const role = session?.user?.role;
+  const user =
+    userId && role && TEAM_ROLES.includes(role)
+      ? await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } })
+      : null;
+  return !!user && user.isActive && user.role === role;
+}
+
+/** Where a request without an active team session goes. */
+export function toLogin(): Response {
+  return NextResponse.redirect(appUrl("/login"), 307);
+}
+
 /**
  * An active team user (auth() + the database role, re-read) gets the agency-scope cookie
  * for `agencyId` and a redirect to `portalPath`; anyone else goes to /login (AGENCY and
@@ -96,14 +113,7 @@ export function isPrefetchRequest(req: Request): boolean {
  * like anyone (they render read-only for a MEMBER).
  */
 export async function openAgency(req: Request, agencyId: string, portalPath: string): Promise<Response> {
-  const session = await auth();
-  const userId = session?.user?.id;
-  const role = session?.user?.role;
-  const user =
-    userId && role && TEAM_ROLES.includes(role)
-      ? await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } })
-      : null;
-  if (!user || !user.isActive || user.role !== role) return NextResponse.redirect(appUrl("/login"), 307);
+  if (!(await isActiveTeamUser())) return toLogin();
 
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return new NextResponse("Agency not found", { status: 404 });

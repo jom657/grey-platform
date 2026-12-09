@@ -23,8 +23,10 @@ const cronLabel = (expr: string) => CRON_LABELS[expr] ?? expr
 
 export default async function AutomationDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ key: string }>
+  searchParams?: Promise<{ tab?: string }>
 }) {
   const session = await auth()
   if (!session?.user?.id) redirect('/login')
@@ -121,7 +123,11 @@ export default async function AutomationDetailPage({
         </div>
       </div>
 
-      <AutomationDetailTabs automation={automation} stats={stats} />
+      <AutomationDetailTabs
+        automation={automation}
+        stats={stats}
+        initialTab={(await searchParams)?.tab === 'settings' ? 'settings' : undefined}
+      />
     </div>
   )
 }
