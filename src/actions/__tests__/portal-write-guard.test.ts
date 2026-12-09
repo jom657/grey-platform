@@ -72,6 +72,8 @@ const PORTAL_READS = new Set([
   "getPortalLsaLeadThread",
   "getPortalLsaLead",
   "getPortalContentPage",
+  "getPortalMapGridsPage",
+  "getPortalMapGridsPanel",
   "getPortalBlogPost",
   "getPortalChooser",
   "listPortalKeywordResearch",

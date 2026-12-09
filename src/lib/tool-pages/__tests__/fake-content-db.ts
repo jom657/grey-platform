@@ -107,6 +107,7 @@ export function fakeToolDb<T extends Tables>(t: T) {
 
   const ownerAgency = (model: Model, r: Row): string | undefined => {
     if (model === "clientAccount") return r.agencyId;
+    if (model === "mapGridRun") return agencyOfClient(t.mapGrid?.find((g) => g.id === r.gridId)?.clientAccountId);
     if (model === "socialPost") return agencyOfClient(t.blogPost.find((p) => p.id === r.blogPostId)?.clientAccountId);
     if (model === "clientDataSourceId") return agencyOfClient(t.clientDataSource.find((d) => d.id === r.dataSourceId)?.clientAccountId);
     return agencyOfClient(r.clientAccountId);
