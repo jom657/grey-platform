@@ -40,6 +40,8 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "PortalRunNow", table: "PortalRunNow", action: "delete", olderThan: { column: "ranAt", days: 7 }, batch: BATCH },
   // Agent MCP tool-call log: platform-only, no FK, so it needs its own age limit.
   { name: "AgentToolCall", table: "AgentToolCall", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
+  // AI usage log: platform-only, no FK, kept 400 days.
+  { name: "AiUsageEvent", table: "AiUsageEvent", action: "delete", olderThan: { column: "createdAt", days: 400 }, batch: BATCH },
   // Decided agent proposals; pending ones stay until decided or their client is deleted.
   { name: "AgentProposal.decided", table: "AgentProposal", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"status" <> 'PENDING'`, batch: BATCH },
   // Messages go with the conversation (AgentMessage.conversationId ON DELETE CASCADE).

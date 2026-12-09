@@ -38,9 +38,9 @@ model User {
 
   // Agency staff (role AGENCY) only: which agency they belong to and their
   // role there. Null for team and client users.
-  agencyId   String?
-  agency     Agency?         @relation("AgencyUsers", fields: [agencyId], references: [id], onDelete: SetNull)
-  agencyRole AgencyUserRole?
+  agencyId      String?
+  agency        Agency?         @relation("AgencyUsers", fields: [agencyId], references: [id], onDelete: SetNull)
+  agencyRole    AgencyUserRole?
   agencyInvites AgencyInvite[]
 
   videoProjects VideoProject[]
@@ -188,13 +188,13 @@ model ClientAccount {
   updatedAt DateTime @updatedAt
 
   // Identity
-  businessName String
-  website      String?
-  status       ClientStatus @default(ACTIVE)
+  businessName   String
+  website        String?
+  status         ClientStatus @default(ACTIVE)
   // Services this client doesn't use (GOOGLE_ADS, LSA): onboarding and health skip them.
-  unusedServices String[] @default([])
+  unusedServices String[]     @default([])
   // Day of month (1-28) the monthly report goes out; null = agency default.
-  reportDay Int?
+  reportDay      Int?
 
   // Contact / owner (a person may own several businesses → several accounts)
   contactName      String?
@@ -368,10 +368,10 @@ model Subproject {
 }
 
 model Column {
-  id           String @id @default(cuid())
+  id           String  @id @default(cuid())
   name         String
   position     Int
-  color        String @default("#6366f1")
+  color        String  @default("#6366f1")
   // Completion is state, not a name match. Triggers keep Task.completedAt in step.
   isDone       Boolean @default(false)
   projectId    String
@@ -1061,10 +1061,10 @@ model ProjectTemplate {
 }
 
 model TemplateColumn {
-  id         String @id @default(cuid())
+  id         String  @id @default(cuid())
   name       String
   position   Int
-  color      String @default("#6366f1")
+  color      String  @default("#6366f1")
   isDone     Boolean @default(false)
   templateId String
 
@@ -1128,6 +1128,8 @@ model TemplateSubtaskLink {
 // System-level settings singleton
 model SystemSettings {
   id                          String     @id @default("singleton")
+  // UTC YYYY-MM-DD of the last weekly AI budget alert.
+  aiUsageBudgetAlertedOn      String?
   generalDriveFolderId        String?
   // "<PLATFORM_NAME> Clients" root in the grey account's Drive, created once by
   // ensureClientDriveTree (drive.file). PLATFORM_DRIVE_ROOT_ID wins when visible.
@@ -3014,42 +3016,42 @@ enum AgencyKind {
 // An agency whose clients we serve. Magnet Marketing is the seeded HOUSE row;
 // WHITE_LABEL agencies stay invisible to their clients.
 model Agency {
-  id                String             @id @default(cuid())
-  name              String             @unique
-  kind              AgencyKind         @default(WHITE_LABEL)
-  brandName         String
-  logoUrl           String?
-  reportEmail       String?
+  id                  String              @id @default(cuid())
+  name                String              @unique
+  kind                AgencyKind          @default(WHITE_LABEL)
+  brandName           String
+  logoUrl             String?
+  reportEmail         String?
   // Reply-To on client email sent from the grey account in this agency's name
   // (parity §6.7). Unset → no grey client email for this agency.
-  replyToEmail      String?
+  replyToEmail        String?
   // When this agency's clients start getting email in its name (E2 notice).
   clientEmailStartsAt DateTime?
   // This agency's folder in its Drive login (under the platform root), created
   // once by ensureClientDriveTree (drive.file). Re-made if the login can't see it.
-  driveFolderId     String?
-  features          String[]           @default([])
+  driveFolderId       String?
+  features            String[]            @default([])
   // Agency-wide agent playbook (house voice, rules, format, never-do); every agent run gets it.
-  agentPlaybook     Json?
+  agentPlaybook       Json?
   // Agent runs per month; null = SystemSettings.agentDefaultMonthlyRunCap.
-  agentMonthlyRunCap Int?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  clients           ClientAccount[]
-  projects          Project[]          @relation("AgencyProjects")
-  agentChats        AgentChat[]        @relation("AgencyAgentChats")
-  connections       AgencyConnection[]
-  googleLogins      AgencyGoogleLogin[]
-  accentColor       String?
-  signInLinks       AgencySignInLink[]
-  invites           AgencyInvite[]
-  users             User[]             @relation("AgencyUsers")
+  agentMonthlyRunCap  Int?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  clients             ClientAccount[]
+  projects            Project[]           @relation("AgencyProjects")
+  agentChats          AgentChat[]         @relation("AgencyAgentChats")
+  connections         AgencyConnection[]
+  googleLogins        AgencyGoogleLogin[]
+  accentColor         String?
+  signInLinks         AgencySignInLink[]
+  invites             AgencyInvite[]
+  users               User[]              @relation("AgencyUsers")
   // Offerings shown on this agency's public intake form, as "CODE:packageKey".
-  intakeOfferings   String[]           @default([])
-  intakeLink        AgencyIntakeLink?
-  intakeSubmissions IntakeSubmission[]
+  intakeOfferings     String[]            @default([])
+  intakeLink          AgencyIntakeLink?
+  intakeSubmissions   IntakeSubmission[]
   // Stable integer identity for the analytics store (never changes, never reused).
-  analyticsKey      Int                @unique @default(autoincrement())
+  analyticsKey        Int                 @unique @default(autoincrement())
 }
 
 enum AgencyPreviewEvent {
@@ -3134,21 +3136,21 @@ model IntakeSubmission {
 // MagnetOS login. Works once, expires, can be cancelled. Only the token's hash is
 // stored, so the link can't be read back from the database.
 model AgencySignInLink {
-  id                String    @id @default(cuid())
+  id                String         @id @default(cuid())
   agencyId          String
-  agency            Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  agency            Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   // Set for a per-client link (B4): the grant is stored in ClientConnection.
   // agencyId is then the client's agency when the link was made.
   clientAccountId   String?
   clientAccount     ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   service           String // agency: GOOGLE_GBP | GOOGLE_ADS; client: GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
   managerCustomerId String?
-  tokenHash         String    @unique
+  tokenHash         String         @unique
   createdById       String
   expiresAt         DateTime
   usedAt            DateTime?
   cancelledAt       DateTime?
-  createdAt         DateTime  @default(now())
+  createdAt         DateTime       @default(now())
 
   @@index([agencyId, service])
   @@index([clientAccountId, service])
@@ -3178,19 +3180,19 @@ model AgencyInvite {
 // One agency's login for one outside service. secretsEnc is an encrypted JSON
 // object; it never leaves the server.
 model AgencyConnection {
-  id         String   @id @default(cuid())
-  agencyId   String
-  agency     Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  service    String // GOOGLE_GBP | GOOGLE_ADS | WHATSAPP | CALLRAIL
-  secretsEnc String   @db.Text
-  label      String?
-  status     String   @default("CONNECTED") // CONNECTED | BROKEN
-  lastError  String?
+  id            String   @id @default(cuid())
+  agencyId      String
+  agency        Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  service       String // GOOGLE_GBP | GOOGLE_ADS | WHATSAPP | CALLRAIL
+  secretsEnc    String   @db.Text
+  label         String?
+  status        String   @default("CONNECTED") // CONNECTED | BROKEN
+  lastError     String?
   // Google logins: the OAuth client the grant was made on. Not the platform
   // client (or null, made before B4) = "reconnect needed", refused by the resolver.
   oauthClientId String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@unique([agencyId, service])
 }
@@ -3250,22 +3252,22 @@ model MetaConnection {
 // blog); null while the team still has to pick one. Tokens AES-encrypted.
 // Spec: docs/superpowers/specs/2026-11-25-social-oauth-connections-design.md
 model SocialConnection {
-  id               String        @id @default(cuid())
-  clientAccountId  String
-  clientAccount    ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
-  provider         String // linkedin | pinterest | x | wordpresscom | blogger | tumblr
-  accountId        String?
-  accountName      String?
-  targetId         String?
-  targetName       String?
-  targetUrl        String?
-  accessTokenEnc   String        @db.Text
-  refreshTokenEnc  String?       @db.Text
-  expiresAt        DateTime?
-  connectedById    String?
-  connectedAt      DateTime      @default(now())
-  lastError        String?
-  updatedAt        DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  provider        String // linkedin | pinterest | x | wordpresscom | blogger | tumblr
+  accountId       String?
+  accountName     String?
+  targetId        String?
+  targetName      String?
+  targetUrl       String?
+  accessTokenEnc  String        @db.Text
+  refreshTokenEnc String?       @db.Text
+  expiresAt       DateTime?
+  connectedById   String?
+  connectedAt     DateTime      @default(now())
+  lastError       String?
+  updatedAt       DateTime      @updatedAt
 
   @@unique([clientAccountId, provider])
 }
@@ -3773,15 +3775,15 @@ model ClientConnection {
 
 // One row per (client, service): which login to use (pinned) and the ids it reads.
 model ClientDataSource {
-  id              String             @id @default(cuid())
+  id              String               @id @default(cuid())
   clientAccountId String
-  clientAccount   ClientAccount      @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  clientAccount   ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   service         String // GOOGLE_GBP | GOOGLE_ADS | GOOGLE_GA | GOOGLE_GSC
   pinned          String? // CLIENT | AGENCY | GREY | null (automatic order)
   agencyLoginId   String?
-  agencyLogin     AgencyGoogleLogin? @relation(fields: [agencyLoginId], references: [id], onDelete: SetNull)
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  agencyLogin     AgencyGoogleLogin?   @relation(fields: [agencyLoginId], references: [id], onDelete: SetNull)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
   ids             ClientDataSourceId[]
 
   @@unique([clientAccountId, service])
@@ -3818,7 +3820,6 @@ model ClientDataSourceId {
   @@unique([service, externalId])
   @@index([dataSourceId, service])
 }
-
 
 // An extra Google login an agency connected for reporting (several per agency).
 model AgencyGoogleLogin {
@@ -4104,25 +4105,32 @@ model AgentChat {
 // One message in an agent chat. An ASSISTANT message carries its run's state;
 // `error` holds a public message only.
 model AgentChatMessage {
-  id          String          @id @default(cuid())
-  chatId      String
-  chat        AgentChat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  role        AgentChatRole
-  content     String          @default("")
-  toolEvents  Json            @default("[]")
+  id               String          @id @default(cuid())
+  chatId           String
+  chat             AgentChat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role             AgentChatRole
+  content          String          @default("")
+  toolEvents       Json            @default("[]")
   // Null for USER messages.
-  status      AgentRunStatus?
-  startedAt   DateTime?
-  finishedAt  DateTime?
-  error       String?
-  createdById String?
-  createdAt   DateTime        @default(now())
-  files       AgentFile[]
+  status           AgentRunStatus?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  error            String?
+  createdById      String?
+  createdAt        DateTime        @default(now())
+  // Usage of the run that wrote this reply (null on USER messages and older replies).
+  inputTokens      Int?
+  outputTokens     Int?
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+  costUsd          Float?
+  numTurns         Int?
+  files            AgentFile[]
 
-  @@index([chatId, createdAt])
-  @@index([status, startedAt])
   // Target of AgentFile's composite foreign key (a file's message is in the file's chat).
   @@unique([id, chatId])
+  @@index([chatId, createdAt])
+  @@index([status, startedAt])
 }
 
 // A file an agent run produced, stored server-side; the browser gets a download route.
@@ -4145,14 +4153,40 @@ model AgentFile {
 
 // Platform-only monthly agent usage per agency (month = UTC YYYY-MM). No relations.
 model AgentUsage {
-  id         String   @id @default(cuid())
-  agencyId   String
-  month      String
-  runs       Int      @default(0)
-  runSeconds Int      @default(0)
-  updatedAt  DateTime @updatedAt
+  id          String    @id @default(cuid())
+  agencyId    String
+  month       String
+  runs        Int       @default(0)
+  runSeconds  Int       @default(0)
+  // Set when the 80% of cap warning was sent this month.
+  capWarnedAt DateTime?
+  updatedAt   DateTime  @updatedAt
 
   @@unique([agencyId, month])
+}
+
+// Platform-only log of the tokens one Claude call used. No relations: a log outlives deletions.
+model AiUsageEvent {
+  id               String    @id @default(cuid())
+  agencyId         String?
+  clientAccountId  String?
+  agentKey         String?
+  source           String
+  chatMessageId    String?
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int
+  cacheWriteTokens Int
+  costUsd          Float?
+  numTurns         Int?
+  durationMs       Int?
+  model            String?
+  alertedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([agencyId, createdAt])
+  @@index([createdAt])
+  @@index([source, createdAt])
 }
 
 // Platform-only log of agent MCP tool calls. No relations: a log outlives deletions.
