@@ -62,6 +62,7 @@ const PORTAL_READS = new Set([
   "getPortalProjectOverview",
   "getPortalClientMapGrids",
   "getPortalClientBrain",
+  "listPortalAgencyUsers",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -152,6 +153,28 @@ describe("the agency settings actions are enumerated", () => {
       ["rotatePortalIntakeLink", "setPortalIntakeOfferings", "updatePortalAgencyPlaybook", "updatePortalAgencySettings"].sort(),
     );
     for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
+describe("the agency user actions are enumerated", () => {
+  it("each write calls requirePortalWrite() and only the list reads", () => {
+    const file = path.join(SRC, "actions", "portal-agency-users.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      [
+        "cancelPortalAgencyInvite",
+        "emailPortalAgencyInvite",
+        "invitePortalAgencyUser",
+        "listPortalAgencyUsers",
+        "removePortalAgencyUser",
+        "resendPortalAgencyInvite",
+      ].sort(),
+    );
+    for (const fn of fns) {
+      if (fn.name === "listPortalAgencyUsers") continue;
+      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+    }
   });
 });
 

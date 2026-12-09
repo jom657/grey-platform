@@ -20,6 +20,8 @@ jest.mock("@/lib/agencies/portal-settings-data", () => ({ loadPortalAgencySettin
 jest.mock("@/components/portal/settings/PortalConnectedAccounts", () => ({ PortalConnectedAccounts: function PortalConnectedAccounts() { return null; } }));
 const readPlaybook = jest.fn(async () => ({}));
 jest.mock("@/lib/agencies/playbook", () => ({ readAgencyPlaybook: (...a: unknown[]) => (readPlaybook as unknown as (...x: unknown[]) => unknown)(...a) }));
+jest.mock("@/actions/portal-agency-users", () => ({ listPortalAgencyUsers: jest.fn(async () => []) }));
+jest.mock("@/components/portal/settings/AgencyTeamTab", () => ({ AgencyTeamTab: function AgencyTeamTab() { return null; } }));
 function Stub() {
   return null;
 }
@@ -73,7 +75,9 @@ describe("portal settings page", () => {
     expect(loadTeamAgency).not.toHaveBeenCalled();
     expect(readPlaybook).not.toHaveBeenCalled();
 
-    expect(await render("team")).not.toContain("AgencySettings");
+    const team = await render("team");
+    expect(team).toContain("AgencyTeamTab");
+    expect(team).not.toContain("AgencySettings");
     expect(loadTeamAgency).not.toHaveBeenCalled();
   });
 

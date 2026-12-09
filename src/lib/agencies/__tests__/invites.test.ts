@@ -174,6 +174,45 @@ describe("createAgencyInvite", () => {
     expect(mockStore.users.find((u) => u.id === "a-old")!.isActive).toBe(true);
     expect(mockStore.users.filter((u) => u.email === "old@a.test")).toHaveLength(1);
   });
+
+  it("re-invite updates the name to the one entered", async () => {
+    mockStore.users.push({ id: "a-old", email: "old@a.test", name: "Old", role: "AGENCY", isActive: false, agencyId: "A", agencyRole: "STAFF" });
+    await createAgencyInvite("A", { email: "old@a.test", name: "  Olivia " }, "a-owner");
+    expect(mockStore.users.find((u) => u.id === "a-old")!.name).toBe("Olivia");
+  });
+});
+
+describe("concurrency and errors", () => {
+  it("create, resend and remove run Serializable", async () => {
+    const first = await createAgencyInvite("A", { email: "new@a.test", name: "Nia" }, "a-owner");
+    if (!first.ok) throw new Error("create failed");
+    await resendAgencyInvite("A", first.userId, "a-owner");
+    await removeAgencyUser("A", first.userId, "a-owner");
+    const calls = (mockPrisma.$transaction as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(3);
+    for (const c of calls) expect(c[1]).toEqual({ isolationLevel: "Serializable" });
+  });
+
+  it("a serialization failure (P2034) is a friendly retry for create, resend and remove", async () => {
+    const fail = () => Promise.reject(Object.assign(new Error("raw prisma text"), { code: "P2034" }));
+    (mockPrisma.$transaction as jest.Mock).mockImplementationOnce(fail);
+    await expect(createAgencyInvite("A", { email: "n@a.test", name: "N" }, "a-owner")).resolves.toEqual({ ok: false, error: "Please try again." });
+    (mockPrisma.$transaction as jest.Mock).mockImplementationOnce(fail);
+    await expect(resendAgencyInvite("A", "a-owner", "a-owner")).resolves.toEqual({ ok: false, error: "Please try again." });
+    (mockPrisma.$transaction as jest.Mock).mockImplementationOnce(fail);
+    await expect(removeAgencyUser("A", "a-owner", "a-owner")).resolves.toEqual({ ok: false, error: "Please try again." });
+  });
+
+  it("a second resend cancels the first resend's link", async () => {
+    const first = await createAgencyInvite("A", { email: "new@a.test", name: "Nia" }, "a-owner");
+    if (!first.ok) throw new Error("create failed");
+    const r1 = await resendAgencyInvite("A", first.userId, "a-owner");
+    const r2 = await resendAgencyInvite("A", first.userId, "a-owner");
+    if (!r1.ok || !r2.ok) throw new Error("resend failed");
+    expect(mockStore.invites.filter((i) => !i.cancelledAt && !i.usedAt)).toHaveLength(1);
+    await expect(claimAgencyInvite(tokenOf(r1.url))).resolves.toBeNull();
+    await expect(claimAgencyInvite(tokenOf(r2.url))).resolves.toMatchObject({ userId: first.userId });
+  });
 });
 
 describe("resend and cancel", () => {
@@ -286,6 +325,8 @@ describe("listAgencyUsers", () => {
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(byId["a-owner"]).toMatchObject({ status: "ACTIVE", lastSignInAt: newer, email: "owner@a.test" });
     expect(byId[invited.userId]).toMatchObject({ status: "INVITED", lastSignInAt: null });
-    expect(byId["a-old"]).toMatchObject({ status: "REMOVED" });
+    expect(byId["a-old"]).toMatchObject({ status: "REMOVED", everJoined: false });
+    expect(byId["a-owner"].everJoined).toBe(true);
+    expect(byId[invited.userId].everJoined).toBe(false);
   });
 });

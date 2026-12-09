@@ -23,7 +23,15 @@ const NOT_FOUND = "Person not found.";
 const LAST_PERSON = "You can't remove the last person on this team.";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const TRY_AGAIN = "Please try again.";
+const SERIALIZABLE = { isolationLevel: "Serializable" } as const;
+
 type Tx = Pick<typeof prisma, "user" | "agencyInvite">;
+
+/** A serialization failure (two writers at once) is a friendly retry, never a raw error. */
+function isSerializationFailure(e: unknown): boolean {
+  return (e as { code?: string })?.code === "P2034";
+}
 
 export function inviteUrl(token: string): string {
   return `${(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "")}/join/${token}`;
@@ -77,6 +85,8 @@ export async function createAgencyInvite(
         if (existing.role !== "AGENCY" || existing.agencyId !== agencyId) return { ok: false, error: USED_ELSEWHERE } as const;
         if (existing.isActive) return { ok: false, error: ALREADY_MEMBER } as const;
         userId = existing.id;
+        // A re-invite carries the name just entered.
+        await tx.user.update({ where: { id: existing.id }, data: { name } });
       } else {
         const created = await tx.user.create({
           data: { email, name, role: "AGENCY", agencyId, agencyRole: "STAFF", isActive: false },
@@ -86,10 +96,11 @@ export async function createAgencyInvite(
       }
       const url = await issueInvite(tx, agencyId, userId, createdById, now);
       return { ok: true, url, userId } as const;
-    });
+    }, SERIALIZABLE);
   } catch (e) {
     // Someone took the address at the same moment (unique email).
     if ((e as { code?: string }).code === "P2002") return { ok: false, error: USED_ELSEWHERE };
+    if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
     throw e;
   }
 }
@@ -101,16 +112,22 @@ export async function resendAgencyInvite(
   createdById: string,
   now = Date.now(),
 ): Promise<InviteResult> {
-  return prisma.$transaction(async (tx) => {
-    const user = await tx.user.findUnique({
-      where: { id: userId },
-      select: { id: true, role: true, agencyId: true, isActive: true },
-    });
-    if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
-    if (user.isActive) return { ok: false, error: ALREADY_MEMBER } as const;
-    const url = await issueInvite(tx, agencyId, user.id, createdById, now);
-    return { ok: true, url, userId: user.id } as const;
-  });
+  try {
+    // Serializable: two resends at once can't both leave an open link.
+    return await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true, agencyId: true, isActive: true },
+      });
+      if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
+      if (user.isActive) return { ok: false, error: ALREADY_MEMBER } as const;
+      const url = await issueInvite(tx, agencyId, user.id, createdById, now);
+      return { ok: true, url, userId: user.id } as const;
+    }, SERIALIZABLE);
+  } catch (e) {
+    if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
+    throw e;
+  }
 }
 
 /** Stops an open invite of this agency. Another agency's invite id changes nothing. */
@@ -169,7 +186,8 @@ export async function findOpenInvite(token: string, now = Date.now()): Promise<{
  */
 export async function removeAgencyUser(agencyId: string, userId: string, actorUserId: string): Promise<Result> {
   void actorUserId;
-  return prisma.$transaction(
+  try {
+    return await prisma.$transaction(
     async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
@@ -188,8 +206,12 @@ export async function removeAgencyUser(agencyId: string, userId: string, actorUs
       return { ok: true } as const;
     },
     // Two people removing each other at once can't both pass the last-person check.
-    { isolationLevel: "Serializable" },
-  );
+    SERIALIZABLE,
+    );
+  } catch (e) {
+    if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
+    throw e;
+  }
 }
 
 export type AgencyUserRow = {
@@ -198,7 +220,32 @@ export type AgencyUserRow = {
   email: string;
   status: "ACTIVE" | "INVITED" | "REMOVED";
   lastSignInAt: Date | null;
+  /** Ever signed in or accepted an invite. A REMOVED row that never joined is an expired invite. */
+  everJoined: boolean;
+  /** The open invite's id (for Cancel), else null. */
+  openInviteId: string | null;
 };
+
+/** The agency's own AGENCY user (any status), else null. For ownership checks in portal actions. */
+export async function findAgencyUser(
+  agencyId: string,
+  userId: string,
+): Promise<{ id: string; name: string | null; email: string; isActive: boolean } | null> {
+  if (!userId) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, isActive: true, role: true, agencyId: true },
+  });
+  if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return null;
+  return { id: user.id, name: user.name, email: user.email, isActive: user.isActive };
+}
+
+/** True when the invite belongs to this agency. */
+export async function agencyOwnsInvite(agencyId: string, inviteId: string): Promise<boolean> {
+  if (!inviteId) return false;
+  const invite = await prisma.agencyInvite.findUnique({ where: { id: inviteId }, select: { agencyId: true } });
+  return invite?.agencyId === agencyId;
+}
 
 /**
  * The agency's people. ACTIVE = active user; INVITED = inactive with an open
@@ -217,20 +264,20 @@ export async function listAgencyUsers(agencyId: string, now = Date.now()): Promi
   const [invites, codes] = await Promise.all([
     prisma.agencyInvite.findMany({
       where: { agencyId, userId: { in: ids } },
-      select: { userId: true, usedAt: true, cancelledAt: true, expiresAt: true },
+      select: { id: true, userId: true, usedAt: true, cancelledAt: true, expiresAt: true },
     }),
     prisma.emailVerificationCode.findMany({
       where: { email: { in: emails }, consumedAt: { not: null } },
       select: { email: true, consumedAt: true },
     }),
   ]);
-  const open = new Set<string>();
+  const open = new Map<string, string>();
   const last = new Map<string, number>();
   const bump = (key: string, at: Date | null) => {
     if (at && at.getTime() > (last.get(key) ?? 0)) last.set(key, at.getTime());
   };
   for (const i of invites) {
-    if (!i.usedAt && !i.cancelledAt && i.expiresAt.getTime() > now) open.add(i.userId);
+    if (!i.usedAt && !i.cancelledAt && i.expiresAt.getTime() > now) open.set(i.userId, i.id);
     bump(`u:${i.userId}`, i.usedAt);
   }
   for (const c of codes) bump(`e:${c.email.toLowerCase()}`, c.consumedAt);
@@ -242,6 +289,8 @@ export async function listAgencyUsers(agencyId: string, now = Date.now()): Promi
       email: u.email,
       status: u.isActive ? "ACTIVE" : open.has(u.id) ? "INVITED" : "REMOVED",
       lastSignInAt: at ? new Date(at) : null,
+      everJoined: at > 0,
+      openInviteId: open.get(u.id) ?? null,
     };
   });
 }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
+import { TRY_AGAIN_MESSAGE, joinErrorMessage } from "./join-error";
 
 /**
  * Joins the team: signs in with the invite, which uses it up. Only this click
@@ -15,9 +16,15 @@ export function JoinButton({ token }: { token: string }) {
   function join() {
     setError(null);
     startTransition(async () => {
-      const result = await signIn("agency-invite", { token, redirectTo: "/portal", redirect: false });
-      if (!result || result.error) {
-        setError("This invite is no longer active.");
+      let message: string | null;
+      try {
+        const result = await signIn("agency-invite", { token, redirectTo: "/portal", redirect: false });
+        message = joinErrorMessage(result);
+      } catch {
+        message = TRY_AGAIN_MESSAGE;
+      }
+      if (message) {
+        setError(message);
         return;
       }
       window.location.href = "/portal";

@@ -5,6 +5,8 @@ import { AgencyAccounts, AgencyHeader, AgencySettings } from "@/components/admin
 import { AgencyFeatures } from "@/components/admin/agencies/AgencyFeatures";
 import { AgencyIntakeSection } from "@/components/admin/agencies/AgencyIntakeSection";
 import { AgencyPlaybookCard } from "@/components/admin/agencies/AgencyPlaybookCard";
+import { AgencyTeamTab } from "@/components/portal/settings/AgencyTeamTab";
+import { listPortalAgencyUsers } from "@/actions/portal-agency-users";
 import { SettingsTabs } from "@/components/portal/settings/SettingsTabs";
 import { readAgencyPlaybook } from "@/lib/agencies/playbook";
 import { PortalConnectedAccounts } from "@/components/portal/settings/PortalConnectedAccounts";
@@ -32,7 +34,7 @@ export default async function PortalSettingsPage({ searchParams }: { searchParam
     } else if (tab === "intake") {
       body = <AgencyIntakeSection host="portal" agencyId={me.agencyId} readOnly={readOnly} />;
     } else if (tab === "team") {
-      body = <p className="text-sm text-muted-foreground">Agency users are managed here.</p>;
+      body = <AgencyTeamTab rows={await listPortalAgencyUsers()} readOnly={readOnly} />;
     } else {
       const data = await loadPortalAgencySettings(me.agencyId);
       if (!data) notFound();
@@ -50,7 +52,7 @@ export default async function PortalSettingsPage({ searchParams }: { searchParam
   } else if (tab === "intake") {
     body = <AgencyIntakeSection agencyId={me.agencyId} />;
   } else if (tab === "team") {
-    body = <p className="text-sm text-muted-foreground">Agency users are managed here.</p>;
+    body = <AgencyTeamTab rows={await listPortalAgencyUsers()} readOnly={readOnly} />;
   } else {
     const data = await loadTeamAgency(me.agencyId);
     if (!data) notFound();
