@@ -19,6 +19,8 @@ jest.mock("@/lib/prisma", () => {
   return { __esModule: true, default: client, prisma: client };
 });
 
+import fs from "fs";
+import path from "path";
 import { tenantDb } from "@/lib/tenant/db";
 import { PLATFORM_ONLY_MODELS, TENANT_MODELS, TenantModelError } from "@/lib/tenant/model-paths";
 import { tenantWhere } from "@/lib/tenant/scope";
@@ -47,6 +49,38 @@ describe("agent chat tenant models", () => {
   it("AgentUsage is platform only", () => {
     expect(PLATFORM_ONLY_MODELS).toContain("AgentUsage");
     expect(TENANT_MODELS.AgentUsage).toBeUndefined();
+  });
+});
+
+describe("a chat file's message is in the same chat", () => {
+  // tenantDb checks AgentFile.chatId belongs to the agency; the database keeps
+  // the message in that chat (so in that agency) with a composite foreign key.
+  const schema = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "prisma", "schema.prisma"), "utf8");
+  const body = (model: string) => schema.match(new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
+  const line = (model: string, field: string) =>
+    body(model).split(/\r?\n/).map((l) => l.trim()).find((l) => l.split(/\s+/)[0] === field) ?? "";
+
+  it("AgentFile.message is a composite relation on [messageId, chatId]", () => {
+    expect(line("AgentFile", "message")).toMatch(/@relation\(fields: \[messageId, chatId\], references: \[id, chatId\]/);
+    expect(line("AgentFile", "message")).toMatch(/onDelete: Cascade/);
+  });
+
+  it("AgentChatMessage is unique on [id, chatId], and the FK columns lead an AgentFile index", () => {
+    expect(body("AgentChatMessage")).toMatch(/@@unique\(\[id, chatId\]\)/);
+    expect(body("AgentFile")).toMatch(/@@index\(\[messageId, chatId\]\)/);
+  });
+
+  it("the migration adds the composite foreign key", () => {
+    const sql = fs.readFileSync(
+      path.join(__dirname, "..", "..", "..", "..", "prisma", "migrations", "20261222000100_agent_file_message_chat", "migration.sql"),
+      "utf8",
+    );
+    expect(sql).toMatch(/FOREIGN KEY \("messageId", "chatId"\) REFERENCES "AgentChatMessage"\("id", "chatId"\) ON DELETE CASCADE ON UPDATE CASCADE/);
+    expect(sql).toMatch(/DROP CONSTRAINT "AgentFile_messageId_fkey"/);
+  });
+
+  it("tenantDb still checks the file's chat belongs to the agency", () => {
+    expect(TENANT_MODELS.AgentFile.parent).toEqual({ relation: "chat", fk: "chatId", model: "AgentChat" });
   });
 });
 

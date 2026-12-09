@@ -4118,6 +4118,8 @@ model AgentChatMessage {
 
   @@index([chatId, createdAt])
   @@index([status, startedAt])
+  // Target of AgentFile's composite foreign key (a file's message is in the file's chat).
+  @@unique([id, chatId])
 }
 
 // A file an agent run produced, stored server-side; the browser gets a download route.
@@ -4126,7 +4128,8 @@ model AgentFile {
   chatId    String
   chat      AgentChat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
   messageId String
-  message   AgentChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  // Composite: the message must be in this file's chat (so in this agency's chat).
+  message   AgentChatMessage @relation(fields: [messageId, chatId], references: [id, chatId], onUpdate: Cascade, onDelete: Cascade)
   name      String
   size      Int
   mimeType  String
@@ -4134,7 +4137,7 @@ model AgentFile {
   createdAt DateTime         @default(now())
 
   @@index([chatId, name])
-  @@index([messageId])
+  @@index([messageId, chatId])
 }
 
 // Platform-only monthly agent usage per agency (month = UTC YYYY-MM). No relations.
