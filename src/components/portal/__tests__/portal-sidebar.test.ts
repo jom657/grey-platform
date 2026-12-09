@@ -1,3 +1,16 @@
+/**
+ * @jest-environment node
+ */
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const setAgencyScope = jest.fn(async (...args: [string | null]) => void args);
+jest.mock("@/actions/agencies", () => ({ setAgencyScope: (id: string | null) => setAgencyScope(id) }));
+jest.mock("next/navigation", () => ({ usePathname: () => "/portal", useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/components/shared/AgencySwitcher", () => ({ AgencySwitcher: function AgencySwitcher() { return createElement("i", null, "SWITCHER"); } }));
+jest.mock("../PortalSignOut", () => ({ PortalSignOut: function PortalSignOut() { return createElement("i", null, "SIGNOUT"); } }));
+
+import { PortalSidebar, goToAllAgencies } from "../PortalSidebar";
 import { isPortalNavActive, portalNav } from "../portal-nav";
 
 import { Briefcase, Megaphone } from "lucide-react";
@@ -76,5 +89,41 @@ describe("portalNav", () => {
 
   it("names no platform", () => {
     expect(JSON.stringify(portalNav(base).main.map((n) => n.title)).toLowerCase()).not.toMatch(/magnet/);
+  });
+});
+
+describe("PortalSidebar", () => {
+  const html = (nav: ReturnType<typeof portalNav>, team?: { agencies: { id: string; name: string }[]; currentAgencyId: string }) =>
+    renderToStaticMarkup(createElement(PortalSidebar, { brandName: "Bright Agency", logoUrl: null, showSignOut: !team, nav, team }));
+  const agencyNav = portalNav(base);
+  const teamNav = portalNav({ ...base, viewer: "team" });
+
+  it("team: switcher and Team view in the header, All agencies link", () => {
+    const out = html(teamNav, { agencies: [{ id: "a", name: "A" }], currentAgencyId: "a" });
+    expect(out).toContain("SWITCHER");
+    expect(out).toContain("Team view");
+    expect(out).toContain("All agencies");
+  });
+
+  it("agency: brand in the header, no switcher, no All agencies", () => {
+    const out = html(agencyNav);
+    expect(out).toContain("Bright Agency");
+    expect(out).not.toContain("SWITCHER");
+    expect(out).not.toContain("Team view");
+    expect(out).not.toContain("All agencies");
+  });
+
+  it("Tools heading only when there are tools", () => {
+    expect(html(agencyNav)).not.toContain(">Tools<");
+    const withTool = { ...agencyNav, tools: [{ title: "Business Profile", href: "/portal/tools/gbp", icon: Briefcase }] };
+    expect(html(withTool)).toContain(">Tools<");
+  });
+
+  it("All agencies clears the scope then goes to the agency list", async () => {
+    const push = jest.fn();
+    await goToAllAgencies(push);
+    expect(setAgencyScope).toHaveBeenCalledWith(null);
+    expect(push).toHaveBeenCalledWith("/admin/agencies");
+    expect(setAgencyScope.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
   });
 });
