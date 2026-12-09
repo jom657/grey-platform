@@ -24,6 +24,7 @@ import {
   type ClientBrain,
 } from "@/lib/clients/brain";
 import {
+  FILL_CLIENT_NOT_FOUND,
   FILL_CORRUPT,
   FILL_MAX_CLIENTS,
   FILL_MESSAGES,
@@ -209,7 +210,7 @@ export async function fillPortalClientBrainsFromWebsite(
     res.filled.push(...one.filled);
     res.skipped.push(...one.skipped);
     // A client that never reached the sidecar (missing, or a Brain needing a team fix) costs no run.
-    if (!one.skipped.some((s) => s.reason === "Client not found" || s.reason === FILL_CORRUPT)) {
+    if (!one.skipped.some((s) => s.reason === FILL_CLIENT_NOT_FOUND || s.reason === FILL_CORRUPT)) {
       await recordAgentRun(agencyId, 0);
     }
   }

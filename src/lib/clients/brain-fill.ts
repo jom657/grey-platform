@@ -51,7 +51,8 @@ export function buildFillPrompt(c: { businessName: string; website: string; serv
 
 export const FILL_NO_WEBSITE = "Add the client's website first."
 export const FILL_NO_SIDECAR = "The Claude Code sidecar isn't set up."
-export const FILL_MESSAGES = new Set<string>([FILL_NO_WEBSITE, FILL_NO_SIDECAR, "Client not found"])
+export const FILL_CLIENT_NOT_FOUND = 'Client not found'
+export const FILL_MESSAGES = new Set<string>([FILL_NO_WEBSITE, FILL_NO_SIDECAR, FILL_CLIENT_NOT_FOUND])
 export const FILL_UNUSABLE = "Couldn't draft from the website. Fill it in by hand."
 
 /** Brain fill gives up after this long (covers the whole sidecar stream). */
@@ -86,7 +87,7 @@ export async function draftBrainFromWebsite(clientAccountId: string): Promise<Br
     where: { id: clientAccountId },
     select: { businessName: true, website: true, serviceArea: true },
   })
-  if (!row) throw new Error('Client not found')
+  if (!row) throw new Error(FILL_CLIENT_NOT_FOUND)
   return draftBrainFromFacts(row)
 }
 
@@ -142,7 +143,7 @@ export async function fillBrainsFromWebsite(
       }
       const first = await store.clientAccount.findFirst({ where: { id }, select })
       if (!first) {
-        skipped.push({ id, reason: 'Client not found' })
+        skipped.push({ id, reason: FILL_CLIENT_NOT_FOUND })
         continue
       }
       if (!readBrain(first)) {
@@ -158,7 +159,7 @@ export async function fillBrainsFromWebsite(
       // row is still the one we read (compare-and-set on ClientAccount.updatedAt).
       const row = await store.clientAccount.findFirst({ where: { id }, select })
       if (!row) {
-        skipped.push({ id, reason: 'Client not found' })
+        skipped.push({ id, reason: FILL_CLIENT_NOT_FOUND })
         continue
       }
       const prev = readBrain(row)

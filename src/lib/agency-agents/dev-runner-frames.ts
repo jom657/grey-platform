@@ -59,6 +59,8 @@ export async function outFiles(
 export const MCP_SERVER = "agency-agents";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
+// Mirrors the sidecar: run tokens under 32 characters are refused.
+const MIN_TOKEN = 32;
 const AGENTS = ["seo", "content", "ads"];
 const MODELS = ["haiku", "sonnet", "opus"];
 const MAX_PROMPT = 200_000;
@@ -134,7 +136,7 @@ export function parseRequest(body: unknown): AgentRequest | string {
   }
   if (body.model !== undefined && (typeof body.model !== "string" || !MODELS.includes(body.model))) return "invalid model";
   const mcp = body.mcp;
-  if (!isObj(mcp) || typeof mcp.token !== "string" || !mcp.token || typeof mcp.url !== "string") return "invalid mcp";
+  if (!isObj(mcp) || typeof mcp.token !== "string" || mcp.token.length < MIN_TOKEN || typeof mcp.url !== "string") return "invalid mcp";
   try {
     const u = new URL(mcp.url);
     const local = u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);

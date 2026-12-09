@@ -19,7 +19,7 @@ const base = {
   chatId: "chat1",
   agentKey: "seo",
   prompt: "hi",
-  mcp: { url: "http://localhost:3000/api/agent-mcp", token: "tok-secret-123" },
+  mcp: { url: "http://localhost:3000/api/agent-mcp", token: "tok-secret-1234567890-abcdefghijklmnop" },
 };
 
 describe("dev runner frames", () => {
@@ -45,8 +45,8 @@ describe("dev runner frames", () => {
   });
 
   it("redacts the token in nested values and keys", () => {
-    const out = redactor(["tok-secret-123"])({ a: "x tok-secret-123 y", b: [{ c: "tok-secret-123" }], d: { "tok-secret-123": 1 } });
-    expect(JSON.stringify(out)).not.toContain("tok-secret-123");
+    const out = redactor(["tok-secret-1234567890-abcdefghijklmnop"])({ a: "x tok-secret-1234567890-abcdefghijklmnop y", b: [{ c: "tok-secret-1234567890-abcdefghijklmnop" }], d: { "tok-secret-1234567890-abcdefghijklmnop": 1 } });
+    expect(JSON.stringify(out)).not.toContain("tok-secret-1234567890-abcdefghijklmnop");
     expect(JSON.stringify(out)).toContain("[redacted]");
   });
 
@@ -57,7 +57,9 @@ describe("dev runner frames", () => {
     expect(parseRequest({ ...base, resume: { sessionId: "bad id!", prompt: "p" } })).toBe("invalid resume");
     expect(parseRequest({ ...base, model: "gpt" })).toBe("invalid model");
     expect(parseRequest({ ...base, agentKey: "sonic" })).toBe("invalid agentKey");
-    expect(parseRequest({ ...base, mcp: { url: "http://evil.example/x", token: "t" } })).toBe("mcp url not allowed");
+    expect(parseRequest({ ...base, mcp: { url: "http://evil.example/x", token: "t".repeat(32) } })).toBe("mcp url not allowed");
+    expect(parseRequest({ ...base, mcp: { ...base.mcp, token: "t".repeat(31) } })).toBe("invalid mcp");
+    expect(parseRequest({ ...base, mcp: { ...base.mcp, token: "t".repeat(32) } })).not.toBe("invalid mcp");
   });
 
   it("builds the sidecar's claude args", () => {
