@@ -4,14 +4,11 @@ import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import { agencyHasTasks } from '@/lib/agency-tasks/feature'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { err, ok, type AgentToolServer } from './tool-kit'
+import { isAgentFileName } from '../file-name'
 
 const clientId = z.string().min(1).max(64)
-const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/
 
-/** An agent output file name: letters, numbers, dots, dashes and underscores, no "..". Chat runs store files by the same rule. */
-export function isAgentFileName(name: string): boolean {
-  return FILE_NAME.test(name) && !name.includes('..')
-}
+export { isAgentFileName }
 const KINDS = ['blog_post', 'page', 'ad_copy', 'audit', 'plan', 'social', 'other'] as const
 const NEVER = new Set(['credentials', 'legacy'])
 const BRAIN_KEYS = new Set<string>([...BRAIN_SECTIONS.map((s) => s.key), ...BRAIN_LISTS.map((l) => l.key)])
