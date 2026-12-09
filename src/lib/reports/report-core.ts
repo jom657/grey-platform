@@ -8,7 +8,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
 import { listReportNotes } from "@/lib/reports/notes";
 import { loadPortalStoreClients, withoutHighLevel } from "@/lib/portal/analytics";
-import { platformLinks, readDashboardSources, readKpis, readSearchAndProfile, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
+import { platformLinks, readDashboardSources, readKpis, readSearchHistory, storeAccessFor, withStore, type StoreClient } from "@/lib/analytics-store/read";
 import { MAX_LOOKBACK_MONTHS, firstFullMonth, historyWindow, lastMonths, monthWindow, shiftMonth } from "@/lib/reports/months";
 import { toChannels, toHistory, toProfile, toSearch } from "@/lib/reports/dashboard-data";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
@@ -325,7 +325,7 @@ async function readMonth(store: StoreClient, month: string) {
     const [kpis, dash, hist] = await Promise.all([
       readKpis(q, [readable], win),
       links.gsc || links.ga || links.gbp ? readDashboardSources(q, readable, win) : Promise.resolve(null),
-      links.gsc || links.gbp ? readSearchAndProfile(q, readable, history) : Promise.resolve(null),
+      links.gsc || links.gbp ? readSearchHistory(q, readable, history) : Promise.resolve(null),
     ]);
     return {
       kpis,

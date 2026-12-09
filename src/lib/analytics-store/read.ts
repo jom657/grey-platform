@@ -1652,23 +1652,27 @@ export function emptyGbpSection(): GbpSection {
   };
 }
 
+/** Profile views and actions per day over the live locations, in the lag-aligned window. */
+function gbpDaily(q: Queryable, g: GbpState): Promise<Map<string, Nums>> {
+  return dailySums(
+    q,
+    "gbp_metric_day",
+    {
+      views: `${GBP_COLS.dm} + ${GBP_COLS.ds} + ${GBP_COLS.mm} + ${GBP_COLS.ms}`,
+      actions: `${GBP_COLS.calls} + ${GBP_COLS.web} + ${GBP_COLS.dirs}`,
+    },
+    liveScope(g),
+    g.win.currentStart,
+    g.win.currentEnd
+  );
+}
+
 async function gbpSection(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<GbpSection> {
   const g = await gbpState(q, clients, win);
   if (empty(g.scope)) return emptyGbpSection();
-  const live = liveScope(g);
   const [totals, daily] = await Promise.all([
     g.live.size ? gbpTotals(q, g) : Promise.resolve(new Map<number, CurPri>()),
-    dailySums(
-      q,
-      "gbp_metric_day",
-      {
-        views: `${GBP_COLS.dm} + ${GBP_COLS.ds} + ${GBP_COLS.mm} + ${GBP_COLS.ms}`,
-        actions: `${GBP_COLS.calls} + ${GBP_COLS.web} + ${GBP_COLS.dirs}`,
-      },
-      live,
-      g.win.currentStart,
-      g.win.currentEnd
-    ),
+    gbpDaily(q, g),
   ]);
   const all = sumOf(totals, GBP_KEYS);
   const perClient = byClient(totals, g.scope, GBP_KEYS);
@@ -1971,6 +1975,33 @@ export async function readGscDailyClicks(
   const scope = scopeOf([client], ["GOOGLE_GSC"]);
   const daily = await dailySums(q, "gsc_day", { clicks: "clicks", impressions: "impressions" }, scope, start, end);
   return [...daily.entries()].map(([date, n]) => ({ date, clicks: n.clicks ?? 0, impressions: n.impressions ?? 0 }));
+}
+
+/**
+ * One client's Search Console clicks and Business Profile actions per day over a long window
+ * (the report's month history, Before vs after): the daily series only, never the query, page
+ * and keyword totals `readSearchAndProfile` also computes. Null for a kind the client hasn't
+ * connected; GBP leaves out stale locations and follows its reporting lag, as `gbpSection` does.
+ */
+export async function readSearchHistory(
+  q: Queryable,
+  client: StoreClient,
+  win: WindowRange
+): Promise<{
+  gsc: { daily: { date: string; clicks: number; impressions: number }[] } | null;
+  gbp: { daily: { date: string; views: number; actions: number }[] } | null;
+}> {
+  const links = platformLinks(client);
+  const [gsc, gbp] = await Promise.all([
+    links.gsc ? readGscDailyClicks(q, client, win.currentStart, win.currentEnd).then((daily) => ({ daily })) : Promise.resolve(null),
+    links.gbp
+      ? gbpState(q, [client], win).then(async (g) => {
+          const daily = empty(g.scope) ? new Map<string, Nums>() : await gbpDaily(q, g);
+          return { daily: [...daily.entries()].map(([date, n]) => ({ date, views: n.views ?? 0, actions: n.actions ?? 0 })) };
+        })
+      : Promise.resolve(null),
+  ]);
+  return { gsc, gbp };
 }
 
 // ── Project tab: rolling trends, recent leads, cost per lead ─────────────────

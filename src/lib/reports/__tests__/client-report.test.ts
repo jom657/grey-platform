@@ -107,6 +107,11 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
     gbp: { hasData: gbpHasData, summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
+// The long history read (Before vs after, month history): daily series only.
+const readSearchHistory = jest.fn(async (q: unknown, c: unknown, win: { currentStart: string }) => {
+  const r = await readSearchAndProfile(q, c, win);
+  return { gsc: { daily: r.gsc.daily }, gbp: { daily: [] } };
+});
 // The month / live window read: same shape as readSearchAndProfile's non-history branch, plus GA.
 const readDashboardSources = jest.fn(async (q: unknown, c: unknown, win: { currentStart: string }) => ({
   ...(await readSearchAndProfile(q, c, win)),
@@ -139,6 +144,7 @@ jest.mock("@/lib/analytics-store/read", () => ({
   readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
+  readSearchHistory: (...a: unknown[]) => (readSearchHistory as (...x: unknown[]) => unknown)(...a),
   readDashboardSources: (...a: unknown[]) => (readDashboardSources as (...x: unknown[]) => unknown)(...a),
 }));
 
@@ -502,9 +508,9 @@ describe("getLiveClientReport", () => {
   it("the before and after history starts 18 months before last month, as before", async () => {
     loaded = loadAll("2026-12-08");
     coverage = coverAll();
-    readSearchAndProfile.mockClear();
+    readSearchHistory.mockClear();
     await getLiveClientReport("A", "c1", DEC10);
-    const starts = readSearchAndProfile.mock.calls.map((c) => c[2].currentStart);
+    const starts = readSearchHistory.mock.calls.map((c) => c[2].currentStart);
     expect(starts).toContain("2025-05-01"); // Nov 2026 minus 18 months
   });
 
