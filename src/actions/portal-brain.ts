@@ -28,12 +28,19 @@ import {
   FILL_CORRUPT,
   FILL_MAX_CLIENTS,
   FILL_MESSAGES,
+  FILL_NO_SIDECAR,
+  FILL_NO_WEBSITE,
   FILL_OVER_LIMIT,
   FILL_UNUSABLE,
   draftBrainFromFacts,
   fillBrainsFromWebsite,
+  withScheme,
   type BrainDraft,
 } from "@/lib/clients/brain-fill";
+import { sidecarConfigured } from "@/lib/agents/skills/sidecar-request";
+
+// Skip reasons of a bulk fill whose client never reached the sidecar: those cost no run.
+const FILL_NO_RUN = new Set<string>([FILL_CLIENT_NOT_FOUND, FILL_CORRUPT, FILL_NO_WEBSITE, FILL_NO_SIDECAR]);
 
 const FORBIDDEN = "Forbidden";
 const SIGN_IN = "Please sign in again.";
@@ -157,6 +164,9 @@ export async function draftPortalClientBrainFromWebsite(
   if (!row) throw new Error(FORBIDDEN);
   const blocked = await fillBlock(gate.me.agencyId);
   if (blocked) return { error: blocked };
+  // Checked before the run is counted: without a website or the sidecar nothing is sent.
+  if (!withScheme(row.website)) return { error: FILL_NO_WEBSITE };
+  if (!sidecarConfigured()) return { error: FILL_NO_SIDECAR };
   try {
     // The run counts when it is sent, whether or not the draft comes back usable.
     await recordAgentRun(gate.me.agencyId, 0);
@@ -209,8 +219,9 @@ export async function fillPortalClientBrainsFromWebsite(
     const one = await fillBrainsFromWebsite([mine[i]], by, db);
     res.filled.push(...one.filled);
     res.skipped.push(...one.skipped);
-    // A client that never reached the sidecar (missing, or a Brain needing a team fix) costs no run.
-    if (!one.skipped.some((s) => s.reason === FILL_CLIENT_NOT_FOUND || s.reason === FILL_CORRUPT)) {
+    // A client that never reached the sidecar (missing, a Brain needing a team fix, no website, or
+    // no sidecar) costs no run.
+    if (!one.skipped.some((s) => FILL_NO_RUN.has(s.reason))) {
       await recordAgentRun(agencyId, 0);
     }
   }

@@ -251,6 +251,15 @@ describe("sendDeliverableToWordPress", () => {
     expect(store.deliverables[0].wordpressPostId).toBe("77");
   });
 
+  it("a draft without a numeric id fails with the WordPress message and stores no post id", async () => {
+    process.env.OUTBOUND_MODE = "live";
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    wpCreateDraft.mockResolvedValueOnce({ id: undefined as unknown as number, editUrl: "x", type: "post" });
+    const r = await sendDeliverableToWordPress("A", "d1");
+    expect(r).toEqual({ ok: false, error: "Sending to WordPress failed. Check the WordPress login in Blog settings and try again." });
+    expect(store.deliverables[0].wordpressPostId).toBeNull();
+  });
+
   it("a PAGE goes as a page", async () => {
     process.env.OUTBOUND_MODE = "live";
     store.deliverables[0].kind = "PAGE";

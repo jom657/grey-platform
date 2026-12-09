@@ -146,12 +146,13 @@ export async function runChatMessage(
   const channel = chatChannel(chat.id)
   const send = (event: ChatEvent) => broadcastRunEvent(channel, event)
 
+  // Refuses a reply before it is claimed. Only while still QUEUED: a Stop meanwhile keeps STOPPED.
   const fail = async (error: string) => {
-    await prisma.agentChatMessage.update({
-      where: { id: message.id },
+    const failed = await prisma.agentChatMessage.updateMany({
+      where: { id: message.id, status: 'QUEUED' },
       data: { status: 'FAILED', error, finishedAt: now() },
     })
-    send({ type: 'error', message: error })
+    if (failed.count > 0) send({ type: 'error', message: error })
   }
   const agentKey = chat.agentKey
   if (!isRunnable(agentKey)) return fail(NOT_RUNNABLE)

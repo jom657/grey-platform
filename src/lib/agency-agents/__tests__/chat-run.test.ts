@@ -256,6 +256,23 @@ describe('runChatMessage', () => {
     })
   })
 
+  it('fails a refused run only while it is still QUEUED', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    await runChatMessage('m2', { run: jest.fn() as unknown as RunFn, now: clock() })
+    expect(finalUpdate().where).toEqual({ id: 'm2', status: 'QUEUED' })
+    expect(msgUpdate).not.toHaveBeenCalled()
+  })
+
+  it('leaves a reply stopped meanwhile as STOPPED and broadcasts nothing when the run is refused', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    msgUpdateMany.mockResolvedValue({ count: 0 })
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(msgUpdate).not.toHaveBeenCalled()
+    expect(broadcastRunEvent).not.toHaveBeenCalled()
+  })
+
   it('stores only a public message when the run throws', async () => {
     const run = jest.fn(async () => {
       throw new Error('/app/secret stderr')

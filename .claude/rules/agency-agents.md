@@ -3,6 +3,7 @@ paths:
   - "src/lib/agency-agents/**"
   - "src/components/agency-agents/**"
   - "src/actions/agency-agent-*.ts"
+  - "src/actions/agency-agents-admin.ts"
   - "src/app/api/agency-agents/**"
   - "scripts/dev-agent-runner.ts"
   - "src/app/api/agent-mcp/**"
@@ -60,7 +61,7 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 
 - `AgentDeliverable` and `AgentProposal` hang off `ClientAccount` (in `TENANT_MODELS`; no `agencyId` column, the agency comes from the client). `AgentProposal` replaces the spec's `BrainSuggestion` (kind `BRAIN_UPDATE | TASK`, status PENDING/ACCEPTED/DISMISSED).
 - `AgentToolCall` is platform-only (`PLATFORM_ONLY_MODELS`), never read by portal code.
-- `chatId` on deliverables and proposals points at `AgentChat` (Plan 5, below); `messageId` links them to the reply that produced them.
+- `chatId` on deliverables and proposals is a plain string holding the `AgentChat` id (Plan 5, below), with no FK; `messageId` (also no FK) links them to the reply that produced them.
 - Retention (`src/lib/retention/rules.ts`): `AgentToolCall` deleted after 180 days; decided `AgentProposal` after 365 days; `AgentDeliverable` is kept (it belongs to the client).
 - Migrations `20261220000000_agent_mcp` and `20261220000001_agent_mcp_retention_indexes`.
 
@@ -104,15 +105,16 @@ Plan: `docs/superpowers/plans/2026-12-09-agency-agents-5-chat.md`. Built on bran
 - Memory: with `chat.sidecarSessionId` it sends `resume: { sessionId, prompt: <new text> }` and the transcript (last 12 messages, 16,000 characters, oldest dropped) as fallback. Session id and result come only from the `done` frame.
 - Errors shown to staff are fixed public messages (`publicAgentError`); the raw sidecar text and `AgentToolCall.error` never reach the browser. `done.files` base64 is never relayed: files go to `AgentFile` and the browser gets names, sizes and `GET /api/agency-agents/files/[fileId]`. Skipped files appear as a `File not saved: <name> (<reason>)` tool event.
 - Stop: `stopAgentRun` aborts a RUNNING run (`run-registry.ts` AbortController) and marks QUEUED ones STOPPED; it skips the agent-enabled check on purpose. Reads (`loadChatView`) mark runs stale for more than 30 minutes FAILED.
-- Concurrency: worker concurrency `AGENT_MAX_CONCURRENT` (2); per agency one run at a time, the house agency `AGENT_HOUSE_CONCURRENT` (3), in-process counters (`acquireAgencySlot`/`releaseAgencySlot`, released in `finally`); a busy agency's job is delayed 5 s (`moveToDelayed` + `DelayedError`). Single instance only.
-- **No inline run in production.** If Redis is down or the job can't be queued, `failQueuedMessage` marks the message FAILED with a public message. The inline fallback exists for local development only; it is serial and slot-aware (takes the same agency slot and applies the cap).
+- Concurrency: worker concurrency `AGENT_MAX_CONCURRENT` (2); per agency one run at a time, the house agency `AGENT_HOUSE_CONCURRENT` (3), in-process counters (`acquireAgencySlot`/`releaseAgencySlot`, released in `finally`); a busy agency's job is delayed 5 s (`moveToDelayed` + `DelayedError`). The house limit sits above the worker's, so house runs can take every worker slot and other agencies wait: raise `AGENT_MAX_CONCURRENT` in env when the house runs agents. Single instance only (one process; with more replicas Stop and the slots see only their own runs).
+- **Module state lives on `globalThis`.** Next loads separate copies of a module for instrumentation (the worker), server actions and route handlers, so one process is not one module instance. The run registry (`run-registry.ts`: abort controllers and agency slots) and the run broadcaster (`run-broadcaster.ts`) keep their maps on `globalThis`, so Stop finds the worker's run and the SSE route gets the worker's events. Do the same for any new in-memory state shared between them.
+- **No inline run in production.** If Redis is down or the job can't be queued, `failQueuedMessage` marks the message FAILED with a public message. The add goes through `addWithTimeout` (`src/lib/platform/queue-add.ts`, 4 s): BullMQ's `Queue.add` waits for the producer connection to be ready while it reconnects, so a plain add would hang the request. A late add after the timeout is harmless (the claim is QUEUED to RUNNING only). The chat panel re-reads a live chat every 12 s (`RUN_POLL_MS`) and reloads after Stop, so a missed event never leaves a spinner. The inline fallback exists for local development only; it is serial and slot-aware (takes the same agency slot and applies the cap).
 
 **Safe-mode carve-out**
 - `OUTBOUND_MODE` stays the guard. Outside `live` the agent worker starts only with `AGENTS=on` (no scheduler, no sender); without it a send is refused with `Agents are not running right now.` In live the worker always starts. `AGENT_MCP_URL` must be set.
 - Drive writes under `off`/`test` pass only with `AGENTS=on` and `reason: "agent-deliverable"` (`outbound.ts`; `getClientDrive`/`ensureFolder`/`uploadReplace` take the `reason`). Every other Drive write stays refused. WordPress is refused under `off` and allowlist-only under `test`.
 
 **Caps and usage** (`usage.ts`): a run counts when the worker starts it (`recordAgentRun(agencyId, 0)`), `addAgentRunSeconds` adds seconds on success. Default cap `SystemSettings.agentDefaultMonthlyRunCap` (200), override `Agency.agentMonthlyRunCap`; the house agency has no cap; unknown agency fails closed. The check and the count are not atomic (soft overshoot by the in-flight runs). Image caps wait for `generate_image`.
-- **Brain fills count as runs.** Portal "Fill from website" (single and bulk) is gated by `tool:agents` and counts one run per client filled (`src/lib/clients/brain-fill.ts`, `portal-brain.ts`). A retried fill counts again. They still run inside a server action, not the queue.
+- **Brain fills count as runs.** Portal "Fill from website" (single and bulk) is gated by `tool:agents` and counts one run per sidecar call, whether or not the draft is usable or saved (`src/lib/clients/brain-fill.ts`, `portal-brain.ts`). No run is counted when nothing is sent: a single fill checks the website and the sidecar first, and a bulk fill skips clients not found, with a corrupt Brain, without a website or without the sidecar. A retried fill counts again. They still run inside a server action, not the queue.
 
 **Feature keys and launch:** `tool:agents` plus `agent:seo|content|ads` (`features.ts`, `agentAccessBlock(agency, agentKey)` checked in every send, run, deliverable and proposal action, the worker, routes and MCP). The launch switch (`launch.ts`, `AgentsLaunchCard`) adds them to `defaultFeaturesForNewAgency` and backfills existing agencies; the team can still turn each key off. **Past chats and deliverables stay readable when agents are switched off** (reads are not gated).
 

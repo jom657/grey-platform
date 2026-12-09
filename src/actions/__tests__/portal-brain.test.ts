@@ -241,8 +241,12 @@ describe("draftPortalClientBrainFromWebsite", () => {
   it("returns our own messages and hides other failure text", async () => {
     const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
     findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: null, serviceArea: null });
-    draftFacts.mockRejectedValueOnce(new Error("Add the client's website first."));
+    // No website: refused before the sidecar (and before the run is counted).
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: "Add the client's website first." });
+    expect(draftFacts).not.toHaveBeenCalled();
+    findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null });
+    draftFacts.mockRejectedValueOnce(new Error("Client not found"));
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: "Client not found" });
     draftFacts.mockRejectedValueOnce(new Error("sidecar 502 at http://internal:9000"));
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({
       error: "Couldn't draft from the website. Fill it in by hand.",

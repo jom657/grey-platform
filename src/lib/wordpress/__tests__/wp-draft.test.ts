@@ -31,6 +31,15 @@ describe("wpCreateDraft", () => {
     expect(JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string).status).toBe("draft");
   });
 
+  it("throws when WordPress answers without a numeric post id", async () => {
+    for (const body of [{}, { id: "12" }, { id: 1.5 }, { code: "rest_cannot_create" }]) {
+      fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 201 }));
+      await expect(wpCreateDraft(creds, { type: "post", title: "T", html: "x" })).rejects.toThrow(
+        "WordPress returned no post id",
+      );
+    }
+  });
+
   it("under off throws OutboundBlockedError before any request, even with AGENTS=on", async () => {
     process.env.OUTBOUND_MODE = "off";
     process.env.AGENTS = "on";

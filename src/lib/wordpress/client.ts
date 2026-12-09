@@ -258,6 +258,8 @@ export async function wpCreateDraft(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status: "draft", title: input.title, content: input.html }),
   });
-  const j = (await res.json()) as { id: number };
+  const j = (await res.json()) as { id?: unknown };
+  // Without a numeric id the caller would store "undefined" as the post id.
+  if (typeof j.id !== "number" || !Number.isInteger(j.id)) throw new Error("WordPress returned no post id");
   return { id: j.id, editUrl: `${creds.siteUrl.replace(/\/+$/, "")}/wp-admin/post.php?post=${j.id}&action=edit` };
 }

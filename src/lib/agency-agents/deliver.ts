@@ -146,6 +146,8 @@ export async function sendDeliverableToWordPress(agencyId: string, deliverableId
       title: row.title,
       html: sanitizeBlogHtml(renderMarkdownToHtml(row.body)),
     });
+    // Never store "undefined": no numeric id means the draft can't be found again.
+    if (!Number.isInteger(draft.id)) throw new Error("WordPress returned no post id");
     await tenantDb(agencyId).agentDeliverable.updateMany({ where: { id: row.id }, data: { wordpressPostId: String(draft.id) } });
     return { ok: true, url: draft.editUrl };
   } catch (e) {
