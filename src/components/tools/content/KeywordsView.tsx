@@ -7,11 +7,7 @@ import { Check, X, Sparkles, Loader2, ChevronRight, Download } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  listKeywordResearch,
-  approveKeywordResearch,
-  rejectKeywordResearch,
-} from "@/actions/blog-research";
+import type { KeywordHistoryActions, KeywordRunView } from "./content-actions";
 import {
   signalsLabel,
   type ResearchRow,
@@ -20,7 +16,7 @@ import {
 import { Chip, TONE } from "./shared";
 import { downloadCsv, fileSlug } from "./csv";
 
-type Run = Awaited<ReturnType<typeof listKeywordResearch>>[number];
+type Run = KeywordRunView;
 
 const TH =
   "p-2.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
@@ -37,20 +33,40 @@ const STATUS: Record<Run["status"], { label: string; cls: string }> = {
 };
 
 // Keyword history: lists already approved, rejected or auto-picked by a blog run.
-export function KeywordsView({ initialRuns }: { initialRuns: Run[] }) {
+export function KeywordsView({
+  initialRuns,
+  actions,
+  readOnly = false,
+}: {
+  initialRuns: Run[];
+  /** The team's actions on Tools → Content, the portal's on the agency Content page. */
+  actions: KeywordHistoryActions;
+  /** A read-only viewer: no approve / reject buttons. */
+  readOnly?: boolean;
+}) {
   const [runs, setRuns] = useState(initialRuns);
-  const refetch = () => void listKeywordResearch().then((all) => setRuns(all.filter((r) => r.status !== "PENDING_APPROVAL")));
+  const refetch = () => void actions.list().then(setRuns);
   if (runs.length === 0) return <p className="py-8 text-center text-[13px] text-muted-foreground">No earlier keyword lists.</p>;
   return (
     <div className="space-y-4">
       {runs.map((run) => (
-        <RunCard key={run.id} run={run} onChanged={refetch} />
+        <RunCard key={run.id} run={run} actions={actions} readOnly={readOnly} onChanged={refetch} />
       ))}
     </div>
   );
 }
 
-function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
+function RunCard({
+  run,
+  actions,
+  readOnly,
+  onChanged,
+}: {
+  run: Run;
+  actions: KeywordHistoryActions;
+  readOnly: boolean;
+  onChanged: () => void;
+}) {
   const rows = [...(run.rows as ResearchRow[])].sort(
     (a, b) => b.score - a.score,
   );
@@ -63,7 +79,7 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
   const status = steps?.auto
     ? { label: "Blog run (auto-picked)", cls: TONE.SKY }
     : STATUS[run.status];
-  const pending = run.status === "PENDING_APPROVAL";
+  const pending = run.status === "PENDING_APPROVAL" && !readOnly;
   const [picked, setPicked] = useState<Set<string>>(
     () => new Set(rows.filter((r) => r.tier !== "SKIP").map((r) => r.keyword)),
   );
@@ -126,14 +142,14 @@ function RunCard({ run, onChanged }: { run: Run; onChanged: () => void }) {
 
   const approve = () =>
     start(async () => {
-      const r = await approveKeywordResearch(run.id, [...picked]);
+      const r = await actions.approve(run.id, [...picked]);
       if (!r.ok) return void toast.error(r.error);
       toast.success(r.message);
       onChanged();
     });
   const reject = () =>
     start(async () => {
-      const r = await rejectKeywordResearch(run.id, note);
+      const r = await actions.reject(run.id, note);
       if (!r.ok) return void toast.error(r.error);
       toast.success("Rejected. The next research run follows your note.");
       onChanged();

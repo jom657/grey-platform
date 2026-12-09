@@ -27,6 +27,7 @@ import type { StartRunResult } from "@/lib/blog/content-runs";
 import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { BlogSettingsSheet } from "@/components/automations/BlogSettingsSheet";
 import { BlogPostPanel } from "./BlogPostPanel";
+import { teamBlogPostActions, teamChooserActions } from "./content-actions";
 import { PostVideoDialog } from "./PostVideoDialog";
 import { ChooseIdeasDialog } from "./ChooseIdeasDialog";
 import { ClientSelect } from "./ClientSelect";
@@ -355,6 +356,7 @@ export function ContentView({
         <ChooseIdeasDialog
           researchId={dialog.researchId}
           details={details}
+          actions={teamChooserActions}
           onOpenChange={(o) => !o && setDialog(null)}
           onDone={(saved) => {
             if (saved) choose("IDEAS");
@@ -428,6 +430,7 @@ export function ContentView({
           key={`${openPost.id}:${openPost.focus ?? ""}`}
           id={openPost.id}
           focus={openPost.focus}
+          actions={teamBlogPostActions}
           onOpenChange={(o) => !o && setOpenPost(null)}
           onChanged={() => void refetch()}
           onOpenSettings={openSettings}
