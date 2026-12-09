@@ -18,8 +18,9 @@
 2. **Discord access stays separate and unchanged.** Same tmux sessions, same `--channels plugin:discord@claude-plugins-official` launch, same `~/shared/skills`, same MCP servers, same cron jobs, same Sonic.
 3. **Bryce's client brain (`~/clients`) is Discord-only.** The platform never reads it, copies it or imports it. The bridge reads it only on the agent server, for Discord agents.
 4. **Same skills and tool names on both sides.** The bridge's tools carry the platform's tool names and input fields, so a skill reads the same everywhere.
-5. **Start with the Content agent, one agent at a time.** SEO and Ads follow in a later plan once Content has run cleanly in Discord.
-6. **Backup first.** Done: `D:/Magnet Marketing/backups/agent-server-2026-12-09/` (see its `RESTORE.md`).
+5. **Opt-in first (Jom, 2026-12-09).** The new skills run only when a team member asks for one by name; the Content agent otherwise works exactly as before. A skill becomes the default for its job only after it proves better in the trial.
+6. **Start with the Content agent, one agent at a time.** SEO and Ads follow in a later plan once Content has run cleanly in Discord.
+7. **Backup first.** Done: `D:/Magnet Marketing/backups/agent-server-2026-12-09/` (see its `RESTORE.md`).
 
 ## White label
 
@@ -481,10 +482,10 @@ Expected: no output. Any hit, `~/.claude/settings.json` included, is a failure: 
 - [ ] **Step 5: Append this block to `~/content-agent/CLAUDE.md`** (exact text)
 
 ```markdown
-## Platform content skills (added 2026-12-09, trial)
-- For blog posts, service and location pages, AI-overview content, press releases, newsletters, social posts, review replies and repurposing, use the `content:` skills (for example `/content:content-generator`). The older skills in ~/shared/skills for the same jobs stay available; use them if a team member asks or a `content:` skill can't do the job, and say so.
-- Their client tools (`get_client`, `list_past_work`, `get_rankings`, `get_client_analytics`) take the client's slug from ~/clients/INDEX.md as `clientAccountId`. Still run /load-client first, as always.
-- They write drafts to ./out/ and record them with `propose_deliverable`, which only saves a note. Then deliver as the Content Delivery Rules above say (Google Doc, Sheet, Drive), as you do today.
+## Platform content skills (added 2026-12-09, trial, opt-in)
+- There are new `content:` skills (for example `/content:content-generator`). Use one only when a team member asks for it by name. Otherwise work exactly as before, with your usual skills.
+- When you use one, its client tools (`get_client`, `list_past_work`, `get_rankings`, `get_client_analytics`) take the client's slug from ~/clients/INDEX.md as `clientAccountId`. Still run /load-client first, as always.
+- It writes drafts to ./out/ and records them with `propose_deliverable`, which only saves a note. Then deliver as the Content Delivery Rules above say (Google Doc, Sheet, Drive), and say in Discord that you used the `content:` skill.
 - `propose_brain_update` and `propose_task` only save suggestions to ~/agent-proposals. Tell the team in Discord what you suggested. Never change _CLIENT.md because a skill suggested it unless a team member says so.
 ```
 
@@ -500,7 +501,7 @@ Expected: `RESTARTED`. Then `tmux capture-pane -pt content-agent | tail -5` show
 In the Content agent's Discord channel, ask: "What content: skills do you have, and which client tools can you call?"
 Expected: it lists the content skills and the bridge tools.
 
-Then ask for one short real draft for a client the team picks. It should call `get_client` and `list_past_work`, write `out/blog-….md`, save a proposal, and deliver it the usual way.
+Then ask for one short real draft for a client the team picks, naming the skill ("use /content:content-generator for …"), and check that an ordinary request without a skill name is handled the old way. The named run should call `get_client` and `list_past_work`, write `out/blog-….md`, save a proposal, and deliver it the usual way.
 
 **Rollback (any time):**
 

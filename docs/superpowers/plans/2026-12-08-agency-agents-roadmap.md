@@ -46,7 +46,7 @@ Carried from Plan 4's final review (sidecar branch `feat/skill-library`):
 - (a) The Sonic layer's first-wave skills move to Plan 3b.
 - (b) Bryce's `~/brain-notes/` notes stay on the Discord side and are not imported into platform Brains (Jom, 2026-12-09). Replaces the earlier import step.
 - (c) Bryce's `~/clients/<slug>/` notes also stay on the Discord side and are not swept or imported (Jom, 2026-12-09).
-- Plan 4b: Content plugin and Discord bridge built and smoke-tested on branch feat/discord-plugins (sidecar); install on the Discord Content agent waits for Jom's go-ahead.
+- Plan 4b: Content plugin and Discord bridge installed on the Discord Content agent on 2026-12-09, opt-in (the new skills run only when a team member names one), from sidecar feat/discord-plugins at 8852c17. Trial results go in platform-agents/REVIEW.md; a skill becomes the default for its job only after it proves better. The client registry lists 8 clients twice; for 3 the first row says cancelled, so the bridge treats them as cancelled until the registry is tidied.
 - Next: SEO and Ads plugins after the Content trial.
 - (d) Promote `agents-stable` only after review and the house agency's use of the drafts.
 - (e) Merge the list of client display names and team names into the scanner's deny-list (the build reads `~/clients` folder names only).
