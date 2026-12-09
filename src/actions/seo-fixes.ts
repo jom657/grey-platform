@@ -5,41 +5,35 @@
 import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
 import { getAgencyScope, scopedClientIds, viaClientScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
-import type { Prisma, SeoFixStatus, SeoFixType, SeoLiveCheck, SeoSkipReason } from "@prisma/client";
+import type { SeoFixStatus, SeoFixType, SeoSkipReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { startRegenerate } from "@/lib/seo-autopilot/regenerate";
-import { verifyDoneFix } from "@/lib/seo-autopilot/followups";
-import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
+import {
+  fixRowOf,
+  loadSeoFixDetailWith,
+  markSeoFixDoneWith,
+  reopenSeoFixWith,
+  skipSeoFixWith,
+  type FixDetail,
+  type FixRow,
+  type SeoDb,
+} from "@/lib/seo-autopilot/fix-actions";
 import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
 import { autopilotClients } from "@/lib/seo-autopilot/fanout";
-import { gainLabelFor, howToApply } from "@/lib/seo-autopilot/instructions";
-import type { SeoPlugin } from "@/lib/seo-autopilot/page-reader";
 import { DEFAULT_CAP, MAX_CAP, MIN_CAP, NO_SERVICES_MESSAGE, OPEN_LIMIT, SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
+
+export type { FixDetail, FixRow } from "@/lib/seo-autopilot/fix-actions";
 
 const PATH = "/tools/seo-fixes";
 const DAY = 86_400_000;
 type Result = { ok: boolean; message: string };
 
 const canManage = (role: string) => role === "ADMIN" || role === "MANAGER";
-
-export type FixRow = {
-  id: string;
-  clientAccountId: string;
-  clientName: string;
-  type: SeoFixType;
-  status: SeoFixStatus;
-  pageUrl: string;
-  query: string | null;
-  expectedGain: number;
-  gainLabel: string | null;
-  liveCheck: SeoLiveCheck | null;
-  createdAt: string;
-  doneAt: string | null;
-  result: { deltaClicks: number; deltaCtr: number; deltaPosition: number } | null;
-};
+/** The team works across agencies: the helpers get the unscoped client. */
+const teamDb = prisma as unknown as SeoDb;
 
 export async function listSeoFixes(filter: {
   clientAccountId?: string;
@@ -71,21 +65,7 @@ export async function listSeoFixes(filter: {
   ]);
   const open = await prisma.seoFix.count({ where: { ...agencyScope, status: "OPEN" } });
   return {
-    rows: rows.map((r) => ({
-      id: r.id,
-      clientAccountId: r.clientAccountId,
-      clientName: r.clientAccount.businessName,
-      type: r.type,
-      status: r.status,
-      pageUrl: r.pageUrlRaw,
-      query: r.query,
-      expectedGain: r.expectedGain,
-      gainLabel: gainLabelFor(r.type, r.gainLabel, (r.evidence ?? {}) as Record<string, unknown>),
-      liveCheck: r.liveCheck,
-      createdAt: r.createdAt.toISOString(),
-      doneAt: r.doneAt?.toISOString() ?? null,
-      result: (r.result as FixRow["result"]) ?? null,
-    })),
+    rows: rows.map((r) => fixRowOf(r, r.clientAccount.businessName)),
     strip: { open, doneThisMonth, openGain: openAgg._sum.expectedGain ?? 0 },
   };
 }
@@ -174,60 +154,9 @@ export async function listSeoClients(): Promise<{
   };
 }
 
-export type FixDetail = FixRow & {
-  pageUrlNormalized: string;
-  evidence: Record<string, unknown>;
-  current: Record<string, unknown>;
-  draft: Record<string, unknown>;
-  history: { draft: Record<string, unknown>; replacedAt: string; note: string | null }[];
-  plugin: SeoPlugin;
-  steps: string[];
-  skipReason: SeoSkipReason | null;
-  skipNote: string | null;
-  baseline: Record<string, number> | null;
-  resultFull: Record<string, unknown> | null;
-  regenerating: boolean;
-  lastRegenerateFailed: boolean;
-};
-
 export async function getSeoFix(id: string): Promise<FixDetail | null> {
   await requireAdminOrManager();
-  const r = await prisma.seoFix.findUnique({ where: { id }, include: { clientAccount: { select: { businessName: true } } } });
-  if (!r) return null;
-  const regen = await prisma.seoScan.findFirst({
-    where: { fixId: id, kind: "REGENERATE" },
-    orderBy: { startedAt: "desc" },
-    select: { status: true, startedAt: true },
-  });
-  const plugin = (r.plugin as SeoPlugin) ?? null;
-  return {
-    id: r.id,
-    clientAccountId: r.clientAccountId,
-    clientName: r.clientAccount.businessName,
-    type: r.type,
-    status: r.status,
-    pageUrl: r.pageUrlRaw,
-    pageUrlNormalized: r.pageUrl,
-    query: r.query,
-    expectedGain: r.expectedGain,
-    gainLabel: gainLabelFor(r.type, r.gainLabel, (r.evidence ?? {}) as Record<string, unknown>),
-    liveCheck: r.liveCheck,
-    createdAt: r.createdAt.toISOString(),
-    doneAt: r.doneAt?.toISOString() ?? null,
-    result: (r.result as FixRow["result"]) ?? null,
-    resultFull: (r.result as Record<string, unknown>) ?? null,
-    evidence: (r.evidence ?? {}) as Record<string, unknown>,
-    current: (r.current ?? {}) as Record<string, unknown>,
-    draft: (r.draft ?? {}) as Record<string, unknown>,
-    history: (r.history ?? []) as FixDetail["history"],
-    plugin,
-    steps: howToApply(r.type, plugin),
-    skipReason: r.skipReason,
-    skipNote: r.skipNote,
-    baseline: (r.baseline as Record<string, number>) ?? null,
-    regenerating: regen?.status === "RUNNING" && regen.startedAt.getTime() > Date.now() - SCAN_STALE_MS,
-    lastRegenerateFailed: regen?.status === "FAILED",
-  };
+  return loadSeoFixDetailWith(teamDb, id);
 }
 
 export async function scanClientNow(clientAccountId: string, types: SeoFixType[]): Promise<Result> {
@@ -243,65 +172,37 @@ export async function scanClientNow(clientAccountId: string, types: SeoFixType[]
 
 export async function markSeoFixDone(id: string): Promise<Result> {
   const { userId } = await requireAdminOrManager();
-  const fix = await prisma.seoFix.findUnique({ where: { id } });
-  if (!fix || fix.status !== "OPEN") return { ok: false, message: "Only open fixes can be marked done." };
-  const now = new Date();
-  let baseline: Prisma.InputJsonValue | undefined;
-  const client = await prisma.clientAccount.findUnique({ where: { id: fix.clientAccountId }, select: { magnetClientId: true } });
-  if (client?.magnetClientId) {
-    baseline = await fetchPageMetrics(
-      client.magnetClientId,
-      fix.pageUrl,
-      new Date(now.getTime() - 28 * DAY),
-      now,
-      fix.type === "TITLE_META" ? fix.query : null
-    ).catch(() => undefined);
-  }
-  await prisma.seoFix.update({
-    where: { id },
-    data: {
-      status: "DONE",
-      doneById: userId,
-      doneAt: now,
-      liveCheck: fix.type === "CHECK_INDEXING" ? null : "PENDING",
-      liveCheckTries: 0,
-      ...(baseline ? { baseline } : {}),
+  const r = await markSeoFixDoneWith(teamDb, id, userId, {
+    // The team path keeps its existing 28-day baseline read (moves to analytics_* later).
+    baseline: async (fix) => {
+      const client = await prisma.clientAccount.findUnique({ where: { id: fix.clientAccountId }, select: { magnetClientId: true } });
+      if (!client?.magnetClientId) return undefined;
+      const now = new Date();
+      return fetchPageMetrics(
+        client.magnetClientId,
+        fix.pageUrl,
+        new Date(now.getTime() - 28 * DAY),
+        now,
+        fix.type === "TITLE_META" ? fix.query : null
+      );
     },
   });
-  if (fix.type !== "CHECK_INDEXING") void verifyDoneFix(id).catch((e) => console.error("[seo-autopilot] live check", id, e));
-  revalidatePath(PATH);
-  return { ok: true, message: "Marked done. We'll check the page and report the results in about 5 weeks." };
+  if (r.ok) revalidatePath(PATH);
+  return r;
 }
-
-const SKIP_REASONS: SeoSkipReason[] = ["WRONG_SERVICE", "CLIENT_SAID_NO", "ALREADY_HANDLED", "BAD_SUGGESTION", "OTHER"];
 
 export async function skipSeoFix(id: string, reason: SeoSkipReason, note?: string): Promise<Result> {
   await requireAdminOrManager();
-  if (!SKIP_REASONS.includes(reason)) return { ok: false, message: "Pick a reason." };
-  const n = note?.trim() || null;
-  if (reason === "OTHER" && !n) return { ok: false, message: "Add a short note for Other." };
-  if (n && n.length > 300) return { ok: false, message: "Keep the note under 300 characters." };
-  const fix = await prisma.seoFix.findUnique({ where: { id } });
-  if (!fix || fix.status !== "OPEN") return { ok: false, message: "Only open fixes can be skipped." };
-  await prisma.seoFix.update({ where: { id }, data: { status: "SKIPPED", skipReason: reason, skipNote: n } });
-  revalidatePath(PATH);
-  return { ok: true, message: "Skipped. Claude will take the reason into account next time." };
+  const r = await skipSeoFixWith(teamDb, id, reason, note);
+  if (r.ok) revalidatePath(PATH);
+  return r;
 }
 
 export async function reopenSeoFix(id: string): Promise<Result> {
   await requireAdminOrManager();
-  const fix = await prisma.seoFix.findUnique({ where: { id } });
-  if (!fix || fix.status !== "SKIPPED") return { ok: false, message: "Only skipped fixes can be reopened." };
-  const dupe = await prisma.seoFix.findFirst({
-    where: { clientAccountId: fix.clientAccountId, pageUrl: fix.pageUrl, type: fix.type, status: "OPEN" },
-    select: { id: true },
-  });
-  if (dupe) return { ok: false, message: "There's already an open fix like this for this page." };
-  await prisma.seoFix.update({ where: { id }, data: { status: "OPEN", skipReason: null, skipNote: null } });
-  // Reopened to redo it: a "not live" problem on it is no longer open.
-  await reconcileAfterFix([`seofix:${id}`]);
-  revalidatePath(PATH);
-  return { ok: true, message: "Reopened." };
+  const r = await reopenSeoFixWith(teamDb, id);
+  if (r.ok) revalidatePath(PATH);
+  return r;
 }
 
 export async function regenerateSeoFix(id: string, note?: string): Promise<Result> {

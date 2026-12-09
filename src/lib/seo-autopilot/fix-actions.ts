@@ -1,0 +1,210 @@
+// The one write path for SEO Fixes decisions, shared by Tools → SEO Fixes (`prisma`) and the agency
+// portal's SEO Fixes page (`tenantDb(agencyId)`). Every helper first proves the record is visible
+// through `db` (a tenant db only sees its agency's clients), so another agency's id is "Not found"
+// before anything else runs. State changes are atomic `updateMany` claims; a lost claim is
+// "Already handled". No feature check here: the callers check `tool:seo-fixes` themselves.
+import type { Prisma, SeoFix, SeoFixStatus, SeoFixType, SeoLiveCheck, SeoSkipReason } from "@prisma/client";
+import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
+import { verifyDoneFix } from "./followups";
+import { gainLabelFor, howToApply } from "./instructions";
+import type { SeoPlugin } from "./page-reader";
+import { SCAN_STALE_MS } from "./constants";
+
+export type SeoFixResult = { ok: boolean; message: string };
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** The delegate calls these helpers make; both `prisma` and `tenantDb(agencyId)` fit. */
+export type SeoDb = {
+  seoFix: {
+    findFirst(args: any): Promise<any>;
+    updateMany(args: any): Promise<{ count: number }>;
+  };
+  seoScan: { findFirst(args: any): Promise<any> };
+  seoFixConfig: { upsert(args: any): Promise<any> };
+  clientAccount: { findFirst(args: any): Promise<any> };
+};
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const SEO_NOT_FOUND = "Not found";
+export const SEO_ALREADY_HANDLED = "Already handled";
+export const ONLY_OPEN_DONE = "Only open fixes can be marked done.";
+export const ONLY_OPEN_SKIP = "Only open fixes can be skipped.";
+export const ONLY_SKIPPED_REOPEN = "Only skipped fixes can be reopened.";
+export const OPEN_TWIN = "There's already an open fix like this for this page.";
+export const SKIP_REASONS: SeoSkipReason[] = ["WRONG_SERVICE", "CLIENT_SAID_NO", "ALREADY_HANDLED", "BAD_SUGGESTION", "OTHER"];
+
+const NOT_FOUND: SeoFixResult = { ok: false, message: SEO_NOT_FOUND };
+const ALREADY: SeoFixResult = { ok: false, message: SEO_ALREADY_HANDLED };
+
+export type FixRow = {
+  id: string;
+  clientAccountId: string;
+  clientName: string;
+  type: SeoFixType;
+  status: SeoFixStatus;
+  pageUrl: string;
+  query: string | null;
+  expectedGain: number;
+  gainLabel: string | null;
+  liveCheck: SeoLiveCheck | null;
+  createdAt: string;
+  doneAt: string | null;
+  result: { deltaClicks: number; deltaCtr: number; deltaPosition: number } | null;
+};
+
+export type FixDetail = FixRow & {
+  pageUrlNormalized: string;
+  evidence: Record<string, unknown>;
+  current: Record<string, unknown>;
+  draft: Record<string, unknown>;
+  history: { draft: Record<string, unknown>; replacedAt: string; note: string | null }[];
+  plugin: SeoPlugin;
+  steps: string[];
+  skipReason: SeoSkipReason | null;
+  skipNote: string | null;
+  baseline: Record<string, number> | null;
+  resultFull: Record<string, unknown> | null;
+  regenerating: boolean;
+  lastRegenerateFailed: boolean;
+};
+
+const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
+
+/** A fix row (with its client's name) as the queue shows it. */
+export function fixRowOf(r: SeoFix, clientName: string): FixRow {
+  return {
+    id: r.id,
+    clientAccountId: r.clientAccountId,
+    clientName,
+    type: r.type,
+    status: r.status,
+    pageUrl: r.pageUrlRaw,
+    query: r.query,
+    expectedGain: r.expectedGain,
+    gainLabel: gainLabelFor(r.type, r.gainLabel, (r.evidence ?? {}) as Record<string, unknown>),
+    liveCheck: r.liveCheck,
+    createdAt: iso(r.createdAt)!,
+    doneAt: iso(r.doneAt),
+    result: (r.result as FixRow["result"]) ?? null,
+  };
+}
+
+/** One fix for the panel, read through `db`; null when `db` can't see it. */
+export async function loadSeoFixDetailWith(db: SeoDb, fixId: string, where: Record<string, unknown> = {}): Promise<FixDetail | null> {
+  const r = await db.seoFix.findFirst({ where: { id: fixId, ...where }, include: { clientAccount: { select: { businessName: true } } } });
+  if (!r) return null;
+  const regen = await db.seoScan.findFirst({
+    where: { fixId, kind: "REGENERATE" },
+    orderBy: { startedAt: "desc" },
+    select: { status: true, startedAt: true },
+  });
+  const plugin = (r.plugin as SeoPlugin) ?? null;
+  return {
+    ...fixRowOf(r, r.clientAccount.businessName),
+    pageUrlNormalized: r.pageUrl,
+    resultFull: (r.result as Record<string, unknown>) ?? null,
+    evidence: (r.evidence ?? {}) as Record<string, unknown>,
+    current: (r.current ?? {}) as Record<string, unknown>,
+    draft: (r.draft ?? {}) as Record<string, unknown>,
+    history: (r.history ?? []) as FixDetail["history"],
+    plugin,
+    steps: howToApply(r.type, plugin),
+    skipReason: r.skipReason,
+    skipNote: r.skipNote,
+    baseline: (r.baseline as Record<string, number>) ?? null,
+    regenerating: regen?.status === "RUNNING" && new Date(regen.startedAt).getTime() > Date.now() - SCAN_STALE_MS,
+    lastRegenerateFailed: regen?.status === "FAILED",
+  };
+}
+
+async function visibleFix(db: SeoDb, fixId: string): Promise<SeoFix | null> {
+  if (typeof fixId !== "string" || !fixId) return null;
+  return db.seoFix.findFirst({ where: { id: fixId } });
+}
+
+/**
+ * Mark an open fix done, then check the page is updated. `opts.baseline` stores the fix's 28-day
+ * page metrics (the team path's existing read); without it nothing is read and no baseline is kept.
+ */
+export async function markSeoFixDoneWith(
+  db: SeoDb,
+  fixId: string,
+  userId: string,
+  opts: { baseline?: (fix: SeoFix) => Promise<Prisma.InputJsonValue | undefined> } = {},
+): Promise<SeoFixResult> {
+  const fix = await visibleFix(db, fixId);
+  if (!fix) return NOT_FOUND;
+  if (fix.status !== "OPEN") return { ok: false, message: ONLY_OPEN_DONE };
+  const baseline = opts.baseline ? await opts.baseline(fix).catch(() => undefined) : undefined;
+  const claim = await db.seoFix.updateMany({
+    where: { id: fixId, status: "OPEN" },
+    data: {
+      status: "DONE",
+      doneById: userId,
+      doneAt: new Date(),
+      liveCheck: fix.type === "CHECK_INDEXING" ? null : "PENDING",
+      liveCheckTries: 0,
+      ...(baseline ? { baseline } : {}),
+    },
+  });
+  if (claim.count !== 1) return ALREADY;
+  if (fix.type !== "CHECK_INDEXING") void verifyDoneFix(fixId).catch((e) => console.error("[seo-autopilot] live check", fixId, e));
+  return { ok: true, message: "Marked done. We'll check the page and report the results in about 5 weeks." };
+}
+
+/** Skip an open fix with a reason (fed back to the agent next time). */
+export async function skipSeoFixWith(db: SeoDb, fixId: string, reason: SeoSkipReason, note?: string): Promise<SeoFixResult> {
+  const fix = await visibleFix(db, fixId);
+  if (!fix) return NOT_FOUND;
+  if (!SKIP_REASONS.includes(reason)) return { ok: false, message: "Pick a reason." };
+  const n = (typeof note === "string" ? note.trim() : "") || null;
+  if (reason === "OTHER" && !n) return { ok: false, message: "Add a short note for Other." };
+  if (n && n.length > 300) return { ok: false, message: "Keep the note under 300 characters." };
+  if (fix.status !== "OPEN") return { ok: false, message: ONLY_OPEN_SKIP };
+  const claim = await db.seoFix.updateMany({
+    where: { id: fixId, status: "OPEN" },
+    data: { status: "SKIPPED", skipReason: reason, skipNote: n },
+  });
+  if (claim.count !== 1) return ALREADY;
+  return { ok: true, message: "Skipped. Claude will take the reason into account next time." };
+}
+
+/** Put a skipped fix back in the queue, unless an open fix for the same page and type exists. */
+export async function reopenSeoFixWith(db: SeoDb, fixId: string): Promise<SeoFixResult> {
+  const fix = await visibleFix(db, fixId);
+  if (!fix) return NOT_FOUND;
+  if (fix.status !== "SKIPPED") return { ok: false, message: ONLY_SKIPPED_REOPEN };
+  const twin = await db.seoFix.findFirst({
+    where: { clientAccountId: fix.clientAccountId, pageUrl: fix.pageUrl, type: fix.type, status: "OPEN" },
+    select: { id: true },
+  });
+  if (twin) return { ok: false, message: OPEN_TWIN };
+  let claim: { count: number };
+  try {
+    claim = await db.seoFix.updateMany({
+      where: { id: fixId, status: "SKIPPED" },
+      data: { status: "OPEN", skipReason: null, skipNote: null },
+    });
+  } catch (e) {
+    // The partial unique index (one OPEN fix per client + page + type): a twin opened meanwhile.
+    if ((e as { code?: string })?.code === "P2002") return { ok: false, message: OPEN_TWIN };
+    throw e;
+  }
+  if (claim.count !== 1) return ALREADY;
+  // Reopened to redo it: a "not live" problem on it is no longer open.
+  await reconcileAfterFix([`seofix:${fixId}`]);
+  return { ok: true, message: "Reopened." };
+}
+
+/** Switch a client's weekly scan on or off. Only `enabled`: the cap is the team's. */
+export async function setSeoFixEnabledWith(db: SeoDb, clientAccountId: string, enabled: boolean): Promise<SeoFixResult> {
+  if (typeof clientAccountId !== "string" || !clientAccountId) return NOT_FOUND;
+  const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!client) return NOT_FOUND;
+  await db.seoFixConfig.upsert({
+    where: { clientAccountId },
+    create: { clientAccountId, enabled },
+    update: { enabled },
+  });
+  return { ok: true, message: "Saved." };
+}

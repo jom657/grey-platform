@@ -18,7 +18,7 @@ export type ContentTables = {
   blogContentRun: Row[];
   portalRunNow: Row[];
 };
-type Model = keyof ContentTables;
+type Tables = Record<string, Row[]>;
 
 const OPS = new Set(["in", "notIn", "gt", "gte", "lt", "lte", "not", "has", "none", "some"]);
 const isPlain = (v: unknown): v is Row => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
@@ -75,7 +75,18 @@ function order(rows: Row[], orderBy: Row | Row[] | undefined): Row[] {
   });
 }
 
+/** The Content tables' fake (see fakeToolDb). */
 export function fakeContentDb(t: ContentTables) {
+  return fakeToolDb(t);
+}
+
+/**
+ * The same fake over any tool's tables. `agency` and `automation` are platform tables (only the root
+ * sees them); every other row belongs to the agency of its client (`clientAccountId`), a social post to
+ * its blog post's and a data source id to its data source's.
+ */
+export function fakeToolDb<T extends Tables>(t: T) {
+  type Model = keyof T & string;
   const client = (id: string) => t.clientAccount.find((c) => c.id === id);
   const agencyOfClient = (id: string) => client(id)?.agencyId;
   const getter = (row: Row, name: string, get: () => unknown) =>
@@ -85,7 +96,11 @@ export function fakeContentDb(t: ContentTables) {
     if (row.clientAccountId !== undefined && model !== "clientAccount") getter(row, "clientAccount", () => client(row.clientAccountId));
     if (model === "clientAccount") getter(row, "agency", () => t.agency.find((a) => a.id === row.agencyId));
     if (model === "automationClient") getter(row, "automation", () => t.automation.find((a) => a.id === row.automationId));
-    if (model === "blogPost") getter(row, "socialPosts", () => t.socialPost.filter((s) => s.blogPostId === row.id));
+    if (model === "blogPost") getter(row, "socialPosts", () => (t.socialPost ?? []).filter((s) => s.blogPostId === row.id));
+    if (model === "clientAccount" && t.clientDataSource) {
+      getter(row, "dataSources", () => t.clientDataSource.filter((d) => d.clientAccountId === row.id));
+    }
+    if (model === "clientDataSource") getter(row, "ids", () => (t.clientDataSourceId ?? []).filter((i) => i.dataSourceId === row.id));
     return row;
   };
   for (const m of Object.keys(t) as Model[]) for (const r of t[m]) link(m, r);
@@ -93,6 +108,7 @@ export function fakeContentDb(t: ContentTables) {
   const ownerAgency = (model: Model, r: Row): string | undefined => {
     if (model === "clientAccount") return r.agencyId;
     if (model === "socialPost") return agencyOfClient(t.blogPost.find((p) => p.id === r.blogPostId)?.clientAccountId);
+    if (model === "clientDataSourceId") return agencyOfClient(t.clientDataSource.find((d) => d.id === r.dataSourceId)?.clientAccountId);
     return agencyOfClient(r.clientAccountId);
   };
 
@@ -101,6 +117,15 @@ export function fakeContentDb(t: ContentTables) {
       const all = () => t[model].filter((r) => agencyId === null || (model !== "agency" && model !== "automation" && ownerAgency(model, r) === agencyId) || (model === "automation" && agencyId === null));
       const find = (args: Row = {}) => {
         let rows = order(all().filter((r) => matches(r, args.where)), args.orderBy);
+        if (args.distinct) {
+          const seen = new Set<string>();
+          rows = rows.filter((r) => {
+            const key = (args.distinct as string[]).map((k) => r[k]).join("|");
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        }
         if (args.skip) rows = rows.slice(args.skip);
         if (args.take) rows = rows.slice(0, args.take);
         return rows;
@@ -110,7 +135,7 @@ export function fakeContentDb(t: ContentTables) {
       const make = (data: Row) => {
         if (!canParent(data)) throw new Error("Tenant parent refused");
         const row = link(model, { id: `new-${model}-${t[model].length + 1}`, createdAt: new Date(), updatedAt: new Date(), ...data });
-        t[model].push(row);
+        (t[model] as Row[]).push(row);
         return row;
       };
       return {
@@ -162,7 +187,7 @@ export function fakeContentDb(t: ContentTables) {
         }),
         deleteMany: jest.fn(async ({ where }: Row) => {
           const gone = all().filter((r) => matches(r, where));
-          t[model] = t[model].filter((r) => !gone.includes(r));
+          (t as Tables)[model] = t[model].filter((r) => !gone.includes(r));
           return { count: gone.length };
         }),
       };

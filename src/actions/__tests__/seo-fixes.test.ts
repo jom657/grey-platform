@@ -10,7 +10,8 @@ jest.mock("@/lib/prisma", () => ({
     seoFix: {
       findUnique: jest.fn(),
       update: jest.fn(),
-      findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       aggregate: jest.fn().mockResolvedValue({ _sum: { expectedGain: 0 } }),
       count: jest.fn().mockResolvedValue(0),
@@ -53,26 +54,34 @@ const asRole = (role: string) => (requireAdminOrManager as M).mockResolvedValue(
 beforeEach(() => {
   jest.clearAllMocks();
   asRole("MEMBER");
-  db.seoFix.findUnique.mockResolvedValue({ id: "f1", status: "OPEN", clientAccountId: "c1", pageUrl: "https://a.com/x", type: "TITLE_META", query: "q" });
+  setFix({ id: "f1", status: "OPEN", clientAccountId: "c1", pageUrl: "https://a.com/x", type: "TITLE_META", query: "q" });
+  twin = null;
+  db.seoFix.updateMany.mockResolvedValue({ count: 1 });
 });
+
+/** The helpers read the fix by id (findFirst) and look for an open twin by page (findFirst with pageUrl). */
+let twin: unknown = null;
+function setFix(fix: Record<string, unknown>) {
+  db.seoFix.findFirst.mockImplementation(async (a: { where: Record<string, unknown> }) => ("pageUrl" in a.where ? twin : fix));
+}
 
 test("a member can mark a fix done; baseline and live check start", async () => {
   expect((await markSeoFixDone("f1")).ok).toBe(true);
-  const data = db.seoFix.update.mock.calls[0][0].data;
+  const data = db.seoFix.updateMany.mock.calls[0][0].data;
   expect(data).toMatchObject({ status: "DONE", doneById: "u1", liveCheck: "PENDING", liveCheckTries: 0 });
   expect(data.baseline).toEqual({ clicks: 1, impressions: 10, ctr: 0.1, position: 4 });
 });
 
 test("done on a skipped fix is refused", async () => {
-  db.seoFix.findUnique.mockResolvedValue({ id: "f1", status: "SKIPPED" });
+  setFix({ id: "f1", status: "SKIPPED" });
   expect((await markSeoFixDone("f1")).ok).toBe(false);
-  expect(db.seoFix.update).not.toHaveBeenCalled();
+  expect(db.seoFix.updateMany).not.toHaveBeenCalled();
 });
 
 test("skip with OTHER needs a note", async () => {
   expect(await skipSeoFix("f1", "OTHER")).toEqual({ ok: false, message: "Add a short note for Other." });
   expect((await skipSeoFix("f1", "OTHER", "client wants to keep it")).ok).toBe(true);
-  expect(db.seoFix.update.mock.calls[0][0].data).toMatchObject({ status: "SKIPPED", skipReason: "OTHER", skipNote: "client wants to keep it" });
+  expect(db.seoFix.updateMany.mock.calls[0][0].data).toMatchObject({ status: "SKIPPED", skipReason: "OTHER", skipNote: "client wants to keep it" });
 });
 
 test("skip note is capped at 300 characters", async () => {
@@ -81,13 +90,13 @@ test("skip note is capped at 300 characters", async () => {
 
 test("reopen only from skipped", async () => {
   expect((await reopenSeoFix("f1")).ok).toBe(false);
-  db.seoFix.findUnique.mockResolvedValue({ id: "f1", status: "SKIPPED" });
+  setFix({ id: "f1", status: "SKIPPED" });
   expect((await reopenSeoFix("f1")).ok).toBe(true);
 });
 
 test("reopen is refused when another open fix covers the same page + type", async () => {
-  db.seoFix.findUnique.mockResolvedValue({ id: "f1", status: "SKIPPED", clientAccountId: "c1", pageUrl: "https://a.com/x", type: "TITLE_META" });
-  db.seoFix.findFirst.mockResolvedValue({ id: "f2" });
+  setFix({ id: "f1", status: "SKIPPED", clientAccountId: "c1", pageUrl: "https://a.com/x", type: "TITLE_META" });
+  twin = { id: "f2" };
   expect(await reopenSeoFix("f1")).toEqual({ ok: false, message: "There's already an open fix like this for this page." });
 });
 
