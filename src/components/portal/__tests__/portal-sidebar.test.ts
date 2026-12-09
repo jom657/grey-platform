@@ -53,7 +53,14 @@ describe("portalNav", () => {
     ];
     expect(portalNav({ ...base, features: ["tool:gbp"], toolPages }).tools.map((t) => t.href)).toEqual(["/portal/tools/gbp"]);
     expect(portalNav({ ...base, features: [], toolPages }).tools).toEqual([]);
-    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa"] }).tools).toEqual([]);
+    expect(portalNav({ ...base, features: ["tool:lsa"] }).tools).toEqual([]);
+  });
+
+  it("the shipped registry has Business Profile, shown only with tool:gbp (a switched-off tool leaves the nav)", () => {
+    expect(portalNav({ ...base, features: ["tool:gbp"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Business Profile", href: "/portal/tools/gbp" },
+    ]);
+    expect(portalNav({ ...base, features: [] }).tools).toEqual([]);
   });
 
   it("adds Projects between Clients and Analytics only with tasks: true", () => {

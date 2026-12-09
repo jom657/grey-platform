@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   Star, Search, Sparkles, Send, Trash2, Pencil, MessageSquare, MapPin,
   RefreshCw, Settings2, Inbox, ChevronLeft, Info, ExternalLink, Wand2, Check,
-  BarChart3, TrendingUp, TrendingDown, Minus, Megaphone, ImageIcon, Clock, Images,
+  BarChart3, TrendingUp, TrendingDown, Minus, Megaphone, Clock, Images,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,25 +31,15 @@ import {
 } from "@/actions/gbp-posts";
 import { buildGbpReport } from "@/lib/gbp/report";
 import Link from "next/link";
-import type { GbpConfigInput, GbpWhatsappNotify } from "@/lib/gbp/config";
+import type { GbpConfigInput } from "@/lib/gbp/config";
+import { Pill } from "@/components/tool-pages/gbp/gbp-ui";
+import { SettingsTab } from "@/components/tool-pages/gbp/SettingsTab";
+import { PostSettings } from "@/components/tool-pages/gbp/PostSettings";
+import { PostCard } from "@/components/tool-pages/gbp/PostCard";
 import type { GbpLocation } from "@/lib/gbp/types";
 import type { GbpAutomationConfig, GbpReviewRecord, GbpPost } from "@prisma/client";
 
 type Tab = "reviews" | "locations" | "settings" | "report" | "posts" | "photos";
-const POST_STRATEGIES: [string, string][] = [
-  ["PROFILE_ANGLES", "Profile + angles"],
-  ["TOPIC_CALENDAR", "Topic calendar"],
-  ["SIGNAL_DRIVEN", "Signal-driven"],
-  ["KB_GROUNDED", "KB-grounded"],
-];
-const POST_CADENCES: [string, string][] = [
-  ["WEEKLY", "Weekly"],
-  ["TWICE_WEEKLY", "Twice / week"],
-  ["BIWEEKLY", "Every 2 weeks"],
-  ["MONTHLY", "Monthly"],
-];
-const POST_CTAS: string[] = ["LEARN_MORE", "CALL", "BOOK", "ORDER", "SIGN_UP", "SHOP"];
-const DEFAULT_WA: GbpWhatsappNotify = { enabled: false, onNewReview: false, onNegativeReview: true, onAutoPosted: false };
 
 /* ---------- small helpers ---------- */
 function ratingTone(n: number) {
@@ -670,7 +660,9 @@ function GbpClientDetail({ client, initialTab, onBack }: {
       )}
       {tab === "report" && <ReportTab records={records} loading={loading} />}
       {tab === "locations" && <LocationsTab locations={locations} loading={loading} />}
-      {tab === "settings" && config && <SettingsTab clientId={client.id} config={config} setConfig={setConfig} />}
+      {tab === "settings" && config && (
+        <SettingsTab clientId={client.id} config={config} host="team" actions={{ ...teamConfigActions(setConfig), learnVoice: learnGbpReplyVoice }} />
+      )}
     </div>
   );
 }
@@ -685,14 +677,6 @@ function EmptyPanel({ icon: Icon, title, sub, action }: { icon: ComponentType<{ 
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
-}
-function Pill({ tone, children }: { tone: "emerald" | "amber" | "sky"; children: React.ReactNode }) {
-  const map = {
-    emerald: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/25",
-    amber: "bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-amber-500/25",
-    sky: "bg-sky-500/12 text-sky-600 dark:text-sky-400 ring-sky-500/25",
-  }[tone];
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${map}`}>{children}</span>;
 }
 
 /* ---------- Reviews tab ---------- */
@@ -961,120 +945,14 @@ function LocationsTab({ locations, loading }: { locations: GbpLocation[]; loadin
   );
 }
 
-/* ---------- Settings tab ---------- */
-function Toggle({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
-  return (
-    <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
-      <span className="min-w-0">
-        <span className="text-[13px] font-medium">{label}</span>
-        {hint && <span className="block text-[11.5px] text-muted-foreground leading-relaxed">{hint}</span>}
-      </span>
-      <Switch checked={checked} onCheckedChange={onChange} />
-    </label>
-  );
-}
-function SettingsSection({ title, icon: Icon, children }: { title: string; icon: ComponentType<{ className?: string }>; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
-      <h3 className="text-[13px] font-semibold mb-2 inline-flex items-center gap-2"><Icon className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />{title}</h3>
-      {children}
-    </section>
-  );
-}
-function SettingsTab({ clientId, config, setConfig }: {
-  clientId: string; config: GbpAutomationConfig; setConfig: React.Dispatch<React.SetStateAction<GbpAutomationConfig | null>>;
-}) {
-  const wa = (config.notifyWhatsapp as GbpWhatsappNotify | null) ?? DEFAULT_WA;
-  const [form, setForm] = useState<GbpConfigInput>({
-    enabled: config.enabled, monitorEnabled: config.monitorEnabled, replyMode: config.replyMode,
-    autoPostMinStars: config.autoPostMinStars, signature: config.signature, replyInstructions: config.replyInstructions,
-    alertsEnabled: config.alertsEnabled, notifyDiscord: config.notifyDiscord, notifyInApp: config.notifyInApp,
-    notifyEmail: config.notifyEmail, notifyWhatsapp: wa, negativeThreshold: config.negativeThreshold, timezone: config.timezone,
-    postsEnabled: config.postsEnabled, postAutoPublish: config.postAutoPublish,
-    postContentStrategy: config.postContentStrategy, postCadence: config.postCadence,
-    postDriveFolderId: config.postDriveFolderId, postCtaType: config.postCtaType, postCtaUrl: config.postCtaUrl,
-    postInstructions: config.postInstructions,
-    postTopics: (config.postTopics as GbpConfigInput["postTopics"]) ?? null,
-  });
-  const [saving, startSaving] = useTransition();
-  function set<K extends keyof GbpConfigInput>(k: K, v: GbpConfigInput[K]) { setForm((f) => ({ ...f, [k]: v })); }
-  function setWa<K extends keyof GbpWhatsappNotify>(k: K, v: GbpWhatsappNotify[K]) { setForm((f) => ({ ...f, notifyWhatsapp: { ...(f.notifyWhatsapp ?? DEFAULT_WA), [k]: v } })); }
-  function save() { startSaving(async () => { const updated = await updateGbpConfig(clientId, form); setConfig(updated); toast.success("Settings saved"); }); }
-  const [learning, startLearning] = useTransition();
-  function learnVoice() {
-    startLearning(async () => {
-      const res = await learnGbpReplyVoice(clientId);
-      if ("error" in res) { toast.error(res.error); return; }
-      set("replyInstructions", res.replyInstructions);
-      if (res.signature) set("signature", res.signature); // no consistent sign-off → keep the current one
-      toast.success(`Learned from ${res.sampleSize} replies. Review, then Save.`);
-    });
-  }
-  const waCfg = form.notifyWhatsapp ?? DEFAULT_WA;
-
-  return (
-    <div className="space-y-4">
-      <SettingsSection title="Automation" icon={Settings2}>
-        <Toggle label="Enabled" checked={form.enabled} onChange={(v) => set("enabled", v)} hint="Master switch. When off, nothing runs for this client." />
-        <Toggle label="Background monitoring" checked={form.monitorEnabled} onChange={(v) => set("monitorEnabled", v)} hint="Poll for new reviews every 15 minutes and alert on new ones." />
-        <div className="pt-3">
-          <p className="text-[12.5px] font-medium mb-1.5">Reply mode</p>
-          <div className="flex gap-1.5 flex-wrap">
-            {([["MANUAL", "Manual"], ["AUTO_DRAFT", "Auto-draft"], ["AUTO_POST", "Auto-post"]] as const).map(([m, label]) => (
-              <button key={m} onClick={() => set("replyMode", m)}
-                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${form.replyMode === m ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{label}</button>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <span className="text-[12.5px] text-muted-foreground">Auto-post only reviews ≥</span>
-            <Input type="number" min={1} max={5} value={form.autoPostMinStars} onChange={(e) => set("autoPostMinStars", Math.max(1, Math.min(5, Number(e.target.value) || 4)))} className="h-8 w-16 text-[13px]" />
-            <span className="text-[12.5px] text-muted-foreground">★</span>
-          </div>
-          <p className="mt-2 text-[11.5px] text-amber-600/90 dark:text-amber-400/80 bg-amber-500/[0.07] rounded-lg px-3 py-2 ring-1 ring-inset ring-amber-500/15">Reviews at or below the negative threshold are always held for a manual reply — never auto-posted.</p>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="Reply voice" icon={Sparkles}>
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 ring-1 ring-inset ring-border/50">
-            <p className="text-[12px] text-muted-foreground">Fill these from replies the client wrote on Google themselves.</p>
-            <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-[12.5px]" disabled={learning} onClick={learnVoice}>
-              <Wand2 className="h-3.5 w-3.5" />{learning ? "Learning…" : "Learn from past replies"}
-            </Button>
-          </div>
-          <div><label className="text-[12.5px] text-muted-foreground">Signature</label><Input value={form.signature ?? ""} onChange={(e) => set("signature", e.target.value || null)} placeholder="— The Founders Team" className="mt-1 h-9 text-[13px]" /></div>
-          <div><label className="text-[12.5px] text-muted-foreground">Style / do &amp; don&apos;t rules</label><Textarea value={form.replyInstructions ?? ""} onChange={(e) => set("replyInstructions", e.target.value || null)} rows={3} placeholder="Never mention pricing. Keep it friendly and local." className="mt-1 text-[13px]" /></div>
-          <p className="text-[11.5px] text-muted-foreground">Drafts also copy the client&apos;s own past replies automatically. The Client Brain adds brand context.</p>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="Alerts" icon={MessageSquare}>
-        <Toggle label="Alerts enabled" checked={form.alertsEnabled} onChange={(v) => set("alertsEnabled", v)} hint="Master switch for all alert channels below." />
-        <div className="mt-1 grid sm:grid-cols-2 gap-x-4">
-          <Toggle label="In-app" checked={form.notifyInApp} onChange={(v) => set("notifyInApp", v)} />
-          <Toggle label="Discord" checked={form.notifyDiscord} onChange={(v) => set("notifyDiscord", v)} />
-          <Toggle label="Email" checked={form.notifyEmail} onChange={(v) => set("notifyEmail", v)} />
-          <Toggle label="WhatsApp" checked={waCfg.enabled} onChange={(v) => setWa("enabled", v)} hint="To the client's linked group." />
-        </div>
-        {waCfg.enabled && (
-          <div className="mt-1 ml-1 border-l border-border/40 pl-3.5">
-            <Toggle label="On new review" checked={waCfg.onNewReview} onChange={(v) => setWa("onNewReview", v)} />
-            <Toggle label="On negative review" checked={waCfg.onNegativeReview} onChange={(v) => setWa("onNegativeReview", v)} />
-            <Toggle label="On auto-posted reply" checked={waCfg.onAutoPosted} onChange={(v) => setWa("onAutoPosted", v)} />
-          </div>
-        )}
-        <div className="pt-3 flex items-center gap-2">
-          <span className="text-[12.5px] text-muted-foreground">Negative review = ≤</span>
-          <Input type="number" min={1} max={5} value={form.negativeThreshold} onChange={(e) => set("negativeThreshold", Math.max(1, Math.min(5, Number(e.target.value) || 3)))} className="h-8 w-16 text-[13px]" />
-          <span className="text-[12.5px] text-muted-foreground">★</span>
-        </div>
-      </SettingsSection>
-
-      <div className="flex justify-end pt-1">
-        <Button size="sm" className="h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save settings"}</Button>
-      </div>
-    </div>
-  );
+/* ---------- Settings: the team's actions for the shared settings forms ---------- */
+function teamConfigActions(setConfig: React.Dispatch<React.SetStateAction<GbpAutomationConfig | null>>) {
+  return {
+    save: async (clientId: string, patch: Partial<GbpConfigInput>) => {
+      setConfig(await updateGbpConfig(clientId, patch));
+      return { ok: true } as const;
+    },
+  };
 }
 
 /* ---------- Posts tab ---------- */
@@ -1085,46 +963,9 @@ function PostsTab({ clientId, config, setConfig }: {
   const [posts, setPosts] = useState<GbpPost[] | null>(null);
   const [loading, startLoading] = useTransition();
   const [busy, startBusy] = useTransition();
-  const [saving, startSaving] = useTransition();
   const [edits, setEdits] = useState<Record<string, string>>({});
 
-  const topicsBlob = config.postTopics as { topics?: string[]; cursor?: number } | null;
-  const [pf, setPf] = useState({
-    postsEnabled: config.postsEnabled,
-    postAutoPublish: config.postAutoPublish,
-    postContentStrategy: config.postContentStrategy,
-    postCadence: config.postCadence,
-    postDriveFolderId: config.postDriveFolderId ?? "",
-    postCtaType: config.postCtaType,
-    postCtaUrl: config.postCtaUrl ?? "",
-    postInstructions: config.postInstructions ?? "",
-    postTopicsText: Array.isArray(topicsBlob?.topics) ? topicsBlob!.topics!.join("\n") : "",
-  });
-  function setField<K extends keyof typeof pf>(k: K, v: (typeof pf)[K]) { setPf((f) => ({ ...f, [k]: v })); }
-
   useEffect(() => { startLoading(async () => setPosts(await listGbpPosts(clientId))); }, [clientId]);
-
-  function savePostConfig() {
-    startSaving(async () => {
-      const topics = pf.postTopicsText.split("\n").map((s) => s.trim()).filter(Boolean);
-      const updated = await updateGbpConfig(clientId, {
-        postsEnabled: pf.postsEnabled,
-        postAutoPublish: pf.postAutoPublish,
-        postContentStrategy: pf.postContentStrategy,
-        postCadence: pf.postCadence,
-        postDriveFolderId: pf.postDriveFolderId || null,
-        postCtaType: pf.postCtaType,
-        postCtaUrl: pf.postCtaUrl || null,
-        postInstructions: pf.postInstructions || null,
-        postTopics:
-          pf.postContentStrategy === "TOPIC_CALENDAR"
-            ? { topics, cursor: topicsBlob?.cursor ?? 0 }
-            : ((config.postTopics as GbpConfigInput["postTopics"]) ?? null),
-      });
-      setConfig(updated);
-      toast.success("Post settings saved");
-    });
-  }
 
   function approve(id: string) {
     startBusy(async () => {
@@ -1152,74 +993,7 @@ function PostsTab({ clientId, config, setConfig }: {
 
   return (
     <div className="space-y-4">
-      <SettingsSection title="Local posts automation" icon={Megaphone}>
-        <Toggle label="Posts enabled" checked={pf.postsEnabled} onChange={(v) => setField("postsEnabled", v)} hint="Draft posts on a schedule for this client. Fully independent of review automation." />
-        <div className="pt-3">
-          <p className="text-[12.5px] font-medium mb-1.5">Content source</p>
-          <div className="flex gap-1.5 flex-wrap">
-            {POST_STRATEGIES.map(([k, label]) => (
-              <button key={k} onClick={() => setField("postContentStrategy", k)}
-                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${pf.postContentStrategy === k ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{label}</button>
-            ))}
-          </div>
-        </div>
-        <div className="pt-3">
-          <p className="text-[12.5px] font-medium mb-1.5">Cadence</p>
-          <div className="flex gap-1.5 flex-wrap">
-            {POST_CADENCES.map(([k, label]) => (
-              <button key={k} onClick={() => setField("postCadence", k)}
-                className={`rounded-lg px-3 py-1.5 text-[11.5px] font-medium ring-1 ring-inset transition-colors ${pf.postCadence === k ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{label}</button>
-            ))}
-          </div>
-        </div>
-        {pf.postContentStrategy === "TOPIC_CALENDAR" && (
-          <div className="pt-3">
-            <label className="text-[12.5px] text-muted-foreground">Topics (one per line)</label>
-            <Textarea value={pf.postTopicsText} onChange={(e) => setField("postTopicsText", e.target.value)} rows={4} placeholder={"Spring gutter cleaning special\nWhy seamless gutters last longer"} className="mt-1 text-[13px]" />
-          </div>
-        )}
-      </SettingsSection>
-
-      <SettingsSection title="Image & call-to-action" icon={ImageIcon}>
-        <div className="space-y-2.5">
-          <div>
-            <label className="text-[12.5px] text-muted-foreground">Drive photo folder ID</label>
-            <Input value={pf.postDriveFolderId} onChange={(e) => setField("postDriveFolderId", e.target.value)} placeholder="Google Drive folder id with the client's job photos" className="mt-1 h-9 text-[13px]" />
-            <p className="mt-1 text-[11.5px] text-muted-foreground">The team drops real job photos here; each post pulls an unused one. No image available → the post waits in the queue (never posts text-only).</p>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="text-[12.5px] text-muted-foreground">CTA button</label>
-              <div className="mt-1 flex gap-1.5 flex-wrap">
-                {POST_CTAS.map((c) => (
-                  <button key={c} onClick={() => setField("postCtaType", c)} className={`rounded-lg px-2.5 py-1 text-[11px] font-medium ring-1 ring-inset transition-colors ${pf.postCtaType === c ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 ring-emerald-500/30" : "text-muted-foreground ring-border/50 hover:bg-muted/50"}`}>{c.replace("_", " ")}</button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <label className="text-[12.5px] text-muted-foreground">CTA link</label>
-              <Input value={pf.postCtaUrl} onChange={(e) => setField("postCtaUrl", e.target.value)} placeholder="https://client-site.com" className="mt-1 h-9 text-[13px]" />
-            </div>
-          </div>
-          <div>
-            <label className="text-[12.5px] text-muted-foreground">Style / instructions</label>
-            <Textarea value={pf.postInstructions} onChange={(e) => setField("postInstructions", e.target.value)} rows={2} placeholder="Mention the service area. Keep it friendly and local." className="mt-1 text-[13px]" />
-          </div>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="Publishing" icon={Settings2}>
-        <Toggle label="Auto-publish (fully automatic)" checked={pf.postAutoPublish} onChange={(v) => setField("postAutoPublish", v)} hint="Publish drafts straight to Google on schedule, skipping the queue. Leave off to review every post." />
-        {pf.postAutoPublish && (
-          <p className="mt-1 text-[11.5px] text-amber-600/90 dark:text-amber-400/80 bg-amber-500/[0.07] rounded-lg px-3 py-2 ring-1 ring-inset ring-amber-500/15">
-            Fully automatic: posts publish to the live Google listing with no human review. Posts with no available image still fall back to this approval queue.
-          </p>
-        )}
-      </SettingsSection>
-
-      <div className="flex justify-end pt-1">
-        <Button size="sm" className="h-9 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white" disabled={saving} onClick={savePostConfig}>{saving ? "Saving…" : "Save post settings"}</Button>
-      </div>
+      <PostSettings clientId={clientId} config={config} host="team" actions={teamConfigActions(setConfig)} />
 
       <div className="pt-2">
         <h3 className="text-[13px] font-semibold mb-2 inline-flex items-center gap-2"><Inbox className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />Awaiting approval <span className="text-muted-foreground tabular-nums">({queued.length})</span></h3>
@@ -1233,7 +1007,8 @@ function PostsTab({ clientId, config, setConfig }: {
               <PostCard key={p.id} post={p} busy={busy}
                 value={edits[p.id] ?? p.body}
                 onEdit={(v) => setEdits((e) => ({ ...e, [p.id]: v }))}
-                onApprove={() => approve(p.id)} onRegen={() => regen(p.id)} onDiscard={() => discard(p.id)} />
+                actions={{ approve: () => approve(p.id), regenerate: () => regen(p.id), discard: () => discard(p.id) }}
+                host="team" />
             ))}
           </div>
         )}
@@ -1256,39 +1031,6 @@ function PostsTab({ clientId, config, setConfig }: {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function PostCard({ post, busy, value, onEdit, onApprove, onRegen, onDiscard }: {
-  post: GbpPost; busy: boolean; value: string; onEdit: (v: string) => void;
-  onApprove: () => void; onRegen: () => void; onDiscard: () => void;
-}) {
-  return (
-    <div className="rounded-2xl border border-border/60 bg-card/40 p-4">
-      <div className="flex gap-4 flex-col sm:flex-row">
-        {post.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={post.imageUrl} alt="" className="h-28 w-28 shrink-0 rounded-xl object-cover ring-1 ring-inset ring-border/50" />
-        ) : (
-          <div className="h-28 w-28 shrink-0 rounded-xl grid place-items-center bg-muted/40 ring-1 ring-inset ring-border/50 text-center px-2">
-            <span className="text-[10.5px] text-muted-foreground">No image yet</span>
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            {post.angle && <Pill tone="sky">{post.angle}</Pill>}
-            {post.ctaType && post.ctaUrl && <Pill tone="emerald">{post.ctaType.replace("_", " ")}</Pill>}
-          </div>
-          <Textarea value={value} onChange={(e) => onEdit(e.target.value)} rows={4} className="text-[13px]" />
-          <div className="mt-2.5 flex items-center gap-2 flex-wrap">
-            <Button size="sm" className="h-8 gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white" disabled={busy || !post.imageUrl} onClick={onApprove}><Send className="h-3.5 w-3.5" />Approve &amp; publish</Button>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={busy} onClick={onRegen}><Wand2 className="h-3.5 w-3.5" />Regenerate</Button>
-            <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-muted-foreground" disabled={busy} onClick={onDiscard}><Trash2 className="h-3.5 w-3.5" />Discard</Button>
-            {!post.imageUrl && <span className="text-[11px] text-amber-600 dark:text-amber-400">Add a photo to the Drive folder, then Regenerate to attach one.</span>}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

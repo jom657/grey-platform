@@ -13,6 +13,8 @@ type Props = {
   canWrite: boolean;
   canRunNow: boolean;
   onRunNow?: (clientAccountId: string) => Promise<void> | void;
+  /** Makes the client name a button, e.g. to open the client's settings. */
+  onOpen?: (row: ToolClientRow) => void;
   renderMode?: (row: ToolClientRow) => ReactNode;
   /** Shown above the empty text, e.g. an Add clients button. */
   emptyAction?: ReactNode;
@@ -31,7 +33,7 @@ function fmt(iso: string | null): string {
   return `${when} UTC`;
 }
 
-export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, renderMode, emptyAction }: Props) {
+export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, onOpen, renderMode, emptyAction }: Props) {
   const [pending, start] = useTransition();
 
   if (rows.length === 0) {
@@ -60,7 +62,15 @@ export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, r
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.rowKey ?? r.clientAccountId}>
-                <TableCell className="font-medium text-foreground">{r.businessName}</TableCell>
+                <TableCell className="font-medium text-foreground">
+                  {onOpen ? (
+                    <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => onOpen(r)}>
+                      {r.businessName}
+                    </button>
+                  ) : (
+                    r.businessName
+                  )}
+                </TableCell>
                 <TableCell><ToolStatusChip status={r.status} problem={r.problem} /></TableCell>
                 <TableCell className="text-muted-foreground">{fmt(r.last)}</TableCell>
                 <TableCell className="text-muted-foreground">{fmt(r.next)}</TableCell>
