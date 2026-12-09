@@ -60,7 +60,7 @@ describe("portal mode", () => {
     expect(html).not.toContain("LSA portal session");
     expect(html).not.toContain("invalid_grant");
     expect(html).toContain("Reconnect");
-    expect(rowControls("portal")).toEqual({ signInLink: false, whatsappModeToggle: false, rawError: false, leadProblems: false });
+    expect(rowControls("portal")).toEqual({ signInLink: false, whatsappModeToggle: false, rawError: false, leadErrors: false });
     expect(accountRowsFor("portal").map((r) => r.service)).not.toContain("LSA_PORTAL");
   });
 
@@ -76,6 +76,25 @@ describe("portal mode", () => {
     });
     expect(html).toContain("Read only");
     expect(html).not.toContain("Let the team run it");
+  });
+
+  it("call leads that need a look show read-only, with a plain status and never error text", () => {
+    const html = render({
+      host: "portal",
+      agency: portalAgency({
+        leadProblems: [
+          { id: "l1", status: "FAILED", error: "Whapi 401: token", callStartedAt: "2026-12-01T10:00:00Z", clientAccount: { businessName: "Acme Plumbing" } },
+        ],
+      }),
+      reportingLogins: [],
+      canConnectReporting: true,
+    });
+    expect(html).toContain("Call leads that need a look");
+    expect(html).toContain("Acme Plumbing");
+    expect(html).toContain("Couldn&#x27;t be sent");
+    expect(html).not.toContain("Whapi 401");
+    // View only: the leads card has no controls.
+    expect(html.slice(0, html.indexOf('id="connected-accounts"'))).not.toContain("<button");
   });
 
   it("the focused row is marked", () => {
@@ -97,7 +116,7 @@ describe("team mode is unchanged", () => {
       "WhatsApp number",
       "CallRail",
     ]);
-    expect(rowControls("team")).toEqual({ signInLink: true, whatsappModeToggle: true, rawError: true, leadProblems: true });
+    expect(rowControls("team")).toEqual({ signInLink: true, whatsappModeToggle: true, rawError: true, leadErrors: true });
     const html = render({
       agency: {
         ...portalAgency({

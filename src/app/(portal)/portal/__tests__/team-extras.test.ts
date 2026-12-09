@@ -70,11 +70,11 @@ const loadPortalAccounts = jest.fn<Promise<unknown>, [string]>(async () => ({
   agency: { id: "agA", connections: [], onPlatform: [], whatsappMode: null },
   reportingLogins: [],
 }));
-const loadBrokenOwnLogins = jest.fn<Promise<string[]>, [string]>(async () => []);
+const loadBrokenOwnLogins = jest.fn<Promise<string[]>, [string, string]>(async () => []);
 jest.mock("@/lib/agencies/portal-settings-data", () => ({
   loadPortalAgencySettings: (id: string) => loadPortalAgencySettings(id),
   loadPortalAccounts: (id: string) => loadPortalAccounts(id),
-  loadBrokenOwnLogins: (id: string) => loadBrokenOwnLogins(id),
+  loadBrokenOwnLogins: (id: string, viewer: string) => loadBrokenOwnLogins(id, viewer),
 }));
 
 import PortalHome from "@/app/(portal)/portal/page";
@@ -188,7 +188,7 @@ describe("Clients page", () => {
     portalAuth.mockResolvedValue(owner);
     loadBrokenOwnLogins.mockResolvedValueOnce(["GOOGLE_GBP"]);
     const tree = await home();
-    expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA");
+    expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA", "agency");
     expect(propsOf(tree, "ReconnectLoginsNotice")[0]).toEqual({ services: ["GOOGLE_GBP"] });
     expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS });
     const { reconnectLines } = jest.requireActual("@/components/portal/ReconnectLoginsNotice");

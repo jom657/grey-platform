@@ -28,7 +28,8 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
   const me = await portalAuth();
   if (!me) redirect("/client-login");
   // One line per own login that stopped working, linking to its row on Connected accounts.
-  const broken = await loadBrokenOwnLogins(me.agencyId);
+  // AgencyConnection is platform-only, so this lib reads it with prisma, given the session's agency id.
+  const broken = await loadBrokenOwnLogins(me.agencyId, me.viewer);
   if (me.viewer !== "team") {
     const clients = await listPortalClientAccounts();
     if (!broken.length) return <ClientsAdminView host="portal" clients={clients} />;

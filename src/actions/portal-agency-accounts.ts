@@ -44,6 +44,6 @@ export async function disconnectPortalService(service: AgencyService): Promise<R
     return { ok: false, error: "Ask your account manager to change this." };
   }
   const r = await disconnectService(gate.me.agencyId, service);
-  refresh();
+  if (r.ok) refresh();
   return r;
 }

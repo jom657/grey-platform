@@ -79,10 +79,26 @@ export type AccountsAgency = {
   onPlatform: string[];
   whatsappMode: "READ_ONLY" | "FULL" | null;
   openLinks?: OpenLink[];
-  leadProblems?: AgencyDetail["leadProblems"];
+  /** The portal's copy has no `error` text (allow-listed in loadPortalAccounts). */
+  leadProblems?: LeadProblem[];
 };
 
 type Result = { ok: true } | { ok: false; error: string };
+
+export type LeadProblem = {
+  id: string;
+  status: string;
+  error?: string | null;
+  callStartedAt: Date | string;
+  clientAccount: { businessName: string };
+};
+
+/** What the agency reads for a lead that didn't reach the group (no raw error, no caller details). */
+export function portalLeadStatus(status: string): string {
+  if (status === "PENDING") return "Waiting to send";
+  if (status === "SKIPPED") return "Not sent";
+  return "Couldn't be sent";
+}
 /**
  * "platform": no login of its own, running on the platform grey account (GBP, Gmail, Drive).
  * "reconnect": a Google login made on an older OAuth client (not the platform's); nothing uses it.
@@ -181,7 +197,7 @@ export function accountRowsFor(host: AccountsHost): ServiceRow[] {
 /** The team-only controls and details, by host. */
 export function rowControls(host: AccountsHost) {
   const team = host === "team";
-  return { signInLink: team, whatsappModeToggle: team, rawError: team, leadProblems: team };
+  return { signInLink: team, whatsappModeToggle: team, rawError: team, leadErrors: team };
 }
 
 
@@ -921,7 +937,8 @@ export function AgencyAccounts({
 }) {
   const portal = host === "portal";
   const params = useSearchParams();
-  const leadProblems = rowControls(host).leadProblems ? (agency.leadProblems ?? []) : [];
+  const leadErrors = rowControls(host).leadErrors;
+  const leadProblems = agency.leadProblems ?? [];
   return (
     <div className="min-w-0 space-y-6">
       {portal && <ConnectResultBanner result={connectResult(params, "portal")} />}
@@ -939,7 +956,9 @@ export function AgencyAccounts({
                 {leadProblems.map((l) => (
                   <tr key={l.id} className="border-t border-border/40 first:border-0">
                     <td className="px-5 py-2.5 font-medium">{l.clientAccount.businessName}</td>
-                    <td className="px-5 py-2.5 text-muted-foreground">{l.error ?? l.status}</td>
+                    <td className="px-5 py-2.5 text-muted-foreground">
+                      {leadErrors ? (l.error ?? l.status) : portalLeadStatus(l.status)}
+                    </td>
                     <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-muted-foreground">
                       {new Date(l.callStartedAt).toLocaleString()}
                     </td>

@@ -5,7 +5,8 @@
 // session's; the writes are the team's (src/lib/agencies/account-writes.ts).
 const portalAuth = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth }));
-jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+const revalidatePath = jest.fn();
+jest.mock("next/cache", () => ({ revalidatePath }));
 const saveCallrail = jest.fn(async () => ({ ok: true }));
 const saveWhatsapp = jest.fn(async () => ({ ok: true }));
 const disconnectService = jest.fn(async () => ({ ok: true }));
@@ -44,6 +45,15 @@ describe("disconnectPortalService", () => {
     portalAuth.mockResolvedValue(admin);
     await expect(disconnectPortalService("LSA_PORTAL")).resolves.toEqual({ ok: true });
     expect(disconnectService).toHaveBeenCalledWith("agB", "LSA_PORTAL");
+  });
+
+  it("revalidates only after a successful disconnect", async () => {
+    portalAuth.mockResolvedValue(staffB);
+    disconnectService.mockResolvedValueOnce({ ok: false, error: "x" } as never);
+    await disconnectPortalService("CALLRAIL");
+    expect(revalidatePath).not.toHaveBeenCalled();
+    await disconnectPortalService("CALLRAIL");
+    expect(revalidatePath).toHaveBeenCalled();
   });
 
   it("refuses an unknown service", async () => {
