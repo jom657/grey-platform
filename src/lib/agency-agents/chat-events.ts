@@ -66,3 +66,6 @@ export function condenseFrame(frame: unknown): ChatEvent | null {
   }
   return null
 }
+
+/** The public text of a stopped run (the run's own catch, and Stop for a reply that isn't running here). */
+export const RUN_STOPPED = 'Stopped.'

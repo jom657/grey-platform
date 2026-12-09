@@ -63,6 +63,12 @@ const PORTAL_READS = new Set([
   "getPortalClientMapGrids",
   "getPortalClientBrain",
   "listPortalAgencyUsers",
+  // Agent chat reads (agency-agent-chat.ts). getAgentChat also fails a run stuck for 30 minutes
+  // (failStaleRuns): run bookkeeping a read-only viewer may trigger, not a staff edit.
+  "listAgentChats",
+  "getAgentChat",
+  "listClientDeliverables",
+  "getAgentUsage",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -185,6 +191,21 @@ describe("the agency connected-account actions are enumerated", () => {
     const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
     expect(fns.map((f) => f.name).sort()).toEqual(["disconnectPortalService", "savePortalCallrail", "savePortalWhatsapp"]);
     for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
+describe("the agent chat actions are enumerated", () => {
+  it("each write calls requirePortalWrite() and only the four reads use portalAuth()", () => {
+    const file = path.join(SRC, "actions", "agency-agent-chat.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      ["createAgentChat", "getAgentChat", "getAgentUsage", "listAgentChats", "listClientDeliverables", "sendAgentMessage", "stopAgentRun"].sort(),
+    );
+    for (const fn of fns) {
+      if (PORTAL_READS.has(fn.name)) continue;
+      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+    }
   });
 });
 

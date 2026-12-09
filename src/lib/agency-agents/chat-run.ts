@@ -3,7 +3,7 @@
 // reads the chat and agency with raw prisma, the agency's tools go through the run token.
 import prisma from '@/lib/prisma'
 import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
-import { chatChannel, condenseFrame, WAITING_STATUS, type ChatEvent } from '@/lib/agency-agents/chat-events'
+import { chatChannel, condenseFrame, RUN_STOPPED, WAITING_STATUS, type ChatEvent } from '@/lib/agency-agents/chat-events'
 import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from '@/lib/agency-agents/features'
 import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
@@ -14,7 +14,6 @@ import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agen
 const ALREADY_RUNNING = 'This chat is already running.'
 export const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
 const TIMED_OUT = 'The agent took too long and was stopped.'
-const STOPPED = 'Stopped.'
 const GENERIC = 'Something went wrong. Please try again.'
 const NOT_RUNNABLE = "This agent isn't available yet."
 
@@ -33,7 +32,7 @@ export function publicAgentError(err: unknown): string {
     return RUNNER_UNAVAILABLE
   }
   if (msg === 'Sidecar call timed out' || name === 'TimeoutError') return TIMED_OUT
-  if (msg === 'Sidecar call cancelled' || name === 'AbortError') return STOPPED
+  if (msg === 'Sidecar call cancelled' || name === 'AbortError') return RUN_STOPPED
   return GENERIC
 }
 
@@ -277,7 +276,7 @@ export async function runChatMessage(
   } catch (err) {
     await flushing
     const stopped = controller.signal.aborted
-    const error = stopped ? STOPPED : publicAgentError(err)
+    const error = stopped ? RUN_STOPPED : publicAgentError(err)
     if (stopped) console.error('[agent-chat] run stopped:', err)
     try {
       await prisma.agentChatMessage.update({
