@@ -122,7 +122,7 @@ describe("skipSeoFixWith", () => {
     expect(await skipSeoFixWith(db(A), "fA", "OTHER", "x".repeat(301))).toEqual({ ok: false, message: "Keep the note under 300 characters." });
     expect(theFix().status).toBe("OPEN");
     const r = await skipSeoFixWith(db(A), "fA", "CLIENT_SAID_NO", " not now ");
-    expect(r).toEqual({ ok: true, message: "Skipped. Claude will take the reason into account next time." });
+    expect(r).toEqual({ ok: true, message: "Skipped. The reason is noted for next time." });
     expect(theFix()).toMatchObject({ status: "SKIPPED", skipReason: "CLIENT_SAID_NO", skipNote: "not now" });
   });
 

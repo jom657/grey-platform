@@ -88,10 +88,13 @@ async function clientRows(
     const scan = scanBy.get(c.id);
     const enabled = cfg?.enabled !== false;
     const cap = cfg?.cap ?? DEFAULT_CAP;
+    // A switched-off client is just off, like the other tools' off rows: no setup or problem on it.
     let status: ToolStatus = enabled ? "on" : "off";
     let problem: string | null = null;
     let fixHref: string | null = null;
-    if (!hasGsc.has(c.id)) {
+    if (!enabled) {
+      // off
+    } else if (!hasGsc.has(c.id)) {
       status = "setup";
       problem = "Connect this client's Search Console";
       fixHref = seoSetupHref(c.id);
@@ -107,7 +110,7 @@ async function clientRows(
       problem,
       fixHref,
       last: iso(cfg?.lastScanAt),
-      next: enabled && status !== "setup" ? opts.next : null,
+      next: status === "on" || status === "problem" ? opts.next : null,
       mode: `Up to ${cap} ${cap === 1 ? "fix" : "fixes"} a week`,
       enabled,
       cap,

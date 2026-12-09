@@ -34,6 +34,7 @@ export default async function PortalSeoFixesPage({ searchParams }: { searchParam
         tab={tab}
         counts={data.counts}
         automationOff={automationOff}
+        emptyText={{ history: "No fixes done or skipped yet." }}
         emptyHint={NOT_YET}
         header={
           <p className="text-sm text-muted-foreground">

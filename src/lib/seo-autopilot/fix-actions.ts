@@ -166,7 +166,7 @@ export async function skipSeoFixWith(db: SeoDb, fixId: string, reason: SeoSkipRe
     data: { status: "SKIPPED", skipReason: reason, skipNote: n },
   });
   if (claim.count !== 1) return ALREADY;
-  return { ok: true, message: "Skipped. Claude will take the reason into account next time." };
+  return { ok: true, message: "Skipped. The reason is noted for next time." };
 }
 
 /** Put a skipped fix back in the queue, unless an open fix for the same page and type exists. */
