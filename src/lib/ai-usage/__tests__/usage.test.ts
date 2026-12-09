@@ -45,6 +45,21 @@ describe('parseResultUsage', () => {
   })
 })
 
+describe('parseResultUsage edge cases', () => {
+  it('rounds fractional and clamps negative token values', () => {
+    const r = parseResultUsage({
+      type: 'result',
+      usage: { input_tokens: 12.6, output_tokens: -5, cache_read_input_tokens: 3.2, cache_creation_input_tokens: Infinity },
+    })
+    expect(r).toMatchObject({ inputTokens: 13, outputTokens: 0, cacheReadTokens: 3, cacheWriteTokens: 0 })
+  })
+  it('still picks a model when an entry has no costUSD', () => {
+    const r = parseResultUsage({ type: 'result', modelUsage: { 'a': {}, 'b': { costUSD: 0.2 } } })
+    expect(r?.model).toBe('b')
+    expect(parseResultUsage({ type: 'result', modelUsage: { only: {} } })?.model).toBe('only')
+  })
+})
+
 describe('addUsage', () => {
   it('returns b when a is null', () => {
     expect(addUsage(null, parsed)).toEqual(parsed)
@@ -88,6 +103,14 @@ describe('recordAiUsage', () => {
     await recordAiUsage({ source: 'brain-fill', clientAccountId: 'c9' }, parsed)
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'c9' } }))
     expect(create.mock.calls[0][0].data.agencyId).toBe('ag2')
+  })
+  it('never throws and logs when the agency lookup fails', async () => {
+    findUnique.mockRejectedValue(new Error('lookup down'))
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(recordAiUsage({ source: 'x', clientAccountId: 'c1' }, parsed)).resolves.toBeUndefined()
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('[ai-usage] not saved:'), expect.anything())
+    expect(create).not.toHaveBeenCalled()
+    err.mockRestore()
   })
   it('never throws and logs when the write fails', async () => {
     create.mockRejectedValue(new Error('db down'))

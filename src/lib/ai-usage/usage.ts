@@ -20,7 +20,7 @@ export type UsageContext = {
 }
 
 function count(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0
 }
 
 function numOrNull(v: unknown): number | null {
@@ -38,7 +38,7 @@ export function parseResultUsage(frame: unknown): RunUsage | null {
   let best = -Infinity
   if (f.modelUsage && typeof f.modelUsage === 'object') {
     for (const [name, v] of Object.entries(f.modelUsage as Record<string, unknown>)) {
-      const cost = count((v as { costUSD?: unknown } | null)?.costUSD)
+      const cost = numOrNull((v as { costUSD?: unknown } | null)?.costUSD) ?? 0
       if (cost > best) {
         best = cost
         model = name
