@@ -9,9 +9,9 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import {
   getOrCreateBlogConfig,
-  buildBlogConfigPatch,
+  updateBlogConfigWith,
+  BLOG_TEAM_FIELDS,
   getBlogWpCreds,
-  BlogConfigError,
   type BlogConfigInput,
 } from "@/lib/blog/config";
 import { contentFeatureBlock } from "@/lib/blog/content-feature";
@@ -26,14 +26,13 @@ import { buildPalette, DEFAULT_DESIGN, parseDesign, type BlogDesign, type Palett
 import { detectSiteBrand } from "@/lib/blog/template/detect";
 import { siteSetupCss } from "@/lib/blog/template/site-css";
 import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
-import { BLOG_AUTOMATION_KEY, BLOG_LIMITS, CHANNEL_LIMITS } from "@/lib/blog/constants";
+import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
 import { markSocialPosted, unmarkSocialPosted } from "@/lib/blog/mark-posted";
-import { topicStatusAfterReject } from "@/lib/blog/tracker";
+import { addBlogTopicWith, moveBlogTopicWith, deleteBlogTopicWith } from "@/lib/blog/topic-actions";
+import { updateBlogDraftWith, rejectBlogPostWith } from "@/lib/blog/post-review";
 
 type ActionResult = { ok: true } | { ok: false; error: string };
 const CONTENT_PATH = "/tools/content";
-// House copy rule: no em/en dashes in anything we publish.
-const clean = (s: string) => s.replace(/\s*[–—]\s*/g, ", ").trim();
 const fail = (e: unknown): ActionResult => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
 
 /** Blog settings (WordPress login, channels, design): every team role; CLIENT never. The password is never returned. */
@@ -142,12 +141,12 @@ export async function testBlogYoutube(
 export async function updateBlogSettings(clientAccountId: string, input: BlogConfigInput): Promise<ActionResult> {
   await requireSettingsAccess();
   try {
+    // First use pre-fills WordPress from Photo settings; the shared helper only creates an empty row.
     await getOrCreateBlogConfig(clientAccountId);
-    await prisma.blogAutomationConfig.update({ where: { clientAccountId }, data: buildBlogConfigPatch(input) });
-    revalidatePath(CONTENT_PATH);
-    return { ok: true };
+    const r = await updateBlogConfigWith(prisma, clientAccountId, input, BLOG_TEAM_FIELDS);
+    if (r.ok) revalidatePath(CONTENT_PATH);
+    return r;
   } catch (e) {
-    if (e instanceof BlogConfigError) return { ok: false, error: e.message };
     return fail(e);
   }
 }
@@ -178,49 +177,20 @@ export async function addBlogTopic(
   input: { topic: string; keyword?: string; notes?: string }
 ): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
-  const topic = clean(input.topic);
-  if (!topic) return { ok: false, error: "Enter a topic" };
-  const agg = await prisma.blogTopic.aggregate({ where: { clientAccountId, status: "QUEUED" }, _max: { position: true } });
-  await prisma.blogTopic.create({
-    data: {
-      clientAccountId,
-      topic,
-      keyword: input.keyword?.trim() || null,
-      notes: input.notes?.trim() || null,
-      position: (agg._max.position ?? 0) + 1,
-      createdById: userId,
-    },
-  });
-  return { ok: true };
+  return addBlogTopicWith(prisma, clientAccountId, input, userId);
 }
 
 export async function moveBlogTopic(topicId: string, direction: "up" | "down"): Promise<ActionResult> {
   await requireAdminOrManager();
-  const t = await prisma.blogTopic.findUnique({ where: { id: topicId } });
-  if (!t) return { ok: false, error: "Topic not found" };
-  const neighbor = await prisma.blogTopic.findFirst({
-    where: {
-      clientAccountId: t.clientAccountId,
-      status: "QUEUED",
-      position: direction === "up" ? { lt: t.position } : { gt: t.position },
-    },
-    orderBy: { position: direction === "up" ? "desc" : "asc" },
-  });
-  if (!neighbor) return { ok: true };
-  await prisma.$transaction([
-    prisma.blogTopic.update({ where: { id: t.id }, data: { position: neighbor.position } }),
-    prisma.blogTopic.update({ where: { id: neighbor.id }, data: { position: t.position } }),
-  ]);
-  return { ok: true };
+  return moveBlogTopicWith(prisma, topicId, direction);
 }
 
 /** Remove a topic that hasn't been written yet (queued or Tier 2 idea). Used topics stay. */
 export async function deleteBlogTopic(topicId: string): Promise<ActionResult> {
   await requireAdminOrManager();
-  const { count } = await prisma.blogTopic.deleteMany({ where: { id: topicId, status: { in: ["QUEUED", "PARKED"] } } });
-  if (count === 0) return { ok: false, error: "This topic is already being written, so it can't be removed" };
-  revalidatePath(CONTENT_PATH);
-  return { ok: true };
+  const r = await deleteBlogTopicWith(prisma, topicId);
+  if (r.ok) revalidatePath(CONTENT_PATH);
+  return r;
 }
 
 export async function getBlogPost(id: string) {
@@ -251,42 +221,9 @@ export async function updateBlogDraft(
   patch: { title?: string; metaDescription?: string; social?: Partial<Record<SocialChannel, string>> }
 ): Promise<ActionResult> {
   await requireAdminOrManager();
-  const post = await prisma.blogPost.findUnique({
-    where: { id },
-    include: { socialPosts: { select: { id: true, channel: true, status: true } } },
-  });
-  if (!post) return { ok: false, error: "Post not found" };
-  if (post.status === "PUBLISHING" || post.status === "REJECTED") return { ok: false, error: "This post can't be edited right now" };
-  // Title / meta are editable until the post is on WordPress; each social text until that channel is posted.
-  if ((patch.title !== undefined || patch.metaDescription !== undefined) && post.wpPostId)
-    return { ok: false, error: "The blog is already on WordPress, edit it there" };
-
-  const data: { title?: string; metaDescription?: string } = {};
-  if (patch.title !== undefined) {
-    const t = clean(patch.title);
-    if (!t || t.length > BLOG_LIMITS.titleMax) return { ok: false, error: `Title must be 1-${BLOG_LIMITS.titleMax} characters` };
-    data.title = t;
-  }
-  if (patch.metaDescription !== undefined) {
-    const m = clean(patch.metaDescription);
-    if (m.length < BLOG_LIMITS.metaMin || m.length > BLOG_LIMITS.metaMax)
-      return { ok: false, error: `Meta description must be ${BLOG_LIMITS.metaMin}-${BLOG_LIMITS.metaMax} characters` };
-    data.metaDescription = m;
-  }
-  const socialUpdates: { id: string; text: string }[] = [];
-  for (const [ch, raw] of Object.entries(patch.social ?? {}) as [SocialChannel, string][]) {
-    const row = post.socialPosts.find((s) => s.channel === ch);
-    if (!row) continue;
-    if (row.status === "PUBLISHED") return { ok: false, error: `${ch} is already posted` };
-    const text = clean(raw);
-    if (!text) return { ok: false, error: `${ch} text can't be empty` };
-    if (text.length > CHANNEL_LIMITS[ch]) return { ok: false, error: `${ch} text must be at most ${CHANNEL_LIMITS[ch]} characters` };
-    socialUpdates.push({ id: row.id, text });
-  }
-  if (Object.keys(data).length) await prisma.blogPost.update({ where: { id }, data });
-  for (const s of socialUpdates) await prisma.socialPost.update({ where: { id: s.id }, data: { text: s.text } });
-  revalidatePath(CONTENT_PATH);
-  return { ok: true };
+  const r = await updateBlogDraftWith(prisma, id, patch);
+  if (r.ok) revalidatePath(CONTENT_PATH);
+  return r;
 }
 
 /** "Publish now" / per-item "Post now": publish to exactly the chosen targets. */
@@ -321,21 +258,9 @@ export async function retryBlogDrive(id: string): Promise<ActionResult> {
 
 export async function rejectBlogPost(id: string, note: string): Promise<ActionResult> {
   const { userId } = await requireAdminOrManager();
-  const post = await prisma.blogPost.findUnique({
-    where: { id },
-    select: { id: true, status: true, topicId: true, wpPostId: true, driveDeliveredAt: true, socialPosts: { select: { status: true } } },
-  });
-  if (!post) return { ok: false, error: "Post not found" };
-  const live = !!post.wpPostId || !!post.driveDeliveredAt || post.socialPosts.some((s) => s.status === "PUBLISHED");
-  if (live || post.status === "PUBLISHING" || post.status === "REJECTED")
-    return { ok: false, error: "Only posts that haven't been published anywhere can be rejected" };
-  await prisma.blogPost.update({ where: { id }, data: { status: "REJECTED", note: note.trim() || null, approvedById: userId } });
-  if (post.topicId) {
-    const topic = await prisma.blogTopic.findUnique({ where: { id: post.topicId }, select: { source: true, serpScore: true } });
-    if (topic) await prisma.blogTopic.update({ where: { id: post.topicId }, data: { status: topicStatusAfterReject(topic) } });
-  }
-  revalidatePath(CONTENT_PATH);
-  return { ok: true };
+  const r = await rejectBlogPostWith(prisma, id, note, userId);
+  if (r.ok) revalidatePath(CONTENT_PATH);
+  return r;
 }
 
 /**

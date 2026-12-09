@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { approveResearch } from "@/lib/blog/research/approve";
+import { rejectResearchWith } from "@/lib/blog/research/reject";
 
 const CONTENT_PATH = "/tools/content";
 const fail = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) });
@@ -52,11 +53,7 @@ export async function approveKeywordResearch(
 
 export async function rejectKeywordResearch(id: string, note: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { userId } = await requireAdminOrManager();
-  const r = await prisma.blogKeywordResearch.updateMany({
-    where: { id, status: "PENDING_APPROVAL" },
-    data: { status: "REJECTED", rejectNote: note.trim() || null, decidedById: userId, decidedAt: new Date() },
-  });
-  if (r.count !== 1) return { ok: false, error: "This keyword list was already approved or rejected" };
-  revalidatePath(CONTENT_PATH);
-  return { ok: true };
+  const r = await rejectResearchWith(prisma, id, note, userId);
+  if (r.ok) revalidatePath(CONTENT_PATH);
+  return r;
 }

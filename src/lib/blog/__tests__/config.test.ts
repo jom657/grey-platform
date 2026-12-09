@@ -10,6 +10,8 @@ jest.mock("@/lib/agents/security/crypto", () => ({
   decryptKey: (s: string) => s.replace(/^enc\((.*)\)$/, "$1"),
 }));
 
+const contentBlock = jest.fn().mockResolvedValue(null);
+jest.mock("@/lib/blog/content-feature", () => ({ contentFeatureBlock: (...a: unknown[]) => contentBlock(...a) }));
 import prisma from "@/lib/prisma";
 import { advanceDue, isDue, buildBlogConfigPatch, BlogConfigError, getBlogWpCreds, getOrCreateBlogConfig } from "@/lib/blog/config";
 
@@ -107,5 +109,62 @@ describe("twice weekly + local areas", () => {
   });
   it("rejects more than 40 local areas", () => {
     expect(() => buildBlogConfigPatch({ localAreas: Array.from({ length: 41 }, (_, i) => `A${i}`) })).toThrow(BlogConfigError);
+  });
+});
+
+describe("updateBlogConfigWith", () => {
+  const { updateBlogConfigWith, BLOG_AGENCY_FIELDS, BLOG_TEAM_FIELDS } = jest.requireActual("@/lib/blog/config") as typeof import("@/lib/blog/config");
+  function makeDb() {
+    return {
+      clientAccount: { findFirst: jest.fn().mockResolvedValue({ id: "c1" }) },
+      blogAutomationConfig: {
+        findFirst: jest.fn().mockResolvedValue({ id: "cfg" }),
+        create: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+  }
+  beforeEach(() => contentBlock.mockClear());
+  const updateData = (d: ReturnType<typeof makeDb>) => d.blogAutomationConfig.update.mock.calls[0][0].data;
+
+  it("drops cadence from an agency patch and never returns the WordPress password", async () => {
+    const d = makeDb();
+    const r = await updateBlogConfigWith(d as never, "c1", { cadence: "WEEKLY", autoPublish: true, wpAppPassword: "s3cret" }, BLOG_AGENCY_FIELDS);
+    expect(r).toEqual({ ok: true });
+    expect(updateData(d)).toEqual({ autoPublish: true, wpAppPasswordEnc: expect.any(String) });
+    expect(JSON.stringify(r)).not.toContain("s3cret");
+  });
+  it("lets the team change cadence and make a post due now", async () => {
+    const d = makeDb();
+    await updateBlogConfigWith(d as never, "c1", { cadence: "WEEKLY", makeDueNow: true }, BLOG_TEAM_FIELDS);
+    expect(updateData(d)).toEqual({ cadence: "WEEKLY", nextDueAt: null });
+  });
+  it("saves location and seoSheetId", async () => {
+    const d = makeDb();
+    await updateBlogConfigWith(d as never, "c1", { location: " Tampa,Florida,United States ", seoSheetId: " sheet1 " }, BLOG_AGENCY_FIELDS);
+    expect(updateData(d)).toEqual({ location: "Tampa,Florida,United States", seoSheetId: "sheet1" });
+    const d2 = makeDb();
+    await updateBlogConfigWith(d2 as never, "c1", { location: "", seoSheetId: null }, BLOG_AGENCY_FIELDS);
+    expect(updateData(d2)).toEqual({ location: null, seoSheetId: null });
+  });
+  it("is Not found for a client the db cannot see, before any feature lookup", async () => {
+    const d = makeDb();
+    d.clientAccount.findFirst.mockResolvedValue(null);
+    expect(await updateBlogConfigWith(d as never, "x", { autoPublish: true }, BLOG_AGENCY_FIELDS)).toEqual({ ok: false, error: "Not found" });
+    expect(contentBlock).not.toHaveBeenCalled();
+    expect(d.blogAutomationConfig.update).not.toHaveBeenCalled();
+  });
+  it("creates the row first when missing and turns a config error into a message", async () => {
+    const d = makeDb();
+    d.blogAutomationConfig.findFirst.mockResolvedValue(null);
+    await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS);
+    expect(d.blogAutomationConfig.create).toHaveBeenCalledWith({ data: { clientAccountId: "c1" } });
+    const r = await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "http://x.com" }, BLOG_AGENCY_FIELDS);
+    expect(r).toEqual({ ok: false, error: "WordPress URL must start with https://" });
+  });
+  it("refuses when Content is off", async () => {
+    contentBlock.mockResolvedValueOnce("Content is off");
+    const d = makeDb();
+    expect(await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS)).toEqual({ ok: false, error: "Content is off" });
   });
 });

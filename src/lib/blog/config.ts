@@ -5,6 +5,8 @@ import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
 import { ALL_CHANNELS } from "@/lib/blog/constants";
 import { parseChannelInput } from "@/lib/youtube/channel";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
+import type { BlogDb } from "@/lib/blog/topic-actions";
 
 export class BlogConfigError extends Error {}
 
@@ -73,6 +75,10 @@ export type BlogConfigInput = {
   makeDueNow?: boolean;
   /** Neighborhoods / towns for LOCAL posts; [] = use the client's service area. */
   localAreas?: string[];
+  /** DataForSEO location_name override, e.g. "Tampa,Florida,United States"; "" / null = none. */
+  location?: string | null;
+  /** The client's main SEO sheet id; "" / null = none. */
+  seoSheetId?: string | null;
 };
 
 const MAX_LOCAL_AREAS = 40;
@@ -134,8 +140,59 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     }
   }
   if (input.localAreas !== undefined) patch.localAreas = cleanLocalAreas(input.localAreas);
+  if (input.location !== undefined) patch.location = input.location?.trim() || null;
+  if (input.seoSheetId !== undefined) patch.seoSheetId = input.seoSheetId?.trim() || null;
   if (input.makeDueNow) patch.nextDueAt = null;
   return patch;
+}
+
+/** What an agency may change. `cadence` and `makeDueNow` are team only. */
+export const BLOG_AGENCY_FIELDS: readonly (keyof BlogConfigInput)[] = [
+  "autoPublish",
+  "channels",
+  "wpSiteUrl",
+  "wpUsername",
+  "wpAppPassword",
+  "wpCategoryId",
+  "location",
+  "localAreas",
+  "approveTopicsFirst",
+  "deliverToDrive",
+  "design",
+  "seoSheetId",
+  "youtubeChannel",
+];
+
+/** What the team may change: everything an agency may, plus the schedule. */
+export const BLOG_TEAM_FIELDS: readonly (keyof BlogConfigInput)[] = [...BLOG_AGENCY_FIELDS, "cadence", "makeDueNow"];
+
+/**
+ * Update the allowed settings for one client through `db`, creating the row first when missing.
+ * Returns only ok or an error: the stored WordPress password never leaves here.
+ */
+export async function updateBlogConfigWith(
+  db: BlogDb,
+  clientAccountId: string,
+  input: BlogConfigInput,
+  allowed: readonly (keyof BlogConfigInput)[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  // Prove the client is visible to this db first, so another agency's client is "Not found".
+  const visible = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!visible) return { ok: false, error: "Not found" };
+  const blocked = await contentFeatureBlock(clientAccountId);
+  if (blocked) return { ok: false, error: blocked };
+  try {
+    const picked: BlogConfigInput = {};
+    for (const k of allowed) if (input[k] !== undefined) (picked as Record<string, unknown>)[k] = input[k];
+    const data = buildBlogConfigPatch(picked);
+    const existing = await db.blogAutomationConfig.findFirst({ where: { clientAccountId }, select: { id: true } });
+    if (!existing) await db.blogAutomationConfig.create({ data: { clientAccountId } });
+    await db.blogAutomationConfig.update({ where: { clientAccountId }, data });
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof BlogConfigError) return { ok: false, error: e.message };
+    throw e;
+  }
 }
 
 export function getBlogWpCreds(
