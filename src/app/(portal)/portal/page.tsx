@@ -13,6 +13,7 @@ import { ClientBoard, parseBoardTab } from "@/components/agency-workspace/Client
 import { cn } from "@/lib/utils";
 import { ReconnectLoginsNotice } from "@/components/portal/ReconnectLoginsNotice";
 import { loadBrokenOwnLogins } from "@/lib/agencies/portal-settings-data";
+import { loadEnabledAgents } from "@/lib/agency-agents/enabled";
 
 type View = "clients" | "board";
 const VIEWS: { key: View; label: string; href: string }[] = [
@@ -30,15 +31,17 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
   // One line per own login that stopped working, linking to its row on Connected accounts.
   // AgencyConnection is platform-only, so this lib reads it with prisma, given the session's agency id.
   const broken = await loadBrokenOwnLogins(me.agencyId, me.viewer);
+  // "Chat with AI" on each row, when the agency has an agent on (every client here is this agency's).
+  const aiAgents = { [me.agencyId]: await loadEnabledAgents(me.agencyId) };
   if (me.viewer !== "team") {
     const clients = await listPortalClientAccounts();
-    if (!broken.length) return <ClientsAdminView host="portal" clients={clients} />;
+    if (!broken.length) return <ClientsAdminView host="portal" clients={clients} aiAgents={aiAgents} />;
     return (
       <>
         <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-6">
           <ReconnectLoginsNotice services={broken} />
         </div>
-        <ClientsAdminView host="portal" clients={clients} />
+        <ClientsAdminView host="portal" clients={clients} aiAgents={aiAgents} />
       </>
     );
   }
@@ -60,9 +63,10 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
         agencies={await listAgencies()}
         defaultAgencyId={me.agencyId}
         inPortal
+        aiAgents={aiAgents}
       />
     ) : (
-      <ClientsAdminView host="portal" clients={await listPortalClientAccounts()} readOnly />
+      <ClientsAdminView host="portal" clients={await listPortalClientAccounts()} readOnly aiAgents={aiAgents} />
     );
 
   return (

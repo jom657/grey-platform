@@ -46,6 +46,16 @@ describe("portalPathFor", () => {
     expect(portalPathFor("/admin/agencies/agA/clients/c1", q(""))).toBe("/portal/clients/c1");
   });
 
+  it("carries agents=1 to the client page (it opens the AI agents sheet), and no other agents value", () => {
+    expect(portalPathFor("/admin/agencies/agA/clients/c1", q("agents=1"))).toBe("/portal/clients/c1?agents=1");
+    expect(portalPathFor("/admin/agencies/agA/clients/c1", q("tab=setup&agents=1"))).toBe("/portal/clients/c1?tab=setup&agents=1");
+    expect(portalPathFor("/admin/agencies/agA/clients/c1", q("agents=<script>"))).toBe("/portal/clients/c1");
+    expect(portalPathFor("/admin/agencies/agA/clients/c1", q("agents=2&agents=1"))).toBe("/portal/clients/c1");
+    expect(portalPathFor("/admin/agencies/agA/clients/c1/report", q("agents=1&month=2026-11"))).toBe(
+      "/portal/clients/c1/report?month=2026-11",
+    );
+  });
+
   it("maps the client report page keeping month and view", () => {
     expect(portalPathFor("/admin/agencies/agA/clients/c1/report", q("month=2026-11&view=analytics"))).toBe(
       "/portal/clients/c1/report?month=2026-11&view=analytics",

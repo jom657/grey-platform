@@ -18,7 +18,7 @@ export const CLIENTS_COLUMNS: readonly ClientsColumn[] = [
     label: "Integrations",
     className: "font-medium px-3 py-2.5 hidden lg:table-cell text-center",
   },
-  { key: "actions", label: "Actions", className: "font-medium px-4 py-2.5 text-right w-[160px]" },
+  { key: "actions", label: "Actions", className: "font-medium px-4 py-2.5 text-right w-[192px]" },
 ];
 
 export const CLIENTS_COL_SPAN = CLIENTS_COLUMNS.length;
