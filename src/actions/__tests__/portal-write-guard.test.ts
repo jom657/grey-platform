@@ -63,6 +63,8 @@ const PORTAL_READS = new Set([
   "getPortalClientMapGrids",
   "getPortalClientBrain",
   "listPortalAgencyUsers",
+  "getPortalGbpPage",
+  "getPortalGbpSettings",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -185,6 +187,34 @@ describe("the agency connected-account actions are enumerated", () => {
     const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
     expect(fns.map((f) => f.name).sort()).toEqual(["disconnectPortalService", "savePortalCallrail", "savePortalWhatsapp"]);
     for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
+describe("the Business Profile tool page actions are enumerated", () => {
+  it("each write calls requirePortalWrite() and only the two reads use portalAuth()", () => {
+    const file = path.join(SRC, "actions", "portal-tools", "gbp.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      [
+        "addPortalGbpClients",
+        "approvePortalGbpPost",
+        "discardPortalGbpPost",
+        "discardPortalGbpReply",
+        "editPortalGbpPost",
+        "getPortalGbpPage",
+        "getPortalGbpSettings",
+        "learnPortalGbpVoice",
+        "postPortalGbpReply",
+        "regeneratePortalGbpPost",
+        "runPortalGbpNow",
+        "savePortalGbpSettings",
+      ].sort(),
+    );
+    for (const fn of fns) {
+      if (fn.name.startsWith("get")) continue;
+      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+    }
   });
 });
 
