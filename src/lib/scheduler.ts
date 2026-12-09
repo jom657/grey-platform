@@ -22,6 +22,7 @@ import { draftDueReports } from "@/lib/reports/monthly/schedule";
 import { runNightlyRetention } from "@/lib/retention/nightly";
 import { reconcileIssues } from "@/lib/platform-health/reconcile";
 import { sendHealthDigest } from "@/lib/platform-health/alerts";
+import { sendAiUsageAlerts } from "@/lib/ai-usage/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 import { runDueMapGrids } from "@/lib/map-grids/runner";
@@ -127,6 +128,18 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] platform health digest crashed:", err);
       recordBeat("platform-health-alerts", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // AI usage alerts: agencies near their run cap, large calls, weekly budget.
+  // Daily 14:00 UTC. Rows are marked only after Discord accepts the message.
+  cron.schedule("0 14 * * *", async () => {
+    try {
+      const { sent, nearCap, largeCalls, overBudget } = await sendAiUsageAlerts();
+      recordBeat("ai-usage-alerts", true, `sent=${sent} nearCap=${nearCap} largeCalls=${largeCalls} overBudget=${overBudget}`);
+    } catch (err) {
+      console.error("[ai-usage] daily alerts crashed:", err);
+      recordBeat("ai-usage-alerts", false, err instanceof Error ? err.message : String(err));
     }
   });
 

@@ -413,3 +413,11 @@ Kept on purpose (not a Magnet login): `GHL_CLIENT_*` / `GHL_WEBHOOK_SECRET` (the
 # Missing = no alert. Sent only via notifyDiscord, so nothing goes out while
 # OUTBOUND_MODE=off.
 DISCORD_WEBHOOK_PLATFORM_HEALTH="https://discord.com/api/webhooks/..."
+
+# AI usage alerts (daily 14:00 UTC, same Discord channel as the health digest).
+# A single Claude call costing at least this many dollars (API-equivalent) is
+# listed once. Default 5; an invalid value falls back to 5.
+AI_USAGE_LARGE_CALL_USD=5
+# Alert (at most once a UTC day) when the last 7 days cost more than this many
+# dollars. Unset = no weekly budget alert.
+AI_USAGE_WEEKLY_BUDGET_USD=
