@@ -230,6 +230,13 @@ describe("settings", () => {
     expect(db.root.lsaAutomationConfig.upsert).not.toHaveBeenCalled();
   });
 
+  it("getPortalLsaSettings: agency users get the team-only switches off; the team sees them", async () => {
+    const off = { portalSyncEnabled: false, callTranscription: false, rateMessageAnalysis: false, rateCallAnalysis: false, alertsEnabled: false };
+    expect(await getPortalLsaSettings(custA)).toMatchObject({ initialTemplate: "Hi there", ...off });
+    asTeam("ADMIN");
+    expect(await getPortalLsaSettings(custA)).toMatchObject({ portalSyncEnabled: true, callTranscription: true, rateMessageAnalysis: true, rateCallAnalysis: true, alertsEnabled: true });
+  });
+
   it("getPortalLsaSettings: the agency's own account only", async () => {
     expect(await getPortalLsaSettings(custA)).toMatchObject({ lsaCustomerId: custA, initialTemplate: "Hi there" });
     asAgency(B);
@@ -397,6 +404,19 @@ describe("reads", () => {
     expect(JSON.stringify(detail)).not.toContain("info@team.marketing");
     asTeam("ADMIN");
     expect(await getPortalLsaLead(custA, leadOfA)).toMatchObject({ portalSyncEnabled: true, googleStatusSyncError: "403 for info@team.marketing" });
+  });
+
+  it("call recording flags: the team host gets them, agency users don't", async () => {
+    t.lsaMessage.push({ id: "mCall", leadId: leadOfA, direction: "INBOUND", source: "CALL", body: "", sentAt: new Date(), callRecordingDriveFileId: "drive-1", callRecordingUrl: "https://google/rec" });
+    const call = (d: { messages: { id: string }[] } | null) => d!.messages.find((m) => m.id === "mCall");
+    expect(call(await getPortalLsaLead(custA, leadOfA))).toMatchObject({ hasRecording: false, hasRecordingUrl: false });
+    expect(call(await getPortalLsaLeadThread(custA, leadOfA))).toMatchObject({ hasRecording: false, hasRecordingUrl: false });
+    asTeam("MEMBER");
+    expect(call(await getPortalLsaLead(custA, leadOfA))).toMatchObject({ hasRecording: false, hasRecordingUrl: false });
+    asTeam("ADMIN");
+    expect(call(await getPortalLsaLead(custA, leadOfA))).toMatchObject({ hasRecording: true, hasRecordingUrl: true });
+    expect(call(await getPortalLsaLeadThread(custA, leadOfA))).toMatchObject({ hasRecording: true, hasRecordingUrl: true });
+    expect(JSON.stringify(await getPortalLsaLead(custA, leadOfA))).not.toMatch(/drive-1|google\/rec/);
   });
 
   it("reads need a session", async () => {

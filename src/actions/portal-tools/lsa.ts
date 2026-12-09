@@ -117,7 +117,24 @@ async function leadOf(id: string, leadId: string) {
   return lead && lsaDigits(lead.lsaCustomerId) === id ? lead : null;
 }
 
-function threadMessages(messages: { id: string; direction: LsaThreadMessage["direction"]; source: LsaThreadMessage["source"]; body: string; sentAt: Date; callDurationMillis?: number | null }[]): LsaThreadMessage[] {
+type ThreadRow = {
+  id: string;
+  direction: LsaThreadMessage["direction"];
+  source: LsaThreadMessage["source"];
+  body: string;
+  sentAt: Date;
+  callDurationMillis?: number | null;
+  callRecordingDriveFileId?: string | null;
+  callRecordingUrl?: string | null;
+};
+
+/**
+ * Recordings play, transcribe and archive through team-only routes and actions, so only the team host
+ * (`viewer === "team" && canWrite`) gets the flags; agency users and a read-only MEMBER get false. The
+ * Drive file id and the Google URL never leave the server.
+ */
+function threadMessages(messages: ThreadRow[], me: PortalContext): LsaThreadMessage[] {
+  const teamHost = me.viewer === "team" && me.canWrite;
   return messages.map((m) => ({
     id: m.id,
     direction: m.direction,
@@ -125,9 +142,8 @@ function threadMessages(messages: { id: string; direction: LsaThreadMessage["dir
     body: m.body,
     sentAt: new Date(m.sentAt).toISOString(),
     callDurationMillis: m.callDurationMillis ?? null,
-    // Recordings play through a team-only route.
-    hasRecording: false,
-    hasRecordingUrl: false,
+    hasRecording: teamHost && !!m.callRecordingDriveFileId,
+    hasRecordingUrl: teamHost && !!m.callRecordingUrl,
   }));
 }
 
@@ -179,7 +195,11 @@ export async function getPortalLsaAccount(lsaCustomerId: string): Promise<{ lsaC
 export async function getPortalLsaSettings(lsaCustomerId: string): Promise<LsaAutomationConfig | null> {
   const r = await readable(await portalAuth(), lsaCustomerId);
   if (!r) return null;
-  return prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId: r.id } });
+  const config = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId: r.id } });
+  if (!config || r.me.viewer === "team") return config;
+  // Agency users never see the team-only switches (cost or Google; LSA_TEAM_FIELDS) or the platform's
+  // Discord alerts (R9): they read as off, and the portal save strips them.
+  return { ...config, portalSyncEnabled: false, callTranscription: false, rateMessageAnalysis: false, rateCallAnalysis: false, alertsEnabled: false };
 }
 
 /** The account's leads, newest first (empty when it isn't the agency's). */
@@ -236,7 +256,7 @@ export async function getPortalLsaLeadThread(
       feedbackSubmitted: lead.feedbackSubmitted,
       serviceId: lead.serviceId ?? null,
     },
-    messages: threadMessages(messages),
+    messages: threadMessages(messages, r.me),
   };
 }
 
@@ -281,7 +301,7 @@ export async function getPortalLsaLead(lsaCustomerId: string, leadId: string): P
     reasonCategory: lead.ratingReasonCategory ?? null,
     rationale: lead.ratingRationale ?? null,
     confidence: lead.ratingConfidence ?? null,
-    messages: threadMessages(messages),
+    messages: threadMessages(messages, r.me),
   };
 }
 

@@ -67,7 +67,65 @@ it("refuses every post write when the client's agency has tool:gbp off", async (
 });
 
 it("edits only the fields given", async () => {
-  const db = makeDb();
-  await editGbpPostWith(db, "p1", { body: "New" });
-  expect(db.gbpPost.update).toHaveBeenCalledWith({ where: { id: "p1" }, data: { body: "New" } });
+  const db = makeDb(post, [1]);
+  expect(await editGbpPostWith(db, "p1", { body: "New" })).toEqual({ ok: true });
+  expect(db.gbpPost.updateMany).toHaveBeenCalledWith({ where: { id: "p1", status: "QUEUED" }, data: { body: "New" } });
+});
+
+describe("a post that has left the queue is Already handled", () => {
+  const { regenerateGbpPostWith } = jest.requireActual("@/lib/gbp/post-actions") as typeof import("@/lib/gbp/post-actions");
+  const { getPostProvider } = jest.requireMock("@/lib/gbp/content") as { getPostProvider: jest.Mock };
+  const ALREADY = { ok: false, error: "Already handled" };
+  const published = { ...post, status: "PUBLISHED" };
+  const withConfig = (db: ReturnType<typeof makeDb>) => {
+    db.gbpAutomationConfig.findFirst.mockResolvedValue({ clientAccountId: "c1", postContentStrategy: "AI" });
+    return db;
+  };
+  const generate = jest.fn();
+  beforeEach(() => {
+    generate.mockReset().mockResolvedValue({ body: "Fresh copy", angle: "tips" });
+    getPostProvider.mockReturnValue({ generate });
+  });
+
+  it("editing a PUBLISHED post changes nothing", async () => {
+    const db = makeDb(published, [0]);
+    expect(await editGbpPostWith(db, "p1", { body: "x" })).toEqual(ALREADY);
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+  });
+
+  it("an edit writes only while the post is still QUEUED", async () => {
+    const db = makeDb(post, [0]);
+    expect(await editGbpPostWith(db, "p1", { body: "x" })).toEqual(ALREADY);
+    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({ where: { id: "p1", status: "QUEUED" }, data: { body: "x" } });
+  });
+
+  it("discarding a PUBLISHED post changes nothing; a FAILED one can go", async () => {
+    const db = makeDb(published, [0]);
+    expect(await discardGbpPostWith(db, "p1")).toEqual(ALREADY);
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+    const db2 = makeDb({ ...post, status: "FAILED" }, [1]);
+    expect(await discardGbpPostWith(db2, "p1")).toEqual({ ok: true });
+    expect(db2.gbpPost.updateMany).toHaveBeenCalledWith({ where: { id: "p1", status: { in: ["QUEUED", "FAILED"] } }, data: { status: "DISCARDED" } });
+  });
+
+  it("regenerating a PUBLISHED post is refused before the LLM call", async () => {
+    const db = withConfig(makeDb(published, []));
+    expect(await regenerateGbpPostWith(db, "p1")).toEqual(ALREADY);
+    expect(generate).not.toHaveBeenCalled();
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+  });
+
+  it("a post published during the LLM call is not overwritten", async () => {
+    const db = withConfig(makeDb(post, [0]));
+    expect(await regenerateGbpPostWith(db, "p1")).toEqual(ALREADY);
+    expect(generate).toHaveBeenCalled();
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+    expect(db.gbpPost.updateMany.mock.calls[0][0].where).toEqual({ id: "p1", status: { in: ["QUEUED", "FAILED"] } });
+  });
+
+  it("regenerating a FAILED post still puts it back in the queue", async () => {
+    const db = withConfig(makeDb({ ...post, status: "FAILED", imageUrl: "https://x/img.jpg" }, [1]));
+    expect(await regenerateGbpPostWith(db, "p1")).toEqual({ ok: true });
+    expect(db.gbpPost.updateMany.mock.calls[0][0].data).toMatchObject({ body: "Fresh copy", status: "QUEUED", error: null });
+  });
 });

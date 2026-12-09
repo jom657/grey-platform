@@ -188,6 +188,14 @@ describe("the leads inbox and a lead", () => {
     }
   });
 
+  it("an agency user's lead page gets the portal actions and none of the team ones", async () => {
+    getPortalLsaAccount.mockResolvedValue({ lsaCustomerId: "111", businessName: "Alpha" });
+    getPortalLsaLead.mockResolvedValue({ id: "L1", messages: [] });
+    const actions = await leadActions();
+    expect(actions.reply).toEqual({ action: "sendPortalLsaReply", id: "111" });
+    for (const k of TEAM_ONLY) expect(actions[k]).toBeUndefined();
+  });
+
   it("a read-only MEMBER gets no team lead actions", async () => {
     portalAuth.mockResolvedValue(viewers.member);
     getPortalLsaAccount.mockResolvedValue({ lsaCustomerId: "111", businessName: "Alpha" });

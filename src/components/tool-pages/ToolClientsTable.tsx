@@ -91,7 +91,7 @@ export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, o
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={pending || r.status === "problem" || r.status === "setup"}
+                        disabled={pending || r.status === "setup"}
                         onClick={() => start(async () => { await onRunNow(r.clientAccountId, r); })}
                       >
                         Run now

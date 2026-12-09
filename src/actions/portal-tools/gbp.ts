@@ -136,7 +136,9 @@ export async function getPortalGbpSettings(clientAccountId: string): Promise<Gbp
   if (!(await hasGbp(me.agencyId))) return null;
   const config: GbpAutomationConfig | null = await db.gbpAutomationConfig.findFirst({ where: { clientAccountId } });
   if (!config) return null;
-  return me.viewer === "team" ? config : { ...config, postDriveFolderId: null };
+  // Agency users get the team-only fields blanked: the Drive folder, the Drive ids of used images and
+  // the platform's Discord switch (R8). The saves strip them anyway.
+  return me.viewer === "team" ? config : { ...config, postDriveFolderId: null, postUsedImageFileIds: null, notifyDiscord: false };
 }
 
 /* ---------------------------------------------------------------- posts */

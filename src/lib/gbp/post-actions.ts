@@ -10,6 +10,9 @@ import type { GbpDb } from "@/lib/gbp/config";
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const NOT_FOUND: ActionResult = { ok: false, error: "Not found" };
+const ALREADY: ActionResult = { ok: false, error: "Already handled" };
+/** A post still open for edits: waiting for approval, or failed and not yet replaced. */
+const OPEN_STATES: ("QUEUED" | "FAILED")[] = ["QUEUED", "FAILED"];
 
 /** Load a post through `db` (a tenant db only sees its agency's) and check `tool:gbp`. */
 async function loadPost(db: GbpDb, postId: string) {
@@ -58,7 +61,7 @@ export async function approveGbpPostWith(db: GbpDb, postId: string, userId: stri
   }
 }
 
-/** Edit a queued post's copy / CTA before approval. */
+/** Edit a queued post's copy / CTA before approval. Atomic: a post that left the queue is "Already handled". */
 export async function editGbpPostWith(
   db: GbpDb,
   postId: string,
@@ -70,23 +73,27 @@ export async function editGbpPostWith(
   if (patch.body !== undefined) data.body = patch.body;
   if (patch.ctaType !== undefined) data.ctaType = patch.ctaType;
   if (patch.ctaUrl !== undefined) data.ctaUrl = patch.ctaUrl;
-  await db.gbpPost.update({ where: { id: postId }, data });
-  return { ok: true };
+  const claim = await db.gbpPost.updateMany({ where: { id: postId, status: "QUEUED" }, data });
+  return claim.count === 1 ? { ok: true } : ALREADY;
 }
 
-/** Discard a queued (or failed) post so it leaves the approval queue. */
+/** Discard a queued (or failed) post so it leaves the approval queue. A published one is "Already handled". */
 export async function discardGbpPostWith(db: GbpDb, postId: string): Promise<ActionResult> {
   const loaded = await loadPost(db, postId);
   if (loaded.error) return loaded.error;
-  await db.gbpPost.update({ where: { id: postId }, data: { status: "DISCARDED" } });
-  return { ok: true };
+  const claim = await db.gbpPost.updateMany({ where: { id: postId, status: { in: OPEN_STATES } }, data: { status: "DISCARDED" } });
+  return claim.count === 1 ? { ok: true } : ALREADY;
 }
 
-/** Re-run the client's content provider to replace a queued post's copy. */
+/**
+ * Re-run the client's content provider to replace a queued (or failed) post's copy. The write is
+ * conditional on the post still being open, so one published during the LLM call is never overwritten.
+ */
 export async function regenerateGbpPostWith(db: GbpDb, postId: string): Promise<ActionResult> {
   const loaded = await loadPost(db, postId);
   if (loaded.error) return loaded.error;
   const post = loaded.post;
+  if (!OPEN_STATES.includes(post.status)) return ALREADY;
   const config = await db.gbpAutomationConfig.findFirst({ where: { clientAccountId: post.clientAccountId } });
   if (!config) return { ok: false, error: "No GBP config for this client" };
   // Read only, after the post is proven visible to this db.
@@ -103,8 +110,8 @@ export async function regenerateGbpPostWith(db: GbpDb, postId: string): Promise<
     // If the post has no image yet, try to grab one now (e.g. the team just
     // added photos to the Drive folder) so it can be published.
     const image = post.imageUrl ? null : await pickPostImage(config);
-    await db.gbpPost.update({
-      where: { id: postId },
+    const claim = await db.gbpPost.updateMany({
+      where: { id: postId, status: { in: OPEN_STATES } },
       data: {
         body: draft.body,
         angle: draft.angle,
@@ -113,7 +120,7 @@ export async function regenerateGbpPostWith(db: GbpDb, postId: string): Promise<
         ...(image ? { imageUrl: image.publicUrl, imageDriveFileId: image.driveFileId, imageSource: "DRIVE" } : {}),
       },
     });
-    return { ok: true };
+    return claim.count === 1 ? { ok: true } : ALREADY;
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Regenerate failed" };
   }

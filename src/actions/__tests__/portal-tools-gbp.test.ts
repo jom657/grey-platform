@@ -287,6 +287,21 @@ it("edit, discard and regenerate go through the agency's own db", async () => {
   expect(t.gbpPost[0].status).toBe("DISCARDED");
 });
 
+it("editing or regenerating a PUBLISHED post is Already handled, even if it is published during the LLM call", async () => {
+  t.gbpPost[0].status = "PUBLISHED";
+  expect(await editPortalGbpPost(postOfA, { body: "Edited" })).toEqual({ ok: false, error: "Already handled" });
+  expect(await regeneratePortalGbpPost(postOfA)).toEqual({ ok: false, error: "Already handled" });
+  expect(await discardPortalGbpPost(postOfA)).toEqual({ ok: false, error: "Already handled" });
+  expect(t.gbpPost[0]).toMatchObject({ body: "Hello", status: "PUBLISHED" });
+  t.gbpPost[0].status = "QUEUED";
+  generate.mockImplementation(async () => {
+    t.gbpPost[0].status = "PUBLISHED"; // someone approves while the copy is written
+    return { body: "Fresh copy", angle: "Seasonal" };
+  });
+  expect(await regeneratePortalGbpPost(postOfA)).toEqual({ ok: false, error: "Already handled" });
+  expect(t.gbpPost[0]).toMatchObject({ body: "Hello", status: "PUBLISHED" });
+});
+
 it("edit refuses a bad link", async () => {
   const r = await editPortalGbpPost(postOfA, { ctaUrl: "not a link" });
   expect(r.ok).toBe(false);
@@ -350,6 +365,15 @@ describe("reads", () => {
     expect(r.data.history!.items[0].error).toBe("Permission denied for info@team.marketing");
     asTeam("MEMBER");
     expect(await getPortalGbpPage("history")).toMatchObject({ canWrite: false, host: "portal" });
+  });
+
+  it("getPortalGbpSettings: agency users get no team-only fields (used images, Discord)", async () => {
+    Object.assign(t.gbpAutomationConfig[0], { postUsedImageFileIds: ["drive-img-1"], notifyDiscord: true });
+    const s = await getPortalGbpSettings(clientOfA);
+    expect(s).toMatchObject({ postDriveFolderId: null, postUsedImageFileIds: null, notifyDiscord: false });
+    expect(JSON.stringify(s)).not.toMatch(/drive-img-1|folder-1/);
+    asTeam("ADMIN");
+    expect(await getPortalGbpSettings(clientOfA)).toMatchObject({ postUsedImageFileIds: ["drive-img-1"], notifyDiscord: true });
   });
 
   it("getPortalGbpSettings: the agency's own client only, Drive folder hidden from agency users", async () => {
