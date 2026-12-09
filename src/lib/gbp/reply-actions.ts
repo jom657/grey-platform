@@ -102,10 +102,11 @@ export async function postGbpReplyWith(db: GbpDb, reviewId: string, text: string
 export async function discardGbpReplyDraftWith(db: GbpDb, reviewId: string): Promise<Result> {
   const loaded = await loadReview(db, reviewId);
   if (loaded.error) return { error: loaded.error };
-  await db.gbpReviewRecord.update({
-    where: { id: loaded.rec.id },
+  const res = await db.gbpReviewRecord.updateMany({
+    where: { id: loaded.rec.id, replyState: "DRAFTED" },
     data: { replyState: "NONE", draftText: null, draftedAt: null },
   });
+  if (res.count !== 1) return { error: "Already handled" };
   return { ok: true };
 }
 

@@ -16,6 +16,10 @@ export type GbpDb = {
   gbpReviewRecord: {
     findFirst(args: any): Promise<any>;
     update(args: any): Promise<any>;
+    updateMany(args: any): Promise<any>;
+  };
+  clientAccount: {
+    findFirst(args: any): Promise<any>;
   };
   gbpAutomationConfig: {
     findFirst(args: any): Promise<any>;
@@ -137,6 +141,9 @@ export async function updateGbpConfigWith(
   patch: Partial<GbpConfigInput>,
   allowed: readonly (keyof GbpConfigInput)[],
 ): Promise<{ ok: true } | { error: string }> {
+  // Prove the client is visible to this db first, so another agency's client is "Not found".
+  const visible = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!visible) return { error: "Not found" };
   const blocked = await featureBlockFor(clientAccountId, ["tool:gbp"], "Business Profile");
   if (blocked) return { error: blocked };
   const picked = pickGbpConfigPatch(patch) as Record<string, unknown>;

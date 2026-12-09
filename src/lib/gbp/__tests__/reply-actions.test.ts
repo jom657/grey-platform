@@ -19,7 +19,8 @@ const rec = { id: "rid", reviewId: "r1", clientAccountId: "c1", locationName: "a
 function makeDb(found: unknown = rec) {
   return {
     gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
-    gbpReviewRecord: { findFirst: jest.fn().mockResolvedValue(found), update: jest.fn().mockResolvedValue({}) },
+    gbpReviewRecord: { findFirst: jest.fn().mockResolvedValue(found), update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    clientAccount: { findFirst: jest.fn() },
     gbpAutomationConfig: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn() },
   } satisfies GbpDb;
 }
@@ -32,9 +33,18 @@ beforeEach(() => {
 it("discards a reply draft without calling Google", async () => {
   const db = makeDb();
   expect(await discardGbpReplyDraftWith(db, "r1")).toEqual({ ok: true });
-  expect(db.gbpReviewRecord.update).toHaveBeenCalledWith(
-    expect.objectContaining({ data: { replyState: "NONE", draftText: null, draftedAt: null } }),
-  );
+  expect(db.gbpReviewRecord.updateMany).toHaveBeenCalledWith({
+    where: { id: "rid", replyState: "DRAFTED" },
+    data: { replyState: "NONE", draftText: null, draftedAt: null },
+  });
+  expect(deleteReply).not.toHaveBeenCalled();
+});
+
+it("refuses to discard a draft on a review that is no longer DRAFTED (e.g. POSTED)", async () => {
+  const db = makeDb({ ...rec, replyState: "POSTED" });
+  db.gbpReviewRecord.updateMany.mockResolvedValue({ count: 0 });
+  expect(await discardGbpReplyDraftWith(db, "r1")).toEqual({ error: "Already handled" });
+  expect(db.gbpReviewRecord.update).not.toHaveBeenCalled();
   expect(deleteReply).not.toHaveBeenCalled();
 });
 
@@ -46,6 +56,7 @@ it("returns Not found when the db can't see the review (another agency)", async 
   expect(await draftGbpReplyWith(db, "r1")).toEqual({ error: "Not found" });
   expect(replyToReview).not.toHaveBeenCalled();
   expect(db.gbpReviewRecord.update).not.toHaveBeenCalled();
+  expect(db.gbpReviewRecord.updateMany).not.toHaveBeenCalled();
 });
 
 it("refuses when the client's agency has tool:gbp off", async () => {

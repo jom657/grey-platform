@@ -43,10 +43,11 @@ it("never lets the caller set internal bookkeeping fields", () => {
   expect((out as Record<string, unknown>).postUsedImageFileIds).toBeUndefined();
 });
 
-function makeDb(existing: unknown) {
+function makeDb(existing: unknown, client: unknown = { id: "c1" }) {
   return {
     gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
-    gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn() },
+    gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+    clientAccount: { findFirst: jest.fn().mockResolvedValue(client) },
     gbpAutomationConfig: { findFirst: jest.fn().mockResolvedValue(existing), create: jest.fn().mockResolvedValue({}), update: jest.fn().mockResolvedValue({}) },
   } satisfies GbpDb;
 }
@@ -78,6 +79,14 @@ describe("updateGbpConfigWith", () => {
     (featureBlockFor as jest.Mock).mockResolvedValueOnce("off");
     const db = makeDb({ id: "x" });
     expect(await updateGbpConfigWith(db, "c1", { enabled: true }, GBP_AGENCY_FIELDS)).toEqual({ error: "off" });
+    expect(db.gbpAutomationConfig.update).not.toHaveBeenCalled();
+  });
+  it("returns Not found without a feature lookup when db can't see the client (another agency)", async () => {
+    (featureBlockFor as jest.Mock).mockClear();
+    const db = makeDb(null, null);
+    expect(await updateGbpConfigWith(db, "other", { enabled: true }, GBP_AGENCY_FIELDS)).toEqual({ error: "Not found" });
+    expect(featureBlockFor).not.toHaveBeenCalled();
+    expect(db.gbpAutomationConfig.create).not.toHaveBeenCalled();
     expect(db.gbpAutomationConfig.update).not.toHaveBeenCalled();
   });
   it("keeps the agency list free of the Drive folder", () => {

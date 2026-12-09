@@ -21,7 +21,8 @@ function makeDb(found: unknown = post, claims: number[] = [1, 0]) {
   for (const c of claims) updateMany.mockResolvedValueOnce({ count: c });
   return {
     gbpPost: { findFirst: jest.fn().mockResolvedValue(found), updateMany, update: jest.fn().mockResolvedValue({}) },
-    gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn() },
+    gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+    clientAccount: { findFirst: jest.fn() },
     gbpAutomationConfig: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
   } satisfies GbpDb;
 }
