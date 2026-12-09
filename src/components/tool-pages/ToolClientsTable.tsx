@@ -12,18 +12,24 @@ type Props = {
   paged: Pick<Paged<unknown>, "page" | "pages" | "total">;
   canWrite: boolean;
   canRunNow: boolean;
-  onRunNow?: (clientAccountId: string) => Promise<void> | void;
+  /** Gets the client id and the row (a tool with one row per account reads `row.rowKey`). */
+  onRunNow?: (clientAccountId: string, row: ToolClientRow) => Promise<void> | void;
   /** Makes the client name a button, e.g. to open the client's settings. */
   onOpen?: (row: ToolClientRow) => void;
   renderMode?: (row: ToolClientRow) => ReactNode;
   /** Shown above the empty text, e.g. an Add clients button. */
   emptyAction?: ReactNode;
+  /** Extra links or buttons at the start of a row's actions, e.g. a Leads link. */
+  rowActions?: (row: ToolClientRow) => ReactNode;
 };
 
 function fmt(iso: string | null): string {
   if (!iso) return "-";
+  const d = new Date(iso);
+  // A plain text such as "Every 10 min" is shown as it is.
+  if (Number.isNaN(d.getTime())) return iso;
   // Fixed time zone so server and browser render the same text.
-  const when = new Date(iso).toLocaleString("en-US", {
+  const when = d.toLocaleString("en-US", {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -33,7 +39,7 @@ function fmt(iso: string | null): string {
   return `${when} UTC`;
 }
 
-export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, onOpen, renderMode, emptyAction }: Props) {
+export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, onOpen, renderMode, emptyAction, rowActions }: Props) {
   const [pending, start] = useTransition();
 
   if (rows.length === 0) {
@@ -77,6 +83,7 @@ export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, o
                 <TableCell className="text-muted-foreground">{renderMode ? renderMode(r) : r.mode}</TableCell>
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-2">
+                    {rowActions ? rowActions(r) : null}
                     {r.fixHref ? (
                       <Link href={r.fixHref} className="text-sm font-medium text-primary hover:underline">Fix</Link>
                     ) : null}
@@ -85,7 +92,7 @@ export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, o
                         size="sm"
                         variant="outline"
                         disabled={pending || r.status === "problem" || r.status === "setup"}
-                        onClick={() => start(async () => { await onRunNow(r.clientAccountId); })}
+                        onClick={() => start(async () => { await onRunNow(r.clientAccountId, r); })}
                       >
                         Run now
                       </Button>

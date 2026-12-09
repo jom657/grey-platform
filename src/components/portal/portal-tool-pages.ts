@@ -1,4 +1,4 @@
-import { Star, type LucideIcon } from "lucide-react";
+import { Megaphone, Star, type LucideIcon } from "lucide-react";
 import type { ToolFeature } from "@/lib/agencies/constants";
 
 /**
@@ -7,4 +7,5 @@ import type { ToolFeature } from "@/lib/agencies/constants";
  */
 export const PORTAL_TOOL_PAGES: readonly { feature: ToolFeature; title: string; href: string; icon: LucideIcon }[] = [
   { feature: "tool:gbp", title: "Business Profile", href: "/portal/tools/gbp", icon: Star },
+  { feature: "tool:lsa", title: "Local Services Ads", href: "/portal/tools/lsa", icon: Megaphone },
 ];
