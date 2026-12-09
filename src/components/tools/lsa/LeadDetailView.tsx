@@ -18,16 +18,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { LsaPanel, LeadStatusChip, formatMessageDate } from "@/components/lsa/lsa-ui";
-import {
-  sendClientLsaReply,
-  markClientLsaLead,
-  pushLeadStatusToGoogle,
-  submitClientLsaRating,
-  dismissClientLsaProposal,
-  transcribeClientLsaCall,
-  archiveClientLsaCall,
-  type LsaLeadDetail,
-} from "@/actions/lsa-automation";
+import type { LsaLeadDetail } from "@/actions/lsa-automation";
+import type { LsaActionResult, LsaLeadActions } from "./lsa-lead-actions";
 
 /** One even label / value row in the details column. */
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -76,17 +68,27 @@ export function LeadDetailView({
   lsaCustomerId,
   businessName,
   detail,
+  actions,
+  basePath,
+  readOnly = false,
 }: {
   lsaCustomerId: string;
   businessName: string;
   detail: LsaLeadDetail;
+  /** Bound to this account: the team's actions or the agency portal's. */
+  actions: LsaLeadActions;
+  /** `/tools/lsa` (team) or `/portal/tools/lsa` (agency portal). */
+  basePath: string;
+  /** A read-only viewer sees the lead but no buttons that change it. */
+  readOnly?: boolean;
 }) {
   const [reply, setReply] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const { transcribeCall, archiveCall, pushStatus } = actions;
 
   function run(
-    fn: () => Promise<{ ok: true } | { error: string }>,
+    fn: () => Promise<LsaActionResult>,
     okMsg: string,
     after?: () => void
   ) {
@@ -105,7 +107,7 @@ export function LeadDetailView({
   function send() {
     const text = reply.trim();
     if (!text) return;
-    run(() => sendClientLsaReply(lsaCustomerId, detail.id, text), "Reply sent", () =>
+    run(() => actions.reply(detail.id, text), "Reply sent", () =>
       setReply("")
     );
   }
@@ -124,7 +126,7 @@ export function LeadDetailView({
   return (
     <div className="space-y-5 animate-in fade-in-50 duration-300">
       <Link
-        href={`/tools/lsa/${lsaCustomerId}`}
+        href={`${basePath}/${lsaCustomerId}`}
         className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground transition-colors"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -252,12 +254,12 @@ export function LeadDetailView({
                         {detail.rationale}
                       </p>
                     )}
-                    <div className="mt-2.5 flex flex-col gap-2">
+                    <div className={`mt-2.5 flex flex-col gap-2 ${readOnly ? "hidden" : ""}`}>
                       <Button
                         size="sm"
                         onClick={() =>
                           run(
-                            () => submitClientLsaRating(lsaCustomerId, detail.id),
+                            () => actions.submitProposal(detail.id),
                             "Rating submitted to Google"
                           )
                         }
@@ -272,7 +274,7 @@ export function LeadDetailView({
                         className="h-8 w-full"
                         onClick={() =>
                           run(
-                            () => dismissClientLsaProposal(lsaCustomerId, detail.id),
+                            () => actions.dismissProposal(detail.id),
                             "Proposal dismissed"
                           )
                         }
@@ -284,9 +286,15 @@ export function LeadDetailView({
                   </div>
                 ) : (
                   <p className="mt-1.5 text-[12px] text-muted-foreground/70">
-                    No AI proposal yet. Run{" "}
-                    <span className="font-medium text-muted-foreground">Analyze</span>{" "}
-                    from the account&apos;s Auto-Rate dialog.
+                    {transcribeCall ? (
+                      <>
+                        No AI proposal yet. Run{" "}
+                        <span className="font-medium text-muted-foreground">Analyze</span>{" "}
+                        from the account&apos;s Auto-Rate dialog.
+                      </>
+                    ) : (
+                      "No rating proposed yet. With Auto-Rate on, ratings are proposed every hour."
+                    )}
                   </p>
                 )}
               </div>
@@ -301,7 +309,8 @@ export function LeadDetailView({
                 </p>
 
                 {/* Call-only review-first suggestion (WON→Booked, SPAM→Archive) */}
-                {detail.portalSyncEnabled &&
+                {pushStatus &&
+                  detail.portalSyncEnabled &&
                   detail.leadType === "PHONE_CALL" &&
                   detail.googleStatusSyncState !== "SYNCED" &&
                   (detail.callCategory === "WON" || detail.callCategory === "SPAM") && (
@@ -319,8 +328,7 @@ export function LeadDetailView({
                         onClick={() =>
                           run(
                             () =>
-                              pushLeadStatusToGoogle(
-                                lsaCustomerId,
+                              pushStatus(
                                 detail.id,
                                 detail.callCategory === "WON" ? "BOOKED" : "ARCHIVE"
                               ),
@@ -342,13 +350,13 @@ export function LeadDetailView({
                     className="h-8 w-full justify-start gap-2"
                     disabled={pending || leadStatusDisabled || detail.status === "BOOKED"}
                     onClick={() =>
-                      detail.portalSyncEnabled
+                      pushStatus && detail.portalSyncEnabled
                         ? run(
-                            () => pushLeadStatusToGoogle(lsaCustomerId, detail.id, "BOOKED"),
+                            () => pushStatus(detail.id, "BOOKED"),
                             "Marked booked in Google"
                           )
                         : run(
-                            () => markClientLsaLead(lsaCustomerId, detail.id, "BOOKED"),
+                            () => actions.setStatus(detail.id, "BOOKED"),
                             "Marked booked"
                           )
                     }
@@ -362,13 +370,13 @@ export function LeadDetailView({
                     className="h-8 w-full justify-start gap-2"
                     disabled={pending || leadStatusDisabled || detail.status === "ARCHIVED"}
                     onClick={() =>
-                      detail.portalSyncEnabled
+                      pushStatus && detail.portalSyncEnabled
                         ? run(
-                            () => pushLeadStatusToGoogle(lsaCustomerId, detail.id, "ARCHIVE"),
+                            () => pushStatus(detail.id, "ARCHIVE"),
                             "Archived in Google"
                           )
                         : run(
-                            () => markClientLsaLead(lsaCustomerId, detail.id, "ARCHIVED"),
+                            () => actions.setStatus(detail.id, "ARCHIVED"),
                             "Marked archived"
                           )
                     }
@@ -384,7 +392,7 @@ export function LeadDetailView({
                       disabled={pending || leadStatusDisabled}
                       onClick={() =>
                         run(
-                          () => markClientLsaLead(lsaCustomerId, detail.id, "NEW"),
+                          () => actions.setStatus(detail.id, "NEW"),
                           "Reopened"
                         )
                       }
@@ -395,7 +403,8 @@ export function LeadDetailView({
                   )}
                 </div>
 
-                {detail.portalSyncEnabled &&
+                {pushStatus &&
+                  detail.portalSyncEnabled &&
                   detail.googleStatusSyncState !== "NONE" && (
                     <p className="mt-2 text-[11px]">
                       {detail.googleStatusSyncState === "SYNCED" && (
@@ -481,7 +490,7 @@ export function LeadDetailView({
                         Call{dur ? ` · ${dur}` : ""}
                       </span>
                       <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-muted px-3.5 py-2.5 ring-1 ring-inset ring-border/60">
-                        {m.hasRecording && (
+                        {archiveCall && m.hasRecording && (
                           <audio
                             controls
                             preload="none"
@@ -491,7 +500,7 @@ export function LeadDetailView({
                         )}
                         {m.body ? (
                           <MessageText text={m.body} />
-                        ) : m.hasRecordingUrl ? (
+                        ) : transcribeCall && m.hasRecordingUrl ? (
                           <div className="flex items-center gap-2">
                             <span className="text-[12.5px] text-muted-foreground italic">
                               {m.hasRecording
@@ -505,7 +514,7 @@ export function LeadDetailView({
                               disabled={pending}
                               onClick={() =>
                                 run(
-                                  () => transcribeClientLsaCall(lsaCustomerId, m.id),
+                                  () => transcribeCall(m.id),
                                   "Transcribed"
                                 )
                               }
@@ -519,7 +528,7 @@ export function LeadDetailView({
                             No recording available.
                           </span>
                         )}
-                        {!m.hasRecording && m.hasRecordingUrl && m.body && (
+                        {archiveCall && !m.hasRecording && m.hasRecordingUrl && m.body && (
                           <div className="mt-2">
                             <Button
                               size="sm"
@@ -528,7 +537,7 @@ export function LeadDetailView({
                               disabled={pending}
                               onClick={() =>
                                 run(
-                                  () => archiveClientLsaCall(lsaCustomerId, m.id),
+                                  () => archiveCall(m.id),
                                   "Recording saved"
                                 )
                               }
@@ -586,7 +595,7 @@ export function LeadDetailView({
           </div>
 
           {/* Composer pinned at the bottom (message leads only) */}
-          {isCall ? (
+          {readOnly ? null : isCall ? (
             <div className="border-t border-border/40 p-3">
               <p className="text-[11px] text-muted-foreground text-center">
                 Phone-call lead — no in-app reply. Call the customer back on their

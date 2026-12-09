@@ -9,6 +9,7 @@ import {
   getClientLsaLeadDetail,
 } from "@/actions/lsa-automation";
 import { LeadDetailView } from "@/components/tools/lsa/LeadDetailView";
+import { teamLsaLeadActions } from "@/components/tools/lsa/team-lead-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,8 @@ export default async function LeadDetailPage({
         lsaCustomerId={lsaCustomerId}
         businessName={meta.businessName}
         detail={detail}
+        actions={teamLsaLeadActions(lsaCustomerId)}
+        basePath="/tools/lsa"
       />
     </div>
   );
