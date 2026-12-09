@@ -1,0 +1,414 @@
+'use client'
+
+// One agent's chat for one client (or the whole agency, clientAccountId null): past chats, the
+// messages with the work each reply made, and the composer. A run's progress comes from the chat's
+// event stream (/api/agency-agents/chats/<id>/events); when the run ends the chat is reloaded, so
+// the saved reply and its files, deliverables and proposals replace the live text.
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import Link from 'next/link'
+import { Loader2, Plus, Send, Sparkles, Square } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { createAgentChat, getAgentChat, listAgentChats, sendAgentMessage, stopAgentRun } from '@/actions/agency-agent-chat'
+import { AGENT_LABELS } from '@/lib/agency-agents/brain-profile'
+import type { ChatEvent } from '@/lib/agency-agents/chat-events'
+import type { ChatMessageView, ChatSummary, ChatView } from '@/lib/agency-agents/chat-read'
+import type { RunnableAgentKey } from '@/lib/agency-agents/features'
+import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
+import { cn } from '@/lib/utils'
+import { applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
+import { DeliverableCard, FileLinks } from './DeliverableCard'
+import { Markdown } from './Markdown'
+import { ProposalCard } from './ProposalCard'
+
+const FAILED = 'Something went wrong. Please try again.'
+const RECONNECT_MS = 3_000
+const ACTIVE = ['QUEUED', 'RUNNING']
+const ENDED_WITH_ERROR = ['FAILED', 'STOPPED']
+
+type Result<T> = T | { error: string }
+
+function isError<T extends object>(r: Result<T>): r is { error: string } {
+  return !Array.isArray(r) && 'error' in r && typeof (r as { error: unknown }).error === 'string'
+}
+
+export function AgentChatPanel({
+  clientAccountId,
+  agentKey,
+  canWrite,
+}: {
+  clientAccountId: string | null
+  agentKey: RunnableAgentKey
+  canWrite: boolean
+}) {
+  const [chats, setChats] = useState<ChatSummary[]>([])
+  const [chatId, setChatId] = useState<string | null>(null)
+  const [view, setView] = useState<ChatView | null>(null)
+  const [live, setLive] = useState<LiveRun | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [stopping, setStopping] = useState(false)
+
+  // The chat on screen: results for any other chat (a slow load, an old stream) are dropped.
+  const currentChat = useRef<string | null>(null)
+  const stream = useRef<{ chatId: string; source: EventSource } | null>(null)
+  const retry = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scroller = useRef<HTMLDivElement | null>(null)
+
+  const closeStream = useCallback(() => {
+    stream.current?.source.close()
+    stream.current = null
+    if (retry.current) clearTimeout(retry.current)
+    retry.current = null
+  }, [])
+
+  const refreshList = useCallback(async () => {
+    try {
+      const res = await listAgentChats({ clientAccountId, agentKey })
+      if (isError(res)) toast.error(res.error)
+      else setChats(res)
+    } catch {
+      toast.error(FAILED)
+    }
+  }, [clientAccountId, agentKey])
+
+  // Loads a chat and, while its reply is queued or running, follows the run's stream.
+  const loadChat = useCallback(
+    async (id: string) => {
+      let res: Result<ChatView>
+      try {
+        res = await getAgentChat(id)
+      } catch {
+        if (currentChat.current === id) {
+          toast.error(FAILED)
+          setLoading(false)
+        }
+        return
+      }
+      if (currentChat.current !== id) return
+      setLoading(false)
+      if (isError(res)) {
+        toast.error(res.error)
+        setView(null)
+        setLive(null)
+        return
+      }
+      setView(res)
+      const active = res.messages.find((m) => m.role === 'ASSISTANT' && m.status !== null && ACTIVE.includes(m.status))
+      if (res.running && active) {
+        if (stream.current?.chatId !== id) {
+          setLive(newLiveRun(active.id))
+          openStream(id)
+        }
+      } else {
+        closeStream()
+        setLive(null)
+      }
+    },
+    // openStream is declared below and only uses refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [closeStream],
+  )
+
+  function openStream(id: string) {
+    closeStream()
+    const source = new EventSource(`/api/agency-agents/chats/${encodeURIComponent(id)}/events`)
+    stream.current = { chatId: id, source }
+    source.onmessage = (msg) => {
+      if (stream.current?.source !== source) return
+      let e: ChatEvent
+      try {
+        e = JSON.parse(msg.data) as ChatEvent
+      } catch {
+        return
+      }
+      setLive((prev) => (prev ? applyChatEvent(prev, e) : prev))
+    }
+    source.onerror = () => {
+      // The browser retries a dropped stream by itself; a refused one (CLOSED) is checked again
+      // a little later by reloading the chat, which reopens the stream if the run still goes.
+      if (source.readyState !== EventSource.CLOSED || stream.current?.source !== source) return
+      closeStream()
+      retry.current = setTimeout(() => {
+        retry.current = null
+        if (currentChat.current === id) void loadChat(id)
+      }, RECONNECT_MS)
+    }
+  }
+
+  // The run ended: stop listening and reload the chat for the saved reply and its work.
+  const ended = live ? shouldReload(live) : false
+  useEffect(() => {
+    if (!ended) return
+    const id = stream.current?.chatId ?? currentChat.current
+    closeStream()
+    if (id && currentChat.current === id) {
+      void loadChat(id).then(() => {
+        if (currentChat.current === id) void refreshList()
+      })
+    }
+  }, [ended, closeStream, loadChat, refreshList])
+
+  // First load for this client and agent: the latest chat opens, if there is one.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      let res: Result<ChatSummary[]>
+      try {
+        res = await listAgentChats({ clientAccountId, agentKey })
+      } catch {
+        if (!cancelled) {
+          toast.error(FAILED)
+          setLoading(false)
+        }
+        return
+      }
+      if (cancelled) return
+      if (isError(res)) {
+        toast.error(res.error)
+        setLoading(false)
+        return
+      }
+      setChats(res)
+      const latest = res[0]?.id ?? null
+      currentChat.current = latest
+      setChatId(latest)
+      if (latest) await loadChat(latest)
+      else setLoading(false)
+    })()
+    return () => {
+      cancelled = true
+      currentChat.current = null
+      closeStream()
+    }
+  }, [clientAccountId, agentKey, loadChat, closeStream])
+
+  // Keep the newest message in view (only the sheet's message list scrolls).
+  const messageCount = view?.messages.length ?? 0
+  const liveText = live?.text ?? ''
+  useEffect(() => {
+    const el = scroller.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messageCount, liveText, chatId])
+
+  function pickChat(id: string) {
+    if (id === currentChat.current) return
+    closeStream()
+    currentChat.current = id
+    setChatId(id)
+    setView(null)
+    setLive(null)
+    setLoading(true)
+    void loadChat(id)
+  }
+
+  function newChat() {
+    closeStream()
+    currentChat.current = null
+    setChatId(null)
+    setView(null)
+    setLive(null)
+    setLoading(false)
+  }
+
+  const running = !!view?.running || (!!live && !live.ended)
+  const composerOff = !canWrite || running || sending || loading
+
+  async function send() {
+    const text = draft.trim()
+    if (!text || composerOff) return
+    setSending(true)
+    try {
+      let id = chatId
+      if (!id) {
+        const created = await createAgentChat({ clientAccountId, agentKey })
+        if (isError(created)) {
+          toast.error(created.error)
+          return
+        }
+        id = created.chatId
+        currentChat.current = id
+        setChatId(id)
+      }
+      const sent = await sendAgentMessage({ chatId: id, text })
+      if (isError(sent)) {
+        toast.error(sent.error)
+        // A new chat stays in the list even when its first send was refused.
+        if (!chatId) void refreshList()
+        return
+      }
+      setDraft('')
+      if (currentChat.current === id) await loadChat(id)
+      void refreshList()
+    } catch {
+      toast.error(FAILED)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function stop() {
+    if (!chatId) return
+    setStopping(true)
+    try {
+      const res = await stopAgentRun(chatId)
+      if (isError(res)) toast.error(res.error)
+    } catch {
+      toast.error(FAILED)
+    } finally {
+      setStopping(false)
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void send()
+    }
+  }
+
+  const label = AGENT_LABELS[agentKey]
+  const missing = view?.missingBrain ?? []
+  const messages = view?.messages ?? []
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+        <Select value={chatId ?? ''} onValueChange={pickChat} disabled={chats.length === 0}>
+          <SelectTrigger size="sm" className="w-full min-w-0 sm:w-72" aria-label="Past chats">
+            <SelectValue placeholder={chats.length ? 'Past chats' : 'No past chats'} />
+          </SelectTrigger>
+          <SelectContent>
+            {chats.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                <span className="truncate">{c.title}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={newChat}
+          disabled={!canWrite || (chatId === null && !view)}
+          title={canWrite ? undefined : TEAM_READ_ONLY}
+        >
+          <Plus /> New chat
+        </Button>
+      </div>
+
+      {missing.length > 0 && (
+        <div className="border-b border-border bg-[var(--warn-soft)] px-4 py-2 text-xs text-foreground">
+          <span className="font-medium text-warn">Missing from Brain:</span> {missing.join(', ')}.{' '}
+          {clientAccountId && (
+            <Link href={`/portal/clients/${encodeURIComponent(clientAccountId)}?tab=setup`} className="font-medium text-primary hover:underline">
+              Fill it in on Setup
+            </Link>
+          )}
+        </div>
+      )}
+
+      <div ref={scroller} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {loading ? (
+          <div className="flex h-full items-center justify-center text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
+              <Sparkles className="h-5 w-5" aria-hidden />
+            </span>
+            <p className="text-sm font-semibold text-foreground">Chat with the {label} agent</p>
+            <p className="max-w-sm text-xs text-muted-foreground">
+              {clientAccountId ? 'Ask for a draft, an audit or a plan for this client.' : 'Ask about any of your clients.'}
+            </p>
+          </div>
+        ) : (
+          messages.map((m) => <MessageRow key={m.id} m={m} live={live} canWrite={canWrite} stopping={stopping} onStop={stop} />)
+        )}
+      </div>
+
+      <div className="border-t border-border px-4 py-3">
+        <div className="flex items-end gap-2">
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+            disabled={composerOff}
+            maxLength={8000}
+            rows={2}
+            placeholder={canWrite ? `Message the ${label} agent…` : TEAM_READ_ONLY}
+            aria-label={`Message the ${label} agent`}
+            className="max-h-48 min-h-[44px] resize-none"
+          />
+          <Button type="button" onClick={() => void send()} disabled={composerOff || !draft.trim()} aria-label="Send">
+            {sending ? <Loader2 className="animate-spin" /> : <Send />}
+          </Button>
+        </div>
+        {!canWrite && <p className="mt-1.5 text-xs text-muted-foreground">{TEAM_READ_ONLY}</p>}
+      </div>
+    </div>
+  )
+}
+
+function MessageRow({
+  m,
+  live,
+  canWrite,
+  stopping,
+  onStop,
+}: {
+  m: ChatMessageView
+  live: LiveRun | null
+  canWrite: boolean
+  stopping: boolean
+  onStop: () => void
+}) {
+  if (m.role === 'USER') {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-primary/10 px-4 py-2.5 text-sm text-foreground">{m.content}</div>
+      </div>
+    )
+  }
+
+  const active = m.status !== null && ACTIVE.includes(m.status)
+  const following = active && live?.messageId === m.id
+  const text = following && live.text.length > m.content.length ? live.text : m.content
+  const statusLine =
+    (following ? live.statusLine : null) ?? m.statusLines.at(-1) ?? (m.status === 'QUEUED' ? 'Waiting to start…' : 'Working…')
+  const failed = m.status !== null && ENDED_WITH_ERROR.includes(m.status)
+
+  return (
+    <div className="space-y-3">
+      <div className="max-w-[85%] rounded-2xl border border-border bg-card px-4 py-2.5 text-sm text-foreground">
+        {text ? <Markdown>{text}</Markdown> : !active && !failed ? <p className="text-muted-foreground">No reply.</p> : null}
+        {active && (
+          <div className={cn('flex items-center gap-2 text-xs text-muted-foreground', text && 'mt-2')}>
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+            <span className="min-w-0 flex-1 truncate" aria-live="polite">
+              {statusLine}
+            </span>
+            {canWrite && (
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={onStop} disabled={stopping}>
+                <Square className="h-3 w-3" /> Stop
+              </Button>
+            )}
+          </div>
+        )}
+        {failed && <p className={cn('text-xs text-bad', text && 'mt-2')}>{m.error || 'The agent stopped before finishing. Please try again.'}</p>}
+        {m.files.length > 0 && <FileLinks files={m.files} />}
+      </div>
+      {m.deliverables.map((d) => (
+        <DeliverableCard key={d.id} d={d} canWrite={canWrite} />
+      ))}
+      {m.proposals.map((p) => (
+        <ProposalCard key={p.id} p={p} canWrite={canWrite} />
+      ))}
+    </div>
+  )
+}
