@@ -32,7 +32,8 @@ function withQuery(path: string, search: URLSearchParams): string {
  * translated on the agency page: `view=accounts` / `view=settings` become /portal/accounts
  * and /portal/settings; a Google / Meta sign-in result (`google=` / `meta=`, no view) opens
  * /portal/accounts, where its banner shows; a board filter (`tab=`, no view or the old
- * clients/board view) opens /portal?view=board; `view=clients` alone is dropped. Anything
+ * clients/board view) opens /portal?view=board; `view=clients` alone is dropped. On a client
+ * page `agents` is kept only as `agents=1` (it opens the AI agents sheet). Anything
  * unrecognised goes to the portal home.
  */
 export function portalPathFor(oldPath: string, search: URLSearchParams): string {
@@ -69,6 +70,10 @@ export function portalPathFor(oldPath: string, search: URLSearchParams): string 
     } catch {
       clientId = encodeURIComponent(clientId);
     }
+    // `agents` opens the AI agents sheet on the client page: only the exact value "1" is carried.
+    const agents = params.getAll("agents");
+    params.delete("agents");
+    if (rest.length === 2 && agents.length === 1 && agents[0] === "1") params.set("agents", "1");
     return withQuery(`/portal/clients/${clientId}${rest.length === 3 ? "/report" : ""}`, params);
   }
   return "/portal";

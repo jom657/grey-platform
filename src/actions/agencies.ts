@@ -43,6 +43,8 @@ import {
 import { disconnectService, refuseMissing, saveCallrail, saveWhatsapp } from "@/lib/agencies/account-writes";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { platformGoogleClient } from "@/lib/platform/google";
+import { AGENTS_FEATURE, AGENT_FEATURE_KEYS } from "@/lib/agency-agents/features";
+import { defaultFeaturesForNewAgency } from "@/lib/agency-agents/launch";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -115,7 +117,7 @@ export async function createAgency(input: {
         brandName: clean(input.brandName) ?? name,
         reportEmail: clean(input.reportEmail),
         kind: "WHITE_LABEL",
-        features: DEFAULT_AGENCY_FEATURES,
+        features: await defaultFeaturesForNewAgency([...DEFAULT_AGENCY_FEATURES]),
       },
     });
     queueAgencyDriveFolder(agency.id);
@@ -155,7 +157,7 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
   const agency = await prisma.agency.findUnique({ where: { id }, select: { kind: true, features: true } });
   if (!agency) return { ok: false, error: "Agency not found" };
   const automations = await prisma.automation.findMany({ select: { key: true } });
-  const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, ...automations.map((a) => automationFeature(a.key))]);
+  const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, AGENTS_FEATURE, ...AGENT_FEATURE_KEYS, ...automations.map((a) => automationFeature(a.key))]);
   const chosen = [...new Set(features)].filter((f) => known.has(f));
   // The editor only shows automations that have an Automation row. A stored
   // automation key without one can't be ticked or unticked there, so a save keeps it.

@@ -35,6 +35,15 @@ describe("retention rules cover every model", () => {
     expect(CASCADES_WITH.AgentMessage).toBe("AgentConversation");
   });
 
+  it("agent chat messages and files really cascade from their chat", () => {
+    const message = schema.match(/model AgentChatMessage \{[\s\S]*?\n\}/)![0];
+    expect(message).toMatch(/chat\s+AgentChat\s+@relation\([^)]*onDelete: Cascade/);
+    const file = schema.match(/model AgentFile \{[\s\S]*?\n\}/)![0];
+    expect(file).toMatch(/chat\s+AgentChat\s+@relation\([^)]*onDelete: Cascade/);
+    expect(CASCADES_WITH.AgentChatMessage).toBe("AgentChat");
+    expect(CASCADES_WITH.AgentFile).toBe("AgentChat");
+  });
+
   it("rule names are unique, batch is 5000 and every rule's table and time column exist in the schema", () => {
     expect(new Set(RETENTION_RULES.map((r) => r.name)).size).toBe(RETENTION_RULES.length);
     for (const r of RETENTION_RULES) {

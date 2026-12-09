@@ -52,6 +52,17 @@ export const RETENTION_RULES: RetentionRule[] = [
     extraWhere: `"origin" = 'AGENTS_TAB' AND NOT EXISTS (SELECT 1 FROM "AgentMessage" m WHERE m."conversationId" = "AgentConversation"."id" AND m."createdAt" >= $1)`,
     batch: BATCH,
   },
+  // Agency agent chats: messages and stored files go with the chat (AgentChatMessage.chatId and
+  // AgentFile.chatId ON DELETE CASCADE). Idle = no update to the chat and no message in 2 years.
+  // Deliverables and proposals keep their own rows (chatId is a plain string, no FK).
+  {
+    name: "AgentChat.idle",
+    table: "AgentChat",
+    action: "delete",
+    olderThan: { column: "updatedAt", days: 730 },
+    extraWhere: `NOT EXISTS (SELECT 1 FROM "AgentChatMessage" m WHERE m."chatId" = "AgentChat"."id" AND m."createdAt" >= $1)`,
+    batch: BATCH,
+  },
   { name: "WhatsappMessage", table: "WhatsappMessage", action: "delete", olderThan: { column: "timestamp", days: 730 }, batch: BATCH },
   { name: "ActivityLog", table: "ActivityLog", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
   { name: "VaultAudit", table: "VaultAudit", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
@@ -70,6 +81,8 @@ export const RETENTION_RULES: RetentionRule[] = [
 /** Models whose rows are deleted by an FK cascade from a model that has a rule. */
 export const CASCADES_WITH: Record<string, string> = {
   AgentMessage: "AgentConversation",
+  AgentChatMessage: "AgentChat",
+  AgentFile: "AgentChat",
 };
 
 const CONFIG = "configuration or lookup data: one row per user, agency, client or setting, it does not grow with activity";
@@ -105,4 +118,6 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
   SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED, ClientMonthlyReport: OWNED, AgentDeliverable: OWNED,
   AutomationRuleVersion: VERSIONED,
+  // Agent usage counters (one row per agency per month): kept as usage history, like a ledger.
+  AgentUsage: "monthly agent usage counters: one small row per agency per month, kept as usage history",
 };

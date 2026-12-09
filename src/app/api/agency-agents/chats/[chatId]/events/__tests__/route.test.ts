@@ -1,0 +1,124 @@
+/** @jest-environment node */
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth() }));
+
+// Real broadcaster, with unsubscribeRun wrapped so the test can see the route let go.
+const subscribeSpy = jest.fn();
+const unsubscribeSpy = jest.fn();
+jest.mock("@/lib/agents/skills/run-broadcaster", () => {
+  const actual = jest.requireActual("@/lib/agents/skills/run-broadcaster");
+  return {
+    ...actual,
+    subscribeRun: (...a: unknown[]) => {
+      subscribeSpy(...a);
+      return actual.subscribeRun(...a);
+    },
+    unsubscribeRun: (...a: unknown[]) => {
+      unsubscribeSpy(...a);
+      return actual.unsubscribeRun(...a);
+    },
+  };
+});
+
+// Runs while the route reads the snapshot (to broadcast "between the read and the subscribe").
+let duringSnapshotRead: () => void = () => {};
+// A tenantDb that only knows agency A's chat "chatA" and its latest reply.
+const tenantDb = jest.fn((agencyId: string) => ({
+  agentChat: {
+    findFirst: jest.fn(async (a: { where: { id: string } }) => (agencyId === "A" && a.where.id === "chatA" ? { id: "chatA" } : null)),
+  },
+  agentChatMessage: {
+    findFirst: jest.fn(async () => {
+      duringSnapshotRead();
+      return agencyId === "A" ? { status: "RUNNING", content: "Partial reply" } : null;
+    }),
+  },
+}));
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
+
+import { GET } from "../route";
+import { broadcastRunEvent } from "@/lib/agents/skills/run-broadcaster";
+
+const ctx = (chatId: string) => ({ params: Promise.resolve({ chatId }) });
+const staffA = { viewer: "agency", userId: "uA", agencyId: "A", agencyRole: "STAFF", canWrite: true };
+const staffB = { viewer: "agency", userId: "uB", agencyId: "B", agencyRole: "STAFF", canWrite: true };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  duringSnapshotRead = () => {};
+});
+
+describe("GET /api/agency-agents/chats/[chatId]/events", () => {
+  it("404s without a portal session", async () => {
+    portalAuth.mockResolvedValue(null);
+    const res = await GET(new Request("http://x"), ctx("chatA"));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+    expect(tenantDb).not.toHaveBeenCalled();
+  });
+
+  it("404s for another agency's chat, through that agency's tenantDb", async () => {
+    portalAuth.mockResolvedValue(staffB);
+    const res = await GET(new Request("http://x"), ctx("chatA"));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+    expect(tenantDb).toHaveBeenCalledWith("B");
+  });
+
+  it("streams a snapshot first, then the chat's events, and unsubscribes on cancel", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    const res = await GET(new Request("http://x"), ctx("chatA"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    const decode = (v: Uint8Array | undefined) => new TextDecoder().decode(v);
+
+    const first = await reader.read();
+    expect(decode(first.value)).toBe(`data: ${JSON.stringify({ type: "snapshot", status: "RUNNING", content: "Partial reply" })}\n\n`);
+
+    broadcastRunEvent("agent-chat:chatA", { type: "text", text: "More" });
+    broadcastRunEvent("agent-chat:other", { type: "text", text: "Not this chat" });
+    const second = await reader.read();
+    expect(decode(second.value)).toBe(`data: ${JSON.stringify({ type: "text", text: "More" })}\n\n`);
+
+    await reader.cancel();
+    expect(unsubscribeSpy).toHaveBeenCalledWith("agent-chat:chatA", expect.anything());
+  });
+
+  it("keeps an event broadcast while the snapshot is read and sends it right after the snapshot", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    duringSnapshotRead = () => broadcastRunEvent("agent-chat:chatA", { type: "done", messageId: "r1" });
+    const res = await GET(new Request("http://x"), ctx("chatA"));
+    const reader = res.body!.getReader();
+    const decode = (v: Uint8Array | undefined) => new TextDecoder().decode(v);
+    expect(decode((await reader.read()).value)).toContain('"type":"snapshot"');
+    expect(decode((await reader.read()).value)).toBe(`data: ${JSON.stringify({ type: "done", messageId: "r1" })}\n\n`);
+    await reader.cancel();
+  });
+
+  it("subscribes nothing for a refused request", async () => {
+    portalAuth.mockResolvedValue(staffB);
+    expect((await GET(new Request("http://x"), ctx("chatA"))).status).toBe(404);
+    portalAuth.mockResolvedValue(null);
+    expect((await GET(new Request("http://x"), ctx("chatA"))).status).toBe(404);
+    expect(subscribeSpy).not.toHaveBeenCalled();
+  });
+
+  it("sends a ping comment every 25 seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      portalAuth.mockResolvedValue(staffA);
+      const res = await GET(new Request("http://x"), ctx("chatA"));
+      const reader = res.body!.getReader();
+      await reader.read(); // snapshot
+      jest.advanceTimersByTime(25_000);
+      const ping = await reader.read();
+      expect(new TextDecoder().decode(ping.value)).toBe(": ping\n\n");
+      await reader.cancel();
+      // The ping interval is cleared on cancel.
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

@@ -43,6 +43,7 @@ jest.mock("@/lib/platform/connections", () => {
     ),
   };
 });
+jest.mock("@/lib/agency-agents/launch", () => ({ defaultFeaturesForNewAgency: jest.fn(async (b: string[]) => b) }));
 jest.mock("@/lib/callrail/client", () => ({ listAccounts: jest.fn() }));
 jest.mock("@/lib/map-grids/spend", () => ({ agencyMapGridSpend: jest.fn(async () => ({ usd: 0.29, scans: 1 })) }));
 jest.mock("@/lib/whatsapp/provider/whapi", () => ({ checkWhapiToken: jest.fn() }));
@@ -213,6 +214,12 @@ describe("features", () => {
     db.automation.findMany.mockResolvedValue([{ key: "blog-social" }]);
     await setAgencyFeatures("a1", ["tool:lsa", "automation:blog-social", "tool:nope", "automation:nope"]);
     expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:lsa", "automation:blog-social"]);
+  });
+
+  it("setAgencyFeatures keeps the AI agents keys and drops agent:nope", async () => {
+    db.automation.findMany.mockResolvedValue([]);
+    await setAgencyFeatures("a1", ["tool:agents", "agent:seo", "agent:nope"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:agents", "agent:seo"]);
   });
 
   it("setAgencyFeatures keeps stored automation keys the editor can't show (no Automation rows)", async () => {

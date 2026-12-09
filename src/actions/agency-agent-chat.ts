@@ -1,0 +1,216 @@
+"use server";
+
+// Agency agent chat (Plan 5, Task 5): staff, and the team working in an agency's portal, chat with
+// the SEO, Content and Ads agents per client or at the agency level. The agency always comes from
+// portalAuth(); chats, messages and work are reached only through tenantDb(agencyId), so another
+// agency's chat id and a missing one both give "Not found.". Writes go through requirePortalWrite()
+// (a team MEMBER reads but can't send). Every send checks the agent switch and the monthly cap
+// server-side; the run itself happens on the agent queue (src/lib/agency-agents/queue.ts).
+import prisma from "@/lib/prisma";
+import { portalAuth } from "@/lib/auth";
+import { requirePortalWrite } from "@/lib/portal/write-guard";
+import { tenantDb } from "@/lib/tenant/db";
+import { agentWorkerExpected } from "@/lib/platform/outbound";
+import { broadcastRunEvent } from "@/lib/agents/skills/run-broadcaster";
+import { chatChannel, RUN_STOPPED } from "@/lib/agency-agents/chat-events";
+import {
+  ACTIVE_RUN_STATUSES,
+  NEW_CHAT_TITLE,
+  chatTitleFrom,
+  failStaleRuns,
+  loadChatView,
+  loadClientDeliverables,
+  toChatSummary,
+  type ChatSummary,
+  type ChatView,
+  type DeliverableView,
+} from "@/lib/agency-agents/chat-read";
+import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from "@/lib/agency-agents/features";
+import { enqueueAgentRun } from "@/lib/agency-agents/queue";
+import { abortRun } from "@/lib/agency-agents/run-registry";
+import { agentRunCapBlock, agentUsageSummary } from "@/lib/agency-agents/usage";
+
+type Result<T> = T | { error: string };
+
+const SIGN_IN = "Please sign in again.";
+const NOT_FOUND = "Not found.";
+const NOT_RUNNABLE = "This agent isn't available yet.";
+const AGENTS_NOT_RUNNING = "Agents are not running right now.";
+const ALREADY_RUNNING = "This chat is already running.";
+const BAD_TEXT = "Write a message of up to 8,000 characters.";
+const TEAM_ONLY = "Only the platform team can see this.";
+const MAX_TEXT = 8_000;
+const CHATS_LISTED = 30;
+
+function isRunnable(agentKey: unknown): agentKey is RunnableAgentKey {
+  return typeof agentKey === "string" && (RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey);
+}
+
+/** The agency's agent switch for this agent (Agency is platform-only, so raw prisma). */
+async function agentBlock(agencyId: string, agentKey: RunnableAgentKey): Promise<string | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } });
+  if (!agency) return NOT_FOUND;
+  return agentAccessBlock(agency, agentKey);
+}
+
+function clientIdOrNull(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  return typeof v === "string" && v ? v : undefined;
+}
+
+/** The latest 30 chats with this agent, for one client or (null) at the agency level. */
+export async function listAgentChats(input: { clientAccountId: string | null; agentKey: string }): Promise<Result<ChatSummary[]>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (!isRunnable(input?.agentKey)) return { error: NOT_RUNNABLE };
+  const clientAccountId = clientIdOrNull(input.clientAccountId);
+  if (clientAccountId === undefined) return { error: NOT_FOUND };
+  const rows = await tenantDb(me.agencyId).agentChat.findMany({
+    where: { clientAccountId, agentKey: input.agentKey },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: CHATS_LISTED,
+    select: { id: true, title: true, agentKey: true, clientAccountId: true, updatedAt: true },
+  });
+  return rows.map(toChatSummary);
+}
+
+/** Starts an empty chat; the first send names it. */
+export async function createAgentChat(input: { clientAccountId: string | null; agentKey: string }): Promise<Result<{ chatId: string }>> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  const { agencyId, userId } = gate.me;
+  if (!isRunnable(input?.agentKey)) return { error: NOT_RUNNABLE };
+  const clientAccountId = clientIdOrNull(input.clientAccountId);
+  if (clientAccountId === undefined) return { error: NOT_FOUND };
+  const blocked = await agentBlock(agencyId, input.agentKey);
+  if (blocked) return { error: blocked };
+
+  const db = tenantDb(agencyId);
+  if (clientAccountId) {
+    const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+    if (!client) return { error: NOT_FOUND };
+  }
+  const chat = await db.agentChat.create({
+    data: { agencyId, clientAccountId, agentKey: input.agentKey, title: NEW_CHAT_TITLE, createdById: userId },
+    select: { id: true },
+  });
+  return { chatId: chat.id };
+}
+
+/** One chat with its messages and the work each reply made. A run stuck for 30 minutes is failed first. */
+export async function getAgentChat(chatId: string): Promise<Result<ChatView>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (typeof chatId !== "string" || !chatId) return { error: NOT_FOUND };
+  const db = tenantDb(me.agencyId);
+  // Scoped like every tenantDb write: another agency's chat id matches nothing here.
+  await failStaleRuns(db, chatId);
+  const view = await loadChatView(db, chatId, { canWrite: me.canWrite });
+  return view ?? { error: NOT_FOUND };
+}
+
+/** Sends a message and queues the agent's reply. */
+export async function sendAgentMessage(input: { chatId: string; text: string }): Promise<Result<{ messageId: string }>> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  const { agencyId, userId } = gate.me;
+  const text = typeof input?.text === "string" ? input.text.trim() : "";
+  if (text.length < 1 || text.length > MAX_TEXT) return { error: BAD_TEXT };
+  if (typeof input.chatId !== "string" || !input.chatId) return { error: NOT_FOUND };
+
+  const db = tenantDb(agencyId);
+  const chat = await db.agentChat.findFirst({ where: { id: input.chatId }, select: { id: true, agentKey: true } });
+  if (!chat) return { error: NOT_FOUND };
+  if (!agentWorkerExpected()) return { error: AGENTS_NOT_RUNNING };
+  if (!isRunnable(chat.agentKey)) return { error: NOT_RUNNABLE };
+  const blocked = (await agentBlock(agencyId, chat.agentKey)) ?? (await agentRunCapBlock(agencyId));
+  if (blocked) return { error: blocked };
+
+  // A reply whose run died (stuck for 30 minutes) mustn't keep the chat busy.
+  await failStaleRuns(db, chat.id);
+  const queued = await db.$transaction(async (tx) => {
+    // Touching the chat first locks its row until commit, so two sends to one chat take turns and
+    // the second sees the first one's QUEUED reply.
+    await tx.agentChat.update({ where: { id: chat.id }, data: { updatedAt: new Date() }, select: { id: true } });
+    const active = await tx.agentChatMessage.count({ where: { chatId: chat.id, status: { in: [...ACTIVE_RUN_STATUSES] } } });
+    if (active > 0) return null;
+    const earlier = await tx.agentChatMessage.count({ where: { chatId: chat.id } });
+    // The run reads its history up to the reply's createdAt and needs the USER message strictly
+    // before it: explicit times 1 ms apart, never left to two default now() values.
+    const sentAt = new Date();
+    await tx.agentChatMessage.create({
+      data: { chatId: chat.id, role: "USER", content: text, createdById: userId, createdAt: sentAt },
+      select: { id: true },
+    });
+    const reply = await tx.agentChatMessage.create({
+      data: { chatId: chat.id, role: "ASSISTANT", status: "QUEUED", createdAt: new Date(sentAt.getTime() + 1) },
+      select: { id: true },
+    });
+    if (earlier === 0) {
+      await tx.agentChat.update({ where: { id: chat.id }, data: { title: chatTitleFrom(text) }, select: { id: true } });
+    }
+    return reply.id;
+  });
+  if (!queued) return { error: ALREADY_RUNNING };
+
+  try {
+    await enqueueAgentRun(queued);
+  } catch (e) {
+    // The reply stays QUEUED and is failed as stale after 30 minutes; the queue logs its own errors.
+    console.error("[agent-chat] enqueue failed:", e);
+  }
+  return { messageId: queued };
+}
+
+/** Stops the chat's queued or running reply. */
+export async function stopAgentRun(chatId: string): Promise<Result<{ ok: true }>> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return { error: gate.error };
+  if (typeof chatId !== "string" || !chatId) return { error: NOT_FOUND };
+  const db = tenantDb(gate.me.agencyId);
+  const chat = await db.agentChat.findFirst({ where: { id: chatId }, select: { id: true } });
+  if (!chat) return { error: NOT_FOUND };
+
+  const active = await db.agentChatMessage.findFirst({
+    where: { chatId, role: "ASSISTANT", status: { in: [...ACTIVE_RUN_STATUSES] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, status: true },
+  });
+  if (!active) return { ok: true };
+
+  const stopped = { status: "STOPPED" as const, error: RUN_STOPPED, finishedAt: new Date() };
+  if (active.status === "QUEUED") {
+    const res = await db.agentChatMessage.updateMany({ where: { id: active.id, status: "QUEUED" }, data: stopped });
+    if (res.count > 0) {
+      broadcastRunEvent(chatChannel(chatId), { type: "error", message: RUN_STOPPED });
+      return { ok: true };
+    }
+    // It started in between: stop the run instead.
+  }
+  // The run in this process writes STOPPED itself. One that isn't here (a restart, another
+  // process) is marked STOPPED now, only while still RUNNING, so the chat doesn't hang.
+  if (!abortRun(active.id)) {
+    const res = await db.agentChatMessage.updateMany({ where: { id: active.id, status: "RUNNING" }, data: stopped });
+    if (res.count > 0) broadcastRunEvent(chatChannel(chatId), { type: "error", message: RUN_STOPPED });
+  }
+  return { ok: true };
+}
+
+/** The client's latest 50 deliverables, newest first. */
+export async function listClientDeliverables(clientAccountId: string): Promise<Result<DeliverableView[]>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (typeof clientAccountId !== "string" || !clientAccountId) return { error: NOT_FOUND };
+  const db = tenantDb(me.agencyId);
+  const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!client) return { error: NOT_FOUND };
+  return loadClientDeliverables(db, clientAccountId);
+}
+
+/** This month's agent runs and the agency's cap (null: no cap). The platform team only. */
+export async function getAgentUsage(): Promise<Result<{ runs: number; cap: number | null }>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (me.viewer !== "team") return { error: TEAM_ONLY };
+  return agentUsageSummary(me.agencyId);
+}

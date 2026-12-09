@@ -15,7 +15,7 @@ import { isPortalNavActive, portalNav, type PortalNavOptions } from "../portal-n
 
 import { Briefcase, Megaphone } from "lucide-react";
 
-const base = { features: [] as string[], viewer: "agency" as const, tasks: false };
+const base = { features: [] as string[], viewer: "agency" as const, tasks: false, agents: false };
 const flat = (n: ReturnType<typeof portalNav>) => [...n.main, ...n.tools, n.settings].map((i) => i.href);
 
 describe("portalNav", () => {
@@ -113,6 +113,26 @@ describe("portalNav", () => {
     expect(isPortalNavActive("/portal", "/portal/analytics")).toBe(false);
   });
 
+  it("adds AI agents after Analytics only with agents: true", () => {
+    expect(portalNav({ ...base, tasks: true, agents: true }).main.map((n) => [n.title, n.href])).toEqual([
+      ["Clients", "/portal"],
+      ["Projects", "/portal/projects"],
+      ["Analytics", "/portal/analytics"],
+      ["AI agents", "/portal/agents"],
+    ]);
+    expect(portalNav({ ...base, agents: true }).main.find((n) => n.href === "/portal/agents")?.icon).toBeTruthy();
+    expect(flat(portalNav({ ...base, agents: false }))).not.toContain("/portal/agents");
+    expect(flat(portalNav(base))).not.toContain("/portal/agents");
+  });
+
+  it("marks AI agents active on /portal/agents only", () => {
+    expect(isPortalNavActive("/portal/agents", "/portal/agents")).toBe(true);
+    expect(isPortalNavActive("/portal/agents", "/portal/agents/")).toBe(true);
+    expect(isPortalNavActive("/portal", "/portal/agents")).toBe(false);
+    expect(isPortalNavActive("/portal/analytics", "/portal/agents")).toBe(false);
+    expect(isPortalNavActive("/portal/agents", "/portal/agentsx")).toBe(false);
+  });
+
   it("names no platform", () => {
     expect(JSON.stringify(portalNav(base).main.map((n) => n.title)).toLowerCase()).not.toMatch(/magnet/);
   });
@@ -137,6 +157,12 @@ describe("PortalSidebar", () => {
     expect(out).not.toContain("SWITCHER");
     expect(out).not.toContain("Team view");
     expect(out).not.toContain("All agencies");
+  });
+
+  it("renders the AI agents link only with agents: true", () => {
+    expect(html({ ...agencyNav, agents: true })).toContain('href="/portal/agents"');
+    expect(html({ ...agencyNav, agents: true })).toContain("AI agents");
+    expect(html(agencyNav)).not.toContain('href="/portal/agents"');
   });
 
   it("Tools heading only when there are tools", () => {

@@ -3,6 +3,8 @@ import { getPlatformAccount } from "@/actions/platform-connections";
 import { AgenciesList } from "@/components/admin/agencies/AgenciesList";
 import { PlatformAccountCard } from "@/components/admin/agencies/PlatformAccountCard";
 import { PlatformGbpAccountCard } from "@/components/admin/agencies/PlatformGbpAccountCard";
+import { AgentsLaunchCard } from "@/components/admin/agencies/AgentsLaunchCard";
+import { agentsLaunched } from "@/lib/agency-agents/launch";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { agencyChecklists, onboardingMatrix } from "@/lib/platform-health/onboarding";
@@ -14,7 +16,10 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
     ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } })
     : null;
   // The platform account is ADMIN only; the rest of the agency page is for the whole team.
-  const account = user?.role === "ADMIN" ? await getPlatformAccount() : null;
+  const isAdmin = user?.role === "ADMIN";
+  const account = isAdmin ? await getPlatformAccount() : null;
+  // The AI agents launch switch is ADMIN only (setAgentsLaunched checks the role again).
+  const launched = isAdmin ? await agentsLaunched() : false;
   // Onboarding for every agency, shown when its row is expanded (was /health/onboarding).
   const [matrix, checklists] = await Promise.all([onboardingMatrix({ agencyId: null }), agencyChecklists({ agencyId: null })]);
   const checklistById = new Map(checklists.map((c) => [c.agencyId, c.items]));
@@ -25,6 +30,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">
       <AgenciesList agencies={agencies} onboarding={onboarding} canEditOnboarding={canEditOnboarding} />
+      {isAdmin && <AgentsLaunchCard launched={launched} />}
       {account && <PlatformAccountCard account={account} result={platform?.startsWith("gbp_") ? null : (platform ?? null)} />}
       {account && <PlatformGbpAccountCard gbp={account.gbp} result={platform?.startsWith("gbp_") ? platform : null} />}
     </div>

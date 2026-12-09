@@ -243,3 +243,23 @@ export async function wpCreatePost(
   // notice markup the site stripped, e.g. iframes for users without unfiltered_html.
   return { id: j.id, url: j.link, metaSet, content: j.content?.raw ?? j.content?.rendered ?? null };
 }
+
+/**
+ * Create a draft post or page (agency agent deliverables). Nothing is published: the agency
+ * reviews it in WordPress. Goes through wpFetch, so the outbound guard applies (refused under
+ * `off`, allowlist-only under `test`; WordPress has no agent carve-out).
+ */
+export async function wpCreateDraft(
+  creds: WpCreds,
+  input: { type: "post" | "page"; title: string; html: string }
+): Promise<{ id: number; editUrl: string }> {
+  const res = await wpFetch(creds, input.type === "page" ? "/pages" : "/posts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "draft", title: input.title, content: input.html }),
+  });
+  const j = (await res.json()) as { id?: unknown };
+  // Without a numeric id the caller would store "undefined" as the post id.
+  if (typeof j.id !== "number" || !Number.isInteger(j.id)) throw new Error("WordPress returned no post id");
+  return { id: j.id, editUrl: `${creds.siteUrl.replace(/\/+$/, "")}/wp-admin/post.php?post=${j.id}&action=edit` };
+}

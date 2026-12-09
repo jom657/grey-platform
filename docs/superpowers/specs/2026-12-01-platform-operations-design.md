@@ -119,6 +119,8 @@ Prod starts empty and Search Console only keeps 16 months, so Magnet's analytics
 - **Don't break live MagnetOS during the window:** HighLevel refresh tokens rotate and are single-use, so if Magnet's HighLevel locations are authorized for the same app in MagnetOS and the platform, one breaks. HighLevel is connected in the platform **only at switch-over** (or through a separate HighLevel app). Google, Meta and CallRail grants are independent per OAuth client/API key, so connecting them early doesn't affect MagnetOS.
 - **Notifications do pile up (final review I-5):** in `off`, direct sends are refused at the send layer and dropped, but task and comment notifications are still written to `EmailQueue` as PENDING, and the first live digest would send every one of them, however old, in the agency's name. Switch-over must cancel the pre-launch PENDING rows first (go-live checklist), or the enqueue must skip in `off`. Welcome emails refused in the window are not re-sent (I-6).
 
+**Agency agents carve-out.** Like `ANALYTICS_FETCH`, `AGENTS=on` outside `live` starts only the `agency-agent` worker (portal agent chat on the sidecar): no scheduler, no sender. Agent runs read client data and write deliverables inside the platform; the one outbound write allowed is saving a deliverable to Drive (`reason: "agent-deliverable"`). Email, WhatsApp, WordPress, GBP and the rest stay refused under `off`/`test`. Concurrency is in-process (single instance), so the worker is not scaled out.
+
 ## 11a. OAuth app approvals (long lead times, start now)
 
 The team.marketing Google OAuth client carries every agency's Gmail, GBP, Ads, GA and Search Console grants:

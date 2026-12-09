@@ -4,6 +4,7 @@ import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   BarChart3,
+  Bot,
   ChevronRight,
   Compass,
   ExternalLink,
@@ -103,6 +104,7 @@ export function ClientsTable({
   clients,
   onEdit,
   onEditAiContext,
+  onChatWithAi,
   host = "team",
   inPortal = false,
   selectedIds,
@@ -112,6 +114,8 @@ export function ClientsTable({
   clients: ClientAccountWithProject[];
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
+  /** Opens the AI agents chat for the row's client. Omit to hide the button. */
+  onChatWithAi?: (client: ClientAccountWithProject) => void;
   host?: ClientsHost;
   /** The team's table inside the agency's portal: rows open the portal client page. */
   inPortal?: boolean;
@@ -162,6 +166,7 @@ export function ClientsTable({
                 client={c}
                 onEdit={onEdit}
                 onEditAiContext={onEditAiContext}
+                onChatWithAi={onChatWithAi}
                 host={host}
                 inPortal={inPortal}
                 selected={selectable ? selectedIds!.has(c.id) : undefined}
@@ -179,6 +184,7 @@ function ClientRow({
   client: c,
   onEdit,
   onEditAiContext,
+  onChatWithAi,
   host,
   inPortal,
   selected,
@@ -187,6 +193,7 @@ function ClientRow({
   client: ClientAccountWithProject;
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
+  onChatWithAi?: (client: ClientAccountWithProject) => void;
   host: ClientsHost;
   inPortal: boolean;
   selected?: boolean;
@@ -335,6 +342,11 @@ function ClientRow({
                 onClick={() => router.push(`/analytics?clientId=${encodeURIComponent(c.id)}`)}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
+              </IconBtn>
+            )}
+            {onChatWithAi && (
+              <IconBtn title="Chat with AI" onClick={() => onChatWithAi(c)}>
+                <Bot className="h-3.5 w-3.5" />
               </IconBtn>
             )}
             <IconBtn title="Brain" onClick={() => onEditAiContext(c)}>
