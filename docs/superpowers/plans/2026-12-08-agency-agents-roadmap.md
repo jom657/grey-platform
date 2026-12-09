@@ -44,8 +44,10 @@ All implementation happens in a fresh worktree off `staging`, not on `feat/repor
 
 Carried from Plan 4's final review (sidecar branch `feat/skill-library`):
 - (a) The Sonic layer's first-wave skills move to Plan 3b.
-- (b) Enter `~/brain-notes/` (on the agent server) into the house agency's Brains once its clients exist in `platform_prod` (spec §5.8.7): match by name or domain, a person checks each, logins go to Vaultwarden, never into Brains.
-- (c) Sweep `~/clients/<slug>/` notes into `~/brain-notes/` the same way.
+- (b) Bryce's `~/brain-notes/` notes stay on the Discord side and are not imported into platform Brains (Jom, 2026-12-09). Replaces the earlier import step.
+- (c) Bryce's `~/clients/<slug>/` notes also stay on the Discord side and are not swept or imported (Jom, 2026-12-09).
+- Plan 4b: Content plugin and Discord bridge built and smoke-tested on branch feat/discord-plugins (sidecar); install on the Discord Content agent waits for Jom's go-ahead.
+- Next: SEO and Ads plugins after the Content trial.
 - (d) Promote `agents-stable` only after review and the house agency's use of the drafts.
 - (e) Merge the list of client display names and team names into the scanner's deny-list (the build reads `~/clients` folder names only).
 - (f) Each AGENT.md `brainSections` must match `AGENT_BRAIN_SECTIONS` (`brain-profile.ts`); change both together.
