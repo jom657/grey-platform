@@ -19,7 +19,6 @@ import { emptyDetailedAnalytics } from "@/lib/analytics-store/read";
 import type { ClientLiveAnalytics } from "@/lib/reports/live-analytics";
 import type { ClientSource } from "@/components/client-report/views";
 // The live LSA panel reads through a server action (and next-auth); the client report never renders it.
-jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 
 jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: jest.fn() }));
 

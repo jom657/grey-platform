@@ -2,7 +2,6 @@
  * @jest-environment node
  */
 // The Overview summary and the Map Tracker body: scanned grids only, client-safe, with the link to the tab.
-jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 jest.mock("@/lib/analytics-store/db", () => ({ withReader: jest.fn(), withTenantRead: jest.fn() }));
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

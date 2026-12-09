@@ -7,7 +7,6 @@
 
 import { AreaSparkline } from "../charts";
 import { SourceHeader } from "../SourceHeader";
-import { LsaKpiPanel } from "../LsaKpiPanel";
 import {
   ChartCard,
   BreakdownCard,
@@ -44,14 +43,6 @@ export function LsaView({
   return (
     <div className="space-y-5">
       <SourceHeader clientFacing={clientFacing} meta={meta} scopeLabel={scopeLabel} />
-
-      {/* Live Google Local Services API panel — single-client view only.
-          Gated on `customerIds.length > 0` (the magnet-DB row carries the
-          comma-split LSA IDs; empty array on the all-clients view, so the
-          panel hides itself). */}
-      {data.customerIds.length > 0 && (
-        <LsaKpiPanel customerIds={data.customerIds} />
-      )}
 
       <SectionTitle
         title="Headline metrics"

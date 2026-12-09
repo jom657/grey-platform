@@ -47,8 +47,6 @@ export default async function PortalAnalyticsPage({
       <AnalyticsOverviewView
         // A team viewer gets the team's panels and links (their actions resolve teamAgency).
         viewer={me.viewer === "team" ? "team" : "agency"}
-        // The live LSA panel reads getLsaKpis (active ADMIN/MANAGER): not for a read-only MEMBER.
-        liveLsa={me.viewer === "team" && me.canWrite}
         initial={initial}
         initialClientId={initialClientId}
         clientOptions={clientOptions}
