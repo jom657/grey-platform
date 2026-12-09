@@ -11,7 +11,13 @@ jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => db.scoped(id) })
 const externalIdsByClient = jest.fn();
 jest.mock("@/lib/platform/data-source-ids", () => ({ externalIdsByClient: (...a: unknown[]) => externalIdsByClient(...a) }));
 const isGbpConfigured = jest.fn();
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: (...a: unknown[]) => isGbpConfigured(...a) }));
+const isGbpSetUp = jest.fn();
+jest.mock("@/lib/gbp/oauth", () => ({
+  isGbpConfigured: (...a: unknown[]) => isGbpConfigured(...a),
+  isGbpSetUp: () => isGbpSetUp(),
+}));
+const checkClientLogins = jest.fn();
+jest.mock("@/lib/platform/client-login", () => ({ checkClientLogins: (...a: unknown[]) => checkClientLogins(...a) }));
 
 import { gbpCounts, loadGbpPage } from "../gbp";
 import { PAGE_SIZE } from "../types";
@@ -67,7 +73,10 @@ beforeEach(() => {
     where.id.in.filter((id) => id !== "cA2").map((id) => ({ clientAccountId: id, agencyId: id.startsWith("cA") ? A : B, ids: [`loc-${id}`] })),
   );
   // Echo's login (agency B) isn't working.
-  isGbpConfigured.mockImplementation(async ({ clientAccountId }: { clientAccountId: string }) => clientAccountId !== "cB1");
+  isGbpSetUp.mockReturnValue(true);
+  checkClientLogins.mockImplementation(async (ids: string[]) =>
+    new Map(ids.map((id) => [id, id === "cB1" ? { ok: false, code: "broken" } : { ok: true, kind: "AGENCY" }])),
+  );
 });
 
 describe("loadGbpPage", () => {
@@ -128,7 +137,7 @@ describe("loadGbpPage", () => {
     const d = await loadGbpPage(A, "review", 1, { rawErrors: false });
     expect(d.clients).toBeUndefined();
     expect(d.history).toBeUndefined();
-    expect(isGbpConfigured).not.toHaveBeenCalled();
+    expect(checkClientLogins).not.toHaveBeenCalled();
     // ACTIVE clients without an enabled config.
     expect(d.candidates).toEqual([{ id: "cA2", businessName: "Bravo" }]);
   });
@@ -143,6 +152,40 @@ describe("loadGbpPage", () => {
     expect(p2.history).toMatchObject({ page: 2, pages: 2, total: 63 });
     expect(p2.history!.items).toHaveLength(63 - PAGE_SIZE);
     expect(p2.history!.items.at(-1)!.id).toBe("old59");
+  });
+});
+
+describe("login checks", () => {
+  it("checks every client's login in one batch, never one call per client", async () => {
+    await loadGbpPage(A, "clients", 1, { rawErrors: false });
+    expect(checkClientLogins).toHaveBeenCalledTimes(1);
+    // Only clients with a GBP id need a login (cA2 has none).
+    expect([...checkClientLogins.mock.calls[0][0]].sort()).toEqual(["cA1", "cA3"]);
+    expect(checkClientLogins.mock.calls[0][1]).toBe("GOOGLE_GBP");
+    expect(isGbpConfigured).not.toHaveBeenCalled();
+  });
+
+  it("gbpCounts across agencies is still one batch", async () => {
+    await gbpCounts("all");
+    expect(checkClientLogins).toHaveBeenCalledTimes(1);
+    expect(isGbpConfigured).not.toHaveBeenCalled();
+  });
+
+  it("GBP sign-in not set up on this server: every client with an id needs setup, no login checks", async () => {
+    isGbpSetUp.mockReturnValue(false);
+    const d = await loadGbpPage(A, "clients", 1, { rawErrors: false });
+    expect(d.clients!.items.map((r) => [r.businessName, r.status, r.fixHref])).toEqual([
+      ["Alpha", "setup", "/portal/settings?tab=accounts"],
+      ["Bravo", "setup", "/portal/clients/cA2?tab=setup"],
+      ["Charlie", "setup", "/portal/settings?tab=accounts"],
+    ]);
+    expect(checkClientLogins).not.toHaveBeenCalled();
+  });
+
+  it("a failed batch reads as needs setup instead of failing the page", async () => {
+    checkClientLogins.mockRejectedValue(new Error("db down"));
+    const d = await loadGbpPage(A, "clients", 1, { rawErrors: false });
+    expect(d.clients!.items.find((r) => r.businessName === "Alpha")!.status).toBe("setup");
   });
 });
 

@@ -12,7 +12,10 @@ const portalAuth = jest.fn();
 jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth() }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 const isGbpConfigured = jest.fn();
-jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: (...a: unknown[]) => isGbpConfigured(...a) }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: (...a: unknown[]) => isGbpConfigured(...a), isGbpSetUp: () => true }));
+jest.mock("@/lib/platform/client-login", () => ({
+  checkClientLogins: jest.fn(async (ids: string[]) => new Map(ids.map((id) => [id, { ok: true, kind: "AGENCY" }]))),
+}));
 jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: jest.fn(async () => true) }));
 const createLocalPost = jest.fn();
 const replyToReview = jest.fn();
@@ -181,6 +184,39 @@ it("ignores team-only fields", async () => {
   expect(await savePortalGbpSettings(clientOfA, { signature: "— Team", postDriveFolderId: "x" } as never)).toEqual({ ok: true });
   expect(savedPatch()).toEqual({ signature: "— Team" });
   expect(t.gbpAutomationConfig[0].postDriveFolderId).toBe("folder-1");
+});
+
+it("Discord alerts are platform plumbing: a portal save with notifyDiscord changes nothing", async () => {
+  t.gbpAutomationConfig[0].notifyDiscord = false;
+  expect(await savePortalGbpSettings(clientOfA, { notifyDiscord: true, signature: "— A" } as never)).toEqual({ ok: true });
+  expect(savedPatch()).toEqual({ signature: "— A" });
+  expect(t.gbpAutomationConfig[0].notifyDiscord).toBe(false);
+});
+
+describe("the agency's own cancelled client is Not found", () => {
+  const cancelled = "cAx";
+  beforeEach(() => {
+    features(A, ["tool:gbp", "run:gbp"]);
+    t.gbpAutomationConfig.push({ clientAccountId: cancelled, enabled: true, signature: null, postDriveFolderId: null });
+    collectLearnExamples.mockResolvedValue([{}, {}, {}]);
+    learnVoice.mockResolvedValue({ signature: null, rules: "x" });
+  });
+
+  it.each([
+    ["run now", () => runPortalGbpNow(cancelled)],
+    ["save settings", () => savePortalGbpSettings(cancelled, { signature: "x" })],
+    ["learn voice", () => learnPortalGbpVoice(cancelled)],
+  ] as [string, () => Promise<unknown>][])("%s", async (_n, fn) => {
+    await expect(fn()).resolves.toEqual(NOT_FOUND);
+    expect(syncGbpReviewsForClient).not.toHaveBeenCalled();
+    expect(learnVoice).not.toHaveBeenCalled();
+    expect(db.scoped(A).gbpAutomationConfig.update).not.toHaveBeenCalled();
+    expect(t.portalRunNow).toEqual([]);
+  });
+
+  it("settings read", async () => {
+    expect(await getPortalGbpSettings(cancelled)).toBeNull();
+  });
 });
 
 it("refuses invalid settings without writing", async () => {

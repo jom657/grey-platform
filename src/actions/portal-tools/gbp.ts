@@ -83,9 +83,10 @@ const ownedReview = (reviewId: string) => (db: ReturnType<typeof tenantDb>) =>
   idString.safeParse(reviewId).success
     ? db.gbpReviewRecord.findFirst({ where: { reviewId }, select: { id: true } })
     : Promise.resolve(null);
+/** Only the agency's ACTIVE clients are on tool pages; a cancelled one is "Not found" like another agency's. */
 const ownedClient = (clientAccountId: string) => (db: ReturnType<typeof tenantDb>) =>
   idString.safeParse(clientAccountId).success
-    ? db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } })
+    ? db.clientAccount.findFirst({ where: { id: clientAccountId, status: "ACTIVE" }, select: { id: true } })
     : Promise.resolve(null);
 
 /* ---------------------------------------------------------------- reads */
@@ -247,8 +248,14 @@ const FIELD_SCHEMAS: Record<keyof GbpConfigInput, z.ZodType> = {
     .strip()
     .nullable(),
 };
+/**
+ * Agency fields the portal still doesn't take: Discord alerts go to the platform team's Discord, which
+ * agencies never see (ruling R8). Left out of the schema, so they are stripped.
+ */
+const PORTAL_EXCLUDED: readonly (keyof GbpConfigInput)[] = ["notifyDiscord"];
+const PORTAL_FIELDS = GBP_AGENCY_FIELDS.filter((k) => !PORTAL_EXCLUDED.includes(k));
 const agencySettingsSchema = z
-  .object(Object.fromEntries(GBP_AGENCY_FIELDS.map((k) => [k, FIELD_SCHEMAS[k].optional()])) as Record<string, z.ZodType>)
+  .object(Object.fromEntries(PORTAL_FIELDS.map((k) => [k, FIELD_SCHEMAS[k].optional()])) as Record<string, z.ZodType>)
   .strip();
 
 /** Save the agency fields of one client's settings. Team-only fields (the Drive folder) are dropped. */
@@ -257,7 +264,7 @@ export async function savePortalGbpSettings(clientAccountId: string, patch: Part
   if (!g.ok) return g;
   const parsed = agencySettingsSchema.safeParse(patch ?? {});
   if (!parsed.success) return { ok: false, error: "Some settings aren't valid. Check them and try again." };
-  const res = await updateGbpConfigWith(g.db, clientAccountId, parsed.data as Partial<GbpConfigInput>, GBP_AGENCY_FIELDS);
+  const res = await updateGbpConfigWith(g.db, clientAccountId, parsed.data as Partial<GbpConfigInput>, PORTAL_FIELDS);
   if ("error" in res) return { ok: false, error: shown(g.me, res.error, "other") };
   revalidate();
   return { ok: true };

@@ -27,11 +27,11 @@ type ReviewFields = Pick<
   | "alertsEnabled" | "notifyDiscord" | "notifyInApp" | "notifyEmail" | "notifyWhatsapp" | "negativeThreshold" | "timezone"
 >;
 
-export function SettingsTab({ clientId, config, actions, readOnly, onSaved }: {
+export function SettingsTab({ clientId, config, actions, host, readOnly, onSaved }: {
   clientId: string;
   config: GbpAutomationConfig;
   actions: GbpSettingsActions;
-  /** Which page hosts it. Every field here is an agency field, so both show the same form. */
+  /** Which page hosts it. The portal hides Discord alerts (they go to the platform team's Discord). */
   host: GbpHost;
   /** A read-only viewer sees the settings but can't change them. */
   readOnly?: boolean;
@@ -50,7 +50,9 @@ export function SettingsTab({ clientId, config, actions, readOnly, onSaved }: {
   function setWa<K extends keyof GbpWhatsappNotify>(k: K, v: GbpWhatsappNotify[K]) { setForm((f) => ({ ...f, notifyWhatsapp: { ...(f.notifyWhatsapp ?? DEFAULT_WA), [k]: v } })); }
   function save() {
     startSaving(async () => {
-      const res = await actions.save(clientId, form);
+      // The portal never sends Discord alerts (the portal action strips it too).
+      const { notifyDiscord, ...rest } = form;
+      const res = await actions.save(clientId, host === "team" ? { ...rest, notifyDiscord } : rest);
       if (!res.ok) { toast.error(res.error); return; }
       toast.success("Settings saved");
       onSaved?.();
@@ -108,7 +110,7 @@ export function SettingsTab({ clientId, config, actions, readOnly, onSaved }: {
         <Toggle label="Alerts enabled" checked={form.alertsEnabled} onChange={(v) => set("alertsEnabled", v)} hint="Master switch for all alert channels below." />
         <div className="mt-1 grid sm:grid-cols-2 gap-x-4">
           <Toggle label="In-app" checked={form.notifyInApp} onChange={(v) => set("notifyInApp", v)} />
-          <Toggle label="Discord" checked={form.notifyDiscord} onChange={(v) => set("notifyDiscord", v)} />
+          {host === "team" && <Toggle label="Discord" checked={form.notifyDiscord} onChange={(v) => set("notifyDiscord", v)} />}
           <Toggle label="Email" checked={form.notifyEmail} onChange={(v) => set("notifyEmail", v)} />
           <Toggle label="WhatsApp" checked={waCfg.enabled} onChange={(v) => setWa("enabled", v)} hint="To the client's linked group." />
         </div>

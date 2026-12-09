@@ -5,7 +5,8 @@ import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { externalIdsByClient } from "@/lib/platform/data-source-ids";
-import { isGbpConfigured } from "@/lib/gbp/oauth";
+import { isGbpSetUp } from "@/lib/gbp/oauth";
+import { checkClientLogins } from "@/lib/platform/client-login";
 import {
   PAGE_SIZE,
   portalErrorText,
@@ -91,9 +92,17 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
     db.gbpReviewRecord.groupBy({ by: ["clientAccountId"], where: { ...inIds, postedAt: { not: null } }, _max: { postedAt: true } }),
   ]);
   const hasId = new Set(withIds.filter((c) => c.ids.length > 0).map((c) => c.clientAccountId));
-  const configured = new Set(
-    (await Promise.all([...hasId].map(async (id) => ((await isGbpConfigured({ clientAccountId: id })) ? id : null)))).filter(Boolean),
-  );
+  // isGbpConfigured per client, batched: GBP sign-in set up on this server, and the client's login works.
+  const configured = new Set<string>();
+  if (hasId.size > 0 && isGbpSetUp()) {
+    try {
+      const checks = await checkClientLogins([...hasId], "GOOGLE_GBP");
+      for (const [id, check] of checks) if (check.ok) configured.add(id);
+    } catch (err) {
+      // Reads as "needs setup" for everyone this time rather than failing the page.
+      console.error("[tool-pages/gbp] login check failed:", err instanceof Error ? err.message : "error");
+    }
+  }
   const cfgBy = new Map(configs.map((c) => [c.clientAccountId as string, c]));
   const failedSet = new Set(failed.map((f) => f.clientAccountId as string));
   const lastPost = new Map<string, string | null>(
