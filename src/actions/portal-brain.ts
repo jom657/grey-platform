@@ -10,6 +10,10 @@ import type { Prisma } from "@prisma/client";
 import { agencyUserName, portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
+import prisma from "@/lib/prisma";
+import { agencyHasFeature } from "@/lib/agencies/features";
+import { AGENTS_FEATURE } from "@/lib/agency-agents/features";
+import { agentRunCapBlock, recordAgentRun } from "@/lib/agency-agents/usage";
 import {
   BrainConflictError,
   clearReviewFlags,
@@ -20,6 +24,7 @@ import {
   type ClientBrain,
 } from "@/lib/clients/brain";
 import {
+  FILL_CORRUPT,
   FILL_MAX_CLIENTS,
   FILL_MESSAGES,
   FILL_OVER_LIMIT,
@@ -36,6 +41,17 @@ async function readerAgencyId(): Promise<string> {
   const me = await portalAuth();
   if (!me) throw new Error(SIGN_IN);
   return me.agencyId;
+}
+
+const AGENTS_OFF = "AI agents are off for this agency.";
+
+// Fills spend the agency's agent runs: they need `tool:agents` (the house agency passes) and
+// the monthly cap. Agency is platform-only, so this reads it with raw prisma.
+async function fillBlock(agencyId: string): Promise<string | null> {
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } });
+  if (!agency) return AGENTS_OFF;
+  if (agency.kind !== "HOUSE" && !agencyHasFeature(agency, AGENTS_FEATURE)) return AGENTS_OFF;
+  return agentRunCapBlock(agencyId);
 }
 
 async function loadOwned(
@@ -138,7 +154,11 @@ export async function draftPortalClientBrainFromWebsite(
     select: { id: true, businessName: true, website: true, serviceArea: true },
   });
   if (!row) throw new Error(FORBIDDEN);
+  const blocked = await fillBlock(gate.me.agencyId);
+  if (blocked) return { error: blocked };
   try {
+    // The run counts when it is sent, whether or not the draft comes back usable.
+    await recordAgentRun(gate.me.agencyId, 0);
     return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }) };
   } catch (e) {
     // Only our own messages reach the agency; a sidecar failure's text stays in the server.
@@ -172,7 +192,27 @@ export async function fillPortalClientBrainsFromWebsite(
     if (owned.has(id)) mine.push(id);
     else skipped.push({ id, reason: "Not your client" });
   }
-  const res = await fillBrainsFromWebsite(mine, await actorName(gate.me.userId), db);
+  // Refuse up front at the cap or without the feature, before any sidecar call.
+  const blocked = await fillBlock(agencyId);
+  if (blocked) return { error: blocked };
+  const by = await actorName(gate.me.userId);
+  const res: { filled: string[]; skipped: { id: string; reason: string }[] } = { filled: [], skipped: [] };
+  // One client at a time: each one sent to the sidecar counts as one run, and the batch stops at
+  // the cap (the rest are skipped with the cap message) instead of overshooting it.
+  for (let i = 0; i < mine.length; i++) {
+    const stop = i === 0 ? null : await agentRunCapBlock(agencyId);
+    if (stop) {
+      for (const id of mine.slice(i)) res.skipped.push({ id, reason: stop });
+      break;
+    }
+    const one = await fillBrainsFromWebsite([mine[i]], by, db);
+    res.filled.push(...one.filled);
+    res.skipped.push(...one.skipped);
+    // A client that never reached the sidecar (missing, or a Brain needing a team fix) costs no run.
+    if (!one.skipped.some((s) => s.reason === "Client not found" || s.reason === FILL_CORRUPT)) {
+      await recordAgentRun(agencyId, 0);
+    }
+  }
   try {
     revalidatePath("/portal");
   } catch {

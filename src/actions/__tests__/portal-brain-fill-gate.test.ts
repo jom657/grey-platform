@@ -1,0 +1,122 @@
+const portalAuth = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth, agencyUserName: jest.fn().mockResolvedValue("Sam") }));
+const findFirst = jest.fn();
+const findMany = jest.fn();
+const updateMany = jest.fn();
+const tenant = { clientAccount: { findFirst, findMany, update: jest.fn(), updateMany } };
+jest.mock("@/lib/tenant/db", () => ({ tenantDb: () => tenant }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+
+const agencyFind = jest.fn();
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { agency: { findUnique: (...a: unknown[]) => agencyFind(...a) } } }));
+
+const capBlock = jest.fn();
+const recordRun = jest.fn();
+jest.mock("@/lib/agency-agents/usage", () => ({
+  agentRunCapBlock: (...a: unknown[]) => capBlock(...a),
+  recordAgentRun: (...a: unknown[]) => recordRun(...a),
+}));
+
+const draftFacts = jest.fn();
+jest.mock("@/lib/clients/brain-fill", () => ({
+  ...jest.requireActual("@/lib/clients/brain-fill"),
+  draftBrainFromFacts: (...a: unknown[]) => draftFacts(...a),
+}));
+
+// The bulk fill drafts inside brain-fill, so mock the sidecar itself; draftFacts covers the single fill.
+const runSidecarPrompt = jest.fn();
+jest.mock("@/lib/agents/skills/sidecar", () => ({ runSidecarPrompt: (...a: unknown[]) => runSidecarPrompt(...a) }));
+jest.mock("@/lib/agents/skills/sidecar-request", () => ({ sidecarConfigured: () => true }));
+
+import { draftPortalClientBrainFromWebsite, fillPortalClientBrainsFromWebsite } from "../portal-brain";
+
+const CAP = "Your agency has used this month's agent runs.";
+const OFF = "AI agents are off for this agency.";
+const staff = (agencyId: string) => ({ viewer: "agency", userId: "u", agencyId, agencyRole: "STAFF", canWrite: true });
+const agencies: Record<string, { kind: string; features: string[] }> = {
+  A: { kind: "AGENCY", features: [] },
+  B: { kind: "AGENCY", features: ["tool:agents"] },
+  H: { kind: "HOUSE", features: [] },
+};
+
+function row(id: string) {
+  return {
+    id,
+    businessName: "Biz " + id,
+    website: "https://x.test",
+    serviceArea: null,
+    brain: { version: 2, core: {}, extended: {}, marketing: {} },
+    aiContext: null,
+    updatedAt: new Date(0),
+  };
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  agencyFind.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(agencies[where.id] ?? null));
+  capBlock.mockResolvedValue(null);
+  recordRun.mockResolvedValue(undefined);
+  findFirst.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(row(where.id)));
+  findMany.mockImplementation(({ where }: { where: { id: { in: string[] } } }) =>
+    Promise.resolve(where.id.in.map((id) => ({ id })))
+  );
+  updateMany.mockResolvedValue({ count: 1 });
+  draftFacts.mockResolvedValue({ core: { businessSnapshot: "New text" } });
+  runSidecarPrompt.mockResolvedValue(JSON.stringify({ serviceAreas: ["Austin"] }));
+});
+
+describe("portal Brain fills are gated and counted", () => {
+  it("refuses a single fill without tool:agents before any sidecar call", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    expect(await draftPortalClientBrainFromWebsite("c1")).toEqual({ error: OFF });
+    expect(draftFacts).not.toHaveBeenCalled();
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+    expect(recordRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bulk fill without tool:agents before any sidecar call", async () => {
+    portalAuth.mockResolvedValue(staff("A"));
+    expect(await fillPortalClientBrainsFromWebsite(["c1"])).toEqual({ error: OFF });
+    expect(draftFacts).not.toHaveBeenCalled();
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+  });
+
+  it("lets the house agency and an agency with the feature through, counting one run", async () => {
+    for (const id of ["H", "B"]) {
+      recordRun.mockClear();
+      portalAuth.mockResolvedValue(staff(id));
+      const r = await draftPortalClientBrainFromWebsite("c1");
+      expect("draft" in r).toBe(true);
+      expect(recordRun).toHaveBeenCalledTimes(1);
+      expect(recordRun).toHaveBeenCalledWith(id, 0);
+    }
+  });
+
+  it("refuses at the cap, single and bulk, without calling the sidecar", async () => {
+    portalAuth.mockResolvedValue(staff("B"));
+    capBlock.mockResolvedValue(CAP);
+    expect(await draftPortalClientBrainFromWebsite("c1")).toEqual({ error: CAP });
+    expect(await fillPortalClientBrainsFromWebsite(["c1", "c2"])).toEqual({ error: CAP });
+    expect(draftFacts).not.toHaveBeenCalled();
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
+    expect(recordRun).not.toHaveBeenCalled();
+  });
+
+  it("records one run per client in a bulk fill of 3", async () => {
+    portalAuth.mockResolvedValue(staff("B"));
+    const r = await fillPortalClientBrainsFromWebsite(["c1", "c2", "c3"]);
+    expect("filled" in r && r.filled).toEqual(["c1", "c2", "c3"]);
+    expect(recordRun).toHaveBeenCalledTimes(3);
+    expect(recordRun).toHaveBeenCalledWith("B", 0);
+  });
+
+  it("stops a bulk fill that reaches the cap partway and skips the rest", async () => {
+    portalAuth.mockResolvedValue(staff("B"));
+    // Open for the up-front check and before client 2, closed before client 3.
+    capBlock.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(CAP);
+    const r = await fillPortalClientBrainsFromWebsite(["c1", "c2", "c3"]);
+    expect("filled" in r && r.filled).toEqual(["c1", "c2"]);
+    expect("skipped" in r && r.skipped).toEqual([{ id: "c3", reason: CAP }]);
+    expect(recordRun).toHaveBeenCalledTimes(2);
+  });
+});

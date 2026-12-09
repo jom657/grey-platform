@@ -11,6 +11,13 @@ jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }))
 const revalidatePath = jest.fn();
 jest.mock("next/cache", () => ({ revalidatePath }));
 
+// Fills are gated by the agency's agent feature and monthly cap (covered in portal-brain-fill-gate.test.ts).
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: { agency: { findUnique: jest.fn() } },
+}));
+jest.mock("@/lib/agency-agents/usage", () => ({ agentRunCapBlock: jest.fn(), recordAgentRun: jest.fn() }));
+
 const draftFacts = jest.fn();
 jest.mock("@/lib/clients/brain-fill", () => ({
   ...jest.requireActual("@/lib/clients/brain-fill"),
@@ -46,6 +53,9 @@ function stored(): ClientBrain {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.requireMock("@/lib/prisma").default.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: [] });
+  jest.requireMock("@/lib/agency-agents/usage").agentRunCapBlock.mockResolvedValue(null);
+  jest.requireMock("@/lib/agency-agents/usage").recordAgentRun.mockResolvedValue(undefined);
   tenantDb.mockImplementation(() => tenant);
   portalAuth.mockResolvedValue(staffB);
   agencyUserName.mockResolvedValue("Sam Agency");
