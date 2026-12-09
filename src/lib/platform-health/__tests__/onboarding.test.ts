@@ -121,11 +121,14 @@ it("scope filters to one agency", async () => {
 });
 
 it("summary is one grouped count per agency (no matrix), including an agency with no clients", async () => {
-  p.$queryRaw.mockResolvedValue([{ agencyId: "a1", total: BigInt(3), complete: BigInt(1) }]);
+  p.$queryRaw.mockResolvedValue([
+    { agencyId: "a1", total: BigInt(3), complete: BigInt(1), ok_gbp: BigInt(3), ok_gsc: BigInt(1), ok_ga: BigInt(2), ok_website: BigInt(3), ok_drive: BigInt(0) },
+  ]);
   const s = await onboardingSummary({ agencyId: null });
+  const none = { GOOGLE_GBP: 0, GOOGLE_GSC: 0, GOOGLE_GA: 0, WEBSITE: 0, DRIVE: 0 };
   expect(s).toEqual([
-    { agencyId: "a1", agencyName: "Agency One", complete: 1, total: 3 },
-    { agencyId: "a2", agencyName: "Agency Two", complete: 0, total: 0 },
+    { agencyId: "a1", agencyName: "Agency One", complete: 1, total: 3, ok: { GOOGLE_GBP: 3, GOOGLE_GSC: 1, GOOGLE_GA: 2, WEBSITE: 3, DRIVE: 0 } },
+    { agencyId: "a2", agencyName: "Agency Two", complete: 0, total: 0, ok: none },
   ]);
   expect(p.clientAccount.findMany).not.toHaveBeenCalled();
   expect(p.$queryRaw).toHaveBeenCalledTimes(1);

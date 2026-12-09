@@ -18,8 +18,10 @@ type Row = {
 const store: Row[] = [];
 const prismaMock = {
   platformIssue: {
-    findMany: jest.fn(async ({ where }: { where?: { resolvedAt?: null } } = {}) =>
-      store.filter((r) => (where?.resolvedAt === null ? r.resolvedAt === null : true)),
+    findMany: jest.fn(async ({ where }: { where?: { resolvedAt?: null; kind?: { notIn: string[] } } } = {}) =>
+      store.filter(
+        (r) => (where?.resolvedAt === null ? r.resolvedAt === null : true) && !(where?.kind?.notIn ?? []).includes(r.kind),
+      ),
     ),
     updateMany: jest.fn(async ({ where, data }: { where: { id: { in: string[] } }; data: { lastAlertedAt: Date } }) => {
       let count = 0;
@@ -126,6 +128,15 @@ describe("sendHealthDigest", () => {
     const r = add();
     expect((await sendHealthDigest(NOW)).sent).toBe(false);
     expect(r.lastAlertedAt).toBeNull();
+  });
+
+  it("never alerts setup still to finish (client email not set up)", async () => {
+    const e = add({ kind: "CLIENT_EMAIL_OFF", message: "Client email is off: no reply-to" });
+    expect(await sendHealthDigest(NOW)).toEqual({ sent: false, count: 0 });
+    expect(prismaMock.platformIssue.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { resolvedAt: null, kind: { notIn: ["CLIENT_EMAIL_OFF"] } } }),
+    );
+    expect(e.lastAlertedAt).toBeNull();
   });
 
   it("groups by agency, caps at 25 lines with 'and N more'", async () => {

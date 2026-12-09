@@ -41,10 +41,10 @@ beforeEach(() => {
 });
 
 describe("/health page", () => {
-  it("shows All clear only when nothing needs attention and nothing is open", async () => {
-    expect(await render()).toContain("All clear");
+  it("says nothing is broken only when nothing is open", async () => {
+    expect(await render()).toContain("Nothing is broken");
     (readHealth as jest.Mock).mockResolvedValue({ ...empty, openCount: 2 });
-    expect(await render()).not.toContain("All clear");
+    expect(await render()).not.toContain("Nothing is broken");
     (readHealth as jest.Mock).mockResolvedValue({
       ...empty,
       openCount: 1,
@@ -54,12 +54,12 @@ describe("/health page", () => {
           agencyName: "Alpha",
           kind: "LOGIN_BROKEN",
           more: 2,
-          items: [{ id: "i1", message: "Google login broken", clientName: "Acme", since: new Date("2026-12-03T00:00:00Z"), fixHref: "/x" }],
+          items: [{ id: "i1", subjectKey: "login:AgencyConnection:ac1", message: "Google login broken", clientName: "Acme", since: new Date("2026-12-03T00:00:00Z"), fixHref: "/x" }],
         },
       ],
     });
     const html = await render();
-    expect(html).not.toContain("All clear");
+    expect(html).not.toContain("Nothing is broken");
     expect(html).toContain("Google login broken");
     expect(html).toContain("since 3 Dec");
     expect(html).toContain("and 2 more");
@@ -84,26 +84,37 @@ describe("/health page", () => {
     });
     const html = await render();
     expect(html).toContain("Not set up");
-    expect(html).not.toContain("All clear");
+    expect(html).toContain("agency with no clients yet");
+    expect(html).not.toContain("Nothing is broken. Logins");
   });
 
-  it("puts agencies first, filters problems by ?kind and links each agency", async () => {
+  it("puts Broken first with what to do and a labeled button, then Setup to finish with next steps", async () => {
+    (onboardingSummary as jest.Mock).mockResolvedValue([
+      { agencyId: "a1", agencyName: "Alpha", complete: 0, total: 3, ok: { GOOGLE_GBP: 3, GOOGLE_GSC: 0, GOOGLE_GA: 3, WEBSITE: 3, DRIVE: 3 } },
+    ]);
     (readHealth as jest.Mock).mockResolvedValue({
       openCount: 2,
-      agencies: [{ id: "a1", name: "Alpha", clients: 3, logins: 1, analytics: 0, automations: 0, clientEmail: "OFF", clientEmailReason: null, noticeEndsAt: null, setUp: true }],
+      agencies: [
+        { id: "a1", name: "Alpha", clients: 3, logins: 1, analytics: 0, automations: 1, clientEmail: "OFF", clientEmailReason: "Agency has no reply-to address for client email", noticeEndsAt: null, setUp: true },
+      ],
       needsAttention: [
-        { agencyId: "a1", agencyName: "Alpha", kind: "LOGIN_BROKEN", more: 0, items: [{ id: "i1", message: "Google login broken", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: "/x" }] },
-        { agencyId: "a1", agencyName: "Alpha", kind: "CLIENT_EMAIL_OFF", more: 0, items: [{ id: "i2", message: "Client email is off", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: null }] },
+        { agencyId: "a1", agencyName: "Alpha", kind: "LOGIN_BROKEN", more: 0, items: [{ id: "i1", subjectKey: "login:AgencyConnection:ac1", message: "Google login broken", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: "/admin/agencies/a1" }] },
+        { agencyId: "a1", agencyName: "Alpha", kind: "AUTOMATION_FAILED", more: 0, items: [{ id: "i2", subjectKey: "run:c1:x", message: "Blog posts failed", clientName: null, since: new Date("2026-12-03T00:00:00Z"), fixHref: "/automations/blog" }] },
       ],
     });
     const all = renderToStaticMarkup(await HealthPage());
-    expect(all.indexOf("Agencies")).toBeLessThan(all.indexOf("Needs attention"));
-    expect(all).toContain('href="/admin/agencies/a1"');
-    expect(all).toContain("Google login broken");
-    expect(all).toContain("Client email is off");
-    const email = renderToStaticMarkup(await HealthPage({ searchParams: Promise.resolve({ kind: "email" }) }));
-    expect(email).not.toContain("Google login broken");
-    expect(email).toContain("Client email is off");
+    expect(all.indexOf("Broken")).toBeLessThan(all.indexOf("Setup to finish"));
+    expect(all).toContain("What to do: ");
+    expect(all).toContain('href="/admin/agencies/a1?view=accounts#connected-accounts"');
+    expect(all).toContain(">Reconnect<");
+    expect(all).toContain(">Open run<");
+    expect(all).toContain("Add a client reply-to email");
+    expect(all).toContain("All 3 clients need Search Console");
+    expect(all).toContain(">2</span> broken");
+    expect(all).not.toContain("Client email is off");
+    const runs = renderToStaticMarkup(await HealthPage({ searchParams: Promise.resolve({ kind: "automations" }) }));
+    expect(runs).not.toContain("Google login broken");
+    expect(runs).toContain("Blog posts failed");
   });
 
   it("turns away CLIENT users", async () => {

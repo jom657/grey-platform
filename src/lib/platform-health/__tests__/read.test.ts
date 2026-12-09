@@ -115,6 +115,18 @@ describe("readHealth", () => {
     expect(h.openCount).toBe(3);
   });
 
+  it("leaves client email setup out of the problems, but keeps the agency's email state", async () => {
+    p.platformIssue.findMany.mockResolvedValue([
+      issue(1),
+      issue(2, { kind: "CLIENT_EMAIL_OFF", agencyId: "a2", subjectKey: "sender:a2", message: "Client email is off: x" }),
+    ]);
+    const h = await readHealth({ agencyId: null, role: "ADMIN" });
+    expect(h.openCount).toBe(1);
+    expect(h.needsAttention.map((g) => g.kind)).toEqual(["LOGIN_BROKEN"]);
+    expect(h.needsAttention[0].items[0].subjectKey).toBe("login:AgencyConnection:x1");
+    expect(h.agencies.find((a) => a.id === "a2")!.clientEmail).toBe("OFF");
+  });
+
   it("maps the client email state", async () => {
     const future = new Date(Date.now() + 5 * 86_400_000);
     p.agency.findMany.mockResolvedValue([
