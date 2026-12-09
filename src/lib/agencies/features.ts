@@ -1,6 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { NO_HOUSE_EXEMPTION } from "@/lib/agencies/constants";
+import {
+  NO_HOUSE_EXEMPTION,
+  RUN_NOW_TOOL_FEATURE,
+  runNowPermission,
+  type RunNowTool,
+} from "@/lib/agencies/constants";
+import type { PortalContext } from "@/lib/auth";
 
 /**
  * What an agency gets. These rules are the real limit: the sidebar only hides
@@ -13,6 +19,21 @@ export function agencyHasFeature(
   feature: string,
 ): boolean {
   return (agency.kind === "HOUSE" && !NO_HOUSE_EXEMPTION.includes(feature)) || agency.features.includes(feature);
+}
+
+/** Run now for an agency: the tool must be on and the team must have switched Run now on. */
+export function agencyMayRunNow(agency: { kind: string; features: string[] }, tool: RunNowTool): boolean {
+  return agencyHasFeature(agency, RUN_NOW_TOOL_FEATURE[tool]) && agency.features.includes(runNowPermission(tool));
+}
+
+/** Portal Run now: the team always may; an agency viewer only with the switch on. */
+export async function portalMayRunNow(me: PortalContext, tool: RunNowTool): Promise<boolean> {
+  if (me.viewer === "team") return true;
+  const agency = await prisma.agency.findUnique({
+    where: { id: me.agencyId },
+    select: { kind: true, features: true },
+  });
+  return !!agency && agencyMayRunNow(agency, tool);
 }
 
 /** Clients who may use this feature: all house clients, and agencies that have it. */

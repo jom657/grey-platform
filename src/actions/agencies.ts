@@ -23,6 +23,7 @@ import {
   type AgencySummary,
   type WhatsappMode,
   NO_HOUSE_EXEMPTION,
+  RUN_NOW_PERMISSIONS,
 } from "@/lib/agencies/constants";
 import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
@@ -202,8 +203,10 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
   if (agency.kind === "HOUSE") {
     // The house agency has every feature (agencyHasFeature) except the no-exemption ones,
     // which it switches on and off like any agency. Everything else stays as stored.
-    const keep = agency.features.filter((f) => !NO_HOUSE_EXEMPTION.includes(f));
-    const chosen = [...new Set(features)].filter((f) => NO_HOUSE_EXEMPTION.includes(f));
+    const keep = agency.features.filter((f) => !NO_HOUSE_EXEMPTION.includes(f) && !RUN_NOW_PERMISSIONS.includes(f));
+    const chosen = [...new Set(features)].filter(
+      (f) => NO_HOUSE_EXEMPTION.includes(f) || RUN_NOW_PERMISSIONS.includes(f),
+    );
     await prisma.agency.update({ where: { id }, data: { features: [...keep, ...chosen] } });
     revalidatePath(PATH);
     revalidatePath(`${PATH}/${id}`);
@@ -211,7 +214,7 @@ export async function setAgencyFeatures(id: string, features: string[]): Promise
     return { ok: true };
   }
   const automations = await prisma.automation.findMany({ select: { key: true } });
-  const known = new Set<string>([...TOOL_FEATURES, ...automations.map((a) => automationFeature(a.key))]);
+  const known = new Set<string>([...TOOL_FEATURES, ...RUN_NOW_PERMISSIONS, ...automations.map((a) => automationFeature(a.key))]);
   const saved = [...new Set(features)].filter((f) => known.has(f));
   await prisma.agency.update({ where: { id }, data: { features: saved } });
   // Analytics only gets an agency's GBP ids while it has GBP turned on.

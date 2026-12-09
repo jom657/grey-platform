@@ -114,6 +114,30 @@ export function automationFeature(key: string): string {
   return `automation:${key}`;
 }
 
+/**
+ * "Agency can press Run now": a per-agency, per-tool switch the team sets. Off by
+ * default (not in DEFAULT_AGENCY_FEATURES); team viewers are never blocked by it.
+ */
+export const RUN_NOW_TOOLS = ["gbp", "lsa", "content", "seo-fixes", "map-grids"] as const;
+export type RunNowTool = (typeof RUN_NOW_TOOLS)[number];
+
+export function runNowPermission(tool: RunNowTool): string {
+  return `run:${tool}`;
+}
+
+export const RUN_NOW_PERMISSIONS: readonly string[] = RUN_NOW_TOOLS.map(runNowPermission);
+
+/** The tool feature that must also be on for Run now to work. */
+export const RUN_NOW_TOOL_FEATURE: Record<RunNowTool, ToolFeature> = {
+  gbp: "tool:gbp",
+  lsa: "tool:lsa",
+  content: "tool:content",
+  "seo-fixes": "tool:seo-fixes",
+  "map-grids": "tool:map-grids",
+};
+
+export const RUN_NOW_REFUSED = "Ask your account manager to run this.";
+
 /** Sidebar filter. `enabled` null means no limit. */
 export function visibleToolItems<T extends { href: string }>(items: T[], enabled: string[] | null): T[] {
   if (enabled === null) return items;
