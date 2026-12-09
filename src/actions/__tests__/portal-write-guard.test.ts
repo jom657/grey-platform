@@ -209,6 +209,18 @@ describe("the agent chat actions are enumerated", () => {
   });
 });
 
+describe("the agent work actions are enumerated", () => {
+  it("all four are exported from agency-agent-work.ts and each calls requirePortalWrite()", () => {
+    const file = path.join(SRC, "actions", "agency-agent-work.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      ["acceptAgentProposal", "dismissAgentProposal", "saveAgentDeliverableToDrive", "sendAgentDeliverableToWordPress"].sort(),
+    );
+    for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
 describe("a read-only team MEMBER is refused every portal write", () => {
   const member = { viewer: "team", userId: "member1", agencyId: "agA", teamRole: "MEMBER", canWrite: false };
   const manager = { viewer: "team", userId: "mgr1", agencyId: "agA", teamRole: "MANAGER", canWrite: true };

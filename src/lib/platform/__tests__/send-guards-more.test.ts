@@ -192,6 +192,15 @@ describe("soft refusals (fire-and-forget helpers behave as if Drive were not con
     expect(driveCreate).not.toHaveBeenCalled();
   });
 
+  it("blog Drive folders without the agent-deliverable reason stay refused with AGENTS=on", async () => {
+    process.env.AGENTS = "on";
+    const { ensureFolder, uploadReplace } = await import("@/lib/blog/video/drive");
+    await refused(ensureFolder("folder-1", "Blogs", { clientAccountId: "c1" }));
+    await refused(uploadReplace("folder-1", "a.html", "text/html", Buffer.from("x"), { clientAccountId: "c1" }));
+    expect(driveList).not.toHaveBeenCalled();
+    expect(driveCreate).not.toHaveBeenCalled();
+  });
+
   it("GBP post image picker never makes a Drive file public", async () => {
     const { pickPostImage } = await import("@/lib/gbp/media");
     await expect(pickPostImage({ postDriveFolderId: "folder" } as never)).resolves.toBeNull();

@@ -176,4 +176,20 @@ describe("safe mode", () => {
     await expect(getClientDrive({ clientAccountId: "c2" }, "other")).rejects.toBeInstanceOf(DriveAccountError);
     expect(resolve).toHaveBeenCalledTimes(1);
   });
+
+  it("an agent deliverable passes under off only with AGENTS=on, on the client agency's own login (rule 1)", async () => {
+    process.env.OUTBOUND_MODE = "off";
+    clientFind.mockResolvedValue({ agencyId: "agency_b" });
+    logins.agency_b = "own";
+    try {
+      await expect(getClientDrive({ clientAccountId: "c2" }, "f", { reason: "agent-deliverable" })).rejects.toBeInstanceOf(DriveAccountError);
+      process.env.AGENTS = "on";
+      await expect(getClientDrive({ clientAccountId: "c2" }, "f")).rejects.toBeInstanceOf(DriveAccountError);
+      const d = await getClientDrive({ clientAccountId: "c2" }, "f", { reason: "agent-deliverable" });
+      expect(d.account).toBe("agency");
+      expect(resolve).toHaveBeenCalledWith("agency_b", "GOOGLE_DRIVE");
+    } finally {
+      delete process.env.AGENTS;
+    }
+  });
 });
