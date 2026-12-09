@@ -117,3 +117,20 @@ export async function lsaClientRowFor(lsaCustomerId: string): Promise<LsaClientR
   ]);
   return one;
 }
+
+/**
+ * Proves an LSA id belongs to one of this agency's ACTIVE clients and that the
+ * agency has `tool:lsa`. LSA models are platform-only (keyed by Ads customer
+ * id), so portal code can't reach them through tenantDb: it proves ownership
+ * here, then calls the shared helpers. Null means "not yours": never say why.
+ */
+export async function ownedLsaCustomer(
+  agencyId: string,
+  lsaCustomerId: string,
+): Promise<{ clientAccountId: string; businessName: string } | null> {
+  const row = await lsaClientRowFor(lsaCustomerId);
+  if (!row) return null;
+  if (row.agencyId !== agencyId || !row.active || !row.hasFeature) return null;
+  if (lsaDigits(row.lsaCustomerId) !== lsaDigits(lsaCustomerId)) return null;
+  return { clientAccountId: row.clientAccountId, businessName: row.businessName };
+}

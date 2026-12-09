@@ -8,7 +8,6 @@ import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { appendLeadConversation, leadResourceName } from "@/lib/lsa/ads-api";
 import { submitRatingOnce, type SubmitRatingResult } from "@/lib/lsa/submit-rating";
 import {
   listActiveLsaCustomerIds,
@@ -19,7 +18,13 @@ import {
 import { missingLsaAdsEnvVars } from "@/lib/lsa/oauth";
 import { tickLsaSync, tickLsaReply } from "@/lib/lsa/scheduler";
 import { getSchedulerHeartbeat, type JobBeat } from "@/lib/scheduler-heartbeat";
-import { notifyWhatsappSchema } from "@/lib/lsa/config-schema";
+import { lsaConfigSchema, saveLsaConfig, LSA_TEAM_FIELDS } from "@/lib/lsa/config-write";
+import {
+  setLsaLeadStatusWith,
+  sendLsaReplyWith,
+  dismissLsaProposalWith,
+  submitLsaProposalWith,
+} from "@/lib/lsa/lead-actions";
 import { analyzeLeadsForCustomer } from "@/lib/lsa/auto-rate-run";
 import {
   processCallLeadsForCustomer,
@@ -32,7 +37,7 @@ import { resolveLsaRecordingsFolder } from "@/lib/lsa/recordings-drive";
 import { sendClientWeeklyReport } from "@/lib/lsa/weekly-report";
 import { syncLeadStatus, type PortalAction } from "@/lib/lsa/portal-sync";
 import { humanizeService } from "@/lib/lsa/format";
-import { Prisma, LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
+import { LsaLeadStatus, LsaMessageDirection, LsaMessageSource } from "@prisma/client";
 import type { LsaAutomationConfig } from "@prisma/client";
 
 const TOOLS_PATH = "/tools/lsa";
@@ -124,46 +129,11 @@ export async function getLsaAccountMeta(
 }
 
 export async function getLsaConfig(lsaCustomerId: string): Promise<LsaAutomationConfig | null> {
-  await requireAdminOrManager();
+  await requireActiveLsaClient(lsaCustomerId);
   return prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
 }
 
-const followupSchema = z.object({
-  delayMinutes: z.number().int().positive(),
-  template: z.string().trim().min(1),
-});
-
-const configSchema = z.object({
-  lsaCustomerId: z.string().trim().min(1),
-  businessName: z.string().trim().optional().nullable(),
-  businessInfo: z.string().trim().optional().nullable(),
-  replyInstructions: z.string().trim().optional().nullable(),
-  initialTemplate: z.string().trim().min(1, "An initial reply template is required"),
-  followups: z.array(followupSchema).max(4, "At most 4 follow-ups"),
-  afterHoursTemplate: z.string().trim().optional().nullable(),
-  noPhoneTemplate: z.string().trim().optional().nullable(),
-  businessHours: z.object({ start: z.number().int().min(0).max(23), end: z.number().int().min(0).max(23) }).nullable(),
-  timezone: z.string().trim().min(1).refine((v) => {
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: v });
-      return true;
-    } catch {
-      return false;
-    }
-  }, "Invalid timezone"),
-  alertsEnabled: z.boolean(),
-  notifyWhatsapp: notifyWhatsappSchema.optional(),
-  rateInstructions: z.string().trim().optional().nullable(),
-  autoRateEnabled: z.boolean().optional(),
-  autoRateAutoSubmit: z.boolean().optional(),
-  rateMessageAnalysis: z.boolean().optional(),
-  rateCallAnalysis: z.boolean().optional(),
-  callTranscription: z.boolean().optional(),
-  weeklyReportEnabled: z.boolean().optional(),
-  portalSyncEnabled: z.boolean().optional(),
-});
-
-export type LsaConfigInput = z.infer<typeof configSchema>;
+export type LsaConfigInput = z.infer<typeof lsaConfigSchema>;
 
 const LSA_TOOL_OFF = "LSA isn't turned on for this client's agency.";
 
@@ -173,58 +143,15 @@ async function lsaToolIsOff(lsaCustomerId: string): Promise<boolean> {
 }
 
 export async function upsertLsaConfig(input: LsaConfigInput): Promise<{ ok: true } | { error: string }> {
-  await requireAdminOrManager();
-  const parsed = configSchema.safeParse(input);
+  await requireActiveLsaClient(input.lsaCustomerId);
+  const parsed = lsaConfigSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const d = parsed.data;
-  await prisma.lsaAutomationConfig.upsert({
-    where: { lsaCustomerId: d.lsaCustomerId },
-    create: {
-      lsaCustomerId: d.lsaCustomerId,
-      businessName: d.businessName ?? null,
-      businessInfo: d.businessInfo ?? null,
-      replyInstructions: d.replyInstructions ?? null,
-      initialTemplate: d.initialTemplate,
-      followups: d.followups,
-      afterHoursTemplate: d.afterHoursTemplate ?? null,
-      noPhoneTemplate: d.noPhoneTemplate ?? null,
-      businessHours: d.businessHours ?? Prisma.DbNull,
-      timezone: d.timezone,
-      alertsEnabled: d.alertsEnabled,
-      notifyWhatsapp: d.notifyWhatsapp ?? Prisma.DbNull,
-      rateInstructions: d.rateInstructions ?? null,
-      autoRateEnabled: d.autoRateEnabled ?? false,
-      autoRateAutoSubmit: d.autoRateAutoSubmit ?? false,
-      rateMessageAnalysis: d.rateMessageAnalysis ?? true,
-      rateCallAnalysis: d.rateCallAnalysis ?? false,
-      callTranscription: d.callTranscription ?? false,
-      weeklyReportEnabled: d.weeklyReportEnabled ?? false,
-      portalSyncEnabled: d.portalSyncEnabled ?? false,
-    },
-    update: {
-      businessName: d.businessName ?? null,
-      businessInfo: d.businessInfo ?? null,
-      replyInstructions: d.replyInstructions ?? null,
-      initialTemplate: d.initialTemplate,
-      followups: d.followups,
-      afterHoursTemplate: d.afterHoursTemplate ?? null,
-      noPhoneTemplate: d.noPhoneTemplate ?? null,
-      businessHours: d.businessHours ?? Prisma.DbNull,
-      timezone: d.timezone,
-      alertsEnabled: d.alertsEnabled,
-      notifyWhatsapp: d.notifyWhatsapp ?? Prisma.DbNull,
-      rateInstructions: d.rateInstructions ?? null,
-      autoRateEnabled: d.autoRateEnabled ?? false,
-      autoRateAutoSubmit: d.autoRateAutoSubmit ?? false,
-      rateMessageAnalysis: d.rateMessageAnalysis ?? true,
-      rateCallAnalysis: d.rateCallAnalysis ?? false,
-      callTranscription: d.callTranscription ?? false,
-      weeklyReportEnabled: d.weeklyReportEnabled ?? false,
-      portalSyncEnabled: d.portalSyncEnabled ?? false,
-    },
-  });
+  const { lsaCustomerId, ...patch } = parsed.data;
+  // Merges: a switch the form leaves out keeps its stored value.
+  const res = await saveLsaConfig(lsaCustomerId, patch, LSA_TEAM_FIELDS);
+  if ("error" in res) return res;
   revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  return res;
 }
 
 export async function toggleLsaAutomation(
@@ -235,9 +162,10 @@ export async function toggleLsaAutomation(
   const existing = await prisma.lsaAutomationConfig.findUnique({ where: { lsaCustomerId } });
   if (!existing) return { error: "Configure the account before enabling it." };
   if (enabled && (await lsaToolIsOff(lsaCustomerId))) return { error: LSA_TOOL_OFF };
-  await prisma.lsaAutomationConfig.update({ where: { lsaCustomerId }, data: { enabled } });
+  const res = await saveLsaConfig(lsaCustomerId, { enabled }, LSA_TEAM_FIELDS);
+  if ("error" in res) return res;
   revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  return res;
 }
 
 // ---------------------------------------------------------------------------
@@ -379,22 +307,10 @@ export async function sendLsaManualReply(
   const body = text.trim();
   if (!body) return { error: "Message is empty" };
   const lead = await loadOwnedLead(projectId, leadId);
-  try {
-    await appendLeadConversation(lead.lsaCustomerId, leadResourceName(lead.lsaCustomerId, lead.googleLeadId), body);
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Send failed" };
-  }
-  await prisma.lsaMessage.create({
-    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
-  });
-  // A human has taken over this thread — stop the auto follow-up sequence so
-  // tickLsaFollowups doesn't fire a scheduled follow-up on top of this reply.
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
-  });
-  revalidatePath(`/projects/${projectId}`);
-  return { ok: true };
+  const session = await auth();
+  const res = await sendLsaReplyWith(lead.lsaCustomerId, leadId, body, session?.user?.id ?? "");
+  if ("ok" in res) revalidatePath(`/projects/${projectId}`);
+  return res;
 }
 
 export async function markLsaLead(
@@ -402,19 +318,10 @@ export async function markLsaLead(
   leadId: string,
   status: "BOOKED" | "ARCHIVED" | "NEW"
 ): Promise<{ ok: true } | { error: string }> {
-  await loadOwnedLead(projectId, leadId);
-  // Internal-only status — NOT written to Google (lead_status is read-only).
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: {
-      status: LsaLeadStatus[status],
-      ...(status === "BOOKED" || status === "ARCHIVED"
-        ? { nextFollowupAt: null, sequenceComplete: true }
-        : {}),
-    },
-  });
-  revalidatePath(`/projects/${projectId}`);
-  return { ok: true };
+  const lead = await loadOwnedLead(projectId, leadId);
+  const res = await setLsaLeadStatusWith(lead.lsaCustomerId, leadId, status);
+  if ("ok" in res) revalidatePath(`/projects/${projectId}`);
+  return res;
 }
 
 export async function submitLsaLeadFeedback(
@@ -434,12 +341,13 @@ export async function submitLsaLeadFeedback(
 // Re-derives eligibility server-side: admin/manager AND the LSA account is on a
 // client whose agency has tool:lsa. Inactive clients are allowed here: the LSA
 // Automation page can still manage (and turn on) their auto-reply.
-async function requireActiveLsaClient(lsaCustomerId: string): Promise<void> {
-  await requireAdminOrManager();
+async function requireActiveLsaClient(lsaCustomerId: string): Promise<{ userId: string }> {
+  const { userId } = await requireAdminOrManager();
   const linked = await listLinkedLsaCustomerIds();
   if (!linked.has(lsaCustomerId)) {
     throw new Error("This LSA account is not linked to a client.");
   }
+  return { userId };
 }
 
 export async function listClientLsaLeads(lsaCustomerId: string): Promise<LsaLeadListItem[]> {
@@ -641,12 +549,12 @@ export async function reconcileClientLsaMessages(
 /* ---- Admin (Tools page) client-scoped WRITE actions ---- */
 
 async function loadClientOwnedLead(lsaCustomerId: string, leadId: string) {
-  await requireActiveLsaClient(lsaCustomerId);
+  const { userId } = await requireActiveLsaClient(lsaCustomerId);
   const lead = await prisma.lsaLead.findUnique({ where: { id: leadId } });
   if (!lead || lead.lsaCustomerId !== lsaCustomerId) {
     throw new Error("Lead not found for this account");
   }
-  return lead;
+  return Object.assign(lead, { userId });
 }
 
 export async function sendClientLsaReply(
@@ -656,26 +564,10 @@ export async function sendClientLsaReply(
 ): Promise<{ ok: true } | { error: string }> {
   const body = text.trim();
   if (!body) return { error: "Message is empty" };
-  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
-  try {
-    await appendLeadConversation(
-      lead.lsaCustomerId,
-      leadResourceName(lead.lsaCustomerId, lead.googleLeadId),
-      body
-    );
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Send failed" };
-  }
-  await prisma.lsaMessage.create({
-    data: { leadId, direction: LsaMessageDirection.OUTBOUND, source: LsaMessageSource.MANUAL, body },
-  });
-  // A human took over → stop the automated follow-up sequence.
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: { lastMessageAt: new Date(), nextFollowupAt: null, sequenceComplete: true },
-  });
-  revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  const { userId } = await loadClientOwnedLead(lsaCustomerId, leadId);
+  const res = await sendLsaReplyWith(lsaCustomerId, leadId, body, userId);
+  if ("ok" in res) revalidatePath(TOOLS_PATH);
+  return res;
 }
 
 export async function markClientLsaLead(
@@ -684,18 +576,9 @@ export async function markClientLsaLead(
   status: "BOOKED" | "ARCHIVED" | "NEW"
 ): Promise<{ ok: true } | { error: string }> {
   await loadClientOwnedLead(lsaCustomerId, leadId);
-  // Internal-only status — never written to Google (lead_status is read-only).
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: {
-      status: LsaLeadStatus[status],
-      ...(status === "BOOKED" || status === "ARCHIVED"
-        ? { nextFollowupAt: null, sequenceComplete: true }
-        : {}),
-    },
-  });
-  revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  const res = await setLsaLeadStatusWith(lsaCustomerId, leadId, status);
+  if ("ok" in res) revalidatePath(TOOLS_PATH);
+  return res;
 }
 
 export async function submitClientLsaFeedback(
@@ -834,16 +717,14 @@ export async function submitClientLsaRating(
   lsaCustomerId: string,
   leadId: string
 ): Promise<SubmitRatingResult> {
-  const lead = await loadClientOwnedLead(lsaCustomerId, leadId);
-  if (lead.ratingProposal !== "GOOD" && lead.ratingProposal !== "BAD") {
-    return { error: "No proposal to submit for this lead" };
+  await loadClientOwnedLead(lsaCustomerId, leadId);
+  const res = await submitLsaProposalWith(lsaCustomerId, leadId);
+  if ("ok" in res) {
+    revalidatePath(TOOLS_PATH);
+    return { ok: true, alreadySubmitted: false };
   }
-  const res = await submitRatingOnce(
-    lead,
-    lead.ratingProposal as "GOOD" | "BAD",
-    lead.ratingRationale ?? undefined
-  );
-  if ("ok" in res) revalidatePath(TOOLS_PATH);
+  // Same answer as before for a second click: already sent, nothing to do.
+  if (res.error === "Already handled") return { ok: true, alreadySubmitted: true };
   return res;
 }
 
@@ -963,12 +844,13 @@ export async function dismissClientLsaProposal(
   leadId: string
 ): Promise<{ ok: true } | { error: string }> {
   await loadClientOwnedLead(lsaCustomerId, leadId);
-  await prisma.lsaLead.update({
-    where: { id: leadId },
-    data: { ratingDismissedAt: new Date() },
-  });
-  revalidatePath(TOOLS_PATH);
-  return { ok: true };
+  const res = await dismissLsaProposalWith(lsaCustomerId, leadId);
+  // A second click is not an error for the team page.
+  if ("ok" in res || res.error === "Already handled") {
+    revalidatePath(TOOLS_PATH);
+    return { ok: true };
+  }
+  return res;
 }
 
 /**
