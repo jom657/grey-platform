@@ -17,14 +17,12 @@ import {
 import { contentFeatureBlock } from "@/lib/blog/content-feature";
 import { publishBlogTargets, type PublishTargets } from "@/lib/blog/publish";
 import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
-import { wpTestConnection, wpListCategories } from "@/lib/wordpress/client";
+import { detectBrandFrom, previewPalette, testWordPressLogin } from "@/lib/blog/settings-tools";
 import { notifyClientOfShare } from "@/lib/blog/notify";
 import { defaultLocalAreas } from "@/lib/blog/local";
 import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
 import { renderDesignedPost, designFromBrandColors } from "@/lib/blog/template/post";
-import { buildPalette, DEFAULT_DESIGN, parseDesign, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
-import { detectSiteBrand } from "@/lib/blog/template/detect";
-import { siteSetupCss } from "@/lib/blog/template/site-css";
+import { DEFAULT_DESIGN, parseDesign, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
 import { isYoutubeConfigured, listChannelVideos } from "@/lib/youtube/channel";
 import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
 import { markSocialPosted, unmarkSocialPosted } from "@/lib/blog/mark-posted";
@@ -102,14 +100,7 @@ export async function detectBlogBrand(
 ): Promise<{ ok: true; accent: string | null; dark: string | null; found: { name: string; hex: string }[] } | { ok: false; error: string }> {
   await requireSettingsAccess();
   const c = await prisma.clientAccount.findUnique({ where: { id: clientAccountId }, select: { website: true } });
-  if (!c?.website) return { ok: false, error: "No website on the client record (Clients page)" };
-  try {
-    const r = await detectSiteBrand(c.website);
-    if (!r.accent && !r.dark) return { ok: false, error: "No brand colours found on the site. Enter them by hand (the site's button and header colours)." };
-    return { ok: true, ...r };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
+  return detectBrandFrom(c?.website);
 }
 
 /** Blog settings → Design: the derived palette for the live preview (or why it fails contrast). */
@@ -117,11 +108,7 @@ export async function previewBlogPalette(
   design: BlogDesign
 ): Promise<{ ok: true; palette: Palette; siteCss: string } | { ok: false; error: string }> {
   await requireAdminOrManager();
-  try {
-    return { ok: true, palette: buildPalette(design), siteCss: siteSetupCss(design.wrapperClass) };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
+  return previewPalette(design);
 }
 
 /** Blog settings → YouTube channel → Check: how many videos the writer will see. */
@@ -157,19 +144,7 @@ export async function testBlogWordPress(
   draft: { url?: string; user?: string; password?: string } = {}
 ): Promise<{ ok: true; user: string; categories: { id: number; name: string }[] } | { ok: false; error: string }> {
   await requireSettingsAccess();
-  const saved = getBlogWpCreds(await getOrCreateBlogConfig(clientAccountId));
-  const creds = {
-    siteUrl: draft.url?.trim().replace(/\/+$/, "") || saved?.siteUrl || "",
-    username: draft.user?.trim() || saved?.username || "",
-    appPassword: draft.password?.trim() || saved?.appPassword || "",
-  };
-  if (!creds.siteUrl || !creds.username || !creds.appPassword)
-    return { ok: false, error: "Enter the site URL, username and app password" };
-  if (!/^https:\/\//.test(creds.siteUrl)) return { ok: false, error: "WordPress URL must start with https://" };
-  const t = await wpTestConnection(creds);
-  if (!t.ok) return t;
-  const categories = await wpListCategories(creds).catch(() => []);
-  return { ok: true, user: t.user, categories };
+  return testWordPressLogin(await getOrCreateBlogConfig(clientAccountId), draft);
 }
 
 export async function addBlogTopic(

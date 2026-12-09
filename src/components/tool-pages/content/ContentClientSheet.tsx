@@ -1,13 +1,20 @@
 "use client";
 
 // One client's Content settings for an agency user (host "portal"). A smaller sheet than the team's
-// BlogSettingsSheet: that one carries team-only parts (cadence, Make due now, design detection, the
-// YouTube / Facebook / other account connections and the WordPress test, all on team actions), so the
-// portal gets its own sheet over the portal actions and reuses nothing that calls a team action.
-// Cadence shows read-only. The WordPress app password is write-only: "Saved" when one is stored.
-import { useCallback, useEffect, useState, useTransition } from "react";
+// BlogSettingsSheet: that one carries team-only parts (cadence, Make due now, the YouTube / Facebook /
+// other account connections), so the portal gets its own sheet over the portal actions. The design
+// section is shared and gets the portal actions through its `actions` prop. Cadence shows read-only.
+// The WordPress app password is write-only: "Saved" when one is stored; Test connection uses the saved
+// one server-side when none is typed.
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Loader2, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Pause, Play, PlugZap, Plus, Trash2 } from "lucide-react";
+import type { SocialChannel } from "@prisma/client";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { BlogDesignSection, type BlogDesignActions } from "@/components/automations/BlogDesignSection";
+import { ALL_CHANNELS, CHANNEL_LABELS, CONNECTED_CHANNELS, SOCIAL_ENABLED } from "@/lib/blog/constants";
+import type { BlogDesign } from "@/lib/blog/template/brand";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -17,7 +24,10 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   addPortalBlogTopic,
   deletePortalBlogTopic,
+  detectPortalBlogBrand,
   getPortalBlogSettings,
+  previewPortalBlogPalette,
+  testPortalBlogWordPress,
   listPortalKeywordResearch,
   movePortalBlogTopic,
   savePortalBlogSettings,
@@ -36,6 +46,8 @@ const CADENCE: Record<string, string> = {
 };
 
 type Done = { ok: boolean; error?: string };
+
+const NO_CATEGORY = "none";
 
 function dueText(iso: string | null): string {
   if (!iso || new Date(iso).getTime() <= Date.now()) return "now (next scheduled run)";
@@ -62,6 +74,14 @@ export function ContentClientSheet({
   const [runs, setRuns] = useState<KeywordRunView[] | null>(null);
   const [saving, startSaving] = useTransition();
   const [busy, startBusy] = useTransition();
+  const [testing, startTesting] = useTransition();
+  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
+  const [designDraft, setDesignDraft] = useState<BlogDesign | null>(null);
+  const onDesignChange = useCallback((d: BlogDesign | null) => setDesignDraft(d), []);
+  const designActions = useMemo<BlogDesignActions>(
+    () => ({ detect: detectPortalBlogBrand, preview: (d) => previewPortalBlogPalette(clientAccountId, d) }),
+    [clientAccountId],
+  );
 
   const apply = useCallback((r: PortalBlogSettings | null) => {
     setS(r);
@@ -90,9 +110,13 @@ export function ContentClientSheet({
           location: s.location?.trim() || null,
           youtubeChannel: s.youtubeChannel?.trim() || null,
           localAreas: areasText.split("\n"),
+          channels: s.channels,
+          wpCategoryId: s.wpCategoryId,
+          ...(designDraft ? { design: designDraft } : {}),
         });
         if (!res.ok) return void toast.error(res.error);
         toast.success("Settings saved");
+        setDesignDraft(null);
         await load();
         onSaved();
       } catch {
@@ -100,6 +124,25 @@ export function ContentClientSheet({
       }
     });
   }
+
+  function testWordPress() {
+    startTesting(async () => {
+      try {
+        const r = await testPortalBlogWordPress(clientAccountId, { url: wp.url, user: wp.user, password: wp.password });
+        if (!r.ok) return void toast.error(r.error);
+        setCategories(r.categories);
+        toast.success(`Connected as ${r.user}`);
+      } catch {
+        toast.error(portalErrorText("other"));
+      }
+    });
+  }
+
+  const toggleChannel = (ch: SocialChannel, on: boolean) =>
+    s && setS({ ...s, channels: on ? [...s.channels, ch] : s.channels.filter((c) => c !== ch) });
+
+  const categoryOptions =
+    categories.length > 0 ? categories : s?.wpCategoryId ? [{ id: s.wpCategoryId, name: `Category #${s.wpCategoryId}` }] : [];
 
   const run = (fn: () => Promise<Done>, success?: string) =>
     startBusy(async () => {
@@ -202,7 +245,58 @@ export function ContentClientSheet({
                   onChange={(e) => setWp({ ...wp, password: e.target.value })}
                 />
               </div>
+              {!readOnly && (
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" className="h-8 shrink-0 gap-1.5" disabled={testing} onClick={testWordPress}>
+                    {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+                    Test connection
+                  </Button>
+                  <Select
+                    value={s.wpCategoryId ? String(s.wpCategoryId) : NO_CATEGORY}
+                    onValueChange={(v) => setS({ ...s, wpCategoryId: v === NO_CATEGORY ? null : Number(v) })}
+                  >
+                    <SelectTrigger className="h-8 min-w-0 flex-1" aria-label="WordPress category">
+                      <SelectValue placeholder="Category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_CATEGORY}>Default category</SelectItem>
+                      {categoryOptions.map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <p className="text-[12px] text-muted-foreground">Test the connection to load the site&apos;s categories.</p>
             </section>
+
+            {SOCIAL_ENABLED && (
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">Social channels</h3>
+                <p className="text-[12px] text-muted-foreground">
+                  One post is written per ticked channel. Channels marked Manual are written for you to copy and post.
+                </p>
+                <div className="space-y-1.5">
+                  {ALL_CHANNELS.map((ch) => (
+                    <label key={ch} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted/60">
+                      <Checkbox
+                        checked={s.channels.includes(ch)}
+                        disabled={readOnly}
+                        onCheckedChange={(v) => toggleChannel(ch, v === true)}
+                      />
+                      <span className="text-[13px]">{CHANNEL_LABELS[ch]}</span>
+                      {!CONNECTED_CHANNELS.includes(ch) && (
+                        <span className="ml-auto rounded-full bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-500/25 dark:text-amber-300">
+                          Manual
+                        </span>
+                      )}
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section className="space-y-3">
               <h3 className="text-sm font-semibold text-foreground">Local posts and research</h3>
@@ -238,6 +332,17 @@ export function ContentClientSheet({
                 />
               </div>
             </section>
+
+            {!readOnly && (
+              <BlogDesignSection
+                key={`${clientAccountId}:${JSON.stringify(s.design)}`}
+                clientAccountId={clientAccountId}
+                saved={s.design}
+                fallback={s.designFallback}
+                onChange={onDesignChange}
+                actions={designActions}
+              />
+            )}
 
             {!readOnly && (
               <div className="flex justify-end">

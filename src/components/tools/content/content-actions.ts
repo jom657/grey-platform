@@ -2,11 +2,15 @@
 // team actions below) and the agency portal's Content page (src/components/tool-pages/content). Same
 // pattern as MapGridActions / LsaLeadActions.
 import type { SocialChannel } from "@prisma/client";
+import type { BlogDesign } from "@/lib/blog/template/brand";
 import { getBlogPost, publishBlogPostTo, rejectBlogPost, shareBlogPostWithClient, updateBlogDraft } from "@/actions/blog";
 import { getChooser } from "@/actions/blog-content";
 import { approveKeywordResearch, listKeywordResearch, rejectKeywordResearch } from "@/actions/blog-research";
 
-export type BlogPostView = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
+export type BlogPostView = NonNullable<Awaited<ReturnType<typeof getBlogPost>>> & {
+  /** The featured image's URL when it isn't the team Drive thumbnail (the portal media route). */
+  featuredSrc?: string;
+};
 export type ChooserView = NonNullable<Awaited<ReturnType<typeof getChooser>>>;
 export type KeywordRunView = Awaited<ReturnType<typeof listKeywordResearch>>[number];
 
@@ -48,6 +52,9 @@ export type PortalBlogSettings = {
   youtubeChannel: string | null;
   location: string | null;
   localAreas: string[];
+  channels: SocialChannel[];
+  design: BlogDesign | null;
+  designFallback: BlogDesign;
   /** On Blog & Social (gets posts on its schedule). */
   scheduled: boolean;
   topics: { id: string; topic: string; keyword: string | null; notes: string | null; position: number }[];

@@ -27,8 +27,10 @@ import { publishBlogTargets } from "@/lib/blog/publish";
 import { blogRunRefusal, startBlogRun, type StartRunResult } from "@/lib/blog/content-runs";
 import { setEnrollment } from "@/lib/automations/enrollment";
 import { chooserRows } from "@/lib/blog/content-row";
-import { parseMedia, previewBlogHtml } from "@/lib/blog/media";
-import { renderDesignedPost } from "@/lib/blog/template/post";
+import { parseMedia, portalBlogMediaUrl, previewBlogHtml } from "@/lib/blog/media";
+import { designFromBrandColors, renderDesignedPost } from "@/lib/blog/template/post";
+import { DEFAULT_DESIGN, parseDesign, type BlogDesign } from "@/lib/blog/template/brand";
+import { detectBrandFrom, previewPalette, testWordPressLogin, type BrandResult, type PaletteResult, type WpDraft, type WpTestResult } from "@/lib/blog/settings-tools";
 import { driveDeliveryOn } from "@/lib/blog/drive-delivery";
 import type { ResearchRow } from "@/lib/blog/research/score";
 import { takeAgencyRunNow } from "@/lib/tool-pages/run-now";
@@ -65,6 +67,9 @@ const LOST_CLAIM = new Set([
   "Post is already being published or was rejected",
 ]);
 const TABS: readonly ToolTab[] = ["review", "clients", "history"];
+/** What an agency user sees instead of a post's raw publish / design warnings (they can name accounts). */
+const WARNING_PLAIN = "Some images or extras didn't go through. Ask your account manager.";
+const DESIGN_WARNING_PLAIN = "Some parts of the design couldn't be shown. Ask your account manager.";
 
 async function featuresOf(agencyId: string): Promise<{ tool: boolean; automation: boolean }> {
   const f = await agencyFeatures(agencyId);
@@ -195,9 +200,11 @@ export async function getPortalBlogPost(postId: string): Promise<BlogPostView | 
     select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true, deliverToDrive: true },
   });
   const wordpressConfigured = !!(config?.wpSiteUrl && config.wpUsername && config.wpAppPasswordEnc);
-  const designed = await renderDesignedPost(post, "preview").catch(() => null);
+  const imageUrl = portalBlogMediaUrl(post.id);
+  const designed = await renderDesignedPost(post, "preview", { imageUrl }).catch(() => null);
   const team = r.me.viewer === "team";
   const plain = (e: string | null) => (e && !team ? portalErrorText("publish") : e);
+  const designWarning = designed?.warning ?? null;
   return {
     ...post,
     socialPosts: post.socialPosts.map((s) => ({ ...s, error: plain(s.error) })),
@@ -205,9 +212,11 @@ export async function getPortalBlogPost(postId: string): Promise<BlogPostView | 
     reviewNotes: team ? post.reviewNotes : null,
     error: plain(post.error),
     driveError: plain(post.driveError),
-    previewHtml: designed?.html ?? previewBlogHtml(post),
+    warning: post.warning && !team ? WARNING_PLAIN : post.warning,
+    previewHtml: designed?.html ?? previewBlogHtml(post, imageUrl),
+    featuredSrc: post.imageDriveFileId ? imageUrl("featured") : undefined,
     designed: !!designed,
-    designWarning: designed?.warning ?? null,
+    designWarning: designWarning && !team ? DESIGN_WARNING_PLAIN : designWarning,
     mediaCount: parseMedia(post.media).length,
     wordpressConfigured,
     driveDelivery: driveDeliveryOn({ deliverToDrive: config?.deliverToDrive ?? false }, wordpressConfigured),
@@ -273,7 +282,7 @@ export async function getPortalBlogSettings(clientAccountId: string): Promise<Po
   const r = await reader(await portalAuth());
   if (!r || !(await ownedClient(clientAccountId)(r.db))) return null;
   const topicSelect = { id: true, topic: true, keyword: true, notes: true, position: true };
-  const [c, topics, parked, enrolment] = await Promise.all([
+  const [c, topics, parked, enrolment, client] = await Promise.all([
     r.db.blogAutomationConfig.findFirst({
       where: { clientAccountId },
       select: {
@@ -289,6 +298,8 @@ export async function getPortalBlogSettings(clientAccountId: string): Promise<Po
         youtubeChannel: true,
         location: true,
         localAreas: true,
+        channels: true,
+        design: true,
       },
     }),
     r.db.blogTopic.findMany({ where: { clientAccountId, status: "QUEUED" }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: topicSelect }),
@@ -296,6 +307,10 @@ export async function getPortalBlogSettings(clientAccountId: string): Promise<Po
     r.db.automationClient.findFirst({
       where: { clientAccountId, enabled: true, automation: { key: BLOG_AUTOMATION_KEY } },
       select: { id: true },
+    }),
+    r.db.clientAccount.findFirst({
+      where: { id: clientAccountId },
+      select: { project: { select: { overview: { select: { brandColors: true } } } } },
     }),
   ]);
   const pick = (t: { id: string; topic: string; keyword: string | null; notes: string | null; position: number }) => ({
@@ -318,6 +333,9 @@ export async function getPortalBlogSettings(clientAccountId: string): Promise<Po
     youtubeChannel: c?.youtubeChannel ?? null,
     location: c?.location ?? null,
     localAreas: c?.localAreas ?? [],
+    channels: c?.channels ?? [],
+    design: parseDesign(c?.design),
+    designFallback: designFromBrandColors(client?.project?.overview?.brandColors) ?? DEFAULT_DESIGN,
     scheduled: !!enrolment,
     topics: topics.map(pick),
     parked: parked.map(pick),
@@ -520,6 +538,12 @@ function runRefusal(me: PortalContext, res: Extract<StartRunResult, { ok: false 
 export async function runPortalContentNow(clientAccountId: string): Promise<Result> {
   const g = await gate(await requirePortalWrite(), ownedClient(clientAccountId));
   if (!g.ok) return g;
+  // Only clients the team put on Blog & Social: an ACTIVE but unenrolled client is "Not found" here.
+  const enrolled = await g.db.automationClient.findFirst({
+    where: { clientAccountId, enabled: true, automation: { key: BLOG_AUTOMATION_KEY } },
+    select: { id: true },
+  });
+  if (!enrolled) return { ok: false, error: NOT_FOUND };
   if (!g.automation) return { ok: false, error: AUTOMATION_OFF };
   if (!(await portalMayRunNow(g.me, "content"))) return { ok: false, error: RUN_NOW_REFUSED };
   // A client that can't run yet says why without using the agency's run for the day.
@@ -531,4 +555,47 @@ export async function runPortalContentNow(clientAccountId: string): Promise<Resu
   if (!res.ok) return { ok: false, error: runRefusal(g.me, res) };
   revalidate();
   return { ok: true };
+}
+
+/* ---------------------------------------------------------------- settings tools */
+
+const wpDraftSchema = z.object({ url: z.string().max(500), user: z.string().max(200), password: z.string().max(500) }).partial().strip();
+
+/**
+ * Settings → WordPress → Test connection, then the category list. Uses the saved login for any field left
+ * empty (the password is never sent back). Agency users get a plain error.
+ */
+export async function testPortalBlogWordPress(clientAccountId: string, draft: WpDraft = {}): Promise<WpTestResult> {
+  const g = await gate(await requirePortalWrite(), ownedClient(clientAccountId));
+  if (!g.ok) return g;
+  const d = wpDraftSchema.safeParse(draft ?? {});
+  if (!d.success) return { ok: false, error: "Enter the site URL, username and app password" };
+  const saved = await g.db.blogAutomationConfig.findFirst({
+    where: { clientAccountId },
+    select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+  });
+  const r = await testWordPressLogin(saved, d.data);
+  if (r.ok) return r;
+  const plainTexts = ["Enter the site URL, username and app password", "WordPress URL must start with https://"];
+  return { ok: false, error: plainTexts.includes(r.error) ? r.error : shown(g.me, r.error, "other") };
+}
+
+/** Settings → Design → Detect from site: brand colours from the client's own website (a fetch, so a write). */
+export async function detectPortalBlogBrand(clientAccountId: string): Promise<BrandResult> {
+  const g = await gate(await requirePortalWrite(), ownedClient(clientAccountId));
+  if (!g.ok) return g;
+  const c = await g.db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { website: true } });
+  const r = await detectBrandFrom(c?.website);
+  if (r.ok || r.error.startsWith("No ")) return r;
+  return { ok: false, error: shown(g.me, r.error, "other") };
+}
+
+const designSchema = z.object({ accent: z.string().max(20), dark: z.string().max(20) }).passthrough();
+
+/** Settings → Design: the palette preview for one of the agency's clients. */
+export async function previewPortalBlogPalette(clientAccountId: string, design: BlogDesign): Promise<PaletteResult> {
+  const g = await gate(await requirePortalWrite(), ownedClient(clientAccountId));
+  if (!g.ok) return g;
+  if (!designSchema.safeParse(design).success) return { ok: false, error: "Colours must be 6-digit hex values, e.g. #231129" };
+  return previewPalette(design);
 }

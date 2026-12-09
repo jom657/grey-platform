@@ -372,7 +372,7 @@ export function BlogPostPanel({
               {post.imageDriveFileId ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={driveThumb(post.imageDriveFileId)}
+                  src={post.featuredSrc ?? driveThumb(post.imageDriveFileId)}
                   alt={post.title}
                   className="aspect-video w-full rounded-xl border border-border/60 object-cover"
                 />

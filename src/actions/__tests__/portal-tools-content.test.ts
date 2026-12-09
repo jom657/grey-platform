@@ -28,8 +28,23 @@ const publishBlogTargets = jest.fn();
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: (...a: unknown[]) => publishBlogTargets(...a) }));
 const approveResearch = jest.fn();
 jest.mock("@/lib/blog/research/approve", () => ({ approveResearch: (...a: unknown[]) => approveResearch(...a) }));
-jest.mock("@/lib/blog/template/post", () => ({ renderDesignedPost: jest.fn(async () => null) }));
-jest.mock("@/lib/blog/media", () => ({ previewBlogHtml: () => "<p>Article</p>", parseMedia: () => [] }));
+const renderDesignedPost = jest.fn();
+jest.mock("@/lib/blog/template/post", () => ({
+  ...jest.requireActual("@/lib/blog/template/post"),
+  renderDesignedPost: (...a: unknown[]) => renderDesignedPost(...a),
+}));
+jest.mock("@/lib/blog/media", () => ({
+  ...jest.requireActual("@/lib/blog/media"),
+  previewBlogHtml: (post: { id: string }, imageUrl?: (n: number) => string) => `<p>Article</p><img src="${(imageUrl ?? ((n: number) => `/api/blog/posts/${post.id}/media/${n}`))(1)}">`,
+}));
+const wpTestConnection = jest.fn();
+const wpListCategories = jest.fn();
+jest.mock("@/lib/wordpress/client", () => ({
+  wpTestConnection: (...a: unknown[]) => wpTestConnection(...a),
+  wpListCategories: (...a: unknown[]) => wpListCategories(...a),
+}));
+const detectSiteBrand = jest.fn();
+jest.mock("@/lib/blog/template/detect", () => ({ detectSiteBrand: (...a: unknown[]) => detectSiteBrand(...a) }));
 jest.mock("@/lib/blog/drive-delivery", () => ({
   driveDeliveryOn: (c: { deliverToDrive: boolean }, wp: boolean) => !wp || c.deliverToDrive,
 }));
@@ -38,6 +53,9 @@ import {
   addPortalBlogTopic,
   approvePortalResearch,
   deletePortalBlogTopic,
+  detectPortalBlogBrand,
+  previewPortalBlogPalette,
+  testPortalBlogWordPress,
   enrolPortalContentClients,
   getPortalBlogPost,
   getPortalBlogSettings,
@@ -134,6 +152,10 @@ beforeEach(() => {
   blogRunRefusal.mockResolvedValue(null);
   publishBlogTargets.mockResolvedValue({ ok: true, status: "PUBLISHED" });
   approveResearch.mockResolvedValue({ queued: 1, parked: 0 });
+  renderDesignedPost.mockResolvedValue(null);
+  wpTestConnection.mockResolvedValue({ ok: true, user: "admin" });
+  wpListCategories.mockResolvedValue([{ id: 7, name: "Tips" }]);
+  detectSiteBrand.mockResolvedValue({ accent: "#ff6600", dark: "#112233", found: [{ name: "primary", hex: "#ff6600" }] });
 });
 
 /** Every portal write, called on agency A's records. */
@@ -149,6 +171,9 @@ const writes: [string, () => Promise<unknown>][] = [
   ["park topic", () => setPortalBlogTopicParked(topicOfA, true)],
   ["settings", () => savePortalBlogSettings(clientOfA, { autoPublish: true })],
   ["run now", () => runPortalContentNow(clientOfA)],
+  ["test wordpress", () => testPortalBlogWordPress(clientOfA, {})],
+  ["detect brand", () => detectPortalBlogBrand(clientOfA)],
+  ["preview palette", () => previewPortalBlogPalette(clientOfA, { accent: "#ff6600", dark: "#112233" } as never)],
 ];
 
 const untouched = () => {
@@ -164,6 +189,8 @@ const untouched = () => {
   expect(approveResearch).not.toHaveBeenCalled();
   expect(startBlogRun).not.toHaveBeenCalled();
   expect(t.portalRunNow).toEqual([]);
+  expect(wpTestConnection).not.toHaveBeenCalled();
+  expect(detectSiteBrand).not.toHaveBeenCalled();
 };
 
 describe.each(writes)("%s", (_name, fn) => {
@@ -447,4 +474,70 @@ it("no payload contains wpAppPassword or wpAppPasswordEnc", async () => {
     expect(JSON.stringify(await loadContentPage(A, tab, 1, { rawErrors: false }))).not.toMatch(/wpAppPassword|hunter2/);
     expect(JSON.stringify(await getPortalContentPage(tab))).not.toMatch(/wpAppPassword|hunter2|Check the price/);
   }
+});
+
+describe("review fixes", () => {
+  it("I1: Run now refuses an ACTIVE client that isn't on Blog & Social", async () => {
+    features(A, ["tool:content", "automation:blog-social", "run:content"]);
+    expect(await runPortalContentNow("cA2")).toEqual(NOT_FOUND);
+    expect(startBlogRun).not.toHaveBeenCalled();
+    expect(blogRunRefusal).not.toHaveBeenCalled();
+    expect(t.portalRunNow).toEqual([]);
+    // A switched-off enrolment is the same.
+    t.automationClient[0].enabled = false;
+    expect(await runPortalContentNow(clientOfA)).toEqual(NOT_FOUND);
+  });
+
+  it("I2: raw warnings are plain for agency users, raw for the team", async () => {
+    post().warning = "Featured image failed: 403 for info@team.marketing (insufficientPermissions)";
+    renderDesignedPost.mockResolvedValue({ html: "<p>designed</p>", warning: "Accent fails contrast. Default colours used instead (Blog settings → Design)." });
+    const p = await getPortalBlogPost(postOfA);
+    expect(p!.warning).toBe("Some images or extras didn't go through. Ask your account manager.");
+    expect(p!.designWarning).toBe("Some parts of the design couldn't be shown. Ask your account manager.");
+    expect(JSON.stringify(p)).not.toMatch(/info@team\.marketing|insufficientPermissions|Blog settings/);
+    asTeam("ADMIN");
+    const team = await getPortalBlogPost(postOfA);
+    expect(team!.warning).toContain("insufficientPermissions");
+    expect(team!.designWarning).toContain("Blog settings");
+  });
+
+  it("I3: settings carry channels and the design; channels and category save", async () => {
+    const s = await getPortalBlogSettings(clientOfA);
+    expect(s).toMatchObject({ channels: ["GBP"], design: null, wpCategoryId: null });
+    expect(s!.designFallback).toMatchObject({ accent: expect.stringMatching(/^#/) });
+    expect(await savePortalBlogSettings(clientOfA, { channels: ["GBP", "FACEBOOK"], wpCategoryId: 7 })).toEqual({ ok: true, hasWpPassword: true });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ channels: ["GBP", "FACEBOOK"], wpCategoryId: 7 });
+  });
+
+  it("I3: test WordPress uses the saved password when none is typed and never returns it", async () => {
+    const r = await testPortalBlogWordPress(clientOfA, {});
+    expect(r).toEqual({ ok: true, user: "admin", categories: [{ id: 7, name: "Tips" }] });
+    expect(wpTestConnection).toHaveBeenCalledWith({ siteUrl: "https://a.example", username: "admin", appPassword: "hunter2" });
+    expect(JSON.stringify(r)).not.toMatch(/hunter2/);
+    expect(await testPortalBlogWordPress(clientOfA, { url: "http://plain.example", user: "x", password: "y" })).toEqual({
+      ok: false,
+      error: "WordPress URL must start with https://",
+    });
+  });
+
+  it("I3: a failed WordPress test is plain for agency users", async () => {
+    wpTestConnection.mockResolvedValue({ ok: false, error: "401 rest_forbidden for admin" });
+    expect(await testPortalBlogWordPress(clientOfA, {})).toEqual({ ok: false, error: "Something went wrong. Ask your account manager." });
+    asTeam("ADMIN");
+    expect(await testPortalBlogWordPress(clientOfA, {})).toEqual({ ok: false, error: "401 rest_forbidden for admin" });
+  });
+
+  it("I3: detect brand reads the client's own website; preview palette builds one", async () => {
+    expect(await detectPortalBlogBrand(clientOfA)).toMatchObject({ ok: true, accent: "#ff6600", dark: "#112233" });
+    expect(detectSiteBrand).toHaveBeenCalledWith("https://a.example");
+    expect(await previewPortalBlogPalette(clientOfA, { accent: "#231129", dark: "#0b1118" } as never)).toMatchObject({ ok: true });
+  });
+
+  it("I4: the portal preview and featured image go through the portal media route", async () => {
+    post().imageDriveFileId = "drive-file-1";
+    const p = await getPortalBlogPost(postOfA);
+    expect(p!.previewHtml).toContain(`/portal/tools/content/media/${postOfA}/1`);
+    expect(p!.previewHtml).not.toContain("/api/blog/posts/");
+    expect(p!.featuredSrc).toBe(`/portal/tools/content/media/${postOfA}/featured`);
+  });
 });

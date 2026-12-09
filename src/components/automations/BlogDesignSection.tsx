@@ -8,6 +8,15 @@ import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { detectBlogBrand, previewBlogPalette } from '@/actions/blog'
 import type { BlogDesign, Palette } from '@/lib/blog/template/brand'
+import type { BrandResult, PaletteResult } from '@/lib/blog/settings-tools'
+
+/** The server actions the section calls: the team's by default, the portal passes its own. */
+export type BlogDesignActions = {
+  detect: (clientAccountId: string) => Promise<BrandResult>
+  preview: (design: BlogDesign) => Promise<PaletteResult>
+}
+
+const teamDesignActions: BlogDesignActions = { detect: detectBlogBrand, preview: previewBlogPalette }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 
@@ -66,7 +75,9 @@ export function BlogDesignSection({
   saved,
   fallback,
   onChange,
+  actions = teamDesignActions,
 }: {
+  actions?: BlogDesignActions
   clientAccountId: string
   saved: BlogDesign | null
   fallback: BlogDesign
@@ -91,7 +102,7 @@ export function BlogDesignSection({
   useEffect(() => {
     if (!hexOk) return
     const t = setTimeout(() => {
-      previewBlogPalette(d).then((r) => {
+      actions.preview(d).then((r) => {
         if (r.ok) {
           setPalette(r.palette)
           setCss(r.siteCss)
@@ -103,7 +114,7 @@ export function BlogDesignSection({
       })
     }, 250)
     return () => clearTimeout(t)
-  }, [d, hexOk])
+  }, [d, hexOk, actions])
   const shownPalette = hexOk ? palette : null
   const shownProblem = hexOk ? problem : 'Colours must be 6-digit hex values, e.g. #231129'
 
@@ -121,7 +132,7 @@ export function BlogDesignSection({
 
   const detect = () =>
     startDetect(async () => {
-      const r = await detectBlogBrand(clientAccountId)
+      const r = await actions.detect(clientAccountId)
       if (!r.ok) return void toast.error(r.error)
       set({ ...(r.accent ? { accent: r.accent } : {}), ...(r.dark ? { dark: r.dark } : {}), source: 'site' })
       toast.success(`Found ${r.found.length} colour${r.found.length === 1 ? '' : 's'} on the site. Check the sample, then Save.`)
