@@ -402,7 +402,7 @@ git commit -m "test(discord): end-to-end smoke run of the content plugin with th
 
 **Files (on the server only):**
 - Create: `/home/rdpuser/agent-plugins/` (the marketplace) and `/home/rdpuser/agent-proposals/`
-- Modify: `/home/rdpuser/content-agent/.claude/settings.json` (`claude plugin install --scope project` adds to `enabledPlugins`; nothing else)
+- Modify: `/home/rdpuser/content-agent/.claude/settings.json` (`claude plugin marketplace add --scope project` adds `agency-agents` to `extraKnownMarketplaces`, `claude plugin install --scope project` adds to `enabledPlugins`; nothing else)
 - Modify: `/home/rdpuser/content-agent/CLAUDE.md` (append one block)
 - Backup first: `content-agent/.claude/settings.json.bak-20261209-plugins`, `content-agent/CLAUDE.md.bak-20261209-plugins`
 
@@ -423,24 +423,60 @@ Expected: BUILD.json shows the commit from Step 1.
 
 Expected: `9`, the nine tool names. Print the count only, no client data.
 
+Two more read-only checks (print no client data):
+
+1. Which `node` the agent's launch environment finds. The plugin's `.mcp.json` runs plain `node` from `PATH`, not `/usr/bin/node`. First read how the watchdog starts an agent: `ssh mm_claude_server 'sed -n "/start_agent()/,/^}/p" ~/watchdog.sh'`. Then run `bash -c 'command -v node; node --version'` the same way `start_agent` launches `claude` (same tmux server, same shell, same profile or env it sources). If it starts a plain tmux session, that is:
+   `ssh mm_claude_server 'tmux new-session -d -s node-check "bash -c \"command -v node; node --version\" > ~/node-check.txt 2>&1"; sleep 2; cat ~/node-check.txt; rm -f ~/node-check.txt'`
+   Expected: a node path and `v22` or newer (the bundle targets node22). No path: stop, the bridge can't start under the agent.
+2. That `list_clients` sees the client registry: send a `tools/call` for `list_clients` after `tools/list` in the same JSON-RPC pipe and print only the counts:
+
+```bash
+ssh mm_claude_server bash -s <<'EOF'
+cd ~/content-agent
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_clients","arguments":{}}}' \
+| timeout 10 node ~/agent-plugins/plugins/discord-bridge/bridge.mjs \
+| python3 -c '
+import json, sys
+for line in sys.stdin:
+    try:
+        m = json.loads(line)
+    except ValueError:
+        continue
+    if m.get("id") == 2:
+        print("tools", len(m["result"]["tools"]))
+    if m.get("id") == 3:
+        print("clients", len(json.loads(m["result"]["content"][0]["text"])["clients"]))
+'
+EOF
+```
+
+Expected: `tools 9` and `clients N` with N greater than 0. Never print the names. (Rehearsed locally against the fixture clients: `tools 9`, `clients 2`.)
+
 - [ ] **Step 4: Back up the two files, add the marketplace, install for the Content agent only**
+
+`claude plugin marketplace add` defaults to user scope, so it takes `--scope project` too.
 
 ```bash
 ssh mm_claude_server 'set -e; cd ~/content-agent
 cp -p .claude/settings.json .claude/settings.json.bak-20261209-plugins
 cp -p CLAUDE.md CLAUDE.md.bak-20261209-plugins
-claude plugin marketplace add /home/rdpuser/agent-plugins
+claude plugin marketplace add /home/rdpuser/agent-plugins --scope project
 claude plugin install content@agency-agents --scope project
 claude plugin install discord-bridge@agency-agents --scope project
-python3 -c "import json;print(json.load(open(\".claude/settings.json\"))[\"enabledPlugins\"])"'
+python3 -c "import json;d=json.load(open(\".claude/settings.json\"));print(d[\"enabledPlugins\"]);print(d[\"extraKnownMarketplaces\"])"'
 ```
 
 Expected:
 - `enabledPlugins` lists `discord@claude-plugins-official`, `content@agency-agents` and `discord-bridge@agency-agents`.
-- `diff <(python3 -c 'import json;d=json.load(open(".claude/settings.json.bak-20261209-plugins"));d.pop("enabledPlugins");print(d)') <(python3 -c 'import json;d=json.load(open(".claude/settings.json"));d.pop("enabledPlugins");print(d)')` is empty.
+- `extraKnownMarketplaces` has `agency-agents` with source `{"source": "directory", "path": "/home/rdpuser/agent-plugins"}`.
+- `diff <(python3 -c 'import json;d=json.load(open(".claude/settings.json.bak-20261209-plugins"));d.pop("enabledPlugins",None);d.pop("extraKnownMarketplaces",None);print(d)') <(python3 -c 'import json;d=json.load(open(".claude/settings.json"));d.pop("enabledPlugins",None);d.pop("extraKnownMarketplaces",None);print(d)')` is empty.
 
-Then confirm the other agents did not change. Run `grep -l agency-agents ~/seo-agent/.claude/settings.json ~/ads-agent/.claude/settings.json ~/ops-agent/.claude/settings.json ~/personal/.claude/settings.json ~/mm_claude_agents/.claude/settings.json ~/.claude/settings.json`.
-Expected: no output. If `marketplace add` wrote `extraKnownMarketplaces` into `~/.claude/settings.json`, that's allowed (it enables nothing); report it.
+Then confirm the other agents and the user settings did not change. Run `grep -l agency-agents ~/seo-agent/.claude/settings.json ~/ads-agent/.claude/settings.json ~/ops-agent/.claude/settings.json ~/personal/.claude/settings.json ~/mm_claude_agents/.claude/settings.json ~/.claude/settings.json`.
+Expected: no output. Any hit, `~/.claude/settings.json` included, is a failure: roll back (below) and report it. (`~/.claude/plugins/cache/agency-agents/` appearing is expected; it is the CLI's shared plugin cache and enables nothing.)
 
 - [ ] **Step 5: Append this block to `~/content-agent/CLAUDE.md`** (exact text)
 
@@ -472,6 +508,7 @@ Then ask for one short real draft for a client the team picks. It should call `g
 ssh mm_claude_server 'cd ~/content-agent
 claude plugin uninstall content@agency-agents --scope project
 claude plugin uninstall discord-bridge@agency-agents --scope project
+claude plugin marketplace remove agency-agents --scope project
 cp -p CLAUDE.md.bak-20261209-plugins CLAUDE.md
 cp -p .claude/settings.json.bak-20261209-plugins .claude/settings.json
 tmux kill-session -t content-agent; ~/watchdog.sh >/dev/null 2>&1'
