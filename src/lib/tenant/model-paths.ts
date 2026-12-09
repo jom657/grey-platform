@@ -1,8 +1,9 @@
 // Which agency owns each row (spec §6.4 tenant data layer).
 //
-// TENANT_MODELS: rows that belong to one agency. Two models carry the agency
-//   themselves (`agencyId`): ClientAccount and Project (kept equal to its
-//   client's by a composite foreign key; a client-less project carries its own).
+// TENANT_MODELS: rows that belong to one agency. Three models carry the agency
+//   themselves (`agencyId`): ClientAccount, Project and AgentChat (the last two
+//   kept equal to their client's by a composite foreign key; one with no client
+//   carries its own).
 //   Every other tenant model reaches its nearest carrier through `path`, so
 //   tasks, columns and activity filter on `project: { agencyId }` in one hop.
 //   `parent` is the first link (relation, foreign key and model), used to check
@@ -24,7 +25,7 @@ export class TenantModelError extends Error {
 }
 
 /** The models that hold `agencyId` themselves. */
-export type TenantCarrier = "ClientAccount" | "Project";
+export type TenantCarrier = "ClientAccount" | "Project" | "AgentChat";
 
 export interface TenantSpec {
   /** Relation names from this model to its nearest carrier ([] for a carrier). */
@@ -35,7 +36,7 @@ export interface TenantSpec {
   parent: { relation: string; fk: string; model: string } | null;
 }
 
-const CARRIERS: readonly TenantCarrier[] = ["ClientAccount", "Project"];
+const CARRIERS: readonly TenantCarrier[] = ["ClientAccount", "Project", "AgentChat"];
 
 const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   Project: ["clientAccount", "clientAccountId", "ClientAccount"],
@@ -75,6 +76,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientGoals: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientWorkHidden: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientMonthlyReport: ["clientAccount", "clientAccountId", "ClientAccount"],
+  AgentChat: ["clientAccount", "clientAccountId", "ClientAccount"],
 
   Subproject: ["project", "projectId", "Project"],
   Column: ["project", "projectId", "Project"],
@@ -88,6 +90,9 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ClientUpdate: ["project", "projectId", "Project"],
   ApprovalBoard: ["project", "projectId", "Project"],
   MuseKey: ["project", "projectId", "Project"],
+
+  AgentChatMessage: ["chat", "chatId", "AgentChat"],
+  AgentFile: ["chat", "chatId", "AgentChat"],
 
   TaskLink: ["task", "taskId", "Task"],
   Subtask: ["task", "taskId", "Task"],
@@ -143,7 +148,7 @@ export const CATALOG_MODELS: readonly string[] = Object.freeze([
 
 export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // People, access and settings
-  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "ApiKey",
+  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "AgentUsage", "ApiKey",
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
   "Agency", "AgencySignInLink", "AgencyInvite", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",

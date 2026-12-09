@@ -77,6 +77,14 @@ async function checkCreate(model: string, spec: TenantSpec, data: Data, agencyId
     return { ...data, agencyId };
   }
   const ref = parentRef(spec, data);
+  if (model === "AgentChat") {
+    // Carries the agency itself. The client is optional (an agency-level chat has
+    // none); when given, it must be this agency's and the composite FK ties them.
+    if ("agency" in data) throw new TenantModelError("Set agencyId, not agency, through tenantDb");
+    if (data.agencyId !== undefined && data.agencyId !== agencyId) throw new TenantModelError("A chat can only be created for this agency");
+    if (ref.present && ref.id !== null && ref.id !== undefined) await assertParentOwned(spec, ref.id, agencyId);
+    return { ...data, agencyId };
+  }
   if (!ref.present) throw new TenantModelError(`${model} needs ${spec.parent?.fk} through tenantDb`);
   await assertParentOwned(spec, ref.id, agencyId);
   if (model === "Project") {
@@ -95,6 +103,9 @@ async function checkUpdate(model: string, spec: TenantSpec, data: Data, agencyId
   }
   if (model === "Project" && ("agencyId" in data || "agency" in data)) {
     throw new TenantModelError("A project's agency follows its client; it can't be changed through tenantDb");
+  }
+  if (model === "AgentChat" && ("agencyId" in data || "agency" in data)) {
+    throw new TenantModelError("A chat's agency can't be changed through tenantDb");
   }
   const ref = parentRef(spec, data);
   if (ref.present) await assertParentOwned(spec, ref.id, agencyId);
