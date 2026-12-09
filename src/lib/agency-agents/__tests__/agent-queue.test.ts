@@ -18,7 +18,7 @@ import { DelayedError } from "bullmq";
 import prisma from "@/lib/prisma";
 import { runChatMessage } from "@/lib/agency-agents/chat-run";
 import { enqueueAgentRun } from "@/lib/agency-agents/queue";
-import { processAgentJob } from "@/lib/agency-agents/worker";
+import { processAgentJob, processAgentJobInline } from "@/lib/agency-agents/worker";
 import { acquireAgencySlot, releaseAgencySlot } from "@/lib/agency-agents/run-registry";
 
 const find = prisma.agentChatMessage.findUnique as jest.Mock;
@@ -81,5 +81,29 @@ describe("processAgentJob", () => {
     await expect(processAgentJob(job() as never, "tok")).rejects.toThrow("boom");
     expect(acquireAgencySlot("a1", false)).toBe(true);
     releaseAgencySlot("a1");
+  });
+});
+
+describe("processAgentJobInline", () => {
+  it("fails the message visibly when the agency slot never frees, without running", async () => {
+    jest.useFakeTimers();
+    try {
+      expect(acquireAgencySlot("a1", false)).toBe(true);
+      (prisma.agentChatMessage.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      find.mockImplementation(async (args: { select: Record<string, unknown> }) =>
+        "chat" in args.select ? { chat: { agencyId: "a1", agency: { kind: "CUSTOMER" } } } : { chatId: "c1" },
+      );
+      const p = processAgentJobInline("m1");
+      await jest.advanceTimersByTimeAsync(61_000);
+      await p;
+      expect(run).not.toHaveBeenCalled();
+      expect(prisma.agentChatMessage.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: "FAILED", error: "unavailable" }) }),
+      );
+      expect(broadcast).toHaveBeenCalledWith(expect.any(String), { type: "error", message: "unavailable" });
+    } finally {
+      releaseAgencySlot("a1");
+      jest.useRealTimers();
+    }
   });
 });

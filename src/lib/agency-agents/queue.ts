@@ -12,6 +12,21 @@ export const agencyAgentQueue = new Queue<AgencyAgentJob>(AGENCY_AGENT_QUEUE, {
   defaultJobOptions: { attempts: 1, removeOnComplete: 200, removeOnFail: 200 },
 });
 
+/** Marks a still-QUEUED reply FAILED with the public "runner unavailable" text and tells the open chat. */
+export async function failQueuedMessage(messageId: string): Promise<void> {
+  const { default: prisma } = await import("@/lib/prisma");
+  const { RUNNER_UNAVAILABLE } = await import("@/lib/agency-agents/chat-run");
+  const { broadcastRunEvent } = await import("@/lib/agents/skills/run-broadcaster");
+  const { chatChannel } = await import("@/lib/agency-agents/chat-events");
+  const failed = await prisma.agentChatMessage.updateMany({
+    where: { id: messageId, status: "QUEUED" },
+    data: { status: "FAILED", error: RUNNER_UNAVAILABLE, finishedAt: new Date() },
+  });
+  if (failed.count === 0) return;
+  const m = await prisma.agentChatMessage.findUnique({ where: { id: messageId }, select: { chatId: true } });
+  if (m) broadcastRunEvent(chatChannel(m.chatId), { type: "error", message: RUNNER_UNAVAILABLE });
+}
+
 let inline: Promise<void> = Promise.resolve();
 
 /**
@@ -26,20 +41,7 @@ export async function enqueueAgentRun(messageId: string): Promise<void> {
     console.error("[agency-agent] enqueue failed:", (err as Error).message);
   }
   if (process.env.NODE_ENV === "production") {
-    const { default: prisma } = await import("@/lib/prisma");
-    const { RUNNER_UNAVAILABLE } = await import("@/lib/agency-agents/chat-run");
-    const { broadcastRunEvent } = await import("@/lib/agents/skills/run-broadcaster");
-    const failed = await prisma.agentChatMessage.updateMany({
-      where: { id: messageId, status: "QUEUED" },
-      data: { status: "FAILED", error: RUNNER_UNAVAILABLE, finishedAt: new Date() },
-    });
-    if (failed.count > 0) {
-      const m = await prisma.agentChatMessage.findUnique({ where: { id: messageId }, select: { chatId: true } });
-      if (m) {
-        const { chatChannel } = await import("@/lib/agency-agents/chat-events");
-        broadcastRunEvent(chatChannel(m.chatId), { type: "error", message: RUNNER_UNAVAILABLE });
-      }
-    }
+    await failQueuedMessage(messageId);
     return;
   }
   inline = inline

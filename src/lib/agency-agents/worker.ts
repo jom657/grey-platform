@@ -1,7 +1,7 @@
 import { DelayedError, Worker, type Job } from "bullmq";
 import prisma from "@/lib/prisma";
 import { getWorkerRedisConnection } from "@/lib/agents/queue";
-import { AGENCY_AGENT_QUEUE, type AgencyAgentJob } from "@/lib/agency-agents/queue";
+import { AGENCY_AGENT_QUEUE, failQueuedMessage, type AgencyAgentJob } from "@/lib/agency-agents/queue";
 import { runChatMessage } from "@/lib/agency-agents/chat-run";
 import { acquireAgencySlot, releaseAgencySlot } from "@/lib/agency-agents/run-registry";
 
@@ -40,9 +40,15 @@ export async function processAgentJobInline(messageId: string): Promise<void> {
   });
   if (!message) return;
   const { agencyId, agency } = message.chat;
-  for (let i = 0; i < 60 && !acquireAgencySlot(agencyId, agency.kind === "HOUSE"); i++) {
+  // 60 one-second waits, with an acquire attempt after each; then fail visibly instead of leaving it QUEUED.
+  let got = acquireAgencySlot(agencyId, agency.kind === "HOUSE");
+  for (let i = 0; i < 60 && !got; i++) {
     await new Promise((r) => setTimeout(r, 1000));
-    if (i === 59) return;
+    got = acquireAgencySlot(agencyId, agency.kind === "HOUSE");
+  }
+  if (!got) {
+    await failQueuedMessage(messageId);
+    return;
   }
   try {
     await runChatMessage(messageId);
