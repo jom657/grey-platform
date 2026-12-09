@@ -20,7 +20,15 @@ type Props = {
 
 function fmt(iso: string | null): string {
   if (!iso) return "-";
-  return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // Fixed time zone so server and browser render the same text.
+  const when = new Date(iso).toLocaleString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${when} UTC`;
 }
 
 export function ToolClientsTable({ rows, paged, canWrite, canRunNow, onRunNow, renderMode, emptyAction }: Props) {

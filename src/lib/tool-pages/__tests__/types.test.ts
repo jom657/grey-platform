@@ -23,5 +23,6 @@ describe("tool-page paging and sorting", () => {
   });
   it("words the publish error", () => {
     expect(portalErrorText("publish")).toBe("Publishing failed. Try again, or ask your account manager.");
+    expect(portalErrorText("other")).toBe("Something went wrong. Ask your account manager.");
   });
 });

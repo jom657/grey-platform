@@ -39,7 +39,7 @@ export function pageSlice<T>(items: T[], page: number): Paged<T> {
 export function portalErrorText(kind: "publish" | "other"): string {
   return kind === "publish"
     ? "Publishing failed. Try again, or ask your account manager."
-    : "Something went wrong. Try again, or ask your account manager.";
+    : "Something went wrong. Ask your account manager.";
 }
 
 const STATUS_ORDER: Record<ToolStatus, number> = { problem: 0, setup: 1, on: 2, off: 3 };

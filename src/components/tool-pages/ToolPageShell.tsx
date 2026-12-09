@@ -13,6 +13,11 @@ type Props = {
   children: ReactNode;
 };
 
+const EMPTY_TEXT: Partial<Record<ToolTab, string>> = {
+  review: "Nothing waiting for review.",
+  history: "Nothing published yet.",
+};
+
 export function ToolPageShell({ title, tab, counts, automationOff, header, children }: Props) {
   const tabs: { key: ToolTab; label: string; count: number }[] = [];
   if (counts.review !== null) tabs.push({ key: "review", label: "To review", count: counts.review });
@@ -45,7 +50,13 @@ export function ToolPageShell({ title, tab, counts, automationOff, header, child
           </Link>
         ))}
       </nav>
-      {children}
+      {EMPTY_TEXT[tab] && (counts[tab] ?? 0) === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-6">
+          <p className="text-sm text-muted-foreground">{EMPTY_TEXT[tab]}</p>
+        </div>
+      ) : (
+        children
+      )}
     </div>
   );
 }
