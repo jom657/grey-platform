@@ -30,6 +30,12 @@ const agentUsageSummary = jest.fn();
 jest.mock("@/lib/agency-agents/usage", () => ({
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
   agentUsageSummary: (...a: unknown[]) => agentUsageSummary(...a),
+  usageMonth: () => "2026-12",
+}));
+const agencyUsageReport = jest.fn();
+jest.mock("@/lib/ai-usage/report", () => ({
+  agencyUsageReport: (...a: unknown[]) => agencyUsageReport(...a),
+  withoutCost: jest.requireActual("@/lib/ai-usage/report").withoutCost,
 }));
 const broadcast = jest.fn();
 jest.mock("@/lib/agents/skills/run-broadcaster", () => ({ broadcastRunEvent: (...a: unknown[]) => broadcast(...a) }));
@@ -454,11 +460,20 @@ describe("listClientDeliverables", () => {
 });
 
 describe("getAgentUsage", () => {
-  it("is for team viewers only", async () => {
+  const row = { calls: 2, tokens: 900, cacheReads: 5, costUsd: 0.4 };
+  const report = { totals: row, byAgent: [{ agentKey: "seo", label: "SEO", ...row }], byClient: [], bySource: [] };
+
+  it("gives the team the dollar figures and an agency user the same report without them", async () => {
     agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
-    expect(isError(await getAgentUsage())).toBe(true);
+    agencyUsageReport.mockResolvedValue(report);
+    const agency = (await getAgentUsage()) as unknown as { runs: number; report: typeof report };
+    expect(agency.runs).toBe(7);
+    expect(JSON.stringify(agency)).not.toContain("costUsd");
+    expect(agency.report.byAgent[0].tokens).toBe(900);
     portalAuth.mockResolvedValue(memberInA);
-    expect(await getAgentUsage()).toEqual({ runs: 7, cap: 200 });
+    const team = (await getAgentUsage()) as unknown as { report: typeof report };
+    expect(team.report.totals.costUsd).toBe(0.4);
     expect(agentUsageSummary).toHaveBeenCalledWith("A");
+    expect(agencyUsageReport).toHaveBeenCalledWith("A", "2026-12");
   });
 });

@@ -5,7 +5,7 @@ export function formatTokens(n: number): string {
   const v = Math.max(0, Math.round(n))
   if (v < 1000) return String(v)
   if (v < 100_000) return `${Math.round(v / 100) / 10}k`
-  if (v < 1_000_000) return `${Math.round(v / 1000)}k`
+  if (v < 999_500) return `${Math.round(v / 1000)}k`
   return `${Math.round(v / 100_000) / 10}M`
 }
 

@@ -17,7 +17,7 @@ const build = (
 const hrefs = (items: Array<{ href: string }>) => items.map((i) => i.href);
 
 describe("agency-first sidebar (team roles)", () => {
-  it("MEMBER gets Health, Agencies and Onboarding first, and no settings group", () => {
+  it("MEMBER gets Health, Agencies and Onboarding first, and no settings group (no AI usage)", () => {
     const nav = build("MEMBER");
     expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies"]);
     expect(nav.settings).toEqual([]);
@@ -26,10 +26,10 @@ describe("agency-first sidebar (team roles)", () => {
     expect(hrefs(nav.troubleshoot)).not.toContain("/templates");
   });
 
-  it("MANAGER also gets Analytics (no Clients in the all-agencies view), still no settings", () => {
+  it("MANAGER also gets Analytics (no Clients in the all-agencies view), settings holds only AI usage", () => {
     const nav = build("MANAGER");
     expect(hrefs(nav.primary)).toEqual(["/health", "/admin/agencies", "/analytics"]);
-    expect(nav.settings).toEqual([]);
+    expect(hrefs(nav.settings)).toEqual(["/admin/ai-usage"]);
   });
 
   it("ADMIN gets the primary, troubleshoot and settings groups in the planned order", () => {
@@ -38,7 +38,7 @@ describe("agency-first sidebar (team roles)", () => {
     expect(hrefs(nav.troubleshoot)).toEqual([
       "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/my-tasks",
     ]);
-    expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding"]);
+    expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding", "/admin/ai-usage"]);
     expect(nav.settings.find((i) => i.href === "/admin/onboarding")?.title).toBe("Onboarding templates");
   });
 
@@ -70,9 +70,9 @@ describe("agency-first sidebar (team roles)", () => {
     }
   });
 
-  it("agency view: ADMIN keeps admin settings, others have none", () => {
+  it("agency view: ADMIN keeps admin settings, MANAGER only AI usage, MEMBER none", () => {
     expect(hrefs(build("ADMIN", [], { agencyView: true }).settings)).toContain("/admin/settings");
-    expect(build("MANAGER", [], { agencyView: true }).settings).toEqual([]);
+    expect(hrefs(build("MANAGER", [], { agencyView: true }).settings)).toEqual(["/admin/ai-usage"]);
     expect(build("MEMBER", [], { agencyView: true }).settings).toEqual([]);
   });
 

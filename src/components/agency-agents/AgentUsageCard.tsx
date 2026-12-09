@@ -10,6 +10,9 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { setAgencyAgentRunCap } from '@/actions/agency-agents-admin'
+import { UsageTable } from '@/components/ai-usage/UsageTables'
+import { formatCost, formatTokens } from '@/lib/ai-usage/format'
+import type { AgencyUsageView } from '@/lib/ai-usage/report'
 
 const FAILED = 'Something went wrong. Please try again.'
 
@@ -18,11 +21,17 @@ export function AgentUsageCard({
   runs,
   cap,
   canEdit,
+  report,
+  showCost,
 }: {
   agencyId: string
   runs: number
   cap: number | null
   canEdit: boolean
+  /** This month's tokens. An agency viewer's report has no costUsd keys at all. */
+  report: AgencyUsageView
+  /** The team only: the dollar estimate column. */
+  showCost: boolean
 }) {
   const router = useRouter()
   const [draft, setDraft] = useState(cap === null ? '' : String(cap))
@@ -95,6 +104,24 @@ export function AgentUsageCard({
             </Button>
           </form>
         )}
+      </div>
+      <p className="mt-3 text-sm tabular-nums text-muted-foreground">
+        Tokens this month: <span className="font-medium text-foreground">{formatTokens(report.totals.tokens)}</span>
+        {showCost && report.totals.costUsd !== undefined && <> · {formatCost(report.totals.costUsd)}</>}
+      </p>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <UsageTable
+          title="By agent"
+          firstColumn="Agent"
+          showCost={showCost}
+          rows={report.byAgent.map((r) => ({ key: r.agentKey || 'other', ...r }))}
+        />
+        <UsageTable
+          title="By client"
+          firstColumn="Client"
+          showCost={showCost}
+          rows={report.byClient.map((r) => ({ key: r.clientAccountId ?? r.name, label: r.name, ...r }))}
+        />
       </div>
     </section>
   )

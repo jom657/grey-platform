@@ -14,7 +14,7 @@ export default async function PortalAgentsPage() {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
   const agents = await loadEnabledAgents(me.agencyId);
-  const usage = me.viewer === "team" ? await getAgentUsage() : null;
+  const usage = await getAgentUsage();
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
@@ -31,7 +31,15 @@ export default async function PortalAgentsPage() {
       </div>
 
       {usage && !("error" in usage) && (
-        <AgentUsageCard key={usage.cap ?? "none"} agencyId={me.agencyId} runs={usage.runs} cap={usage.cap} canEdit={me.canWrite} />
+        <AgentUsageCard
+          key={usage.cap ?? "none"}
+          agencyId={me.agencyId}
+          runs={usage.runs}
+          cap={usage.cap}
+          canEdit={me.viewer === "team" && me.canWrite}
+          report={usage.report}
+          showCost={me.viewer === "team"}
+        />
       )}
 
       {agents.length === 0 ? (

@@ -28,7 +28,8 @@ import {
 import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from "@/lib/agency-agents/features";
 import { enqueueAgentRun } from "@/lib/agency-agents/queue";
 import { abortRun } from "@/lib/agency-agents/run-registry";
-import { agentRunCapBlock, agentUsageSummary } from "@/lib/agency-agents/usage";
+import { agentRunCapBlock, agentUsageSummary, usageMonth } from "@/lib/agency-agents/usage";
+import { agencyUsageReport, withoutCost, type AgencyUsageReport, type AgencyUsageView } from "@/lib/ai-usage/report";
 
 type Result<T> = T | { error: string };
 
@@ -38,7 +39,6 @@ const NOT_RUNNABLE = "This agent isn't available yet.";
 const AGENTS_NOT_RUNNING = "Agents are not running right now.";
 const ALREADY_RUNNING = "This chat is already running.";
 const BAD_TEXT = "Write a message of up to 8,000 characters.";
-const TEAM_ONLY = "Only the platform team can see this.";
 const MAX_TEXT = 8_000;
 const CHATS_LISTED = 30;
 
@@ -207,10 +207,18 @@ export async function listClientDeliverables(clientAccountId: string): Promise<R
   return loadClientDeliverables(db, clientAccountId);
 }
 
-/** This month's agent runs and the agency's cap (null: no cap). The platform team only. */
-export async function getAgentUsage(): Promise<Result<{ runs: number; cap: number | null }>> {
+/**
+ * This month's agent runs, the agency's cap (null: no cap) and the token report. For every portal
+ * viewer; an agency user's report has its dollar figures removed here, on the server.
+ */
+export async function getAgentUsage(): Promise<
+  Result<{ runs: number; cap: number | null; report: AgencyUsageReport | AgencyUsageView }>
+> {
   const me = await portalAuth();
   if (!me) return { error: SIGN_IN };
-  if (me.viewer !== "team") return { error: TEAM_ONLY };
-  return agentUsageSummary(me.agencyId);
+  const [summary, report] = await Promise.all([
+    agentUsageSummary(me.agencyId),
+    agencyUsageReport(me.agencyId, usageMonth()),
+  ]);
+  return { ...summary, report: me.viewer === "team" ? report : withoutCost(report) };
 }
