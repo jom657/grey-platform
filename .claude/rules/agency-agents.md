@@ -1,6 +1,10 @@
 ---
 paths:
   - "src/lib/agency-agents/**"
+  - "src/components/agency-agents/**"
+  - "src/actions/agency-agent-*.ts"
+  - "src/app/api/agency-agents/**"
+  - "scripts/dev-agent-runner.ts"
   - "src/app/api/agent-mcp/**"
   - "scripts/agent-run-token.ts"
   - "scripts/agent-try.ts"
@@ -56,7 +60,7 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 
 - `AgentDeliverable` and `AgentProposal` hang off `ClientAccount` (in `TENANT_MODELS`; no `agencyId` column, the agency comes from the client). `AgentProposal` replaces the spec's `BrainSuggestion` (kind `BRAIN_UPDATE | TASK`, status PENDING/ACCEPTED/DISMISSED).
 - `AgentToolCall` is platform-only (`PLATFORM_ONLY_MODELS`), never read by portal code.
-- `chatId` is a plain string until Plan 5 adds `AgentChat`.
+- `chatId` on deliverables and proposals points at `AgentChat` (Plan 5, below); `messageId` links them to the reply that produced them.
 - Retention (`src/lib/retention/rules.ts`): `AgentToolCall` deleted after 180 days; decided `AgentProposal` after 365 days; `AgentDeliverable` is kept (it belongs to the client).
 - Migrations `20261220000000_agent_mcp` and `20261220000001_agent_mcp_retention_indexes`.
 
@@ -67,7 +71,7 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 - **No magnet DB** and none of the legacy `get_client_kpis` / `get_client_platform_report` paths in `/api/mcp`.
 - Nothing an agency can read says "Magnet" or "MagnetOS" (tool descriptions and errors may show in Plan 5's tool-step UI).
 - New tools: register in the matching `mcp/*-tools.ts`, call `assertClientInScope` first, add a two-agency test (agency B's token is refused agency A's client by id), update `docs/MCP-REFERENCE.md`.
-- Feature keys `tool:agents` and `agent:sonic|seo|content|ads` are not in `DEFAULT_AGENCY_FEATURES` or the agency toggles UI until Plan 5's launch switch, so only the house agency passes today.
+- Feature keys `tool:agents` and `agent:seo|content|ads` reach new agencies through the launch switch (see Chat, below).
 
 ## Sidecar runner (Plan 3)
 
@@ -83,6 +87,43 @@ Plan: `docs/superpowers/plans/2026-12-09-agency-agents-3-sidecar-runner.md`. The
 
 - **Skill library (Plan 4, sidecar repo):** skills live in the sidecar's `platform-agents/<agent>/.claude/skills/<name>/` (agents `seo`, `content`, `ads`) and, when several agents use one, `platform-agents/shared/<name>/` listed in the agent's `AGENT.md` `sharedSkills` (`prepareRunFolder` copies them into the run). Every skill has `status: draft` or `reviewed` (+ `reviewedBy`); drafts reach only the edge channel (house agency), and `bin/build-stable-agents.sh` drops anything not exactly `reviewed` from the stable export. A scanner (`npm run agents:scan`, in CI) fails on client names, domains, emails, phones, IDs, server paths and house/team names, and `npm run agents:check` enforces layout, provenance and test cases. `platform-agents/REVIEW.md` is the reviewer's checklist; `PORTING.md` the source record. Each AGENT.md `brainSections` must match `AGENT_BRAIN_SECTIONS` in `src/lib/agency-agents/brain-profile.ts` (it decides which Brain sections `get_client` returns); change both together. The sidecar test `test/agents-brain-sections.test.ts` holds a copy of the lists and checks each AGENT.md and every test-case fixture against it; `brain-profile.test.ts` pins the content list.
 
-## Deferred to Plan 5
+## Chat (Plan 5)
 
-`generate_image` (needs the per-agency image cap and deliverable file storage), attaching `out/` files to a deliverable when the run ends, `AgentChat` models and the queue/worker, caps and usage, the accept/reject UI and cards, the feature toggles and the launch switch. The sidecar runner is Plan 3; `seo_data` (paid keyword data) is a separate cost decision.
+Plan: `docs/superpowers/plans/2026-12-09-agency-agents-5-chat.md`. Built on branch `feat/agency-agents-chat`, not merged or deployed.
+
+**Models** (migrations `20261222000000_agent_chat`, `..000100_agent_file_message_chat`, `..000200_agent_chat_updated_at_index`)
+- `AgentChat` is a third tenant carrier (like `Project`): it holds `agencyId` and an optional `clientAccountId` (composite FK `[clientAccountId, agencyId]` to `ClientAccount [id, agencyId]`); `tenantDb` forces `agencyId` on create and refuses changing it. A client chat can't be made agency-level. It stores `agentKey`, `title` and `sidecarSessionId`.
+- `AgentChatMessage` (USER or ASSISTANT; the run state lives on the assistant row: `status` QUEUED/RUNNING/DONE/FAILED/STOPPED, `startedAt`, `finishedAt`, `error` = a public message only, `toolEvents`) and `AgentFile` (stored bytes, name, size) are tenant models. `AgentFile` has a composite FK `[messageId, chatId]` to the message, so a file can't point at another chat's message.
+- `AgentUsage` (per agency per UTC month: `runs`, `runSeconds`) is platform-only, like `AgentToolCall`.
+- `AgentDeliverable` / `AgentProposal` gained a nullable `messageId`; at the end of a run the worker sets it on that chat's rows with a null `messageId` and `createdAt >= startedAt`.
+- Retention (`rules.ts`): `AgentChat` has an idle rule (730 days with no update and no message); messages and files cascade (`CASCADES_WITH`); `AgentUsage` is kept.
+
+**Run flow** (`actions/agency-agent-chat.ts`, `queue.ts`, `worker.ts`, `chat-run.ts`)
+- `sendAgentMessage` (`requirePortalWrite`, then `agentAccessBlock`, the run cap, one active run per chat) creates the USER message **before** the ASSISTANT one (USER `createdAt` <= ASSISTANT), then enqueues `{ messageId }` on the `agency-agent` BullMQ queue. Team MEMBER viewers can read, not send. `RUNNABLE_AGENT_KEYS` is `seo | content | ads`; Sonic is never accepted.
+- `runChatMessage` marks the message RUNNING, builds the prompt, calls `runAgencyAgent` and streams frames to the chat channel (`chat-events.ts`, client-safe; the events route sends a snapshot first, subscribing before the read). **Final writes (DONE, FAILED, STOPPED, session id, file rows) are conditional on the message still being RUNNING**, so a Stop or the stale sweep can't be overwritten.
+- Memory: with `chat.sidecarSessionId` it sends `resume: { sessionId, prompt: <new text> }` and the transcript (last 12 messages, 16,000 characters, oldest dropped) as fallback. Session id and result come only from the `done` frame.
+- Errors shown to staff are fixed public messages (`publicAgentError`); the raw sidecar text and `AgentToolCall.error` never reach the browser. `done.files` base64 is never relayed: files go to `AgentFile` and the browser gets names, sizes and `GET /api/agency-agents/files/[fileId]`. Skipped files appear as a `File not saved: <name> (<reason>)` tool event.
+- Stop: `stopAgentRun` aborts a RUNNING run (`run-registry.ts` AbortController) and marks QUEUED ones STOPPED; it skips the agent-enabled check on purpose. Reads (`loadChatView`) mark runs stale for more than 30 minutes FAILED.
+- Concurrency: worker concurrency `AGENT_MAX_CONCURRENT` (2); per agency one run at a time, the house agency `AGENT_HOUSE_CONCURRENT` (3), in-process counters (`acquireAgencySlot`/`releaseAgencySlot`, released in `finally`); a busy agency's job is delayed 5 s (`moveToDelayed` + `DelayedError`). Single instance only.
+- **No inline run in production.** If Redis is down or the job can't be queued, `failQueuedMessage` marks the message FAILED with a public message. The inline fallback exists for local development only; it is serial and slot-aware (takes the same agency slot and applies the cap).
+
+**Safe-mode carve-out**
+- `OUTBOUND_MODE` stays the guard. Outside `live` the agent worker starts only with `AGENTS=on` (no scheduler, no sender); without it a send is refused with `Agents are not running right now.` In live the worker always starts. `AGENT_MCP_URL` must be set.
+- Drive writes under `off`/`test` pass only with `AGENTS=on` and `reason: "agent-deliverable"` (`outbound.ts`; `getClientDrive`/`ensureFolder`/`uploadReplace` take the `reason`). Every other Drive write stays refused. WordPress is refused under `off` and allowlist-only under `test`.
+
+**Caps and usage** (`usage.ts`): a run counts when the worker starts it (`recordAgentRun(agencyId, 0)`), `addAgentRunSeconds` adds seconds on success. Default cap `SystemSettings.agentDefaultMonthlyRunCap` (200), override `Agency.agentMonthlyRunCap`; the house agency has no cap; unknown agency fails closed. The check and the count are not atomic (soft overshoot by the in-flight runs). Image caps wait for `generate_image`.
+- **Brain fills count as runs.** Portal "Fill from website" (single and bulk) is gated by `tool:agents` and counts one run per client filled (`src/lib/clients/brain-fill.ts`, `portal-brain.ts`). A retried fill counts again. They still run inside a server action, not the queue.
+
+**Feature keys and launch:** `tool:agents` plus `agent:seo|content|ads` (`features.ts`, `agentAccessBlock(agency, agentKey)` checked in every send, run, deliverable and proposal action, the worker, routes and MCP). The launch switch (`launch.ts`, `AgentsLaunchCard`) adds them to `defaultFeaturesForNewAgency` and backfills existing agencies; the team can still turn each key off. **Past chats and deliverables stay readable when agents are switched off** (reads are not gated).
+
+**Work actions** (`actions/agency-agent-work.ts`, `deliver.ts`): copy, save to the client's Drive (`clientDriveRoot`: the agency's own login, then grey, else fail), create a WordPress draft (client's own Blog-settings login; a re-send returns the existing draft link), accept or dismiss a proposal. Accepted Brain updates are stamped source `agent` plus the accepter's name. Deliverable and proposal cards show the client name (no separate chip).
+
+**Proxy fence:** `src/lib/platform/agency-routes.ts` allows `/api/agency-agents/*` for agency staff. The allow rule is a prefix: **each new route there must do `portalAuth()` + `tenantDb(agencyId)` itself and carry a cross-agency test.**
+
+**UI:** `src/components/agency-agents/` (`AgentChatSheet`, `AgentChatPanel`, `chat-state.ts` pure helpers, `AgentUsageCard`, `ClientAgentsButton`, `ClientDeliverablesCard`, `AgencyAgentsWorkspace` for `/portal/agents`). The team uses the same screens through the portal as a team viewer; the all-agencies Clients table opens `/admin/agencies/<agencyId>/clients/<clientId>?agents=1`, which keeps `agents`.
+
+**Sidecar token floor:** the platform's run tokens are 100+ characters; the sidecar branch `feat/agent-token-floor` (not yet merged or deployed) refuses run tokens under 32 characters. The sidecar runner deploy itself (Plan 3 Task 12) still needs Jom's go-ahead.
+
+**Local runner** (`npm run agent:dev-runner`, `scripts/dev-agent-runner.ts`, pure helpers in `dev-runner-frames.ts`): a stand-in for `POST /platform/agent` because the sidecar doesn't run on Windows. Never for production: refuses `NODE_ENV=production`, binds `127.0.0.1`, refuses non-loopback callers, a non-local `Host` header and non-JSON bodies, and doesn't check the signature. Env: `DEV_AGENT_SIDECAR_DIR` (a claude-sidecar checkout holding `platform-agents/`), `DEV_AGENT_CLAUDE_TOKEN`, optional `DEV_AGENT_RUNNER_PORT` (8790), `DEV_AGENT_MAX_TURNS` (40); the platform side sets `CLAUDE_SIDECAR_URL=http://127.0.0.1:8790`, `AGENT_MCP_URL`, `AGENTS=on`. The token goes to the child only as `CLAUDE_CODE_OAUTH_TOKEN` and is redacted from frames and files; `ANTHROPIC_API_KEY` is removed. It loads `sharedSkills` from `platform-agents/shared/<name>` like the sidecar and refuses run tokens under 32 characters.
+
+**Still open:** `generate_image` and its image cap; moving Brain fills onto the queue; a read action so the "Missing from Brain" hint shows before a chat exists.
