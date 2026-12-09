@@ -125,3 +125,17 @@ describe("visibleTools", () => {
     expect(visibleTools(["photos", "video", "vault"])).toEqual(expect.arrayContaining(["tool:photos", "tool:video", "tool:vault"]));
   });
 });
+
+describe("AgencyFeatures AI agents group", () => {
+  it("lists the feature and SEO, Content and Ads (not Sonic), checked from stored keys", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(["tool:agents", "agent:seo"]) }),
+    );
+    expect(html).toContain("AI agents");
+    expect(html).toMatch(/aria-checked="true"[^>]*id="feature-tool:agents"/);
+    expect(html).toMatch(/aria-checked="true"[^>]*id="feature-agent:seo"/);
+    expect(html).toMatch(/aria-checked="false"[^>]*id="feature-agent:content"/);
+    expect(html).toContain('id="feature-agent:ads"');
+    expect(html).not.toContain("feature-agent:sonic");
+  });
+});

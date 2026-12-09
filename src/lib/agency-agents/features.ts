@@ -10,14 +10,16 @@ export function agentFeatureKey(k: AgentKey): `agent:${AgentKey}` {
 
 export const AGENT_FEATURE_KEYS = AGENT_KEYS.map(agentFeatureKey)
 
+/** The agents that can run today. Sonic waits for Plan 3b. */
+export const RUNNABLE_AGENT_KEYS = ['seo', 'content', 'ads'] as const
+export type RunnableAgentKey = (typeof RUNNABLE_AGENT_KEYS)[number]
+
 /**
  * Why this agency can't run this agent, or null when it can.
  *
- * Pre-launch exception (agency agents spec 2026-12-08, "launch switch"): until the
- * `agentsLaunched` switch (Plan 5) backfills `tool:agents` and the `agent:*` keys, only the
- * house agency runs agents. These keys aren't in the toggles UI or `setAgencyFeatures`' known
- * list yet, so they can't be stored for Magnet; this is the one place the house agency still
- * passes without stored keys. Remove it with the launch switch.
+ * The house agency always passes without stored keys (agency agents spec 2026-12-08). Other
+ * agencies need `tool:agents` and the agent's own key, which the team switches in the agency's
+ * features or the launch switch (`launchAgents`) grants to everyone.
  */
 export function agentAccessBlock(agency: { kind: string; features: string[] }, agentKey: AgentKey): string | null {
   if (agency.kind === 'HOUSE') return null
