@@ -11,6 +11,8 @@ import { NeedsAttention } from "@/components/health/NeedsAttention";
 import { AgencySetupChecklist } from "@/components/agency-workspace/AgencySetupChecklist";
 import { ClientBoard, parseBoardTab } from "@/components/agency-workspace/ClientBoard";
 import { cn } from "@/lib/utils";
+import { ReconnectLoginsNotice } from "@/components/portal/ReconnectLoginsNotice";
+import { loadBrokenOwnLogins } from "@/lib/agencies/portal-settings-data";
 
 type View = "clients" | "board";
 const VIEWS: { key: View; label: string; href: string }[] = [
@@ -25,9 +27,19 @@ const VIEWS: { key: View; label: string; href: string }[] = [
 export default async function PortalHome({ searchParams }: { searchParams?: Promise<{ view?: string; tab?: string }> } = {}) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
+  // One line per own login that stopped working, linking to its row on Connected accounts.
+  const broken = await loadBrokenOwnLogins(me.agencyId);
   if (me.viewer !== "team") {
     const clients = await listPortalClientAccounts();
-    return <ClientsAdminView host="portal" clients={clients} />;
+    if (!broken.length) return <ClientsAdminView host="portal" clients={clients} />;
+    return (
+      <>
+        <div className="mx-auto w-full max-w-[1200px] px-4 pt-8 sm:px-6">
+          <ReconnectLoginsNotice services={broken} />
+        </div>
+        <ClientsAdminView host="portal" clients={clients} />
+      </>
+    );
   }
 
   const sp = (await searchParams) ?? {};
@@ -57,6 +69,7 @@ export default async function PortalHome({ searchParams }: { searchParams?: Prom
       <div className="mx-auto w-full max-w-[1200px] space-y-6 px-4 pt-8 sm:px-6">
         {/* The layout already shows the 7-day notice (SCHEDULED); the team also sees ON and NOT_READY. */}
         {clientEmail.state !== "SCHEDULED" && <ClientEmailNotice state={clientEmail} showNotReady />}
+        <ReconnectLoginsNotice services={broken} />
         {health.openCount > 0 && (
           <NeedsAttention
             groups={health.needsAttention}

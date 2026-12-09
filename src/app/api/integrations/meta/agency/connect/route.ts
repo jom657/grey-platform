@@ -6,6 +6,7 @@
 // refused. The signed state binds the callback to this agency, this user and
 // where it started. Reconnect flags and publish guards are Task F1.
 import { NextResponse, type NextRequest } from "next/server";
+import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/app-url";
 import { connectReturnPath, resolveConnectActor } from "@/lib/agencies/connect-actor";
@@ -17,7 +18,13 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const actor = await resolveConnectActor(req);
-  if (!actor) return new NextResponse("Only the agency, or the team, can connect agency accounts", { status: 403 });
+  if (!actor) {
+    // Signed out (outside the portal): sign in first, as before. A signed-in user without the
+    // right (a team MEMBER in the portal, a non-team role): a plain refusal.
+    const signedOut = new URL(req.url).searchParams.get("host") !== "portal" && !(await auth())?.user?.id;
+    if (signedOut) return NextResponse.redirect(new URL("/login", req.url));
+    return new NextResponse("Only the agency, or the team, can connect agency accounts", { status: 403 });
+  }
 
   // Agency and portal sessions: the agency comes from the session, never the query.
   const agencyId = actor.agencyId;

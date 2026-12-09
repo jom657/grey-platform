@@ -16,8 +16,11 @@ jest.mock("next/navigation", () => ({
 const loadTeamAgency = jest.fn(async () => ({ agency: { id: "agA" }, reportingLogins: [] }));
 jest.mock("@/lib/agencies/team-portal", () => ({ loadTeamAgency: (...a: unknown[]) => (loadTeamAgency as unknown as (...x: unknown[]) => unknown)(...a) }));
 const loadPortalAgencySettings = jest.fn(async () => ({ id: "agA", connections: [], onPlatform: [] }));
-jest.mock("@/lib/agencies/portal-settings-data", () => ({ loadPortalAgencySettings: (...a: unknown[]) => (loadPortalAgencySettings as unknown as (...x: unknown[]) => unknown)(...a) }));
-jest.mock("@/components/portal/settings/PortalConnectedAccounts", () => ({ PortalConnectedAccounts: function PortalConnectedAccounts() { return null; } }));
+const loadPortalAccounts = jest.fn(async () => ({ agency: { id: "agA", connections: [], onPlatform: [], whatsappMode: null }, reportingLogins: [] }));
+jest.mock("@/lib/agencies/portal-settings-data", () => ({
+  loadPortalAgencySettings: (...a: unknown[]) => (loadPortalAgencySettings as unknown as (...x: unknown[]) => unknown)(...a),
+  loadPortalAccounts: (...a: unknown[]) => (loadPortalAccounts as unknown as (...x: unknown[]) => unknown)(...a),
+}));
 const readPlaybook = jest.fn(async () => ({}));
 jest.mock("@/lib/agencies/playbook", () => ({ readAgencyPlaybook: (...a: unknown[]) => (readPlaybook as unknown as (...x: unknown[]) => unknown)(...a) }));
 jest.mock("@/actions/portal-agency-users", () => ({ listPortalAgencyUsers: jest.fn(async () => []) }));
@@ -81,7 +84,7 @@ describe("portal settings page", () => {
     expect(loadTeamAgency).not.toHaveBeenCalled();
   });
 
-  it("agency viewers and team members get the portal view: own data, read-only accounts, no team loader", async () => {
+  it("agency viewers and team members get the portal view: own data, portal accounts, no team loader", async () => {
     for (const me of [
       { viewer: "agency", canWrite: true, agencyId: "agA" },
       { viewer: "team", canWrite: false, agencyId: "agA" },
@@ -89,7 +92,10 @@ describe("portal settings page", () => {
       jest.clearAllMocks();
       portalAuth.mockResolvedValue(me);
       expect(await render()).toContain("AgencySettings");
-      expect(await render("accounts")).toContain("PortalConnectedAccounts");
+      const acc = await render("accounts");
+      expect(acc).toContain("AgencyAccounts");
+      expect(acc).not.toContain("AgencyHeader");
+      expect(loadPortalAccounts).toHaveBeenCalledWith("agA");
       expect(await render("features")).toContain("AgencyFeatures");
       expect(await render("playbook")).toContain("AgencyPlaybookCard");
       expect(await render("intake")).toContain("AgencyIntakeSection");

@@ -84,9 +84,10 @@ test("the team's agency page keeps the query's agency and host admin", async () 
   });
 });
 
-test("a CLIENT session (auth() null, no agency or portal session) gets 403", async () => {
+test("no session (or a CLIENT: auth() null, no agency or portal session) is sent to sign in, as before", async () => {
   const res = await GET(req("service=GOOGLE_GBP&agencyId=agency-a"));
-  expect(res.status).toBe(403);
+  expect(res.status).toBe(307);
+  expect(res.headers.get("location")).toBe("http://localhost:3000/login");
   expect(prisma.agency.findUnique).not.toHaveBeenCalled();
 });
 

@@ -182,8 +182,9 @@ async function fromReportingLogin(state: ReportingLoginState, code: string | nul
     );
   let allowed = false;
   if (state.host === "portal") {
+    // The agency user who started it, or a team viewer with write rights in the same agency.
     const me = await agencyAuth();
-    allowed = !!me && me.userId === state.userId && me.agencyId === state.agencyId;
+    allowed = me ? me.userId === state.userId && me.agencyId === state.agencyId : await portalSessionMatches(state);
   } else {
     const session = await auth();
     // Active ADMIN or MANAGER only (not MEMBER), the same check as startReportingLogin.

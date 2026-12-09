@@ -9,14 +9,13 @@ import { AgencyTeamTab } from "@/components/portal/settings/AgencyTeamTab";
 import { listPortalAgencyUsers } from "@/actions/portal-agency-users";
 import { SettingsTabs } from "@/components/portal/settings/SettingsTabs";
 import { readAgencyPlaybook } from "@/lib/agencies/playbook";
-import { PortalConnectedAccounts } from "@/components/portal/settings/PortalConnectedAccounts";
-import { loadPortalAgencySettings } from "@/lib/agencies/portal-settings-data";
+import { loadPortalAccounts, loadPortalAgencySettings } from "@/lib/agencies/portal-settings-data";
 import { pickSettingsTab } from "@/lib/portal/settings-tabs";
 
 // Agency staff, and a team viewer (ADMIN or MANAGER edits; a MEMBER reads). One page, one tab at a
 // time (?tab=), and each tab loads only its own data. An agency viewer reads its own settings
-// through the portal helpers (brand fields only, Connected accounts and Plan read-only); the team
-// keeps the full cards.
+// through the portal helpers (brand fields only, Plan read-only, Connected accounts in portal mode:
+// it connects its own logins, the team-only controls hidden); the team keeps the full cards.
 export default async function PortalSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; focus?: string }> }) {
   const me = await portalAuth();
   if (!me) redirect("/client-login");
@@ -35,12 +34,22 @@ export default async function PortalSettingsPage({ searchParams }: { searchParam
       body = <AgencyIntakeSection host="portal" agencyId={me.agencyId} readOnly={readOnly} />;
     } else if (tab === "team") {
       body = <AgencyTeamTab rows={await listPortalAgencyUsers()} readOnly={readOnly} />;
+    } else if (tab === "accounts") {
+      const { agency, reportingLogins } = await loadPortalAccounts(me.agencyId);
+      body = (
+        <AgencyAccounts
+          host="portal"
+          agency={agency}
+          reportingLogins={reportingLogins}
+          canConnectReporting={me.canWrite}
+          readOnly={readOnly}
+          focus={sp.focus}
+        />
+      );
     } else {
       const data = await loadPortalAgencySettings(me.agencyId);
       if (!data) notFound();
-      if (tab === "accounts") {
-        body = <PortalConnectedAccounts connections={data.connections} onPlatform={data.onPlatform} focus={sp.focus} />;
-      } else if (tab === "features") {
+      if (tab === "features") {
         body = <AgencyFeatures host="portal" agency={data} />;
       } else {
         body = <AgencySettings host="portal" agency={data} readOnly={readOnly} />;
@@ -60,7 +69,7 @@ export default async function PortalSettingsPage({ searchParams }: { searchParam
       body = (
         <>
           <AgencyHeader agency={data.agency} reportingLogins={data.reportingLogins} />
-          <AgencyAccounts agency={data.agency} reportingLogins={data.reportingLogins} canConnectReporting={me.canWrite} />
+          <AgencyAccounts agency={data.agency} reportingLogins={data.reportingLogins} canConnectReporting={me.canWrite} focus={sp.focus} />
         </>
       );
     } else if (tab === "features") {

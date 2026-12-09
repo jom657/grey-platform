@@ -7,10 +7,8 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { agencyScopeCookieOptions } from "@/lib/agencies/open-agency";
-import { getConnectionSecrets, saveConnection, webhookTokenFor } from "@/lib/agencies/connections";
+import { agencyWebhookUrl, getConnectionSecrets, saveConnection } from "@/lib/agencies/connections";
 import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
-import { clearAgencyGoogleCache } from "@/lib/agencies/google";
-import { agencyFixSelectors, reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   AGENCY_SCOPE_COOKIE,
@@ -25,7 +23,6 @@ import {
   type WhatsappMode,
   RUN_NOW_PERMISSIONS,
 } from "@/lib/agencies/constants";
-import { listAccounts } from "@/lib/callrail/client";
 import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
 import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
@@ -43,7 +40,7 @@ import {
   listOpenSignInLinks,
   signInLinkUrl,
 } from "@/lib/agencies/sign-in-links";
-import { checkWhapiToken } from "@/lib/whatsapp/provider/whapi";
+import { disconnectService, refuseMissing, saveCallrail, saveWhatsapp } from "@/lib/agencies/account-writes";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { platformGoogleClient } from "@/lib/platform/google";
 
@@ -186,14 +183,6 @@ export async function deleteAgency(id: string): Promise<Result> {
   return { ok: true };
 }
 
-function webhookUrl(connectionId: string, service: string): string | null {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-  const t = webhookTokenFor(connectionId);
-  if (service === "CALLRAIL") return `${base}/api/integrations/callrail/webhooks/${connectionId}?t=${t}`;
-  if (service === "WHATSAPP") return `${base}/api/whatsapp/webhook/agency/${connectionId}?t=${t}`;
-  return null;
-}
-
 export type AgencyDetail = NonNullable<Awaited<ReturnType<typeof getAgencyDetail>>>;
 
 export async function getAgencyDetail(id: string) {
@@ -248,7 +237,7 @@ export async function getAgencyDetail(id: string) {
         ...c,
         // A Google grant not made on the platform OAuth client: the resolver refuses it (B4).
         reconnectNeeded: connectionNeedsReconnect(c.service, c.status, oauthClientId),
-        webhookUrl: webhookUrl(c.id, c.service),
+        webhookUrl: agencyWebhookUrl(c.id, c.service),
         connectedViaLinkAt: viaLink ? usedAt.toISOString() : null,
       };
     }),
@@ -263,27 +252,11 @@ export async function getAgencyDetail(id: string) {
   };
 }
 
-/** Every agency connects its own logins (Magnet included, Task B0); only a missing agency is refused. */
-async function refuseMissing(agencyId: string): Promise<Result | null> {
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
-  return agency ? null : { ok: false, error: "Agency not found" };
-}
-
 export async function saveWhatsappConnection(agencyId: string, token: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseMissing(agencyId);
-  if (refused) return refused;
-  const trimmed = token.trim();
-  if (trimmed.length < 20) {
-    return { ok: false, error: "Token looks too short. Check the value from Whapi." };
-  }
-  const check = await checkWhapiToken(trimmed);
-  if (!check.ok) return { ok: false, error: "Whapi rejected this token" };
-  // Replacing the token keeps the number's mode; a new number starts READ_ONLY.
-  const mode = await whatsappModeFor(agencyId);
-  await saveConnection(agencyId, "WHATSAPP", { token: trimmed, mode }, check.phone);
-  revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  const r = await saveWhatsapp(agencyId, token);
+  if (r.ok) revalidatePath(`${PATH}/${agencyId}`);
+  return r;
 }
 
 /**
@@ -333,19 +306,9 @@ export async function saveLsaPortalConnection(agencyId: string, session: string)
 
 export async function saveCallrailConnection(agencyId: string, apiKey: string): Promise<Result> {
   await requireAgencyManager();
-  const refused = await refuseMissing(agencyId);
-  if (refused) return refused;
-  const trimmed = apiKey.trim();
-  if (!trimmed) return { ok: false, error: "API key is required" };
-  let label: string;
-  try {
-    label = (await listAccounts(trimmed)).map((a) => a.name).join(", ");
-  } catch {
-    return { ok: false, error: "CallRail rejected this API key" };
-  }
-  await saveConnection(agencyId, "CALLRAIL", { apiKey: trimmed }, label);
-  revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  const r = await saveCallrail(agencyId, apiKey);
+  if (r.ok) revalidatePath(`${PATH}/${agencyId}`);
+  return r;
 }
 
 /**
@@ -422,11 +385,7 @@ export async function disconnectAgencyService(
   service: AgencyService,
 ): Promise<Result> {
   await requireAgencyManager();
-  await prisma.agencyConnection.deleteMany({ where: { agencyId, service } });
-  clearAgencyGoogleCache();
-  if (service === "GOOGLE_GBP") await pullAgencyGbpIds(agencyId).catch(() => {});
-  // A removed login takes its problem with it (and may turn client email off).
-  await reconcileAfterFix(agencyFixSelectors(agencyId));
+  const r = await disconnectService(agencyId, service);
   revalidatePath(`${PATH}/${agencyId}`);
-  return { ok: true };
+  return r;
 }

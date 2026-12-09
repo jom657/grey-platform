@@ -86,8 +86,11 @@ describe("connect", () => {
     expect(stateOf(res)).toEqual({ clientAccountId: "agency-a", userId: "admin-1", extra: { host: "admin" } });
   });
 
-  test("no agency or team session (a CLIENT) gets 403", async () => {
-    expect((await connect(connectReq("agencyId=agency-a"))).status).toBe(403);
+  test("no agency or team session (signed out, or a CLIENT) is sent to sign in; from the portal it's a 403", async () => {
+    const res = await connect(connectReq("agencyId=agency-a"));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
+    expect((await connect(connectReq("host=portal"))).status).toBe(403);
   });
 
   test("unconfigured from the portal goes back to the settings tab", async () => {

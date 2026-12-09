@@ -65,11 +65,17 @@ jest.mock("@/components/admin/agencies/AgencyFeatures", () => ({ AgencyFeatures:
 jest.mock("@/components/admin/agencies/AgencyIntakeSection", () => ({ AgencyIntakeSection: function AgencyIntakeSection() { return null; } }));
 jest.mock("@/components/admin/agencies/AgencyPlaybookCard", () => ({ AgencyPlaybookCard: function AgencyPlaybookCard() { return null; } }));
 jest.mock("@/lib/agencies/playbook", () => ({ readAgencyPlaybook: async () => null }));
-jest.mock("@/components/portal/settings/PortalConnectedAccounts", () => ({
-  PortalConnectedAccounts: function PortalConnectedAccounts() { return null; },
+const loadPortalAgencySettings = jest.fn<Promise<unknown>, [string]>(async () => ({ id: "agA", connections: [], onPlatform: [] }));
+const loadPortalAccounts = jest.fn<Promise<unknown>, [string]>(async () => ({
+  agency: { id: "agA", connections: [], onPlatform: [], whatsappMode: null },
+  reportingLogins: [],
 }));
-const loadPortalAgencySettings = jest.fn<Promise<unknown>, [string]>(async () => ({ id: "agA", name: "A", connections: [], onPlatform: [] }));
-jest.mock("@/lib/agencies/portal-settings-data", () => ({ loadPortalAgencySettings: (id: string) => loadPortalAgencySettings(id) }));
+const loadBrokenOwnLogins = jest.fn<Promise<string[]>, [string]>(async () => []);
+jest.mock("@/lib/agencies/portal-settings-data", () => ({
+  loadPortalAgencySettings: (id: string) => loadPortalAgencySettings(id),
+  loadPortalAccounts: (id: string) => loadPortalAccounts(id),
+  loadBrokenOwnLogins: (id: string) => loadBrokenOwnLogins(id),
+}));
 
 import PortalHome from "@/app/(portal)/portal/page";
 import PortalSettingsPage from "@/app/(portal)/portal/settings/page";
@@ -109,14 +115,14 @@ beforeEach(() => {
 });
 
 describe.each([
-  ["/portal/settings?tab=accounts", () => PortalSettingsPage({ searchParams: Promise.resolve({ tab: "accounts" }) })],
-  ["/portal/settings", () => PortalSettingsPage({ searchParams: Promise.resolve({}) })],
-])("%s", (_path, render) => {
+  ["/portal/settings?tab=accounts", () => PortalSettingsPage({ searchParams: Promise.resolve({ tab: "accounts" }) }), loadPortalAccounts],
+  ["/portal/settings", () => PortalSettingsPage({ searchParams: Promise.resolve({}) }), loadPortalAgencySettings],
+])("%s", (_path, render, loader) => {
   it("agency staff get the portal view of their own agency, never the team loader", async () => {
     portalAuth.mockResolvedValue(owner);
     const tree = await render();
     expect(loadTeamAgency).not.toHaveBeenCalled();
-    expect(loadPortalAgencySettings).toHaveBeenCalledWith("agA");
+    expect(loader).toHaveBeenCalledWith("agA");
     expect(componentNames(tree)).not.toContain("AgencyHeader");
   });
 
@@ -124,7 +130,7 @@ describe.each([
     portalAuth.mockResolvedValue(member);
     const tree = await render();
     expect(loadTeamAgency).not.toHaveBeenCalled();
-    expect(loadPortalAgencySettings).toHaveBeenCalledWith("agA");
+    expect(loader).toHaveBeenCalledWith("agA");
     expect(componentNames(tree)).not.toContain("AgencyHeader");
   });
 
@@ -176,6 +182,23 @@ describe("Clients page", () => {
     expect(loadTeamClientsExtras).not.toHaveBeenCalled();
     expect(listClientAccounts).not.toHaveBeenCalled();
     expect(listAgencies).not.toHaveBeenCalled();
+  });
+
+  it("agency staff with a broken own login get one line per login above the table, linking to its row", async () => {
+    portalAuth.mockResolvedValue(owner);
+    loadBrokenOwnLogins.mockResolvedValueOnce(["GOOGLE_GBP"]);
+    const tree = await home();
+    expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA");
+    expect(propsOf(tree, "ReconnectLoginsNotice")[0]).toEqual({ services: ["GOOGLE_GBP"] });
+    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS });
+    const { reconnectLines } = jest.requireActual("@/components/portal/ReconnectLoginsNotice");
+    expect(reconnectLines(["GOOGLE_GBP"])).toEqual([
+      {
+        service: "GOOGLE_GBP",
+        text: "Your Google Business Profile login needs reconnecting",
+        href: "/portal/settings?tab=accounts&focus=GOOGLE_GBP",
+      },
+    ]);
   });
 
   it("a team MANAGER gets Health, the checklist, the not-ready notice and the team table for this agency only", async () => {
