@@ -5,6 +5,7 @@
 // OUTBOUND_MODE=off (or a missing webhook / Discord error) leaves rows alone.
 import prisma from "@/lib/prisma";
 import { notifyDiscordResult } from "@/lib/notifications/discord";
+import { SETUP_KINDS } from "./kinds";
 
 const DAY_MS = 24 * 3_600_000;
 const MAX_LINES = 25;
@@ -12,7 +13,8 @@ const PLATFORM_GROUP = "Platform";
 
 export async function sendHealthDigest(now: Date = new Date()): Promise<{ sent: boolean; count: number }> {
   const open = await prisma.platformIssue.findMany({
-    where: { resolvedAt: null },
+    // Setup still to finish (client email not set up) isn't a problem: no alert for it.
+    where: { resolvedAt: null, kind: { notIn: [...SETUP_KINDS] } },
     orderBy: [{ agencyId: "asc" }, { firstSeenAt: "asc" }],
   });
   const cutoff = now.getTime() - DAY_MS;
