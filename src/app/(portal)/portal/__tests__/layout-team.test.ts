@@ -24,7 +24,7 @@ jest.mock("@/components/portal/PortalSidebar", () => ({ PortalSidebar: function 
 jest.mock("@/components/agencies/ClientEmailNotice", () => ({ ClientEmailNotice: function ClientEmailNotice() { return null; } }));
 
 import PortalLayout from "@/app/(portal)/portal/layout";
-import { portalNav } from "@/components/portal/portal-nav";
+import { portalNav, type PortalNavOptions } from "@/components/portal/portal-nav";
 
 function propsOf(node: unknown, name: string): Record<string, unknown>[] {
   if (node == null || typeof node !== "object") return [];
@@ -45,7 +45,9 @@ it("agency staff get no team prop, no PortalTeamBar and no agency list", async (
   expect(sidebar.team).toBeUndefined();
   expect(sidebar.showSignOut).toBe(true);
   expect(loadSwitcherAgencies).not.toHaveBeenCalled();
-  const nav = sidebar.nav as ReturnType<typeof portalNav>;
+  // Plain data only: a function (an icon component) can't be passed to the client sidebar.
+  expect(JSON.parse(JSON.stringify(sidebar.navOptions))).toEqual(sidebar.navOptions);
+  const nav = portalNav(sidebar.navOptions as PortalNavOptions);
   const hrefs = [...nav.main, ...nav.tools, nav.settings].map((n) => n.href);
   expect(hrefs).not.toContain("/portal/accounts");
   expect(hrefs).toContain("/portal/settings");
@@ -58,7 +60,7 @@ it("a team MANAGER gets the switcher's agencies and the current agency, no bar",
   expect(JSON.stringify(tree)).not.toContain("PortalTeamBar");
   const sidebar = propsOf(tree, "PortalSidebar")[0];
   expect(sidebar).toMatchObject({ showSignOut: false, team: { currentAgencyId: "agA", agencies: [{ id: "agA", name: "A" }, { id: "agB", name: "B" }] } });
-  expect((sidebar.nav as ReturnType<typeof portalNav>).allAgencies).toBe(true);
+  expect(portalNav(sidebar.navOptions as PortalNavOptions).allAgencies).toBe(true);
 });
 
 it("a team MEMBER gets the same team sidebar", async () => {
@@ -66,5 +68,5 @@ it("a team MEMBER gets the same team sidebar", async () => {
   const tree = await render();
   const sidebar = propsOf(tree, "PortalSidebar")[0];
   expect(sidebar.team).toMatchObject({ currentAgencyId: "agA" });
-  expect((sidebar.nav as ReturnType<typeof portalNav>).allAgencies).toBe(true);
+  expect(portalNav(sidebar.navOptions as PortalNavOptions).allAgencies).toBe(true);
 });

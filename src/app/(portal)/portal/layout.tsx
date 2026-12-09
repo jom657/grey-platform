@@ -4,7 +4,6 @@ import { auth, portalAuth } from "@/lib/auth";
 import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { portalDeniedTarget } from "@/lib/agencies/portal-redirect";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
-import { portalNav } from "@/components/portal/portal-nav";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
 import { agencyFeatures } from "@/lib/agencies/features";
@@ -43,7 +42,7 @@ export default async function PortalLayout({ children }: { children: React.React
           brandName={brand.name}
           logoUrl={brand.logoUrl ?? null}
           showSignOut={me.viewer === "agency"}
-          nav={portalNav({ features, viewer: me.viewer, tasks: tasksOn })}
+          navOptions={{ features, viewer: me.viewer, tasks: tasksOn }}
           team={team ? { agencies, currentAgencyId: me.agencyId } : undefined}
         />
         <main className="app-canvas min-w-0 flex-1 overflow-auto">

@@ -11,7 +11,7 @@ jest.mock("@/components/shared/AgencySwitcher", () => ({ AgencySwitcher: functio
 jest.mock("../PortalSignOut", () => ({ PortalSignOut: function PortalSignOut() { return createElement("i", null, "SIGNOUT"); } }));
 
 import { PortalSidebar, goToAllAgencies } from "../PortalSidebar";
-import { isPortalNavActive, portalNav } from "../portal-nav";
+import { isPortalNavActive, portalNav, type PortalNavOptions } from "../portal-nav";
 
 import { Briefcase, Megaphone } from "lucide-react";
 
@@ -93,10 +93,10 @@ describe("portalNav", () => {
 });
 
 describe("PortalSidebar", () => {
-  const html = (nav: ReturnType<typeof portalNav>, team?: { agencies: { id: string; name: string }[]; currentAgencyId: string }) =>
-    renderToStaticMarkup(createElement(PortalSidebar, { brandName: "Bright Agency", logoUrl: null, showSignOut: !team, nav, team }));
-  const agencyNav = portalNav(base);
-  const teamNav = portalNav({ ...base, viewer: "team" });
+  const html = (navOptions: PortalNavOptions, team?: { agencies: { id: string; name: string }[]; currentAgencyId: string }) =>
+    renderToStaticMarkup(createElement(PortalSidebar, { brandName: "Bright Agency", logoUrl: null, showSignOut: !team, navOptions, team }));
+  const agencyNav: PortalNavOptions = base;
+  const teamNav: PortalNavOptions = { ...base, viewer: "team" };
 
   it("team: switcher and Team view in the header, All agencies link", () => {
     const out = html(teamNav, { agencies: [{ id: "a", name: "A" }], currentAgencyId: "a" });
@@ -115,7 +115,11 @@ describe("PortalSidebar", () => {
 
   it("Tools heading only when there are tools", () => {
     expect(html(agencyNav)).not.toContain(">Tools<");
-    const withTool = { ...agencyNav, tools: [{ title: "Business Profile", href: "/portal/tools/gbp", icon: Briefcase }] };
+    const withTool: PortalNavOptions = {
+      ...agencyNav,
+      features: [...agencyNav.features, "tool:gbp"],
+      toolPages: [{ feature: "tool:gbp", title: "Business Profile", href: "/portal/tools/gbp", icon: Briefcase }],
+    };
     expect(html(withTool)).toContain(">Tools<");
   });
 

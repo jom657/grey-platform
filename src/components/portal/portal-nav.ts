@@ -14,13 +14,20 @@ export type PortalNav = {
   allAgencies: boolean;
 };
 
-/** One nav for agency users and our team; the team additionally gets an All agencies entry. */
-export function portalNav(opts: {
+/**
+ * What the nav is built from. Plain data only, so a Server Component can pass it to the client
+ * sidebar (icons are components and can't cross that line; the sidebar builds the nav itself).
+ * `toolPages` is for tests.
+ */
+export type PortalNavOptions = {
   features: string[];
   viewer: "agency" | "team";
   tasks: boolean;
   toolPages?: typeof PORTAL_TOOL_PAGES;
-}): PortalNav {
+};
+
+/** One nav for agency users and our team; the team additionally gets an All agencies entry. */
+export function portalNav(opts: PortalNavOptions): PortalNav {
   const pages = opts.toolPages ?? PORTAL_TOOL_PAGES;
   return {
     main: [
