@@ -48,7 +48,8 @@ describe('brain-profile', () => {
 
   it('missingForAgent lists empty profile keys in order', () => {
     const labels = missingForAgent({ version: 2, core: {}, extended: {}, marketing: {} }, 'ads').map((m) => m.label)
-    expect(labels.slice(0, 3)).toEqual(['Services & offers', 'Service areas', 'Offers & promotions'])
+    expect(labels.slice(0, 3)).toEqual(['Business snapshot', 'Services & offers', 'Voice & tone'])
+    expect(AGENT_BRAIN_SECTIONS.ads).toEqual(expect.arrayContaining(['voiceTone', 'priorityPages']))
     expect(missingForAgent(brain, 'seo').map((m) => m.key)).toEqual(['services', 'serviceAreas', 'priorityPages', 'competitorList', 'dosDonts'])
   })
 
