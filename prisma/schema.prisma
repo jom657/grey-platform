@@ -280,6 +280,7 @@ model ClientAccount {
   automationClients     AutomationClient[]
   gbpLocationLinks      GbpLocationLink[]
   gbpReviews            GbpReviewRecord[]
+  portalRunNows         PortalRunNow[]
   gbpConfig             GbpAutomationConfig?
   gbpPosts              GbpPost[]
   photoAutomationConfig PhotoAutomationConfig?
@@ -4062,4 +4063,17 @@ model AgentToolCall {
 
   @@index([agencyId, createdAt])
   @@index([createdAt])
+}
+
+// One row per agency-user Run now click, for the 24 h limit per client and tool.
+model PortalRunNow {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  tool            String
+  userId          String
+  ranAt           DateTime      @default(now())
+
+  @@index([clientAccountId, tool, ranAt])
+  @@index([ranAt])
 }
