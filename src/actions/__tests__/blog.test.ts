@@ -4,8 +4,9 @@ jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s,
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    blogPost: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-    blogTopic: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}), aggregate: jest.fn(), create: jest.fn() },
+    clientAccount: { findFirst: jest.fn().mockResolvedValue({ id: "c1" }) },
+    blogPost: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    blogTopic: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}), aggregate: jest.fn(), create: jest.fn() },
     socialPost: { update: jest.fn().mockResolvedValue({}) },
     $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
   },
@@ -35,25 +36,24 @@ it("publishes to the chosen targets as the current user", async () => {
 });
 
 it("reject re-queues a queued topic", async () => {
-  db.blogPost.findUnique.mockResolvedValue({ driveDeliveredAt: null, id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [{ status: "PENDING" }] });
-  db.blogTopic.findUnique.mockResolvedValue({ source: "QUEUED", serpScore: null });
+  db.blogPost.findFirst.mockResolvedValue({ driveDeliveredAt: null, id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [{ status: "PENDING" }] });
+  db.blogTopic.findFirst.mockResolvedValue({ source: "QUEUED", serpScore: null });
   expect(await rejectBlogPost("b1", "too generic")).toEqual({ ok: true });
-  expect(db.blogPost.update).toHaveBeenCalledWith({
-    where: { id: "b1" },
-    data: { status: "REJECTED", note: "too generic", approvedById: "u1" },
-  });
+  expect(db.blogPost.updateMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: { status: "REJECTED", note: "too generic", approvedById: "u1" } }),
+  );
   expect(db.blogTopic.update).toHaveBeenCalledWith({ where: { id: "t1" }, data: { status: "QUEUED" } });
 });
 
 it("reject sends a harder research keyword back to parked", async () => {
-  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [] });
-  db.blogTopic.findUnique.mockResolvedValue({ source: "RESEARCH", serpScore: 40 });
+  db.blogPost.findFirst.mockResolvedValue({ id: "b1", status: "PENDING_APPROVAL", topicId: "t1", wpPostId: null, socialPosts: [] });
+  db.blogTopic.findFirst.mockResolvedValue({ source: "RESEARCH", serpScore: 40 });
   await rejectBlogPost("b1", "");
   expect(db.blogTopic.update).toHaveBeenCalledWith({ where: { id: "t1" }, data: { status: "PARKED" } });
 });
 
 it("reject refuses a post that is live anywhere", async () => {
-  db.blogPost.findUnique.mockResolvedValue({
+  db.blogPost.findFirst.mockResolvedValue({
     id: "b1",
     status: "PUBLISHED",
     topicId: null,
@@ -67,7 +67,7 @@ it("reject refuses a post that is live anywhere", async () => {
 });
 
 it("reject refuses a post delivered to Drive", async () => {
-  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PUBLISHED", topicId: null, wpPostId: null, driveDeliveredAt: new Date(), socialPosts: [] });
+  db.blogPost.findFirst.mockResolvedValue({ id: "b1", status: "PUBLISHED", topicId: null, wpPostId: null, driveDeliveredAt: new Date(), socialPosts: [] });
   expect(await rejectBlogPost("b1", "")).toEqual({ ok: false, error: "Only posts that haven't been published anywhere can be rejected" });
 });
 
@@ -82,16 +82,16 @@ it("publish is refused when the post's client has Content off, and for an unknow
 });
 
 it("draft edits are only allowed before publishing and respect limits", async () => {
-  db.blogPost.findUnique.mockResolvedValue({ id: "b1", status: "PUBLISHED", wpPostId: 42, socialPosts: [] });
+  db.blogPost.findFirst.mockResolvedValue({ id: "b1", status: "PUBLISHED", wpPostId: 42, socialPosts: [] });
   expect(await updateBlogDraft("b1", { title: "New" })).toEqual({ ok: false, error: "The blog is already on WordPress, edit it there" });
-  db.blogPost.findUnique.mockResolvedValue({
+  db.blogPost.findFirst.mockResolvedValue({
     id: "b1",
     status: "PUBLISHED",
     wpPostId: null,
     socialPosts: [{ id: "s0", channel: "GBP", status: "PUBLISHED" }],
   });
   expect(await updateBlogDraft("b1", { social: { GBP: "x" } })).toEqual({ ok: false, error: "GBP is already posted" });
-  db.blogPost.findUnique.mockResolvedValue({
+  db.blogPost.findFirst.mockResolvedValue({
     id: "b1",
     status: "PENDING_APPROVAL",
     wpPostId: null,

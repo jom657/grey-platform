@@ -15,15 +15,20 @@ export const SKIP_LABEL: Record<SeoSkipReason, string> = {
   OTHER: "Other",
 };
 
-/* Skip needs a reason: it goes back to Claude so it stops repeating the same mistake for this client. */
+/*
+ * Skip needs a reason: it goes back to Claude so it stops repeating the same mistake for this client.
+ * `onSkip` is the caller's skip action (team or portal); `host` only picks the wording.
+ */
 export function SkipDialog({
   open,
   onOpenChange,
   onSkip,
+  host = "team",
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onSkip: (reason: SeoSkipReason, note: string) => Promise<boolean>;
+  host?: "team" | "portal";
 }) {
   const [reason, setReason] = useState<SeoSkipReason | null>(null);
   const [note, setNote] = useState("");
@@ -34,7 +39,11 @@ export function SkipDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Skip this fix</DialogTitle>
-          <DialogDescription>Why? Claude uses the reason the next time it drafts fixes for this client.</DialogDescription>
+          <DialogDescription>
+            {host === "team"
+              ? "Why? Claude uses the reason the next time it drafts fixes for this client."
+              : "Why? The reason is used the next time fixes are drafted for this client."}
+          </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2">
           {(Object.keys(SKIP_LABEL) as SeoSkipReason[]).map((r) => (

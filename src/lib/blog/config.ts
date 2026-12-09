@@ -3,8 +3,11 @@ import { buildPalette, parseDesign, PaletteError, type BlogDesign } from "@/lib/
 import prisma from "@/lib/prisma";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
+import { sameWpSite } from "@/lib/wordpress/same-site";
 import { ALL_CHANNELS } from "@/lib/blog/constants";
 import { parseChannelInput } from "@/lib/youtube/channel";
+import { contentFeatureBlock } from "@/lib/blog/content-feature";
+import type { BlogDb } from "@/lib/blog/topic-actions";
 
 export class BlogConfigError extends Error {}
 
@@ -65,7 +68,7 @@ export type BlogConfigInput = {
   channels?: SocialChannel[];
   wpSiteUrl?: string | null;
   wpUsername?: string | null;
-  wpAppPassword?: string | null; // undefined = keep, "" / null = clear
+  wpAppPassword?: string | null; // undefined / blank = keep, null = clear
   wpCategoryId?: number | null;
   youtubeChannel?: string | null;
   /** wp-blog-template design; null = back to the defaults (Overview colours / navy + blue). */
@@ -73,6 +76,10 @@ export type BlogConfigInput = {
   makeDueNow?: boolean;
   /** Neighborhoods / towns for LOCAL posts; [] = use the client's service area. */
   localAreas?: string[];
+  /** DataForSEO location_name override, e.g. "Tampa,Florida,United States"; "" / null = none. */
+  location?: string | null;
+  /** The client's main SEO sheet id; "" / null = none. */
+  seoSheetId?: string | null;
 };
 
 const MAX_LOCAL_AREAS = 40;
@@ -111,8 +118,9 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     patch.wpSiteUrl = v;
   }
   if (input.wpUsername !== undefined) patch.wpUsername = input.wpUsername?.trim() || null;
-  if (input.wpAppPassword !== undefined)
-    patch.wpAppPasswordEnc = input.wpAppPassword ? encryptKey(input.wpAppPassword.trim()) : null;
+  if (input.wpAppPassword === null) patch.wpAppPasswordEnc = null;
+  else if (input.wpAppPassword?.trim()) patch.wpAppPasswordEnc = encryptKey(input.wpAppPassword.trim());
+  // A blank or whitespace-only password keeps the saved one (never stores an empty secret).
   if (input.wpCategoryId !== undefined) patch.wpCategoryId = input.wpCategoryId || null;
   if (input.youtubeChannel !== undefined) {
     const v = input.youtubeChannel?.trim() || null;
@@ -134,8 +142,91 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
     }
   }
   if (input.localAreas !== undefined) patch.localAreas = cleanLocalAreas(input.localAreas);
+  if (input.location !== undefined) patch.location = input.location?.trim() || null;
+  if (input.seoSheetId !== undefined) patch.seoSheetId = input.seoSheetId?.trim() || null;
   if (input.makeDueNow) patch.nextDueAt = null;
   return patch;
+}
+
+/** What an agency may change. `cadence` and `makeDueNow` are team only. */
+export const BLOG_AGENCY_FIELDS: readonly (keyof BlogConfigInput)[] = [
+  "autoPublish",
+  "channels",
+  "wpSiteUrl",
+  "wpUsername",
+  "wpAppPassword",
+  "wpCategoryId",
+  "location",
+  "localAreas",
+  "approveTopicsFirst",
+  "deliverToDrive",
+  "design",
+  "seoSheetId",
+  "youtubeChannel",
+];
+
+/** What the team may change: everything an agency may, plus the schedule. */
+export const BLOG_TEAM_FIELDS: readonly (keyof BlogConfigInput)[] = [...BLOG_AGENCY_FIELDS, "cadence", "makeDueNow"];
+
+/**
+ * Update the allowed settings for one client through `db`, creating the row first when missing.
+ * Returns only ok or an error: the stored WordPress password never leaves here.
+ */
+export async function updateBlogConfigWith(
+  db: BlogDb,
+  clientAccountId: string,
+  input: BlogConfigInput,
+  allowed: readonly (keyof BlogConfigInput)[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  // Prove the client is visible to this db first, so another agency's client is "Not found".
+  const visible = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!visible) return { ok: false, error: "Not found" };
+  const blocked = await contentFeatureBlock(clientAccountId);
+  if (blocked) return { ok: false, error: blocked };
+  try {
+    const picked: BlogConfigInput = {};
+    for (const k of allowed) if (input[k] !== undefined) (picked as Record<string, unknown>)[k] = input[k];
+    const data = buildBlogConfigPatch(picked);
+    const existing = await db.blogAutomationConfig.findFirst({
+      where: { clientAccountId },
+      select: { id: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+    });
+    let siteRead: string | null = existing?.wpSiteUrl ?? null;
+    if (!existing) {
+      try {
+        await db.blogAutomationConfig.create({ data: { clientAccountId } });
+      } catch (e) {
+        // Someone else created the row meanwhile: read what they stored and carry on.
+        if ((e as { code?: string })?.code !== "P2002") throw e;
+        const row = await db.blogAutomationConfig.findFirst({ where: { clientAccountId }, select: { wpSiteUrl: true } });
+        if (!row) throw e;
+        siteRead = row.wpSiteUrl ?? null;
+      }
+    }
+    dropLoginForNewSite(data, siteRead);
+    // Write only if the site is still the one read, so a login can't land on a site changed meanwhile.
+    const res = await db.blogAutomationConfig.updateMany({ where: { clientAccountId, wpSiteUrl: siteRead }, data });
+    if (res.count === 0) return { ok: false, error: "Already handled" };
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof BlogConfigError) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+/**
+ * A saved WordPress login belongs to its site. When the patch moves to another site (or clears it)
+ * without a new password, the saved password goes, and so does the username unless a new one is given;
+ * else a later test or publish would send the saved password to the new host. The same site in another
+ * form (host case, trailing slash) keeps both.
+ */
+export function dropLoginForNewSite(data: Prisma.BlogAutomationConfigUpdateInput, storedSiteUrl: string | null): void {
+  if (data.wpSiteUrl === undefined) return;
+  const next = data.wpSiteUrl as string | null;
+  if (next && storedSiteUrl && sameWpSite(next, storedSiteUrl)) return;
+  if (!next && !storedSiteUrl) return;
+  if (typeof data.wpAppPasswordEnc !== "string") data.wpAppPasswordEnc = null;
+  if (typeof data.wpUsername !== "string") data.wpUsername = null;
 }
 
 export function getBlogWpCreds(

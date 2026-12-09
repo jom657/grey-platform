@@ -53,7 +53,33 @@ describe("portalNav", () => {
     ];
     expect(portalNav({ ...base, features: ["tool:gbp"], toolPages }).tools.map((t) => t.href)).toEqual(["/portal/tools/gbp"]);
     expect(portalNav({ ...base, features: [], toolPages }).tools).toEqual([]);
-    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa"] }).tools).toEqual([]);
+    expect(portalNav({ ...base, features: ["tool:content"], toolPages }).tools).toEqual([]);
+  });
+
+  it("the shipped registry has Business Profile, Local Services Ads, Content, SEO Fixes and Map grids, each shown only with its tool (a switched-off tool leaves the nav)", () => {
+    expect(portalNav({ ...base, features: ["tool:gbp"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Business Profile", href: "/portal/tools/gbp" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:lsa"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Local Services Ads", href: "/portal/tools/lsa" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:content"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Content", href: "/portal/tools/content" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:seo-fixes"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "SEO Fixes", href: "/portal/tools/seo-fixes" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:map-grids"] }).tools.map(({ title, href }) => ({ title, href }))).toEqual([
+      { title: "Map grids", href: "/portal/tools/map-grids" },
+    ]);
+    expect(portalNav({ ...base, features: ["tool:gbp", "tool:lsa", "tool:content", "tool:seo-fixes", "tool:map-grids"] }).tools.map((t) => t.href)).toEqual([
+      "/portal/tools/gbp",
+      "/portal/tools/lsa",
+      "/portal/tools/content",
+      "/portal/tools/seo-fixes",
+      "/portal/tools/map-grids",
+    ]);
+    expect(portalNav({ ...base, features: [] }).tools).toEqual([]);
   });
 
   it("adds Projects between Clients and Analytics only with tasks: true", () => {

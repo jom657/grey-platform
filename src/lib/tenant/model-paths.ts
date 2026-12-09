@@ -43,6 +43,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   ForumMention: ["clientAccount", "clientAccountId", "ClientAccount"],
   AutomationClient: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpLocationLink: ["clientAccount", "clientAccountId", "ClientAccount"],
+  PortalRunNow: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpReviewRecord: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpAutomationConfig: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpPost: ["clientAccount", "clientAccountId", "ClientAccount"],

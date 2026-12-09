@@ -1,6 +1,7 @@
 'use server'
 
-import { clientHasFeature, featureClientWhere } from '@/lib/agencies/features'
+import { featureClientWhere } from '@/lib/agencies/features'
+import { setEnrollment } from '@/lib/automations/enrollment'
 import { automationFeature } from '@/lib/agencies/constants'
 import { scopedFeatures } from '@/lib/agencies/features'
 import { clientScopeWhere, getAgencyScope } from '@/lib/agencies/scope'
@@ -129,19 +130,11 @@ export async function setAutomationClientEnrollment(
   enabled: boolean,
 ) {
   await requireAdminOrManager()
-  if (enabled) {
-    const automation = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
-    if (automation && !(await clientHasFeature(clientAccountId, automationFeature(automation.key)))) {
-      return { ok: false, error: "This isn't turned on for this client's agency." }
-    }
-  }
-  await prisma.automationClient.upsert({
-    where: { automationId_clientAccountId: { automationId, clientAccountId } },
-    create: { automationId, clientAccountId, enabled },
-    update: { enabled },
-  })
-  revalidatePath('/automations')
-  return { ok: true }
+  const automation = await prisma.automation.findUnique({ where: { id: automationId }, select: { key: true } })
+  if (!automation) return { ok: false, error: 'Not found' }
+  const r = await setEnrollment(automation.key, clientAccountId, enabled)
+  if (r.ok) revalidatePath('/automations')
+  return r
 }
 
 export async function listAutomationClients(automationId: string) {

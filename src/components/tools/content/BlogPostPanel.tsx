@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { getBlogPost, updateBlogDraft, publishBlogPostTo, rejectBlogPost, shareBlogPostWithClient } from "@/actions/blog";
+import type { BlogPostActions, BlogPostView, ContentHost } from "./content-actions";
 import { BLOG_LIMITS, CHANNEL_LABELS, CHANNEL_LIMITS, CONNECTED_CHANNELS } from "@/lib/blog/constants";
 import { ARTICLE, Chip, POST_STATUS, SOCIAL_STATUS, driveThumb, postStatusLabel } from "./shared";
 import { BlogVideoCard } from "./BlogVideoCard";
@@ -35,7 +35,7 @@ import type { PanelFocus } from "@/lib/blog/placement-actions";
 import { DesignedPreview } from "./DesignedPreview";
 import { BlogDriveRow } from "./BlogDriveRow";
 
-type Post = NonNullable<Awaited<ReturnType<typeof getBlogPost>>>;
+type Post = BlogPostView;
 type Targets = { wordpress: boolean; channels: SocialChannel[]; drive: boolean };
 type Tab = "blog" | "social";
 
@@ -94,8 +94,17 @@ export function BlogPostPanel({
   onChanged,
   onOpenSettings,
   focus,
+  actions,
+  host = "team",
+  readOnly = false,
 }: {
   id: string;
+  /** The team's actions on Tools → Content, the portal's on the agency Content page. */
+  actions: BlogPostActions;
+  /** "portal" hides team-only parts: reviewer notes, the video card, Drive retry, downloads and Share with client. */
+  host?: ContentHost;
+  /** A read-only viewer (a team MEMBER in the portal): no edits or buttons. */
+  readOnly?: boolean;
   /** Opens on this part: the Social tab, or the Video card / Publish to checklist on the Blog tab. */
   focus?: PanelFocus;
   onOpenChange: (o: boolean) => void;
@@ -115,7 +124,8 @@ export function BlogPostPanel({
   const [note, setNote] = useState("");
   const [busy, startBusy] = useTransition();
 
-  const apply = useCallback((p: Awaited<ReturnType<typeof getBlogPost>>) => {
+  const team = host === "team";
+  const apply = useCallback((p: Post | null) => {
     if (!p) return;
     setPost(p);
     setDraft({
@@ -125,11 +135,12 @@ export function BlogPostPanel({
     });
     setChosen(openTargets(p));
   }, []);
-  const reload = useCallback(async () => apply(await getBlogPost(id)), [apply, id]);
+  const load = actions.load;
+  const reload = useCallback(async () => apply(await load(id)), [apply, load, id]);
 
   useEffect(() => {
-    getBlogPost(id).then(apply);
-  }, [id, apply]);
+    load(id).then(apply);
+  }, [id, apply, load]);
 
   const loaded = !!post;
   useEffect(() => {
@@ -155,7 +166,7 @@ export function BlogPostPanel({
     );
   }
 
-  const locked = post.status === "PUBLISHING" || post.status === "REJECTED";
+  const locked = readOnly || post.status === "PUBLISHING" || post.status === "REJECTED";
   // Social is paused: only older posts that already have social rows show the tab.
   const hasSocial = post.socialPosts.length > 0;
   const view: Tab = hasSocial ? tab : "blog";
@@ -171,7 +182,7 @@ export function BlogPostPanel({
   const chosenCount = (chosen.wordpress ? 1 : 0) + (chosen.drive ? 1 : 0) + chosen.channels.length;
   const socialWithoutLink = !post.wpUrl && !chosen.wordpress && chosen.channels.length > 0;
   const showFooter = !locked && (anyOpen || !live || dirty);
-  const canShare = !live && (post.status === "PENDING_APPROVAL" || post.status === "CHANGES_REQUESTED");
+  const canShare = !!actions.share && team && !live && (post.status === "PENDING_APPROVAL" || post.status === "CHANGES_REQUESTED");
   const when = (d: Date | null) => (d ? new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
   const clientLine =
     post.status === "CLIENT_REVIEW"
@@ -183,7 +194,7 @@ export function BlogPostPanel({
           : null;
 
   const saveDraft = async () => {
-    const patch: Parameters<typeof updateBlogDraft>[1] = {
+    const patch: Parameters<BlogPostActions["save"]>[1] = {
       social: Object.fromEntries(
         post.socialPosts
           .filter((s) => s.status !== "PUBLISHED" && draft.social[s.channel] !== s.text)
@@ -192,7 +203,7 @@ export function BlogPostPanel({
     };
     if (metaEditable && draft.title !== post.title) patch.title = draft.title;
     if (metaEditable && draft.meta !== post.metaDescription) patch.metaDescription = draft.meta;
-    return updateBlogDraft(id, patch);
+    return actions.save(id, patch);
   };
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string; status?: string }>, success: (status?: string) => string) =>
@@ -211,7 +222,7 @@ export function BlogPostPanel({
           const s = await saveDraft();
           if (!s.ok) return s;
         }
-        return publishBlogPostTo(id, targets);
+        return actions.publish(id, targets);
       },
       (status) => (status === "FAILED" ? "Publishing failed" : status === "PARTIAL" ? "Published, but something failed" : "Published")
     );
@@ -249,6 +260,7 @@ export function BlogPostPanel({
                 View on website <ExternalLink className="h-3 w-3" />
               </a>
             )}
+            {team && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -275,6 +287,7 @@ export function BlogPostPanel({
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+            )}
           </SheetDescription>
           {(post.error || post.warning || post.note || clientLine) && (
             <div className="space-y-1 pt-2 text-[12px]">
@@ -342,6 +355,7 @@ export function BlogPostPanel({
                 )}
               </div>
 
+              {team && (
               <BlogDriveRow
                 postId={post.id}
                 on={post.driveDelivery}
@@ -353,11 +367,12 @@ export function BlogPostPanel({
                   onChanged();
                 }}
               />
+              )}
 
               {post.imageDriveFileId ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={driveThumb(post.imageDriveFileId)}
+                  src={post.featuredSrc ?? driveThumb(post.imageDriveFileId)}
                   alt={post.title}
                   className="aspect-video w-full rounded-xl border border-border/60 object-cover"
                 />
@@ -408,7 +423,7 @@ export function BlogPostPanel({
                 </dl>
               </div>
 
-              {post.reviewNotes && (
+              {team && post.reviewNotes && (
                 <details className="group rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5">
                   <summary className="flex cursor-pointer list-none items-center gap-2 text-[12.5px] font-semibold text-amber-700 dark:text-amber-300">
                     <NotebookPen className="h-3.5 w-3.5" /> Notes for the reviewer
@@ -419,6 +434,7 @@ export function BlogPostPanel({
                 </details>
               )}
 
+              {team && (
               <div id="blog-video-card" className="scroll-mt-4">
               <BlogVideoCard
                 postId={post.id}
@@ -427,6 +443,7 @@ export function BlogPostPanel({
                 onOpenSettings={onOpenSettings ? () => onOpenSettings(post.clientAccountId) : undefined}
               />
               </div>
+              )}
 
               <div className="space-y-2 border-t border-border/60 pt-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -527,7 +544,7 @@ export function BlogPostPanel({
                   <Button variant="ghost" size="sm" onClick={() => setRejecting(false)}>
                     Cancel
                   </Button>
-                  <Button variant="destructive" size="sm" disabled={busy} onClick={() => run(() => rejectBlogPost(id, note), () => "Rejected")}>
+                  <Button variant="destructive" size="sm" disabled={busy} onClick={() => run(() => actions.reject(id, note), () => "Rejected")}>
                     Reject post
                   </Button>
                 </div>
@@ -578,7 +595,7 @@ export function BlogPostPanel({
                       className="gap-1"
                       disabled={busy || dirty}
                       title={dirty ? "Save your changes first" : "Show this draft to the client in their project's Content tab"}
-                      onClick={() => run(() => shareBlogPostWithClient(id), () => "Shared with the client")}
+                      onClick={() => actions.share && run(() => actions.share!(id), () => "Shared with the client")}
                     >
                       <UserCheck className="h-3.5 w-3.5" />
                       {post.status === "CHANGES_REQUESTED" ? "Share again" : "Share with client"}

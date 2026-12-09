@@ -63,6 +63,23 @@ const PORTAL_READS = new Set([
   "getPortalClientMapGrids",
   "getPortalClientBrain",
   "listPortalAgencyUsers",
+  "getPortalGbpPage",
+  "getPortalGbpSettings",
+  "getPortalLsaPage",
+  "getPortalLsaAccount",
+  "getPortalLsaSettings",
+  "listPortalLsaLeads",
+  "getPortalLsaLeadThread",
+  "getPortalLsaLead",
+  "getPortalContentPage",
+  "getPortalMapGridsPage",
+  "getPortalMapGridsPanel",
+  "getPortalBlogPost",
+  "getPortalChooser",
+  "listPortalKeywordResearch",
+  "getPortalBlogSettings",
+  "getPortalSeoFixesPage",
+  "getPortalSeoFix",
 ]);
 
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
@@ -185,6 +202,68 @@ describe("the agency connected-account actions are enumerated", () => {
     const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
     expect(fns.map((f) => f.name).sort()).toEqual(["disconnectPortalService", "savePortalCallrail", "savePortalWhatsapp"]);
     for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+  });
+});
+
+describe("the Business Profile tool page actions are enumerated", () => {
+  it("each write calls requirePortalWrite() and only the two reads use portalAuth()", () => {
+    const file = path.join(SRC, "actions", "portal-tools", "gbp.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual(
+      [
+        "addPortalGbpClients",
+        "approvePortalGbpPost",
+        "discardPortalGbpPost",
+        "discardPortalGbpReply",
+        "editPortalGbpPost",
+        "getPortalGbpPage",
+        "getPortalGbpSettings",
+        "learnPortalGbpVoice",
+        "postPortalGbpReply",
+        "regeneratePortalGbpPost",
+        "runPortalGbpNow",
+        "savePortalGbpSettings",
+      ].sort(),
+    );
+    for (const fn of fns) {
+      if (fn.name.startsWith("get")) continue;
+      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+    }
+  });
+});
+
+describe("the Local Services Ads tool page actions are enumerated", () => {
+  const READS = [
+    "getPortalLsaAccount",
+    "getPortalLsaLead",
+    "getPortalLsaLeadThread",
+    "getPortalLsaPage",
+    "getPortalLsaSettings",
+    "listPortalLsaLeads",
+  ];
+  const WRITES = [
+    "addPortalLsaClients",
+    "dismissPortalLsaProposal",
+    "markPortalLsaRead",
+    "runPortalLsaNow",
+    "savePortalLsaSettings",
+    "sendPortalLsaReply",
+    "setPortalLsaLeadStatus",
+    "submitPortalLsaFeedback",
+    "submitPortalLsaProposal",
+  ];
+
+  it("each write calls requirePortalWrite() and each read portalAuth()", () => {
+    const file = path.join(SRC, "actions", "portal-tools", "lsa.ts");
+    expect(portalActionFiles()).toContain(file);
+    const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
+    expect(fns.map((f) => f.name).sort()).toEqual([...READS, ...WRITES].sort());
+    for (const fn of fns) {
+      const guard = READS.includes(fn.name) ? "portalAuth(" : "requirePortalWrite(";
+      expect([fn.name, fn.body.includes(guard)]).toEqual([fn.name, true]);
+    }
+    for (const r of READS) expect(PORTAL_READS.has(r)).toBe(true);
   });
 });
 

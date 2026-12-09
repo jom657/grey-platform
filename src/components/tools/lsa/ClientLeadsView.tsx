@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -22,10 +22,8 @@ import {
   formatMessageDate,
   leadTitle,
 } from "@/components/lsa/lsa-ui";
-import {
-  reconcileClientLsaMessages,
-  type LsaLeadListItem,
-} from "@/actions/lsa-automation";
+import type { LsaLeadListItem } from "@/actions/lsa-automation";
+import type { LsaLeadActions } from "./lsa-lead-actions";
 
 function RatingCell({ lead }: { lead: LsaLeadListItem }) {
   if (lead.feedbackSubmitted && lead.rating) {
@@ -57,14 +55,29 @@ export function ClientLeadsView({
   lsaCustomerId,
   businessName,
   leads,
+  actions,
+  basePath,
+  markReadOnOpen = false,
 }: {
   lsaCustomerId: string;
   businessName: string;
   leads: LsaLeadListItem[];
+  /** Bound to this account: the team's actions or the agency portal's. */
+  actions: LsaLeadActions;
+  /** `/tools/lsa` (team) or `/portal/tools/lsa` (agency portal). */
+  basePath: string;
+  /** Clear the unread badge when the inbox opens. */
+  markReadOnOpen?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const { reconcile, markRead } = actions;
+
+  useEffect(() => {
+    // Best effort: a read-only viewer is refused, which changes nothing here.
+    if (markReadOnOpen) markRead().catch(() => {});
+  }, [markReadOnOpen, markRead]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -77,9 +90,10 @@ export function ClientLeadsView({
     );
   }, [leads, query]);
 
-  function reconcile() {
+  function runReconcile() {
+    if (!reconcile) return;
     startTransition(async () => {
-      const res = await reconcileClientLsaMessages(lsaCustomerId);
+      const res = await reconcile();
       if ("error" in res) {
         toast.error(res.error);
         return;
@@ -96,22 +110,24 @@ export function ClientLeadsView({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <Link
-          href="/tools/lsa"
+          href={basePath}
           className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           All accounts
         </Link>
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 h-8"
-          disabled={pending}
-          onClick={reconcile}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
-          Reconcile
-        </Button>
+        {reconcile ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5 h-8"
+            disabled={pending}
+            onClick={runReconcile}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
+            Reconcile
+          </Button>
+        ) : null}
       </div>
 
       <LsaPanel>
@@ -141,7 +157,9 @@ export function ClientLeadsView({
 
         {leads.length === 0 ? (
           <div className="px-6 py-16 text-center text-[12.5px] text-muted-foreground">
-            No leads synced yet. Hit Reconcile to pull the latest from Google.
+            {reconcile
+              ? "No leads synced yet. Hit Reconcile to pull the latest from Google."
+              : "No leads yet. New leads show up here within about 10 minutes."}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -172,7 +190,7 @@ export function ClientLeadsView({
                       >
                         <td className="px-5">
                           <Link
-                            href={`/tools/lsa/${lsaCustomerId}/leads/${lead.id}`}
+                            href={`${basePath}/${lsaCustomerId}/leads/${lead.id}`}
                             className="flex items-center gap-3 min-w-0"
                           >
                             <LeadAvatar id={lead.id} name={leadTitle(lead.contactName, lead.serviceId)} />
@@ -226,7 +244,7 @@ export function ClientLeadsView({
                         <td className="px-5">
                           <div className="flex justify-end">
                             <Link
-                              href={`/tools/lsa/${lsaCustomerId}/leads/${lead.id}`}
+                              href={`${basePath}/${lsaCustomerId}/leads/${lead.id}`}
                               className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-600 dark:text-emerald-400 hover:gap-1.5 transition-all"
                             >
                               Details
@@ -247,7 +265,7 @@ export function ClientLeadsView({
       <p className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
         <Settings2 className="h-3.5 w-3.5" />
         Configure auto-reply, auto-rate & alerts from the{" "}
-        <Link href="/tools/lsa" className="underline hover:text-foreground">
+        <Link href={basePath === "/tools/lsa" ? basePath : `${basePath}?tab=clients`} className="underline hover:text-foreground">
           accounts list
         </Link>
         .

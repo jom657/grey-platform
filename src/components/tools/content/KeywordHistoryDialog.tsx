@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { listKeywordResearch } from "@/actions/blog-research";
 import { KeywordsView } from "./KeywordsView";
+import { teamKeywordHistoryActions } from "./content-actions";
 
 type Runs = Awaited<ReturnType<typeof listKeywordResearch>>;
 
@@ -26,7 +27,7 @@ export function KeywordHistoryDialog({ clientAccountId, onOpenChange }: { client
           <DialogDescription>Keyword lists that were saved, dismissed, or picked by a blog run.</DialogDescription>
         </DialogHeader>
         {runs ? (
-          <KeywordsView initialRuns={runs} />
+          <KeywordsView initialRuns={runs} actions={teamKeywordHistoryActions()} />
         ) : (
           <div className="flex justify-center py-10">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />

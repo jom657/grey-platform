@@ -39,6 +39,8 @@ it('setMentionStatus DISMISSED does not stamp respondedAt', async () => {
 
 it('setAutomationClientEnrollment upserts the join row', async () => {
   upsertEnrollment.mockResolvedValue({ id: 'e1' })
+  const { default: prisma } = await import('@/lib/prisma')
+  ;(prisma.automation.findUnique as jest.Mock).mockResolvedValue({ id: 'a1', key: 'blog-social' })
   await setAutomationClientEnrollment('a1', 'c1', true)
   const arg = upsertEnrollment.mock.calls[0][0]
   expect(arg.where).toEqual({ automationId_clientAccountId: { automationId: 'a1', clientAccountId: 'c1' } })

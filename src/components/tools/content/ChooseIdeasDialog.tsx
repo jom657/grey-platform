@@ -7,8 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { getChooser } from "@/actions/blog-content";
-import { approveKeywordResearch, rejectKeywordResearch } from "@/actions/blog-research";
+import type { ChooserActions, ChooserView } from "./content-actions";
 import { signalsLabel } from "@/lib/blog/research/score";
 import type { ChooserRow } from "@/lib/blog/content-row";
 import { Chip, TONE } from "./shared";
@@ -20,17 +19,23 @@ const LABEL_TONE: Record<ChooserRow["label"], string> = {
   "Not scored yet": TONE.SKY,
 };
 
-type Chooser = NonNullable<Awaited<ReturnType<typeof getChooser>>>;
+type Chooser = ChooserView;
 
 /** Choose which ideas from a new keyword list to keep. */
 export function ChooseIdeasDialog({
   researchId,
   details,
+  actions,
+  readOnly = false,
   onOpenChange,
   onDone,
 }: {
   researchId: string;
   details: boolean;
+  /** The team's actions on Tools → Content, the portal's on the agency Content page. */
+  actions: ChooserActions;
+  /** A read-only viewer: the list without the buttons. */
+  readOnly?: boolean;
   onOpenChange: (o: boolean) => void;
   onDone: (saved: boolean) => void;
 }) {
@@ -39,10 +44,11 @@ export function ChooseIdeasDialog({
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
   const [busy, start] = useTransition();
+  const load = actions.load;
 
   useEffect(() => {
     let live = true;
-    getChooser(researchId).then((l) => {
+    load(researchId).then((l) => {
       if (!live) return;
       setList(l);
       setPicked(new Set(l?.rows.filter((r) => r.ticked).map((r) => r.keyword)));
@@ -50,7 +56,7 @@ export function ChooseIdeasDialog({
     return () => {
       live = false;
     };
-  }, [researchId]);
+  }, [researchId, load]);
 
   const toggle = (keyword: string, on: boolean) =>
     setPicked((s) => {
@@ -62,7 +68,7 @@ export function ChooseIdeasDialog({
 
   const save = () =>
     start(async () => {
-      const r = await approveKeywordResearch(researchId, [...picked]);
+      const r = await actions.approve(researchId, [...picked]);
       if (!r.ok) return void toast.error(r.error);
       toast.success(r.message);
       onDone(true);
@@ -70,7 +76,7 @@ export function ChooseIdeasDialog({
     });
   const reject = () =>
     start(async () => {
-      const r = await rejectKeywordResearch(researchId, note);
+      const r = await actions.reject(researchId, note);
       if (!r.ok) return void toast.error(r.error);
       toast.success("List dismissed. The next search follows your note.");
       onDone(false);
@@ -128,7 +134,7 @@ export function ChooseIdeasDialog({
           <Textarea rows={2} placeholder="What should the next search focus on?" value={note} onChange={(e) => setNote(e.target.value)} />
         )}
 
-        {list && (
+        {list && !readOnly && (
           <DialogFooter>
             {rejecting ? (
               <>

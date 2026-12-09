@@ -5,6 +5,7 @@ import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { sendSystemMessageToProject } from "@/lib/whatsapp/agent-send";
 import type { GbpWhatsappNotify } from "./config";
 import { gbpAlertContent, type GbpAlertKind } from "./format";
+import { toolPageHref } from "@/lib/tool-pages/types";
 
 export const DEFAULT_GBP_WA: GbpWhatsappNotify = {
   enabled: false,
@@ -53,7 +54,7 @@ export async function notifyGbpReview(params: {
 
     const project = await prisma.project.findFirst({
       where: { clientAccountId: config.clientAccountId },
-      select: { id: true, ownerId: true, members: { select: { id: true } } },
+      select: { id: true, agencyId: true, ownerId: true, members: { select: { id: true } } },
     });
 
     // In-app
@@ -66,7 +67,7 @@ export async function notifyGbpReview(params: {
           type: "CUSTOM" as const,
           title: subject,
           message: body,
-          linkUrl: "/tools/gbp",
+          linkUrl: toolPageHref(project.agencyId, "gbp"),
         })),
       });
     }
@@ -116,7 +117,7 @@ export async function notifyGbpPost(params: {
 
     const project = await prisma.project.findFirst({
       where: { clientAccountId: config.clientAccountId },
-      select: { id: true, ownerId: true, members: { select: { id: true } } },
+      select: { id: true, agencyId: true, ownerId: true, members: { select: { id: true } } },
     });
 
     if (config.notifyInApp && project) {
@@ -128,7 +129,7 @@ export async function notifyGbpPost(params: {
           type: "CUSTOM" as const,
           title: subject,
           message: body,
-          linkUrl: "/tools/gbp",
+          linkUrl: toolPageHref(project.agencyId, "gbp"),
         })),
       });
     }

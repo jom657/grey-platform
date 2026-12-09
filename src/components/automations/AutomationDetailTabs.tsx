@@ -34,12 +34,15 @@ type TabKey = 'HowItWorks' | 'Review' | 'Results' | 'Clients' | 'Settings'
 export function AutomationDetailTabs({
   automation,
   stats,
+  initialTab,
 }: {
   automation: Automation
   stats: Stats
+  /** `?tab=settings` opens Settings (Tools → Content links its writing rules here). */
+  initialTab?: 'settings'
 }) {
   const isHighlights = automation.key === HIGHLIGHTS_KEY
-  const [tab, setTab] = useState<TabKey>(isHighlights ? 'Review' : 'Results')
+  const [tab, setTab] = useState<TabKey>(initialTab === 'settings' ? 'Settings' : isHighlights ? 'Review' : 'Results')
 
   // The first tab is the Forum Mentions lead-inbox only for that automation;
   // every other automation reports into the client's board, so it shows a

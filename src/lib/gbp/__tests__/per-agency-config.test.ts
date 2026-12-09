@@ -13,7 +13,7 @@ jest.mock("@/lib/prisma", () => ({
     agencyConnection: { findUnique: jest.fn() },
     clientConnection: { findUnique: jest.fn(async () => null) },
     platformConnection: { findUnique: jest.fn(async () => null) },
-    gbpReviewRecord: { findUnique: jest.fn(), update: jest.fn() },
+    gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn() },
   },
 }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(async () => "posts/1"), replyToReview: jest.fn(async () => undefined) }));
@@ -78,13 +78,13 @@ it("Magnet's client is refused while its login is broken", async () => {
 });
 
 it("agency B's client can still reply to a review", async () => {
-  db.gbpReviewRecord.findUnique.mockResolvedValue({ reviewId: "r1", clientAccountId: "c-b", locationName: "accounts/1/locations/9" });
+  db.gbpReviewRecord.findFirst.mockResolvedValue({ reviewId: "r1", clientAccountId: "c-b", locationName: "accounts/1/locations/9" });
   expect(await postGbpReplyForRecord("r1", "Thanks!")).toEqual({ ok: true });
   expect(replyToReview).toHaveBeenCalledWith("accounts/1/locations/9", "r1", "Thanks!");
 });
 
 it("a reply for Magnet's client is refused while Magnet's login is broken", async () => {
-  db.gbpReviewRecord.findUnique.mockResolvedValue({ reviewId: "r2", clientAccountId: "c-magnet", locationName: "accounts/1/locations/9" });
+  db.gbpReviewRecord.findFirst.mockResolvedValue({ reviewId: "r2", clientAccountId: "c-magnet", locationName: "accounts/1/locations/9" });
   expect(await postGbpReplyForRecord("r2", "Thanks!")).toEqual({ error: "GBP is not configured" });
   expect(replyToReview).not.toHaveBeenCalled();
 });
