@@ -14,6 +14,7 @@ import { isActionKind, type ActionKind, type ActionPayloadMap } from '@/lib/agen
 import { describeAction, type ActionPreview, type DescribeExtras } from '@/lib/agency-agents/actions/preview'
 import { ACTION_EXECUTORS } from '@/lib/agency-agents/actions/executors'
 import { failStaleActions } from '@/lib/agency-agents/actions/run'
+import { resolveSocialRoute } from '@/lib/blog/social-posts'
 
 export type ChatSummary = {
   id: string
@@ -398,10 +399,22 @@ function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: D
 }
 
 /**
- * The posting route of each client with a social post on screen, for the preview's via line. The
- * hook for Task 9, which fills it from `resolveSocialRoute`; until then no via line is shown.
+ * The posting route of each client with a social post on screen, for the preview's via line
+ * (`resolveSocialRoute`, once per client). A route that can't be read shows no via line.
  */
-const socialVias: (db: TenantDb, clientIds: string[]) => Promise<Map<string, Via>> = () => Promise.resolve(new Map())
+async function socialVias(db: TenantDb, clientIds: string[]): Promise<Map<string, Via>> {
+  const routes = await Promise.all(
+    clientIds.map(async (id) => {
+      try {
+        return [id, (await resolveSocialRoute(db, id)).via] as const
+      } catch (e) {
+        console.error(`[agent-actions] social route for ${id} failed:`, e instanceof Error ? e.message : String(e))
+        return null
+      }
+    }),
+  )
+  return new Map(routes.filter((r): r is readonly [string, Via] => r !== null))
+}
 
 /** The ids of DONE actions whose target can still have its schedule cancelled, asked of each kind's executor. */
 async function cancellableActions(db: TenantDb, rows: { id: string; kind: ActionKind; status: string; targetId: string | null }[]): Promise<Set<string>> {

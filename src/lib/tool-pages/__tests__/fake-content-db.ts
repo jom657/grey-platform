@@ -14,6 +14,8 @@ export type ContentTables = {
   blogTopic: Row[];
   blogPost: Row[];
   socialPost: Row[];
+  /** Agent / portal social posts (W3 Task 9); an empty list when a test leaves it out. */
+  clientSocialPost?: Row[];
   blogKeywordResearch: Row[];
   blogContentRun: Row[];
   portalRunNow: Row[];
@@ -78,6 +80,7 @@ function order(rows: Row[], orderBy: Row | Row[] | undefined): Row[] {
 
 /** The Content tables' fake (see fakeToolDb). */
 export function fakeContentDb(t: ContentTables) {
+  if (!t.clientSocialPost) t.clientSocialPost = [];
   return fakeToolDb(t);
 }
 

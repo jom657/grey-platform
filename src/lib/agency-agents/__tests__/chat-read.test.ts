@@ -22,6 +22,10 @@ jest.mock('@/lib/agency-agents/actions/executors', () => ({
   },
 }))
 
+type SocialRoute = { via: 'PLATFORM' } | { via: 'HIGHLEVEL'; locationId: string; canPost: boolean }
+const resolveSocialRoute = jest.fn<Promise<SocialRoute>, unknown[]>(async () => ({ via: 'PLATFORM' }))
+jest.mock('@/lib/blog/social-posts', () => ({ resolveSocialRoute: (...a: unknown[]) => resolveSocialRoute(...a) }))
+
 const db: Record<string, Row[]> = {}
 const MODELS = ['clientAccount', 'agentChat', 'agentChatMessage', 'agentFile', 'agentDeliverable', 'agentProposal', 'gbpReviewRecord']
 const val = (v: unknown) => (v instanceof Date ? v.getTime() : v)
@@ -208,6 +212,31 @@ describe('action cards in the chat view', () => {
     expect(reply.actions[0].preview).toMatchObject({ title: 'Business Profile post', body: 'Winter tune-ups are 20% off.', scheduledFor: SOON, via: null })
     expect(v!.messages.find((m) => m.id === 'r0')!.actions).toEqual([])
     expect(v!.messages.find((m) => m.id === 'u1')!.actions).toEqual([])
+  })
+
+  it("a social post's preview carries the client's posting route (via line), read once per client", async () => {
+    db.agentProposal.push(action({ id: 'a1', actionKind: 'social_post', payload: { text: 'Hi', channels: ['facebook'] } }))
+    db.agentProposal.push(action({ id: 'a2', actionKind: 'social_post', payload: { text: 'Again', channels: ['linkedin'] } }))
+    const actions = (await view('A', 'chatA'))!.messages.find((m) => m.id === 'r1')!.actions
+    expect(actions.map((a) => a.preview.via)).toEqual(["Through the client's connected channels", "Through the client's connected channels"])
+    expect(resolveSocialRoute).toHaveBeenCalledTimes(1)
+    expect(resolveSocialRoute.mock.calls[0][1]).toBe('cA')
+
+    resolveSocialRoute.mockResolvedValueOnce({ via: 'HIGHLEVEL', locationId: 'loc1', canPost: true })
+    const ghl = (await view('A', 'chatA'))!.messages.find((m) => m.id === 'r1')!.actions
+    expect(ghl[0].preview.via).toBe('Through HighLevel Social Planner')
+
+    // A route that can't be read shows no via line instead of failing the chat.
+    resolveSocialRoute.mockRejectedValueOnce(new Error('db down'))
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const none = (await view('A', 'chatA'))!.messages.find((m) => m.id === 'r1')!.actions
+    err.mockRestore()
+    expect(none[0].preview.via).toBeNull()
+    // A Business Profile post never asks for a route.
+    resolveSocialRoute.mockClear()
+    db.agentProposal = [action({ id: 'g1' })]
+    await view('A', 'chatA')
+    expect(resolveSocialRoute).not.toHaveBeenCalled()
   })
 
   it('errorDetail only for the team', async () => {
