@@ -15,7 +15,7 @@ export type ActionPreview = {
 
 export type DescribeExtras = { via?: 'PLATFORM' | 'HIGHLEVEL'; review?: ActionPreview['review'] }
 
-const CHANNEL_LABELS: Record<string, string> = {
+export const CHANNEL_LABELS: Record<string, string> = {
   facebook: 'Facebook',
   instagram: 'Instagram',
   gbp: 'Business Profile',
@@ -29,7 +29,7 @@ const VIA_TEXT = {
   PLATFORM: "Through the client's connected channels",
 } as const
 
-const CTA_LABELS: Record<string, string> = {
+export const CTA_LABELS: Record<string, string> = {
   BOOK: 'Book',
   ORDER: 'Order',
   SHOP: 'Shop',

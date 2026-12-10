@@ -10,6 +10,10 @@ import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
 import { newTokens } from '@/lib/ai-usage/usage'
 import { largeFileExpiresAt, storedLargeFiles } from '@/lib/agency-agents/run-files'
+import { isActionKind, type ActionKind, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
+import { describeAction, type ActionPreview, type DescribeExtras } from '@/lib/agency-agents/actions/preview'
+import { ACTION_EXECUTORS } from '@/lib/agency-agents/actions/executors'
+import { failStaleActions } from '@/lib/agency-agents/actions/run'
 
 export type ChatSummary = {
   id: string
@@ -48,6 +52,34 @@ export type ProposalView = {
   status: string
 }
 
+export type ActionStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | 'DISMISSED'
+
+/** An agent action (W3) as its card shows it. Built only by `toActionViews`. */
+export type ActionView = {
+  id: string
+  actionKind: ActionKind
+  status: ActionStatus
+  /** The version staff saw; Edit sends it back so a stale edit is refused. */
+  version: number
+  /** The stored payload, for the Edit dialog. */
+  payload: Record<string, unknown>
+  preview: ActionPreview
+  /** The run file the preview's image names (same reply), served by /api/agency-agents/files/<id>. */
+  imageFileId: string | null
+  clientAccountId: string
+  clientName: string
+  agentKey: string
+  /** A fixed public text. */
+  error: string | null
+  /** Raw provider text. Only present for the platform team; the key is left out entirely for agency users. */
+  errorDetail?: string
+  resultUrl: string | null
+  resultNote: string | null
+  /** A DONE action whose scheduled target can still be cancelled (through its executor). */
+  canCancel: boolean
+  createdAt: string
+}
+
 export type ReplyUsageView = {
   tokens: number
   cacheReads: number
@@ -72,6 +104,7 @@ export type ChatMessageView = {
   largeFiles: LargeFileView[]
   deliverables: DeliverableView[]
   proposals: ProposalView[]
+  actions: ActionView[]
   usage: ReplyUsageView | null
 }
 
@@ -273,7 +306,7 @@ export function describeProposal(kind: 'BRAIN_UPDATE' | 'TASK', payload: unknown
 
 type ProposalRow = {
   id: string
-  kind: 'BRAIN_UPDATE' | 'TASK'
+  kind: 'BRAIN_UPDATE' | 'TASK' | 'ACTION'
   payload: unknown
   status: string
   clientAccountId: string
@@ -281,7 +314,7 @@ type ProposalRow = {
   clientAccount: { businessName: string | null } | null
 }
 
-function toProposalView(r: ProposalRow): ProposalView {
+function toProposalView(r: ProposalRow & { kind: 'BRAIN_UPDATE' | 'TASK' }): ProposalView {
   return {
     id: r.id,
     kind: r.kind,
@@ -290,6 +323,217 @@ function toProposalView(r: ProposalRow): ProposalView {
     clientName: r.clientAccount?.businessName || UNNAMED_CLIENT,
     status: r.status,
   }
+}
+
+// ---- agent actions (W3) ----------------------------------------------------------------------
+
+const ACTION_STATUSES: readonly string[] = ['PENDING', 'RUNNING', 'DONE', 'FAILED', 'DISMISSED']
+const OPEN_ACTION_STATUSES = ['PENDING', 'RUNNING', 'FAILED'] as const
+const DECIDED_ACTION_STATUSES = ['DONE', 'DISMISSED'] as const
+const OPEN_ACTIONS_SHOWN = 100
+const DECIDED_ACTIONS_SHOWN = 30
+const UNKNOWN_ACTION_TITLE = 'Agent action'
+
+const ACTION_ROW_SELECT = {
+  id: true,
+  kind: true,
+  clientAccountId: true,
+  chatId: true,
+  messageId: true,
+  agentKey: true,
+  actionKind: true,
+  payload: true,
+  status: true,
+  version: true,
+  targetId: true,
+  error: true,
+  errorDetail: true,
+  resultUrl: true,
+  resultNote: true,
+  createdAt: true,
+  clientAccount: { select: { businessName: true } },
+} as const
+
+export type ActionRow = {
+  id: string
+  clientAccountId: string
+  chatId: string
+  messageId: string | null
+  agentKey: string
+  actionKind: string | null
+  payload: unknown
+  status: string
+  version: number
+  targetId: string | null
+  error: string | null
+  errorDetail: string | null
+  resultUrl: string | null
+  resultNote: string | null
+  createdAt: Date
+  clientAccount: { businessName: string | null } | null
+}
+
+type Via = NonNullable<DescribeExtras['via']>
+
+function payloadObject(p: unknown): Record<string, unknown> {
+  return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {}
+}
+
+function payloadString(p: Record<string, unknown>, key: string): string | null {
+  const v = p[key]
+  return typeof v === 'string' && v ? v : null
+}
+
+/**
+ * The preview of a stored payload. The payload was checked when the agent proposed it (and on every
+ * edit), but it is described as stored, without the schedule window, so a passed time still shows; a
+ * payload that can't be described shows a plain title instead of failing the whole chat.
+ */
+function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: DescribeExtras): ActionPreview {
+  try {
+    return describeAction(kind, payload as ActionPayloadMap[ActionKind], extras)
+  } catch {
+    return { title: UNKNOWN_ACTION_TITLE, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null }
+  }
+}
+
+/**
+ * The posting route of each client with a social post on screen, for the preview's via line. The
+ * hook for Task 9, which fills it from `resolveSocialRoute`; until then no via line is shown.
+ */
+const socialVias: (db: TenantDb, clientIds: string[]) => Promise<Map<string, Via>> = () => Promise.resolve(new Map())
+
+/** The ids of DONE actions whose target can still have its schedule cancelled, asked of each kind's executor. */
+async function cancellableActions(db: TenantDb, rows: { id: string; kind: ActionKind; status: string; targetId: string | null }[]): Promise<Set<string>> {
+  const ids = await Promise.all(
+    rows.map(async (r) => {
+      if (r.status !== 'DONE' || !r.targetId) return null
+      const executor = ACTION_EXECUTORS[r.kind]
+      if (!executor?.cancelScheduled) return null
+      try {
+        if (executor.isCancellable && !(await executor.isCancellable(db, r.targetId))) return null
+      } catch (e) {
+        console.error(`[agent-actions] isCancellable for ${r.id} threw:`, e instanceof Error ? e.message : String(e))
+        return null
+      }
+      return r.id
+    }),
+  )
+  return new Set(ids.filter((id): id is string => id !== null))
+}
+
+/**
+ * ACTION rows as cards, in the order given. Batched: one read for the reviews being answered
+ * (`gbp_review_reply`), one for the image files the payloads name (same reply, same name), and the
+ * executors for `canCancel`. Rows of a kind or status this build doesn't know are left out.
+ * `errorDetail` is set only for the team. `now` is the read's clock.
+ */
+export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { team: boolean; now: Date }): Promise<ActionView[]> {
+  const known = rows.flatMap((r) =>
+    r.actionKind && isActionKind(r.actionKind) && ACTION_STATUSES.includes(r.status)
+      ? [{ ...r, kind: r.actionKind, data: payloadObject(r.payload) }]
+      : [],
+  )
+  if (known.length === 0) return []
+
+  const reviewRows = known.filter((r) => r.kind === 'gbp_review_reply' && payloadString(r.data, 'reviewId'))
+  const imageRows = known.filter((r) => r.messageId && payloadString(r.data, 'imageFile'))
+  const socialClients = unique(known.filter((r) => r.kind === 'social_post').map((r) => r.clientAccountId))
+
+  const [reviews, images, vias, cancellable] = await Promise.all([
+    reviewRows.length
+      ? db.gbpReviewRecord.findMany({
+          where: {
+            reviewId: { in: unique(reviewRows.map((r) => payloadString(r.data, 'reviewId') as string)) },
+            clientAccountId: { in: unique(reviewRows.map((r) => r.clientAccountId)) },
+          },
+          select: { reviewId: true, clientAccountId: true, reviewer: true, starRating: true, comment: true },
+        })
+      : Promise.resolve([] as { reviewId: string; clientAccountId: string; reviewer: string; starRating: number; comment: string | null }[]),
+    imageRows.length
+      ? db.agentFile.findMany({
+          where: {
+            messageId: { in: unique(imageRows.map((r) => r.messageId as string)) },
+            name: { in: unique(imageRows.map((r) => payloadString(r.data, 'imageFile') as string)) },
+          },
+          select: { id: true, name: true, messageId: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      : Promise.resolve([] as { id: string; name: string; messageId: string }[]),
+    socialClients.length ? socialVias(db, socialClients) : Promise.resolve(new Map<string, Via>()),
+    cancellableActions(db, known),
+  ])
+
+  return known.map((r) => {
+    const reviewId = r.kind === 'gbp_review_reply' ? payloadString(r.data, 'reviewId') : null
+    const review = reviewId ? reviews.find((x) => x.reviewId === reviewId && x.clientAccountId === r.clientAccountId) : undefined
+    const extras: DescribeExtras = {
+      ...(review ? { review: { reviewer: review.reviewer, stars: review.starRating, comment: review.comment ?? '' } } : {}),
+      ...(vias.has(r.clientAccountId) ? { via: vias.get(r.clientAccountId) } : {}),
+    }
+    const imageName = payloadString(r.data, 'imageFile')
+    const image = imageName && r.messageId ? images.find((f) => f.messageId === r.messageId && f.name === imageName) : undefined
+    const view: ActionView = {
+      id: r.id,
+      actionKind: r.kind,
+      status: r.status as ActionStatus,
+      version: r.version,
+      payload: r.data,
+      preview: previewOf(r.kind, r.data, extras),
+      imageFileId: image?.id ?? null,
+      clientAccountId: r.clientAccountId,
+      clientName: r.clientAccount?.businessName || UNNAMED_CLIENT,
+      agentKey: r.agentKey,
+      error: r.error,
+      resultUrl: r.resultUrl,
+      resultNote: r.resultNote,
+      canCancel: cancellable.has(r.id),
+      createdAt: r.createdAt.toISOString(),
+    }
+    if (opts.team && r.errorDetail) view.errorDetail = r.errorDetail
+    return view
+  })
+}
+
+/**
+ * The client's agent actions: the open ones (waiting, running, failed) first, then the latest 30
+ * decided ones, each newest first. RUNNING actions stuck for 15 minutes are failed first.
+ */
+export async function loadClientActions(
+  db: TenantDb,
+  clientAccountId: string,
+  opts: { team: boolean; now?: Date },
+): Promise<ActionView[]> {
+  const now = opts.now ?? new Date()
+  await failStaleActions(db, { clientAccountId }, now)
+  const newestFirst = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
+  const [open, decided] = await Promise.all([
+    db.agentProposal.findMany({
+      where: { clientAccountId, kind: 'ACTION', status: { in: [...OPEN_ACTION_STATUSES] } },
+      orderBy: newestFirst,
+      take: OPEN_ACTIONS_SHOWN,
+      select: ACTION_ROW_SELECT,
+    }),
+    db.agentProposal.findMany({
+      where: { clientAccountId, kind: 'ACTION', status: { in: [...DECIDED_ACTION_STATUSES] } },
+      orderBy: newestFirst,
+      take: DECIDED_ACTIONS_SHOWN,
+      select: ACTION_ROW_SELECT,
+    }),
+  ])
+  return toActionViews(db, [...open, ...decided] as ActionRow[], { team: opts.team, now })
+}
+
+/** One agent action, or null when it isn't this agency's (or isn't an action). A stuck RUNNING one is failed first. */
+export async function loadAgentAction(db: TenantDb, id: string, opts: { team: boolean; now?: Date }): Promise<ActionView | null> {
+  const now = opts.now ?? new Date()
+  const found = await db.agentProposal.findFirst({ where: { id, kind: 'ACTION' }, select: { chatId: true } })
+  if (!found) return null
+  await failStaleActions(db, { chatId: found.chatId }, now)
+  const row = await db.agentProposal.findFirst({ where: { id, kind: 'ACTION' }, select: ACTION_ROW_SELECT })
+  if (!row) return null
+  const [view] = await toActionViews(db, [row as ActionRow], { team: opts.team, now })
+  return view ?? null
 }
 
 /** The client's latest 50 deliverables, newest first. */
@@ -333,13 +577,22 @@ export function toUsageView(r: UsageRow, showCost: boolean): ReplyUsageView | nu
   return view
 }
 
-/** One chat as the chat panel shows it, or null when it isn't this agency's. */
-export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrite: boolean; showCost: boolean }): Promise<ChatView | null> {
+/**
+ * One chat as the chat panel shows it, or null when it isn't this agency's. `team` (the platform team
+ * viewer) adds each failed action's raw `errorDetail`. Agent actions RUNNING for 15 minutes are failed first.
+ */
+export async function loadChatView(
+  db: TenantDb,
+  chatId: string,
+  opts: { canWrite: boolean; showCost: boolean; team?: boolean },
+): Promise<ChatView | null> {
   const chat = await db.agentChat.findFirst({
     where: { id: chatId },
     select: { id: true, title: true, agentKey: true, clientAccountId: true, updatedAt: true },
   })
   if (!chat) return null
+  const now = new Date()
+  await failStaleActions(db, { chatId }, now)
 
   const rows = await db.agentChatMessage.findMany({
     where: { chatId },
@@ -359,7 +612,6 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
     },
   })
   rows.reverse()
-  const now = new Date()
   const replyIds = rows.filter((m) => m.role === 'ASSISTANT').map((m) => m.id)
 
   const [files, deliverables, proposals, client] = await Promise.all([
@@ -381,23 +633,23 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
       ? db.agentProposal.findMany({
           where: { chatId, messageId: { in: replyIds } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            kind: true,
-            payload: true,
-            status: true,
-            clientAccountId: true,
-            messageId: true,
-            clientAccount: { select: { businessName: true } },
-          },
+          // Brain and task suggestions read id, kind, payload, status, client and reply; actions read all of it.
+          select: ACTION_ROW_SELECT,
         })
       : Promise.resolve([]),
     chat.clientAccountId
       ? db.clientAccount.findFirst({ where: { id: chat.clientAccountId }, select: { brain: true } })
       : Promise.resolve(null),
   ])
-  const deliverableViews = await toDeliverableViews(db, deliverables as DeliverableRow[])
+  const proposalRows = proposals as (ProposalRow & ActionRow)[]
+  const suggestions = proposalRows.filter((p): p is ProposalRow & ActionRow & { kind: 'BRAIN_UPDATE' | 'TASK' } => p.kind !== 'ACTION')
+  const actionRows = proposalRows.filter((p) => p.kind === 'ACTION')
+  const [deliverableViews, actionViews] = await Promise.all([
+    toDeliverableViews(db, deliverables as DeliverableRow[]),
+    toActionViews(db, actionRows, { team: opts.team === true, now }),
+  ])
   const deliverableMessage = new Map((deliverables as DeliverableRow[]).map((d) => [d.id, d.messageId]))
+  const actionMessage = new Map(actionRows.map((a) => [a.id, a.messageId]))
 
   const messages: ChatMessageView[] = rows.map((m) => ({
     id: m.id,
@@ -410,7 +662,8 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
     files: files.filter((f) => f.messageId === m.id).map(({ id, name, size }) => ({ id, name, size })),
     largeFiles: m.role === 'ASSISTANT' ? toLargeFileViews(m.largeFiles, m.finishedAt, now) : [],
     deliverables: deliverableViews.filter((d) => deliverableMessage.get(d.id) === m.id),
-    proposals: (proposals as ProposalRow[]).filter((p) => p.messageId === m.id).map(toProposalView),
+    proposals: suggestions.filter((p) => p.messageId === m.id).map(toProposalView),
+    actions: actionViews.filter((a) => actionMessage.get(a.id) === m.id),
     usage: m.role === 'ASSISTANT' ? toUsageView(m, opts.showCost) : null,
   }))
 
