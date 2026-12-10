@@ -39,8 +39,8 @@ export function UsageTable({
       {rows.length === 0 ? (
         <p className="rounded-xl border border-border/60 px-3 py-4 text-sm text-muted-foreground">{empty}</p>
       ) : (
-        <div className="rounded-xl border border-border/60">
-          <table className="w-full table-fixed text-sm">
+        <div className="overflow-x-auto rounded-xl border border-border/60">
+          <table className="w-full min-w-[26rem] table-fixed text-sm">
             <thead>
               <tr className="border-b border-border/50 bg-muted/30">
                 <th className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">

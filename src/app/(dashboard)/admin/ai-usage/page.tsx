@@ -72,7 +72,7 @@ export default async function AiUsagePage({ searchParams }: { searchParams: Prom
           <span className="font-medium text-foreground">{formatTokens(report.totals.tokens)}</span> tokens ·{" "}
           {formatTokens(report.totals.cacheReads)} cache reads · {formatCost(report.totals.costUsd)}
         </p>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
           <UsageTable
             title="By agency"
             firstColumn="Agency"
