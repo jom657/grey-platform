@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Agents propose real changes (Business Profile posts and review replies, social posts, WordPress drafts, SEO fixes, Drive files, Google Docs) that the platform carries out through each feature's own helper once staff approve, plus `generate_image` with a monthly image cap, "Save to Drive" for large run files, and a parity script for comparing the platform agent with the Discord agent.
+**Goal:** Agents propose real changes (Business Profile posts, review replies and profile content updates, social posts, WordPress drafts, SEO fixes, Drive files, Google Docs) that the platform carries out through each feature's own helper once staff approve, plus `generate_image` with a monthly image cap, "Save to Drive" for large run files, and a parity script for comparing the platform agent with the Discord agent.
 
 **Architecture:**
 - `propose_action` saves only a typed, zod-validated payload as `AgentProposal` kind `ACTION`. Nothing runs when it is proposed.
@@ -11,9 +11,9 @@
 
 **Tech Stack:** Next.js 16 App Router (server actions, route handlers), React 19, shadcn/ui, Prisma 7 (hand-written migration), zod, googleapis (Drive), HighLevel API v2 through `crmFetch`, Jest (node environment, `*.test.ts` only).
 
-**Spec:** `docs/superpowers/specs/2026-12-10-agent-workbench-design.md`: §6.3, §6.4, §6.5, §6.6, §7, §8a, §9 (the HighLevel decision). Shared contracts C1 and C2 are in `docs/superpowers/plans/2026-12-10-agent-workbench-roadmap.md`. Read both before starting.
+**Spec:** `docs/superpowers/specs/2026-12-10-agent-workbench-design.md`: §6.3, §6.4, §6.5, §6.6, §6.7 (Business Profile content update), §7, §8a, §9 (the HighLevel decision). Shared contracts C1 and C2 are in `docs/superpowers/plans/2026-12-10-agent-workbench-roadmap.md`. Read both before starting.
 
-**Where the code goes:** a new worktree and branch `feat/agent-actions`, cut from `staging` **after W2 (`docs/superpowers/plans/2026-12-10-agent-workbench-w2-read-tools.md`) has merged**. Both plans touch `src/lib/agency-agents/mcp/`. W3 relies on W2's `gbp_read`, which gives agents the review ids that `gbp_review_reply` needs. W2 owns `gbp_read`, `gsc_query`, `ga4_report`, `drive_list`, `drive_read`, `keyword_data` and `serp_check`; this plan doesn't touch them. Use the `superpowers:using-git-worktrees` skill. Never recursively delete a worktree folder: its `node_modules` is a junction to the main checkout's.
+**Where the code goes:** a new worktree and branch `feat/agent-actions`, cut from `staging` **after W2 (`docs/superpowers/plans/2026-12-10-agent-workbench-w2-read-tools.md`) has merged**. Both plans touch `src/lib/agency-agents/mcp/`. W3 relies on W2's `gbp_read`, which gives agents the review ids that `gbp_review_reply` needs, and on W2's `getLocationProfile` / `getCategories` (W2 Task 10), which `gbp_profile_update` reads before and after a change. W2 owns `gbp_read`, `gsc_query`, `ga4_report`, `drive_list`, `drive_read`, `keyword_data` and `serp_check`; this plan doesn't touch them. Use the `superpowers:using-git-worktrees` skill. Never recursively delete a worktree folder: its `node_modules` is a junction to the main checkout's.
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@
   9. The feature helper, with its own checks.
 - **Feature keys per kind (§8a):**
   - `drive_save`, `google_doc`, `wp_draft`, `wp_update_draft`: `tool:agents`
-  - `gbp_post`, `gbp_review_reply`: `tool:gbp`
+  - `gbp_post`, `gbp_review_reply`, `gbp_profile_update`: `tool:gbp`
   - `social_post`: `tool:content`
   - `seo_fix`: `tool:seo-fixes`
   - `task` stays `propose_task` (`tool:tasks`) and is unchanged.
@@ -52,7 +52,7 @@
   - WordPress uses the client's own Blog-settings login.
   - Social uses the client's own connections. HighLevel uses the client's own linked location install.
   - Never an env login. A BROKEN agency connection fails; it never falls to grey.
-- **Email:** none of the eight kinds sends email. A future email kind must go through `pickSender` + `clientEmailGate` (rules 2 and 3).
+- **Email:** none of the nine kinds sends email. A future email kind must go through `pickSender` + `clientEmailGate` (rules 2 and 3).
 - **Text agencies can read:**
   - Never "Magnet", "MagnetOS", "Sonic", `info@team.marketing`, or a vendor behind a tool ("OpenAI", "DataForSEO").
   - "HighLevel" is allowed: it is the agency's own CRM.
@@ -118,6 +118,10 @@
 11. **Generated images** are saved at tool time as an `AgentFile` of the chat's RUNNING assistant message, so they appear with the reply and actions can name them. They are also returned as a C1 file, and the sidecar puts them in `./in/`. An `./out` file with the same name as an already-stored file is not stored twice.
 12. **Image provider:** `generateImage` from `src/lib/agents/image-gen` with provider `OPENAI`. The model is `SystemSettings.defaultImageModel` when `defaultImageProvider` is `OPENAI`, else `gpt-image-1`.
 13. **Order of kinds (§10):** GBP post, social post and WordPress draft come first among the executor tasks. Kinds without an executor yet answer `This kind of action isn't available yet.` on Approve.
+14. **Business Profile content update (§6.7):**
+    - Approve can carry options. `gbp_profile_update` uses them for the ticked fields and the category confirmation, stored as `AgentProposal.approval` on the claim (Tasks 1, 6, 13). Other kinds take none.
+    - `before` is read at propose time and checked again at approval; a field someone changed in between fails the action instead of overwriting it.
+    - Google may hold an edit for review, so DONE means Google accepted the request. The result note says per field whether it is applied, waiting for review or shown differently by Google.
 
 ## Review Focus
 
@@ -132,7 +136,8 @@
    - Tests: Task 6 `approve again reuses the target`, Task 8 `approve again after a Google failure reuses the post`, Task 9 `retry posts only the failed channel`.
 3. **A schedule that has passed by the time staff approve.** For example, the agent proposed tomorrow 09:00 and staff approve two days later. The approval is refused before the claim with `The scheduled time has passed. Edit the time or clear it.`, and the status is unchanged. Task 4 `schedule window` and Task 6 `past schedule refuses before claim`.
 4. **A file the action names isn't there:** an agent typo, a run that failed, or a large file past 7 days. The action is FAILED with a readable text and no feature row is created. Task 2 `expired large file is refused without a fetch`, Task 8 `missing image fails before create`, Task 11 `drive_save of an unknown file fails`.
-5. **The process dies mid-approval (a deploy):**
+5. **A Business Profile edit that would undo someone's change or slip a category through:** a field changed on Google since the proposal fails before any write, and categories are never sent unless staff ticked and confirmed them. Task 13 `a field changed since the proposal fails before any write` and `categories without confirmation are refused before the claim`.
+6. **The process dies mid-approval (a deploy):**
    - RUNNING over 15 minutes reads as FAILED with the check-first text.
    - Approving again reuses the saved target.
    - Task 6 `stale RUNNING becomes FAILED`.
@@ -158,6 +163,7 @@
     - `error String?`, a public text
     - `errorDetail String?`, raw and at most 500 characters, team only
     - `attempts Int @default(0)`
+    - `approval Json?`: the options staff chose on Approve (for `gbp_profile_update`, the ticked fields and the category confirmation), stored on the claim
     - `startedAt DateTime?`
     - `finishedAt DateTime?`
     - `updatedAt DateTime @default(now()) @updatedAt`
@@ -344,7 +350,7 @@
 - [ ] **Step 3: Implement.**
   - Register the tool in `buildAgentMcpServer`.
   - `AgentUsageCard` shows "Images: n of cap" (or "n, no cap"), editable like the run cap through `setAgencyAgentImageCap`.
-  - Remove "Image caps wait for generate_image" from the rules file in Task 14.
+  - Remove "Image caps wait for generate_image" from the rules file in Task 15.
 - [ ] **Step 4: Run** the tests, `npx tsc --noEmit` and `npm run lint`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(agents): generate_image with a monthly image cap`.
 
@@ -469,9 +475,12 @@
     - `now: Date`
     - `proposal: { id: string; clientAccountId: string; chatId: string; messageId: string | null; agentKey: string; targetId: string | null }`
     - `payload: ActionPayloadMap[K]`
+    - `approval: unknown` (parsed by the executor's `approvalSchema`; `undefined` when it has none)
     - `saveTarget(id: string): Promise<void>`
   - `type ExecResult = { ok: true; url?: string | null; note?: string | null } | { ok: false; error: string; detail?: string }`.
   - `type ActionExecutor<K>`:
+    - `approvalSchema?: z.ZodType`: options staff pass on Approve. Kinds without one take none, and any options sent to them are refused with `NEEDS_EDIT`.
+    - `checkApproval?(payload, approval): string | null`: a kind's own rule on the options (a public text, or null)
     - `preflight(ctx): Promise<{ error: string; detail?: string } | null>`
     - `execute(ctx): Promise<ExecResult>`
     - `discardTarget?(ctx: ActionCtx<K> & { targetId: string }): Promise<void>`
@@ -493,14 +502,15 @@
     | `STALE_ACTION_ERROR` | `This action stopped before finishing. Check the result before approving it again.` |
 
   - `type ApproveResult = { ok: true; status: "DONE"; url: string | null; note: string | null } | { ok: false; error: string; status: "PENDING" | "RUNNING" | "DONE" | "FAILED" | "DISMISSED" }`.
-  - `approveAction(agencyId: string, proposalId: string, userId: string, deps?: { executors?: typeof ACTION_EXECUTORS; now?: () => Date }): Promise<ApproveResult>`:
+  - `approveAction(agencyId: string, proposalId: string, userId: string, approval?: unknown, deps?: { executors?: typeof ACTION_EXECUTORS; now?: () => Date }): Promise<ApproveResult>`:
     1. Find the ACTION row through `tenantDb`.
     2. Check the status (DONE/RUNNING → `ALREADY_APPROVED`, DISMISSED → `ALREADY_DISMISSED`).
     3. Check the executor exists.
     4. `parseActionPayload(…, now)`. A schedule error is returned as-is; another failure gives `NEEDS_EDIT`. The status is unchanged.
+       Then parse `approval` with the executor's `approvalSchema` and run `checkApproval(payload, approval)`. A failure returns that text (or `NEEDS_EDIT`), again with the status unchanged.
     5. `featureBlockFor(clientAccountId, [ACTION_FEATURE[kind]], label)`.
     6. Check the client is ACTIVE through `tenantDb`.
-    7. Claim: `updateMany({ where: { id, status: <read status>, version: <read version> }, data: { status: "RUNNING", decidedById: userId, decidedAt, startedAt, attempts: { increment: 1 }, error: null, errorDetail: null } })`. Count 0 → re-read: a changed version gives `CHANGED`, else `ALREADY_APPROVED`.
+    7. Claim: `updateMany({ where: { id, status: <read status>, version: <read version> }, data: { status: "RUNNING", decidedById: userId, decidedAt, startedAt, attempts: { increment: 1 }, approval, error: null, errorDetail: null } })`. Count 0 → re-read: a changed version gives `CHANGED`, else `ALREADY_APPROVED`.
     8. Preflight. An error → FAILED.
     9. Execute. A throw → FAILED with `GENERIC_FAIL` and the error name in `errorDetail`.
     10. Final `updateMany` conditional on RUNNING, to DONE (`resultUrl`, `resultNote`) or FAILED (`error`, `errorDetail` cut to 500 characters), with `finishedAt`.
@@ -517,7 +527,7 @@
   - `failStaleActions(db: TenantDb, where: { chatId?: string; clientAccountId?: string }, now?: Date): Promise<number>`: RUNNING with `startedAt < now − 15 min` becomes FAILED with `STALE_ACTION_ERROR`.
   - In `deliver.ts`: `acceptProposal` and `dismissProposal` refuse `kind: "ACTION"` with `Use Approve on the action card.`
   - Server actions in `agency-agent-work.ts`, each `requirePortalWrite()` → `ownRow(me, "proposal", id)` (`tenantDb` + `agentBlock`) → the lib:
-    - `approveAgentAction(id: string): Promise<ApproveResult>`
+    - `approveAgentAction(id: string, approval?: unknown): Promise<ApproveResult>`
     - `editAgentAction(id: string, payload: unknown, version: number)`
     - `dismissAgentAction(id: string)`
     - `cancelAgentActionSchedule(id: string)`
@@ -537,6 +547,7 @@
   - `"edit on FAILED discards the target"`.
   - `"dismiss from FAILED"`.
   - `"cancel only for DONE with a cancellable target"`.
+  - `"approval options go through the executor schema"`: a fake executor with `approvalSchema` gets the parsed options in `ctx.approval` and they are stored on the row; options sent to a kind without a schema give `NEEDS_EDIT` with no claim; a `checkApproval` text is returned with the status unchanged.
   - `"agency B can't approve, edit, dismiss or cancel agency A's action"`: each gives `Not found.` through `tenantDb("agB")`.
   - `deliver.test.ts`: `"accepting an ACTION through acceptProposal is refused"`.
   - `agency-agent-work.test.ts`:
@@ -599,6 +610,7 @@
     - on DONE, the result link (`Open`) or note, plus `Cancel scheduled post` when `canCancel`;
     - on FAILED, the error, plus `errorDetail` in a muted block for the team, and `Approve again`;
     - while RUNNING, polls `getAgentAction` every 4 s.
+  - Kinds with approval options render their own approve body (Task 13 adds the Business Profile update one); `ActionCard` passes its options to `approveAgentAction`.
   - `ActionEditDialog`: fields from `ACTION_EDIT_FIELDS`, client-side `parseActionPayload` for instant errors, submit through `editAgentAction` with `version`.
   - `ClientActionsCard`: "Agent actions" on the client page's This month tab, above `ClientDeliverablesCard`, when agents are on.
 
@@ -939,7 +951,190 @@
 - [ ] **Step 4: Run** the tests, `src/lib/seo-autopilot/__tests__`, `npx tsc --noEmit` and `npm run lint`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(agents): SEO fix action adds to the SEO Fixes queue`.
 
-### Task 13: Parity script and checklist
+### Task 13: Business Profile content update (`gbp_profile_update`)
+
+Spec §6.7. Bryce wants this once in a client's first month of SEO: the agent rewrites the description and services, and changes categories and hours only when needed. Staff tick each field to send. Google's Business Information API v1 `locations.patch` carries it; products have no API and stay a manual step.
+
+**Files:**
+- Create:
+  - `src/lib/gbp/profile-patch.ts` (pure: payload rules helpers, Google body and mask, diff, field status, result note)
+  - `src/lib/agency-agents/actions/executors/gbp-profile.ts`
+  - `src/components/agency-agents/ProfileUpdateBody.tsx` (the card's before/after view and field ticks)
+- Modify:
+  - `src/lib/gbp/api.ts` (write and status helpers)
+  - `src/lib/agency-agents/actions/kinds.ts`, `src/lib/agency-agents/actions/preview.ts`
+  - `src/lib/agency-agents/mcp/action-tools.ts`
+  - `src/lib/agency-agents/actions/executors/index.ts`
+  - `src/lib/agency-agents/chat-read.ts` (`lastProfileUpdateAt`)
+  - `src/components/agency-agents/ActionCard.tsx`
+- Test:
+  - `src/lib/gbp/__tests__/profile-patch.test.ts`
+  - `src/lib/gbp/__tests__/api-profile-write.test.ts`
+  - `src/lib/agency-agents/actions/__tests__/kinds.test.ts` (extend)
+  - `src/lib/agency-agents/actions/__tests__/preview.test.ts` (extend)
+  - `src/lib/agency-agents/__tests__/action-tools.test.ts` (extend)
+  - `src/lib/agency-agents/actions/__tests__/gbp-profile-executor.test.ts`
+  - `src/components/agency-agents/__tests__/action-state.test.ts` (extend)
+
+**Interfaces:**
+- Consumes:
+  - W2: `getLocationProfile(clientAccountId, locationId)`, `getCategories(clientAccountId, ids, regionCode, languageCode)`, `GbpLocationProfile`, `GbpService` (W2 Tasks 2 and 10). These are the read helpers; this task adds no second profile read.
+  - W2 live kit: `clientSources`, `pickSource`, `loginRefusal`, and `fullLocationName` (the same location pick as `gbp_read`).
+  - Task 6: `ActionExecutor.approvalSchema` / `checkApproval`, `ctx.approval`. Task 7: `ActionCard`, `toActionViews`.
+  - `isGbpConfigured`, `locationUsableByClient`, `outboundAllowed`.
+- Produces (`api.ts`; every call passes `{ clientAccountId }` to `authed`, so the client's own resolved login is used, agency → grey → fail):
+  - `type GbpProfileMaskPath = "profile.description" | "categories" | "regularHours" | "specialHours" | "serviceItems"`
+  - `type GbpLocationPatch`: the Google `Location` subset `{ profile?: { description: string }; categories?: { primaryCategory: { name: string }; additionalCategories: { name: string }[] }; regularHours?: { periods: GoogleTimePeriod[] }; specialHours?: { specialHourPeriods: GoogleSpecialHourPeriod[] }; serviceItems?: GoogleServiceItem[] }`.
+  - `updateLocationProfile(locationName: string, patch: GbpLocationPatch, updateMask: GbpProfileMaskPath[], on: { clientAccountId: string; validateOnly?: boolean }): Promise<void>`:
+    - first line `assertOutboundAllowed("gbp", locationName)`; `locationName` is the full `accounts/{a}/locations/{id}` name, the same target posts and replies use, so one allowlist entry covers every GBP write;
+    - `PATCH ${INFO}/locations/{id}?updateMask=<paths joined by ",">` (plus `&validateOnly=true` when asked) with the JSON body;
+    - an empty mask throws before any call.
+  - `getLocationGoogleUpdated(clientAccountId: string, locationId: string, readMask: GbpProfileMaskPath[]): Promise<{ pendingMask: string[]; diffMask: string[]; hasGoogleUpdated: boolean }>`: `GET ${INFO}/locations/{id}:getGoogleUpdated?readMask=…`; masks split on `,`.
+  - `getVoiceOfMerchantState(clientAccountId: string, locationId: string): Promise<{ hasVoiceOfMerchant: boolean; verifyPending: boolean }>`: `GET https://mybusinessverifications.googleapis.com/v1/locations/{id}/VoiceOfMerchantState`.
+  - `findCategories(clientAccountId: string, displayName: string, regionCode: string, languageCode: string): Promise<{ id: string; name: string }[]>`: `GET ${INFO}/categories?filter=displayName=<name>&regionCode=…&languageCode=…&view=BASIC&pageSize=10`.
+  - The three reads never call the outbound guard.
+- Produces (`profile-patch.ts`, pure, client-safe types):
+  - `PROFILE_FIELDS = ["description", "categories", "regularHours", "specialHours", "services"] as const`, `type ProfileField`.
+  - `PROFILE_MASK_PATH: Record<ProfileField, GbpProfileMaskPath>` (`description` → `profile.description`, `services` → `serviceItems`).
+  - `PROFILE_FIELD_LABEL`: `Description`, `Categories`, `Regular hours`, `Special hours`, `Services`.
+  - `normalizeProfileField(field, value): string`: a canonical JSON (trimmed text, periods sorted by day then time, services sorted, prices as cents) used for every "same as" check.
+  - `buildProfilePatch(after: ProfileValues, fields: ProfileField[]): { body: GbpLocationPatch; mask: GbpProfileMaskPath[] }`:
+    - `HH:MM` → `TimeOfDay` `{ hours, minutes }` with zero parts left out, `24:00` → `{ hours: 24 }` (close only);
+    - dates → `{ year, month, day }`;
+    - categories → `{ primaryCategory: { name }, additionalCategories: [{ name }] }` (always both, Google refuses one alone);
+    - structured services → `{ structuredServiceItem: { serviceTypeId, description } }`, free-form → `{ freeFormServiceItem: { category, label: { displayName, description, languageCode } } }`;
+    - price `{ currencyCode, amount }` → Money `{ currencyCode, units: String(whole), nanos }`.
+  - `profileDiff(before: ProfileValues, after: ProfileValues, fields: ProfileField[]): ProfileDiffView`:
+    - description `{ before, after }`;
+    - categories `{ primaryBefore, primaryAfter, added, removed, kept }` (names, not ids);
+    - hours as 7 day rows `{ day, before: string, after: string, changed }` (`Closed`, `08:00–17:00`, `Open 24 hours`, split shifts joined with `, `);
+    - special hours `{ added, removed, changed }`;
+    - services `{ added, removed, changed, kept }` by name.
+  - `type FieldStatus = { field: ProfileField; status: "applied" | "pending" | "changed_by_google" }`.
+  - `fieldStatuses(sent: ProfileField[], after: ProfileValues, live: ProfileValues, pendingMask: string[], diffMask: string[]): FieldStatus[]`: in `pendingMask` → `pending`; else in `diffMask` or live differs from `after` → `changed_by_google`; else `applied`. A mask entry matches its field's path or a sub-path (`profile`, `profile.description`).
+  - `profileResultNote(statuses: FieldStatus[], opts: { verifyAgain: boolean; statusUnknown: boolean }): string`: one line per field, e.g. `Description: applied.`, `Services: waiting for Google's review.`, `Categories: Google shows a different value. Check Business Profile.`; then `Google wants this profile verified again. Open Business Profile to verify it.` when `verifyAgain`; with `statusUnknown`, only `Sent. Google's status couldn't be read; check Business Profile.`
+  - `gbpErrorStatus(err: unknown): number | null` and `gbpErrorReason(err: unknown): string | null`: read the status and Google's `error.message` (cut to 200) from the `GBP PATCH <status>: <body>` text `authed` throws.
+- Produces (`kinds.ts`):
+  - `ACTION_KINDS` gains `"gbp_profile_update"`; `ACTION_FEATURE.gbp_profile_update = "tool:gbp"`; label `Business Profile`.
+  - Payload rules (agent input; a message names the field):
+
+    | Field | Rule |
+    |---|---|
+    | `locationId?` | `^[0-9]{1,30}$`; needed only when the client has more than one location |
+    | `reason` | 1–1000, why these changes (shown on the card) |
+    | `description?` | 1–750; no `http`, `https` or `www.` links, no HTML tags, no phone numbers (7+ digits with spaces, dots, dashes or brackets): `description: Leave links and phone numbers out. Google shows them elsewhere on the profile.` |
+    | `categories?` | `{ primary: string; additional: string[] }`, additional 0–9; each a `categories/gcid:[a-z0-9_]+` id or a display name ≤ 100; no duplicates, primary not repeated in additional |
+    | `regularHours?` | `{ periods: { day: MONDAY…SUNDAY; open: "HH:MM"; close: "HH:MM"; closeDay?: day }[] }`, 0–28 periods. Close after open, or `closeDay` the next day; `24:00` only as a close. A day without periods is closed. |
+    | `specialHours?` | `{ date: YYYY-MM-DD; closed: boolean; open?; close?; endDate? }[]`, 0–50; dates from today to today + 365; `open` and `close` required unless `closed`; `endDate` at most one day after `date` |
+    | `services?` | 0–100 of `{ kind: "structured"; serviceTypeId: 1–100; description?: ≤ 300; price? }` or `{ kind: "freeform"; categoryId; name: 1–140; description?: ≤ 250; price? }`. `price` is `{ currencyCode: 3 letters; amount: 0–1,000,000 }`. No two with the same name or service type. |
+    | `manualSteps?` | 0–10 strings of 1–300 (products and anything else staff do by hand; never sent) |
+    | `current` | server-filled at propose time, never from the agent: `{ locationName; locationTitle; regionCode; languageCode; before: Partial<ProfileValues>; categoryNames: Record<string, string>; serviceTypeNames: Record<string, string> }` |
+
+    At least one of `description`, `categories`, `regularHours`, `specialHours`, `services` (`Propose at least one change.`).
+  - `ACTION_EDIT_FIELDS.gbp_profile_update`: `description` (textarea), `reason` (textarea). Categories, hours and services are not editable on the card; staff leave them unticked or dismiss and ask again. An edit keeps `current`.
+  - `profileApprovalSchema = z.object({ fields: z.array(z.enum(PROFILE_FIELDS)).min(1), confirmCategoryChange: z.boolean().optional() })`.
+- Produces (`preview.ts`):
+  - title `Business Profile update`; fields `Location: <locationTitle>`, `Changes: Description, Services`; `body` is `reason`.
+  - `ActionPreview` gains `profile: { diff: ProfileDiffView; fields: ProfileField[]; manualSteps: string[] } | null` (null for other kinds).
+- Produces (`propose_action`, kind `gbp_profile_update`, after Task 5's steps 1–3):
+  1. Drop any `current` key the agent sent, then parse.
+  2. One open per client: a PENDING, RUNNING or FAILED `gbp_profile_update` for this client gives `This client already has a Business Profile update waiting. Approve or dismiss it first.`
+  3. The location, as `gbp_read` picks it: `clientSources(agencyId, clientId, "GOOGLE_GBP")` → `pickSource(locationId)` → `fullLocationName`. Same errors as `gbp_read` (`Business Profile isn't connected for this client yet.`, `That Business Profile isn't one of this client's.`, `The connected login can't see this Business Profile.`, and the more-than-one-location error that lists them).
+  4. `getLocationProfile`. A login error gives `loginRefusal`'s text; anything else `The Business Profile couldn't be read right now. Try again.`
+  5. Categories: ids go through `getCategories` (a missing id: `categories: <id> isn't a Google category.`); names through `findCategories` with an exact, case-insensitive match (none: `categories: No Google category is called "<name>". Close matches: a, b, c.`). Stored as ids.
+  6. Services: a structured `serviceTypeId` must be one of the service types of the categories the profile will have (proposed, else live); a free-form `categoryId` must be one of those categories. `services` with `canModifyServiceList === false` gives `Google doesn't allow services to be changed on this profile.`
+  7. `specialHours` when the live profile has no regular hours and the payload adds none gives `Special hours need regular hours. Add regularHours too.`
+  8. Drop every field whose `normalizeProfileField` equals the live value. None left gives `Nothing would change. The profile already has these values.`
+  9. Save with `current` filled (`before` holds the live value of each remaining field).
+  10. Return `ok({ actionId, status: "PENDING", changes: [<field labels>], note: "Staff review each change before it goes to Google. Products aren't included: Google has no API for them." })`.
+
+  The tool description adds one line: "`gbp_profile_update`: description (≤ 750, no links or phone numbers), services, and only when wrong or missing categories and hours, for one location. Products can't be changed through Google's API: put them in manualSteps and tell staff in your answer to add them in Business Profile by hand."
+- Produces (`gbpProfileExecutor`):
+  - `approvalSchema: profileApprovalSchema`.
+  - `checkApproval(payload, approval)`:
+    - a ticked field the payload doesn't change gives `NEEDS_EDIT`;
+    - `categories` ticked without `confirmCategoryChange: true` gives `Confirm the category change first.`;
+    - `specialHours` ticked, the live profile had no regular hours (`current.before.regularHours` empty) and `regularHours` not ticked gives `Special hours need regular hours. Tick regular hours too.`
+  - Preflight:
+    1. `isGbpConfigured({ clientAccountId })`, else `Connect Business Profile for this agency first.`
+    2. `locationUsableByClient(clientAccountId, current.locationName)`, else `That Business Profile isn't one of this client's.`
+    3. `outboundAllowed("gbp", current.locationName)`, else `Changing the Business Profile is off right now.` (refused under `off`; under `test` only an allowlisted location passes).
+  - Execute:
+    1. `getLocationProfile` again. For each ticked field: live equals the proposed value → already applied, left out of the mask (an approval again after a crash mid-write); live differs from `before` → fail with `The Business Profile changed since this was proposed. Ask the agent to propose it again.` before any write.
+    2. Services ticked and `canModifyServiceList === false` → `Google doesn't allow services to be changed on this profile.`
+    3. `buildProfilePatch(after, fieldsLeft)` → `updateLocationProfile(locationName, body, mask, { clientAccountId })`. Nothing left to send skips the write.
+    4. Errors: 403 → `The connected Google account needs Manager or Owner access to this Business Profile.`; 400 → `Google refused the change: <gbpErrorReason>` (Google's own text, cut to 200; Google names are allowed, as in W2); anything else → `Changing the Business Profile failed. Try again.` The raw text goes to `detail`.
+    5. Re-read: `getLocationProfile` and `getLocationGoogleUpdated(…, mask)` in parallel, then `fieldStatuses`. With `categories` sent, also `getVoiceOfMerchantState`; `hasVoiceOfMerchant === false` or `verifyPending` sets `verifyAgain`. A failed re-read sets `statusUnknown` and is still ok.
+    6. `saveTarget(current.locationName)`; ok with `note: profileResultNote(…)` and `url` the profile's `mapsUri` (or null).
+  - No `discardTarget`, `isCancellable` or `cancelScheduled`: a sent profile edit isn't undone from the card.
+- Produces (card):
+  - `ActionView` gains `lastProfileUpdateAt: string | null`: the newest DONE `gbp_profile_update` `finishedAt` for the client (one batched read in `toActionViews`).
+  - `ProfileUpdateBody`, rendered by `ActionCard` for this kind:
+    - one section per changed field with a tick (all ticked except Categories) and its before → after view from `preview.profile.diff`: the description as two blocks with the changed words marked, categories as primary before/after plus added / removed chips, hours as a 7-row table with changed rows marked, services as added / removed / changed lists with **removed services in a warning tone** ("These services will be removed from the profile.");
+    - Categories carry the warning `Changing categories can make Google ask to verify this profile again, and can change which searches it shows in.`; ticking them is the confirmation and sends `confirmCategoryChange: true`;
+    - a "Do by hand in Business Profile" list from `manualSteps`, with the line `Products can't be changed through Google's API.`;
+    - `Last profile update: <date>` when `lastProfileUpdateAt` is set;
+    - Approve is disabled until at least one field is ticked and sends `{ fields, confirmCategoryChange }`;
+    - on DONE, the result note's lines as a list with `applied` / `waiting for Google's review` / `changed by Google` chips.
+
+- [ ] **Step 0: Pin the update mask path.** Google's reference doesn't list the allowed mask paths. Read the Business Information API v1 `locations.patch` and `Location` pages (public docs only, no project or client data) and record the URLs in the `profile-patch.ts` header. Keep `profile.description`, the path the spec names. If Jom gives the go-ahead and the team owns a test listing, run one `updateLocationProfile(…, { validateOnly: true })` under `OUTBOUND_MODE=test` with that listing allowlisted; if Google refuses the sub-path, switch the path to `profile` (`Profile` holds only `description`, so it is equivalent) and note it in the header. Without that go-ahead, keep `profile.description` and add a test that pins the mapping, so the switch is one line.
+- [ ] **Step 1: Write failing tests:**
+  - `profile-patch.test.ts`:
+    - `"hours become TimeOfDay with zero parts left out and 24:00 as a close"`;
+    - `"categories always send primary and additional together"`: a mask of `categories` with only a new primary still sends the kept additional list;
+    - `"services map to structured and free-form items with Money prices"`: `amount: 49.5` → `{ units: "49", nanos: 500000000 }`;
+    - `"mask has only the ticked fields"`;
+    - `"normalize ignores order and whitespace"`;
+    - `"diff marks removed services and changed days"`;
+    - `"field status: pending, changed by Google, applied"` (a `profile` entry in `pendingMask` marks the description pending);
+    - `"result note says verify again after a category change"`, and `"status unknown gives the check line only"`.
+  - `api-profile-write.test.ts` (fetch and `resolveClientLogin` mocked, real `outbound.ts`):
+    - `"OUTBOUND_MODE=off refuses before any fetch"`: `updateLocationProfile` throws `OutboundBlockedError` and `fetch` isn't called;
+    - `"test mode passes only an allowlisted location"`;
+    - `"patch sends the mask and the body to locations/{id} with the client's login"`: the URL is `…/v1/locations/123?updateMask=profile.description,serviceItems`, the method `PATCH`, and `resolveClientLogin` is called with the client;
+    - `"validateOnly adds the flag"`;
+    - `"empty mask throws without a call"`;
+    - `"getGoogleUpdated, voice of merchant and category search are reads"`: no outbound guard call.
+  - `kinds.test.ts`:
+    - `"gbp_profile_update needs tool:gbp"`;
+    - `"description over 750 or with a link or phone number is refused"`;
+    - `"more than 9 additional categories refused"`;
+    - `"special hours more than a year ahead refused"`;
+    - `"a free-form service name over 140 refused"`;
+    - `"needs at least one change"`;
+    - `"current is not accepted from the agent"` (stripped).
+  - `preview.test.ts`: `"profile preview lists the changed fields and carries the diff"`.
+  - `action-tools.test.ts` (`@/lib/gbp/api` mocked):
+    - `"agency B's token is refused agency A's client"`: no profile read, no row;
+    - `"a location of another client is refused"`;
+    - `"stores before for changed fields and drops unchanged ones"`;
+    - `"nothing to change is refused"`;
+    - `"category names resolve to ids, an unknown one lists close matches"`;
+    - `"a structured service outside the categories' service types is refused"`;
+    - `"a second open profile update for the client is refused"`;
+    - `"the note says products aren't included"`;
+    - `"nothing is written to Google"`: `updateLocationProfile` isn't called.
+  - `gbp-profile-executor.test.ts` (through `approveAction` with the real executor map; `@/lib/gbp/api` mocked unless noted):
+    - `"OUTBOUND_MODE=off refuses in preflight, no Google write"` (real `outbound.ts`): FAILED with the off text, `updateLocationProfile` and `getLocationProfile` not called;
+    - `"categories without confirmation are refused before the claim"`: status stays PENDING;
+    - `"only the ticked fields are sent"`;
+    - `"a field changed since the proposal fails before any write"`;
+    - `"approve again after a crash skips fields already applied"`;
+    - `"403 says the account needs Manager or Owner access"`;
+    - `"400 passes Google's reason, raw text only in errorDetail"`;
+    - `"pending and applied fields are reported per field"`;
+    - `"a failed re-read still finishes DONE with the check line"`;
+    - `"category change reads voice of merchant and says verify again"`;
+    - `"two agencies"`: the house agency on its own GBP login and a canary on the grey account both pass preflight; a canary with no login is refused with the connect text;
+    - `"agency B can't approve agency A's profile update"` → `Not found.`, no Google call.
+  - `action-state.test.ts`: `"profile update approve needs a ticked field"` and `"categories start unticked"`.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement.** Register `gbpProfileExecutor` in `executors/index.ts`. `ActionCard` renders `ProfileUpdateBody` for this kind and passes its options to `approveAgentAction`.
+- [ ] **Step 4: Run** the tests, `src/lib/gbp/__tests__`, `src/lib/agency-agents`, `npx tsc --noEmit` and `npm run lint`. Expected: PASS.
+- [ ] **Step 5: Browser check** with `npm run dev` and a seeded PENDING `gbp_profile_update` on `platform_dev` (a description, a removed service and a category change): the before/after view, the category warning and confirmation, the manual steps, Approve disabled with nothing ticked, in **light and dark** mode and as a MEMBER viewer. Under `OUTBOUND_MODE=off`, Approve shows the off text.
+- [ ] **Step 6: Commit** `feat(agents): Business Profile content update action`.
+
+### Task 14: Parity script and checklist
 
 **Files:**
 - Create: `src/lib/agency-agents/parity.ts`
@@ -981,7 +1176,7 @@
   - a results table (skill, job, date, reviewer, verdict, folder name, no client names);
   - the rule: a skill becomes `reviewed` only after its parity verdict is "match".
 
-  It also adds one line to each agent's `AGENT.md`: changes to live accounts go through `propose_action`, images through `generate_image`. This is a sidecar-repo change, made and committed there.
+  It also adds one line to each agent's `AGENT.md`: changes to live accounts go through `propose_action`, images through `generate_image`. The SEO agent's `AGENT.md` also says: in a client's first month of SEO, propose one `gbp_profile_update` (description and services; categories and hours only when wrong or missing), and tell staff that products can't be changed through Google's API and must be added by hand. This is a sidecar-repo change, made and committed there.
 
 - [ ] **Step 1: Write the failing test** `parity.test.ts`:
   - `"slug rule"`: `gbp-audit-and-posts` ok, `../x` and `Has Space` refused;
@@ -993,7 +1188,7 @@
 - [ ] **Step 5: Commit** `feat(agents): parity mode for agent:try`.
 - [ ] **Step 6: Sidecar repo.** On a branch in `claude-sidecar`, edit `platform-agents/REVIEW.md` and the `AGENT.md` lines, then run `npm run agents:check` and `npm run agents:scan`. Expected: PASS. Commit `docs(agents): parity check and action tools`. No deploy.
 
-### Task 14: Docs and full check
+### Task 15: Docs and full check
 
 **Files:**
 - Modify:
@@ -1012,7 +1207,7 @@
     - statuses and the claim rules;
     - `targetId`, `version` and the stale rule;
     - guard order;
-    - the executors list;
+    - the executors list, including `gbp_profile_update` (per-field approval, category confirmation, the stale-`before` rule, pending / applied / changed by Google);
     - `generate_image` and the image cap;
     - `largeFiles` and Save to Drive;
     - parity mode.
@@ -1021,10 +1216,10 @@
   - `blog-media-social.md`: `ClientSocialPost`, the HighLevel route and the 5-minute scheduled-posts job.
   - `highlevel.md`: the Social Planner client, the new scopes and re-authorization.
   - `seo-autopilot.md`: AGENT scans and agent fixes.
-  - `agency-tool-pages.md`: GBP SCHEDULED in History, and social posts in Content History.
-  - `MCP-REFERENCE.md`: `propose_action` (each kind's payload) and `generate_image`.
+  - `agency-tool-pages.md`: GBP SCHEDULED in History, social posts in Content History, and the profile write helpers in `src/lib/gbp/api.ts` (`updateLocationProfile`, `getLocationGoogleUpdated`, `getVoiceOfMerchantState`, `findCategories`).
+  - `MCP-REFERENCE.md`: `propose_action` (each kind's payload, `gbp_profile_update` included, with the products note) and `generate_image`.
   - Roadmap: mark W3 built, not merged.
-- [ ] **Step 2: Verify.** Run the full unit suite, `npx tsc --noEmit`, `npm run lint` and `npm run build`. Expected: all pass. Check the action card, the edit dialog, the large file row and the usage card again in the browser, in light and dark mode.
+- [ ] **Step 2: Verify.** Run the full unit suite, `npx tsc --noEmit`, `npm run lint` and `npm run build`. Expected: all pass. Check the action card (a Business Profile update with a category change included), the edit dialog, the large file row and the usage card again in the browser, in light and dark mode.
 - [ ] **Step 3: Commit** `docs(agents): approved actions, images, large files and parity`.
 
 ---
@@ -1035,10 +1230,11 @@
 
   | Spec section | Task |
   |---|---|
-  | §6.3 actions | 4–12 |
+  | §6.3 actions | 4–13 |
+  | §6.7 Business Profile content update | 13 (reads: W2 Task 10) |
   | §6.4 files | 2; the inline limits stay per C2 |
   | §6.5 images | 3 |
-  | §6.6 parity | 13 |
+  | §6.6 parity | 14 |
   | §7 white label | Global Constraints and per-task two-agency and cross-agency tests |
   | §8 constraints | Global Constraints |
   | §8a calls | Decisions 1–13 |
@@ -1047,6 +1243,7 @@
   §8a "tool files land in `./in/`" is W1 and C1. This plan only returns C1 blocks (Task 3).
 - **OUTBOUND_MODE=off refusal tests:**
   - GBP post and review reply: Task 8.
+  - Business Profile content update: Task 13.
   - Social through platform channels: Task 9. Through HighLevel: Task 10.
   - WordPress draft and update: Task 11.
   - Drive file, Google Doc and large file save: Tasks 2 and 11.
@@ -1059,6 +1256,7 @@
   | approve, edit, dismiss, cancel | 6 |
   | chat view | 7 |
   | GBP review | 8 |
+  | Business Profile update (propose, approve, location) | 13 |
   | social post | 9 |
   | HighLevel location | 10 |
   | run files | 2, 11 |

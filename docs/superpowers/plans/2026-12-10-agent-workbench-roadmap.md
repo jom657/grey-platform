@@ -6,8 +6,8 @@ Success bar (Jom): results match the Discord agents.
 | Plan | Repo | Depends on | Builds |
 |---|---|---|---|
 | W1 `2026-12-10-agent-workbench-w1-sidecar.md` | claude-sidecar | — | `agent-workbench` container, jailed Bash for agent runs, egress rules, MCP proxy that writes tool files into `./in/`, large-file retention and fetch |
-| W2 `2026-12-10-agent-workbench-w2-read-tools.md` | grey-platform | contract C1 (not W1's code) | Live read tools: `gbp_read`, `gsc_query`, `ga4_report`, `drive_list`, `drive_read`, `keyword_data`, `serp_check` (+ per-agency $ cap) |
-| W3 `2026-12-10-agent-workbench-w3-actions.md` | grey-platform | W2 merged; contracts C1, C2 | `propose_action` + approval and cards (GBP post, review reply, social post via HighLevel Social Planner or platform channels, WordPress draft, SEO fix, Drive save, Google Doc), `generate_image` + cap, Save to Drive for large files, parity script |
+| W2 `2026-12-10-agent-workbench-w2-read-tools.md` | grey-platform | contract C1 (not W1's code) | Live read tools: `gbp_read` (incl. category ids, services and service types for profile edits, Task 10), `gsc_query`, `ga4_report`, `drive_list`, `drive_read`, `keyword_data`, `serp_check` (+ per-agency $ cap) |
+| W3 `2026-12-10-agent-workbench-w3-actions.md` | grey-platform | W2 merged; contracts C1, C2 | `propose_action` + approval and cards (GBP post, review reply, Business Profile content update, social post via HighLevel Social Planner or platform channels, WordPress draft, SEO fix, Drive save, Google Doc), `generate_image` + cap, Save to Drive for large files, parity script |
 
 Execution order: W1 and W2 can be built at the same time (different repos). W3 after W2 (both touch `src/lib/agency-agents/mcp/`). Sidecar deploy and the host firewall rules on 31.220.63.80 need Jom's go-ahead.
 
@@ -41,3 +41,7 @@ Execution order: W1 and W2 can be built at the same time (different repos). W3 a
 - W1's branch `feat/agent-workbench` may be pushed to the sidecar's origin (branch only, not `main`) once built, so the Linux CI job runs the jail and escape tests.
 - `AGENT_EGRESS_BLOCK_HOSTS` defaults: `*.magnetos.io`, `*.railway.app`, `*.up.railway.app`, the platform's own app domain(s) and MagnetOS's domain (the exact production domains are filled in at deploy).
 - Build order: W2 and W1 in parallel, W3 after W2.
+
+## Added 2026-12-10 (Bryce, spec §6.7)
+
+- **Business Profile content update** (`gbp_profile_update`, W3 Task 13): once in a client's first SEO month the agent rewrites the description and services, and changes categories and hours only when needed. Staff tick each field; categories need an explicit confirmation (re-verification risk). Sent with Business Information API v1 `locations.patch`, then re-read to report applied / pending review per field. Products stay manual (no Google API). Needs W2 Task 10 (profile fields in `gbp_read`) on `feat/agent-read-tools` before that branch merges.
