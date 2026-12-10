@@ -10,12 +10,15 @@ export type KeywordRow = {
 };
 
 /**
- * Upper-bound cost estimates (USD) reserved before a call. These were recalled from memory, not
- * read from the provider's price list: verify them against the current price list. Keep each at
- * or above the real price so a reservation never under-holds.
+ * Upper-bound cost estimates (USD) reserved before a call, checked 2026-12-10.
+ * Search volume: $0.09 per task (up to 1,000 keywords), https://dataforseo.com/pricing/keywords-data/google-ads
+ * Related keywords: $0.012 per task + $0.00012 per item, https://dataforseo.com/pricing/dataforseo-labs/dataforseo-google-api
  */
-export const KEYWORD_VOLUME_EST_USD = 0.075;
-export const RELATED_KEYWORDS_EST_USD = 0.02;
+export const KEYWORD_VOLUME_EST_USD = 0.09;
+export const RELATED_TASK_USD = 0.012;
+export const RELATED_ITEM_USD = 0.00012;
+export const relatedKeywordsEstimate = (items: number): number =>
+  Math.round((RELATED_TASK_USD + RELATED_ITEM_USD * items) * 1e6) / 1e6;
 
 const VOLUME_PATH = "/v3/keywords_data/google_ads/search_volume/live";
 const RELATED_PATH = "/v3/dataforseo_labs/google/related_keywords/live";

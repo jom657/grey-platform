@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isDataForSeoConfigured } from '@/lib/dataforseo/client'
-import { KEYWORD_VOLUME_EST_USD, RELATED_KEYWORDS_EST_USD, relatedKeywords, searchVolume, type KeywordRow } from '@/lib/dataforseo/keywords'
+import { KEYWORD_VOLUME_EST_USD, relatedKeywords, relatedKeywordsEstimate, searchVolume, type KeywordRow } from '@/lib/dataforseo/keywords'
 import { matchClient, mapsSerp, organicSerp, serpEstimate, type SerpItem } from '@/lib/dataforseo/serp-check'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { reserveDataSpend, settleDataSpend } from '@/lib/agency-agents/data-spend'
@@ -123,7 +123,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
         const paid =
           mode === 'volume'
             ? await paidCall(agencyId, KEYWORD_VOLUME_EST_USD, (signal) => searchVolume({ keywords, locationName, languageCode, signal }), 'keyword_data')
-            : await paidCall(agencyId, RELATED_KEYWORDS_EST_USD, (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data')
+            : await paidCall(agencyId, relatedKeywordsEstimate(IDEAS_FETCH), (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data')
         if ('error' in paid) return err(paid.error)
         rows = paid.value.rows
         cachePut(key, KEYWORD_TTL_MS, rows)

@@ -12,7 +12,7 @@ export type SerpItem = {
   reviewsCount: number | null;
 };
 
-/** Upper-bound estimate (USD) per 10 results. Recalled from memory: verify against the provider's current price list. */
+/** Upper-bound estimate (USD) per 10 results (depth rounds up to the next 10), checked 2026-12-10: https://dataforseo.com/pricing/google-serp/google-organic-serp-api */
 export const SERP_EST_USD_PER_10 = 0.002;
 export const serpEstimate = (depth: number): number => SERP_EST_USD_PER_10 * Math.ceil(depth / 10);
 

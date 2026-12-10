@@ -42,7 +42,7 @@ jest.mock('@/lib/dataforseo/serp-check', () => ({
 import { KEYWORD_DATA_FAILED, KEYWORD_DATA_OFF, registerAgentKeywordTools, resetKeywordCacheForTests } from '../mcp/keyword-tools'
 import { DATA_CAP_REACHED } from '../data-spend'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
-import { KEYWORD_VOLUME_EST_USD, RELATED_KEYWORDS_EST_USD, type KeywordRow } from '@/lib/dataforseo/keywords'
+import { KEYWORD_VOLUME_EST_USD, relatedKeywordsEstimate, type KeywordRow } from '@/lib/dataforseo/keywords'
 import { serpEstimate } from '@/lib/dataforseo/serp-check'
 import { MAX_INLINE_CHARS } from '../mcp/tool-kit'
 
@@ -109,10 +109,14 @@ describe('keyword_data', () => {
   it('ideas reserve the related-keywords estimate and slice to limit', async () => {
     relatedKeywords.mockResolvedValue({ rows: [row('a'), row('b'), row('c')], costUsd: null })
     const b = body(await call({ mode: 'ideas', seed: 'roofer', limit: 2 }))
-    expect(reserveDataSpend).toHaveBeenCalledWith('agB', RELATED_KEYWORDS_EST_USD)
+    expect(reserveDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100))
     expect(relatedKeywords.mock.calls[0][0]).toMatchObject({ seed: 'roofer', limit: 100 })
     expect(b.keywords).toHaveLength(2)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', RELATED_KEYWORDS_EST_USD, RELATED_KEYWORDS_EST_USD, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100), relatedKeywordsEstimate(100), '2026-12')
+  })
+  it('the ideas estimate for 100 items is 0.024', () => {
+    expect(relatedKeywordsEstimate(100)).toBeCloseTo(0.024, 6)
+    expect(KEYWORD_VOLUME_EST_USD).toBe(0.09)
   })
   it('no cost in the response settles the estimate', async () => {
     searchVolume.mockResolvedValue({ rows: ROWS, costUsd: null })
