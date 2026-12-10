@@ -5,6 +5,7 @@ import { listClientAccounts } from "@/actions/clients";
 import { listAgencies } from "@/actions/agencies";
 import { getAgencyScope } from "@/lib/agencies/scope";
 import { ClientsAdminView } from "@/components/analytics/clients/ClientsAdminView";
+import { enabledAgents } from "@/lib/agency-agents/enabled";
 
 export const dynamic = "force-dynamic";
 
@@ -20,16 +21,19 @@ export default async function AnalyticsClientsPage() {
     redirect("/dashboard");
   }
 
-  const [clients, agencies] = await Promise.all([
+  const [clients, agencies, agentRows] = await Promise.all([
     listClientAccounts(),
     listAgencies(),
+    prisma.agency.findMany({ select: { id: true, kind: true, features: true } }),
   ]);
+  const aiAgents = Object.fromEntries(agentRows.map((a) => [a.id, enabledAgents(a)]));
 
   return (
     <ClientsAdminView
       clients={clients}
       agencies={agencies}
       defaultAgencyId={await getAgencyScope()}
+      aiAgents={aiAgents}
     />
   );
 }

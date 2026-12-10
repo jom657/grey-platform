@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
+import { runSidecarPrompt, type SidecarUsage } from "@/lib/agents/skills/sidecar";
 import type { VoiceExample } from "./voice-examples";
 
 /**
@@ -43,13 +43,14 @@ export function parseLearnedVoice(text: string): LearnedVoice | null {
   }
 }
 
-export async function learnVoice(examples: VoiceExample[]): Promise<LearnedVoice | null> {
+export async function learnVoice(examples: VoiceExample[], usage?: SidecarUsage): Promise<LearnedVoice | null> {
   if (!process.env.CLAUDE_SIDECAR_URL || !process.env.CLAUDE_SIDECAR_TOKEN) return null;
   try {
     const out = await runSidecarPrompt({
       runId: `gbp-reply-voice-${randomUUID()}`,
       skillName: "gbp-reply-voice",
       prompt: buildVoiceLearnPrompt(examples),
+      ...(usage ? { usage } : {}),
     });
     return parseLearnedVoice(out);
   } catch (e) {

@@ -33,6 +33,7 @@ import {
   readCampaigns,
   readHealthInputs,
   readKpis,
+  readSearchHistory,
   storeAccessFor,
   withStore,
   type StoreClient,
@@ -753,5 +754,45 @@ describe("readLoadedThrough", () => {
     expect(calls.length).toBe(1);
     expect(calls[0].sql).toMatch(/analytics_api\./);
     expect(calls[0].sql).not.toMatch(/analytics_meta/);
+  });
+});
+
+describe("readSearchHistory: the long history reads daily series only", () => {
+  const win: WindowRange = { currentStart: "2025-05-01", currentEnd: "2026-12-01", priorStart: "2023-10-01", priorEnd: "2025-05-01", days: 579 };
+  const withGbp: StoreClient = {
+    ...magnetClient,
+    sources: [...magnetClient.sources, { sourceId: 104, kind: "GOOGLE_GBP", externalId: "locations/1", label: null }],
+  };
+
+  it("reads Search Console clicks per day from gsc_day, never the query and page totals", async () => {
+    const { q, calls } = fakeQ((sql) => {
+      if (sql.includes("analytics_api.gsc_day")) return [{ day: "2026-11-02", clicks: 12, impressions: 340 }];
+      if (/max\(day\)/.test(sql) && sql.includes("gbp_metric_day")) return [{ source_id: 104, latest: daysAgo(2) }];
+      if (sql.includes("analytics_api.gbp_metric_day")) return [{ day: "2026-11-02", views: 50, actions: 4 }];
+      return [];
+    });
+    const r = await readSearchHistory(q, withGbp, win);
+    expect(r.gsc?.daily).toEqual([{ date: "2026-11-02", clicks: 12, impressions: 340 }]);
+    expect(r.gbp?.daily).toEqual([{ date: "2026-11-02", views: 50, actions: 4 }]);
+    expect(calls.some((c) => c.sql.includes("gsc_query_page_day"))).toBe(false);
+    // One daily statement per source kind (plus GBP's freshness check): no window totals, no prior window.
+    expect(calls.filter((c) => c.sql.includes("analytics_api.gsc_day"))).toHaveLength(1);
+    expect(calls.every((c) => !c.params.includes(win.priorStart))).toBe(true);
+    expectOnlyApiViews(calls);
+  });
+
+  it("leaves out a kind the client hasn't connected without querying it", async () => {
+    const { q, calls } = fakeQ();
+    const r = await readSearchHistory(q, greyClient, win);
+    expect(r.gbp).toBeNull();
+    expect(r.gsc?.daily).toEqual([]);
+    expect(calls.some((c) => c.sql.includes("gbp_metric_day"))).toBe(false);
+  });
+
+  it("drops a stale Business Profile location", async () => {
+    const { q, calls } = fakeQ((sql) => (/max\(day\)/.test(sql) && sql.includes("gbp_metric_day") ? [{ source_id: 104, latest: daysAgo(30) }] : []));
+    const r = await readSearchHistory(q, withGbp, win);
+    expect(r.gbp?.daily).toEqual([]);
+    expect(calls.filter((c) => c.sql.includes("gbp_metric_day") && !/max\(day\)/.test(c.sql))).toHaveLength(0);
   });
 });

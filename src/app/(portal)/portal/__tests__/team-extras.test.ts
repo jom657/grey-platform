@@ -30,6 +30,8 @@ jest.mock("@/actions/clients", () => ({ listClientAccounts: () => listClientAcco
 const AGENCIES = [{ id: "agA", name: "A", kind: "WHITE_LABEL" }];
 const listAgencies = jest.fn(async () => AGENCIES);
 jest.mock("@/actions/agencies", () => ({ listAgencies: () => listAgencies() }));
+const loadEnabledAgents = jest.fn<Promise<string[]>, [string]>(async () => ["seo", "ads"]);
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => loadEnabledAgents(id) }));
 
 const AGENCY = { id: "agA", name: "A" };
 const LOGINS = [{ id: "l1", accountEmail: "a@x.com", status: "CONNECTED" }];
@@ -110,6 +112,20 @@ function hrefsOf(node: unknown): string[] {
 
 const home = (sp: Record<string, string> = {}) => PortalHome({ searchParams: Promise.resolve(sp) });
 
+describe("Chat with AI on the Clients table", () => {
+  it.each([
+    ["agency staff", owner],
+    ["a team MANAGER", manager],
+    ["a team MEMBER", member],
+  ])("%s get this agency's enabled agents, keyed by its id", async (_who, me) => {
+    portalAuth.mockResolvedValue(me);
+    const views = propsOf(await home(), "ClientsAdminView");
+    expect(views).toHaveLength(1);
+    expect(views[0].aiAgents).toEqual({ agA: ["seo", "ads"] });
+    expect(loadEnabledAgents).toHaveBeenCalledWith("agA");
+  });
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -178,7 +194,7 @@ describe("Clients page", () => {
     portalAuth.mockResolvedValue(owner);
     const tree = (await home({ view: "board" })) as ReactElement<Record<string, unknown>>;
     expect((tree.type as { name: string }).name).toBe("ClientsAdminView");
-    expect(tree.props).toEqual({ host: "portal", clients: PORTAL_ROWS });
+    expect(tree.props).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: ["seo", "ads"] } });
     expect(loadTeamClientsExtras).not.toHaveBeenCalled();
     expect(listClientAccounts).not.toHaveBeenCalled();
     expect(listAgencies).not.toHaveBeenCalled();
@@ -190,7 +206,7 @@ describe("Clients page", () => {
     const tree = await home();
     expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA", "agency");
     expect(propsOf(tree, "ReconnectLoginsNotice")[0]).toEqual({ services: ["GOOGLE_GBP"] });
-    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS });
+    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: ["seo", "ads"] } });
     const { reconnectLines } = jest.requireActual("@/components/portal/ReconnectLoginsNotice");
     expect(reconnectLines(["GOOGLE_GBP"])).toEqual([
       {

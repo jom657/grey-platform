@@ -1,0 +1,557 @@
+const msgFindUnique = jest.fn()
+const msgFindMany = jest.fn()
+const msgUpdate = jest.fn()
+const msgUpdateMany = jest.fn()
+const chatUpdate = jest.fn()
+const fileCreateMany = jest.fn()
+const deliverableUpdateMany = jest.fn()
+const proposalUpdateMany = jest.fn()
+jest.mock('@/lib/prisma', () => {
+  const client = {
+    agentChatMessage: {
+      findUnique: (...a: unknown[]) => msgFindUnique(...a),
+      findMany: (...a: unknown[]) => msgFindMany(...a),
+      update: (...a: unknown[]) => msgUpdate(...a),
+      updateMany: (...a: unknown[]) => msgUpdateMany(...a),
+    },
+    agentChat: { update: (...a: unknown[]) => chatUpdate(...a) },
+    agentFile: { createMany: (...a: unknown[]) => fileCreateMany(...a) },
+    agentDeliverable: { updateMany: (...a: unknown[]) => deliverableUpdateMany(...a) },
+    agentProposal: { updateMany: (...a: unknown[]) => proposalUpdateMany(...a) },
+    // Interactive transactions get the same client; array ones run their operations.
+    $transaction: (arg: unknown) => (typeof arg === 'function' ? arg(client) : Promise.all(arg as unknown[])),
+  }
+  return { __esModule: true, default: client }
+})
+
+const recordAgentRun = jest.fn()
+const addAgentRunSeconds = jest.fn()
+const agentRunCapBlock = jest.fn()
+jest.mock('@/lib/agency-agents/usage', () => ({
+  CAP_REACHED_MESSAGE: "Your agency has used this month's agent runs.",
+  recordAgentRun: (...a: unknown[]) => recordAgentRun(...a),
+  addAgentRunSeconds: (...a: unknown[]) => addAgentRunSeconds(...a),
+  agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
+}))
+
+const recordAiUsage = jest.fn()
+jest.mock('@/lib/ai-usage/usage', () => ({
+  ...jest.requireActual('@/lib/ai-usage/usage'),
+  recordAiUsage: (...a: unknown[]) => recordAiUsage(...a),
+}))
+
+const broadcastRunEvent = jest.fn()
+jest.mock('@/lib/agents/skills/run-broadcaster', () => ({
+  broadcastRunEvent: (...a: unknown[]) => broadcastRunEvent(...a),
+}))
+
+const signAgentRunToken = jest.fn()
+jest.mock('@/lib/agency-agents/run-token', () => ({
+  signAgentRunToken: (...a: unknown[]) => signAgentRunToken(...a),
+}))
+
+import type { AgentRunResult, runAgencyAgent } from '../sidecar-run'
+import { buildTranscript, publicAgentError, runChatMessage } from '../chat-run'
+import { abortRun } from '../run-registry'
+
+type RunFn = typeof runAgencyAgent
+type RunArgs = Parameters<RunFn>[0]
+
+const STARTED = new Date('2026-12-09T10:00:00Z')
+const ENDED = new Date('2026-12-09T10:01:30Z')
+
+function message(over: Record<string, unknown> = {}, chatOver: Record<string, unknown> = {}) {
+  return {
+    id: 'm2',
+    chatId: 'c1',
+    role: 'ASSISTANT',
+    status: 'QUEUED',
+    createdAt: new Date('2026-12-09T09:59:59Z'),
+    chat: {
+      id: 'c1',
+      agencyId: 'a1',
+      clientAccountId: 'cl1',
+      agentKey: 'seo',
+      sidecarSessionId: null,
+      agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents', 'agent:seo'] },
+      clientAccount: { businessName: 'Acme Plumbing' },
+      ...chatOver,
+    },
+    ...over,
+  }
+}
+
+const HISTORY = [
+  { id: 'u0', role: 'USER', content: 'Earlier question', status: null },
+  { id: 'm0', role: 'ASSISTANT', content: 'Earlier answer', status: 'DONE' },
+  { id: 'u1', role: 'USER', content: 'What should we write next?', status: null },
+]
+
+function result(over: Partial<AgentRunResult> = {}): AgentRunResult {
+  return {
+    result: 'Here is the plan.',
+    sessionId: 'sess-new',
+    files: [
+      { name: 'plan.md', size: 5, base64: Buffer.from('# Plan').toString('base64') },
+      { name: 'grid.png', size: 3, base64: Buffer.from('png').toString('base64') },
+      { name: '../x.md', size: 1, base64: Buffer.from('x').toString('base64') },
+    ],
+    skipped: [],
+    ...over,
+  }
+}
+
+function clock() {
+  let n = 0
+  return () => (n++ === 0 ? STARTED : ENDED)
+}
+
+/** Every argument passed to every prisma write, as one string. */
+function writes(): string {
+  return JSON.stringify([
+    msgUpdate.mock.calls,
+    msgUpdateMany.mock.calls,
+    chatUpdate.mock.calls,
+    fileCreateMany.mock.calls,
+  ])
+}
+
+/** The last write that set a status (update or updateMany), in call order. */
+function finalUpdate() {
+  const all = [msgUpdate, msgUpdateMany].flatMap((m) => m.mock.calls.map((c, i) => ({ arg: c[0], order: m.mock.invocationCallOrder[i] })))
+  const calls = all
+    .filter((c) => (c.arg as { data: { status?: string } }).data.status)
+    .sort((a, b) => a.order - b.order)
+  return calls[calls.length - 1].arg as { where: { id: string; status?: string }; data: Record<string, unknown> }
+}
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  msgFindUnique.mockResolvedValue(message())
+  // Newest first, as the query asks.
+  msgFindMany.mockResolvedValue([...HISTORY].reverse())
+  msgUpdate.mockResolvedValue({})
+  msgUpdateMany.mockResolvedValue({ count: 1 })
+  chatUpdate.mockResolvedValue({})
+  fileCreateMany.mockResolvedValue({ count: 2 })
+  deliverableUpdateMany.mockResolvedValue({ count: 1 })
+  proposalUpdateMany.mockResolvedValue({ count: 0 })
+  agentRunCapBlock.mockResolvedValue(null)
+  signAgentRunToken.mockReturnValue('run-token')
+  recordAgentRun.mockResolvedValue(undefined)
+  addAgentRunSeconds.mockResolvedValue(undefined)
+  recordAiUsage.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  jest.restoreAllMocks()
+})
+
+describe('runChatMessage', () => {
+  it('runs a queued message to DONE and stores the session, files and links', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__agency-agents__get_client' }] } })
+      o.onFrame?.({ type: 'assistant', message: { content: [{ type: 'text', text: 'Here is' }] } })
+      return result()
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+
+    expect(run).toHaveBeenCalledTimes(1)
+    const args = run.mock.calls[0][0]
+    expect(args.runId).toBe('m2')
+    expect(args.chatId).toBe('c1')
+    expect(args.agencyId).toBe('a1')
+    expect(args.agentKey).toBe('seo')
+    expect(args.channel).toBe('stable')
+    expect(args.runToken).toBe('run-token')
+    expect(args.signal).toBeInstanceOf(AbortSignal)
+    expect(args.resume).toBeUndefined()
+    expect(args.prompt).toContain('The client for this chat is Acme Plumbing (clientAccountId cl1).')
+    expect(args.prompt).toContain('User: Earlier question')
+    expect(args.prompt).toContain('Agent: Earlier answer')
+    expect(args.prompt.trimEnd().endsWith('User: What should we write next?')).toBe(true)
+
+    // Marked RUNNING only while still QUEUED.
+    expect(msgUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'm2', status: 'QUEUED' },
+      data: { status: 'RUNNING', startedAt: STARTED, error: null },
+    })
+    expect(recordAgentRun).toHaveBeenCalledWith('a1', 0)
+    expect(signAgentRunToken).toHaveBeenCalledWith(
+      { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'seo' },
+      { ttlSeconds: 1800 },
+    )
+    // Streamed text is saved while the run goes (at most every 2 s).
+    expect(msgUpdate).toHaveBeenCalledWith({ where: { id: 'm2' }, data: { content: 'Here is' } })
+    expect(addAgentRunSeconds).toHaveBeenCalledWith('a1', 90)
+
+    const done = finalUpdate()
+    expect(done.where).toEqual({ id: 'm2', status: 'RUNNING' })
+    expect(done.data).toMatchObject({ status: 'DONE', content: 'Here is the plan.', finishedAt: ENDED })
+    expect(done.data.toolEvents).toEqual(expect.arrayContaining(["Reading the client's Brain…"]))
+    expect(chatUpdate).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { sidecarSessionId: 'sess-new' } })
+
+    const files = (fileCreateMany.mock.calls[0][0] as { data: { name: string; mimeType: string; chatId: string; messageId: string; size: number }[] }).data
+    expect(files.map((f) => [f.name, f.mimeType, f.chatId, f.messageId, f.size])).toEqual([
+      ['plan.md', 'text/markdown', 'c1', 'm2', 6],
+      ['grid.png', 'image/png', 'c1', 'm2', 3],
+    ])
+    expect(JSON.stringify(done.data.toolEvents)).toContain('../x.md')
+
+    const link = { where: { chatId: 'c1', messageId: null, createdAt: { gte: STARTED } }, data: { messageId: 'm2' } }
+    expect(deliverableUpdateMany).toHaveBeenCalledWith(link)
+    expect(proposalUpdateMany).toHaveBeenCalledWith(link)
+
+    const events = broadcastRunEvent.mock.calls.map((c) => c[1])
+    expect(broadcastRunEvent.mock.calls.every((c) => c[0] === 'agent-chat:c1')).toBe(true)
+    expect(events[0]).toEqual({ type: 'status', text: 'Starting…' })
+    expect(events).toContainEqual({ type: 'status', text: "Reading the client's Brain…" })
+    expect(events).toContainEqual({ type: 'text', text: 'Here is' })
+    expect(events[events.length - 1]).toEqual({ type: 'done', messageId: 'm2' })
+  })
+
+  it('resumes the sidecar session with only the new text', async () => {
+    msgFindUnique.mockResolvedValue(message({}, { sidecarSessionId: 's1' }))
+    const run = jest.fn(async () => result({ files: [] }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const args = (run.mock.calls[0] as unknown as [RunArgs])[0]
+    expect(args.resume?.sessionId).toBe('s1')
+    expect(args.resume?.prompt).toBe('What should we write next?')
+    expect(args.prompt).toContain('User: Earlier question')
+  })
+
+  it('says so for an agency-level chat', async () => {
+    msgFindUnique.mockResolvedValue(message({}, { clientAccountId: null, clientAccount: null }))
+    const run = jest.fn(async () => result({ files: [] }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const args = (run.mock.calls[0] as unknown as [RunArgs])[0]
+    expect(args.prompt.startsWith('This is an agency-level chat: no client is chosen yet.')).toBe(true)
+  })
+
+  it('fails without running when the agent is off for the agency', async () => {
+    msgFindUnique.mockResolvedValue(
+      message({}, { agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents'] } }),
+    )
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(recordAgentRun).not.toHaveBeenCalled()
+    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'This agent is off for this agency.' })
+    expect(broadcastRunEvent).toHaveBeenCalledWith('agent-chat:c1', {
+      type: 'error',
+      message: 'This agent is off for this agency.',
+    })
+  })
+
+  it('fails without running when the agent is not runnable (Sonic)', async () => {
+    msgFindUnique.mockResolvedValue(message({}, { agentKey: 'sonic' }))
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(finalUpdate().data.status).toBe('FAILED')
+  })
+
+  it('fails with the cap message when the monthly cap is reached', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(finalUpdate().data).toMatchObject({
+      status: 'FAILED',
+      error: "Your agency has used this month's agent runs.",
+    })
+  })
+
+  it('fails a refused run only while it is still QUEUED', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    await runChatMessage('m2', { run: jest.fn() as unknown as RunFn, now: clock() })
+    expect(finalUpdate().where).toEqual({ id: 'm2', status: 'QUEUED' })
+    expect(msgUpdate).not.toHaveBeenCalled()
+  })
+
+  it('leaves a reply stopped meanwhile as STOPPED and broadcasts nothing when the run is refused', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    msgUpdateMany.mockResolvedValue({ count: 0 })
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(msgUpdate).not.toHaveBeenCalled()
+    expect(broadcastRunEvent).not.toHaveBeenCalled()
+  })
+
+  it('stores only a public message when the run throws', async () => {
+    const run = jest.fn(async () => {
+      throw new Error('/app/secret stderr')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'Something went wrong. Please try again.' })
+    expect(writes()).not.toContain('/app/secret')
+    expect(JSON.stringify(broadcastRunEvent.mock.calls)).not.toContain('/app/secret')
+    expect(addAgentRunSeconds).not.toHaveBeenCalled()
+  })
+
+  it('stores STOPPED when the user stops the run', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      expect(abortRun('m2')).toBe(true)
+      expect(o.signal?.aborted).toBe(true)
+      throw new Error('Sidecar call cancelled')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate().data).toMatchObject({ status: 'STOPPED', error: 'Stopped.' })
+    expect(broadcastRunEvent).toHaveBeenCalledWith('agent-chat:c1', { type: 'error', message: 'Stopped.' })
+    // Unregistered afterwards.
+    expect(abortRun('m2')).toBe(false)
+  })
+
+  it('saves no DONE, session, files or links when the reply was stopped meanwhile', async () => {
+    // Claimed (QUEUED -> RUNNING), then a Stop marked it STOPPED before the run's DONE write.
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    const run = jest.fn(async () => result())
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(msgUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: 'm2', status: 'RUNNING' }, data: expect.objectContaining({ status: 'DONE' }) }),
+    )
+    expect(chatUpdate).not.toHaveBeenCalled()
+    expect(fileCreateMany).not.toHaveBeenCalled()
+    expect(deliverableUpdateMany).not.toHaveBeenCalled()
+    expect(proposalUpdateMany).not.toHaveBeenCalled()
+    expect(addAgentRunSeconds).not.toHaveBeenCalled()
+    expect(broadcastRunEvent.mock.calls.map((c) => (c[1] as { type: string }).type)).not.toContain('done')
+    expect(abortRun('m2')).toBe(false)
+  })
+
+  it('sends no second error when the reply was already ended elsewhere', async () => {
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    const run = jest.fn(async () => {
+      throw new Error('boom')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate()).toMatchObject({ where: { id: 'm2', status: 'RUNNING' }, data: { status: 'FAILED' } })
+    expect(broadcastRunEvent.mock.calls.map((c) => (c[1] as { type: string }).type)).not.toContain('error')
+  })
+
+  it('skips a message that is not QUEUED', async () => {
+    msgFindUnique.mockResolvedValue(message({ status: 'DONE' }))
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(msgUpdate).not.toHaveBeenCalled()
+    expect(msgUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('skips when another worker took the message first', async () => {
+    msgUpdateMany.mockResolvedValue({ count: 0 })
+    const run = jest.fn()
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+    expect(recordAgentRun).not.toHaveBeenCalled()
+  })
+
+  it('skips a missing message', async () => {
+    msgFindUnique.mockResolvedValue(null)
+    const run = jest.fn()
+    await runChatMessage('nope', { run: run as unknown as RunFn, now: clock() })
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('cuts a very long reply', async () => {
+    const run = jest.fn(async () => result({ result: 'a'.repeat(150_000), files: [] }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const content = finalUpdate().data.content as string
+    expect(content.length).toBeLessThan(100_100)
+    expect(content.startsWith('a'.repeat(100_000))).toBe(true)
+    expect(content.endsWith('\n\n[Reply shortened]')).toBe(true)
+  })
+
+  it('keeps file limits: 5 MB each, 10 MB per run, 20 files', async () => {
+    const mb = (n: number) => Buffer.alloc(n * 1024 * 1024, 1).toString('base64')
+    const small = Array.from({ length: 22 }, (_, i) => ({ name: `f${i}.txt`, size: 1, base64: 'eA==' }))
+    const run = jest.fn(async () =>
+      result({
+        files: [
+          { name: 'big.bin', size: 6 * 1024 * 1024, base64: mb(6) },
+          { name: 'a.csv', size: 4 * 1024 * 1024, base64: mb(4) },
+          { name: 'b.json', size: 4 * 1024 * 1024, base64: mb(4) },
+          { name: 'c.webp', size: 4 * 1024 * 1024, base64: mb(4) },
+          ...small,
+        ],
+        skipped: [{ name: 'key.txt', reason: 'contains a secret' }],
+      }),
+    )
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const stored = (fileCreateMany.mock.calls[0][0] as { data: { name: string; mimeType: string }[] }).data
+    const names = stored.map((f) => f.name)
+    expect(names).not.toContain('big.bin')
+    expect(names).toContain('a.csv')
+    expect(names).toContain('b.json')
+    expect(names).not.toContain('c.webp')
+    expect(stored).toHaveLength(20)
+    expect(stored.find((f) => f.name === 'a.csv')?.mimeType).toBe('text/csv')
+    expect(stored.find((f) => f.name === 'b.json')?.mimeType).toBe('application/json')
+    const events = JSON.stringify(finalUpdate().data.toolEvents)
+    expect(events).toContain('big.bin')
+    expect(events).toContain('c.webp')
+    expect(events).toContain('key.txt')
+  })
+})
+
+describe('publicAgentError', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it.each([
+    ['This chat is already running', 'This chat is already running.'],
+    ["The agent runner isn't configured", "The agent runner isn't available right now. Please try again later."],
+    ['Agent MCP URL not configured', "The agent runner isn't available right now. Please try again later."],
+    [
+      'Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)',
+      "The agent runner isn't available right now. Please try again later.",
+    ],
+    ['Sidecar call timed out', 'The agent took too long and was stopped.'],
+    ['Sidecar call cancelled', 'Stopped.'],
+    ['/app/secret stderr', 'Something went wrong. Please try again.'],
+  ])('maps %s', (raw, expected) => {
+    expect(publicAgentError(new Error(raw))).toBe(expected)
+  })
+
+  it('logs the raw error and handles non-errors', () => {
+    expect(publicAgentError('boom')).toBe('Something went wrong. Please try again.')
+    expect(console.error).toHaveBeenCalled()
+  })
+})
+
+describe('buildTranscript', () => {
+  it('ends with the new text and labels each side', () => {
+    const t = buildTranscript(
+      [
+        { role: 'USER', content: 'Hi' },
+        { role: 'ASSISTANT', content: 'Hello' },
+      ],
+      'Next',
+    )
+    expect(t).toBe('User: Hi\n\nAgent: Hello\n\nUser: Next')
+  })
+
+  it('keeps at most the last 12 earlier messages', () => {
+    const msgs = Array.from({ length: 20 }, (_, i) => ({
+      role: (i % 2 === 0 ? 'USER' : 'ASSISTANT') as 'USER' | 'ASSISTANT',
+      content: `m${i}`,
+    }))
+    const t = buildTranscript(msgs, 'new')
+    expect(t).not.toContain('m7\n')
+    expect(t).toContain('m8')
+    expect(t).toContain('m19')
+    expect(t.split('\n\n')).toHaveLength(13)
+  })
+
+  it('keeps under 16,000 characters, dropping the oldest first', () => {
+    const msgs = Array.from({ length: 6 }, (_, i) => ({
+      role: 'USER' as const,
+      content: `${i}`.repeat(5_000),
+    }))
+    const t = buildTranscript(msgs, 'new')
+    expect(t.length).toBeLessThanOrEqual(16_000)
+    expect(t).toContain('5'.repeat(5_000))
+    expect(t).toContain('3'.repeat(5_000))
+    expect(t).not.toContain('2'.repeat(5_000))
+    expect(t.endsWith('User: new')).toBe(true)
+  })
+})
+
+describe('run registry', () => {
+  // Imported here so the slot tests share the module the runner uses.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const registry = require('../run-registry') as typeof import('../run-registry')
+
+  it('aborts a registered run once, then forgets it', () => {
+    const c = registry.registerRun('r1')
+    expect(registry.abortRun('r1')).toBe(true)
+    expect(c.signal.aborted).toBe(true)
+    registry.unregisterRun('r1')
+    expect(registry.abortRun('r1')).toBe(false)
+  })
+
+  it('gives other agencies one slot and the house agency AGENT_HOUSE_CONCURRENT', () => {
+    expect(registry.acquireAgencySlot('a', false)).toBe(true)
+    expect(registry.acquireAgencySlot('a', false)).toBe(false)
+    registry.releaseAgencySlot('a')
+    expect(registry.acquireAgencySlot('a', false)).toBe(true)
+    registry.releaseAgencySlot('a')
+
+    const saved = process.env.AGENT_HOUSE_CONCURRENT
+    delete process.env.AGENT_HOUSE_CONCURRENT
+    expect([1, 2, 3, 4].map(() => registry.acquireAgencySlot('h', true))).toEqual([true, true, true, false])
+    process.env.AGENT_HOUSE_CONCURRENT = '4'
+    expect(registry.acquireAgencySlot('h', true)).toBe(true)
+    expect(registry.acquireAgencySlot('h', true)).toBe(false)
+    for (let i = 0; i < 4; i++) registry.releaseAgencySlot('h')
+    if (saved === undefined) delete process.env.AGENT_HOUSE_CONCURRENT
+    else process.env.AGENT_HOUSE_CONCURRENT = saved
+  })
+})
+
+describe('runChatMessage usage', () => {
+  const resultFrame = (input: number, output: number, cost: number, turns: number) => ({
+    type: 'result',
+    total_cost_usd: cost,
+    num_turns: turns,
+    duration_ms: 1000,
+    usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 },
+  })
+
+  it('sums two result frames into the DONE update and records one event', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      o.onFrame?.(resultFrame(200, 25, 0.2, 3))
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const done = finalUpdate()
+    expect(done.data).toMatchObject({
+      status: 'DONE',
+      inputTokens: 300,
+      outputTokens: 75,
+      cacheReadTokens: 20,
+      cacheWriteTokens: 10,
+      numTurns: 5,
+    })
+    expect(done.data.costUsd).toBeCloseTo(0.3)
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+    const [ctx, usage] = recordAiUsage.mock.calls[0]
+    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'seo', chatMessageId: 'm2' })
+    expect(usage).toMatchObject({ inputTokens: 300, outputTokens: 75 })
+  })
+
+  it('stores usage on a stopped run and records the event', async () => {
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      expect(abortRun('m2')).toBe(true)
+      throw new Error('Sidecar call cancelled')
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(finalUpdate().data).toMatchObject({ status: 'STOPPED', inputTokens: 100, outputTokens: 50, numTurns: 2 })
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('records the event even when the DONE update matched no rows', async () => {
+    msgUpdateMany.mockResolvedValueOnce({ count: 1 }) // claim
+    msgUpdateMany.mockResolvedValue({ count: 0 })
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.(resultFrame(100, 50, 0.1, 2))
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(recordAiUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the usage columns alone and records nothing without a result frame', async () => {
+    const run = jest.fn(async () => result({ files: [] }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const done = finalUpdate()
+    expect(done.data).not.toHaveProperty('inputTokens')
+    expect(done.data).not.toHaveProperty('costUsd')
+    expect(recordAiUsage).not.toHaveBeenCalled()
+  })
+})

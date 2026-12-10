@@ -11,6 +11,13 @@ jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }))
 const revalidatePath = jest.fn();
 jest.mock("next/cache", () => ({ revalidatePath }));
 
+// Fills are gated by the agency's agent feature and monthly cap (covered in portal-brain-fill-gate.test.ts).
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: { agency: { findUnique: jest.fn() } },
+}));
+jest.mock("@/lib/agency-agents/usage", () => ({ agentRunCapBlock: jest.fn(), recordAgentRun: jest.fn() }));
+
 const draftFacts = jest.fn();
 jest.mock("@/lib/clients/brain-fill", () => ({
   ...jest.requireActual("@/lib/clients/brain-fill"),
@@ -46,6 +53,9 @@ function stored(): ClientBrain {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.requireMock("@/lib/prisma").default.agency.findUnique.mockResolvedValue({ kind: "HOUSE", features: [] });
+  jest.requireMock("@/lib/agency-agents/usage").agentRunCapBlock.mockResolvedValue(null);
+  jest.requireMock("@/lib/agency-agents/usage").recordAgentRun.mockResolvedValue(undefined);
   tenantDb.mockImplementation(() => tenant);
   portalAuth.mockResolvedValue(staffB);
   agencyUserName.mockResolvedValue("Sam Agency");
@@ -224,15 +234,22 @@ describe("draftPortalClientBrainFromWebsite", () => {
     findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null });
     draftFacts.mockResolvedValue({ serviceAreas: ["Austin"] });
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ draft: { serviceAreas: ["Austin"] } });
-    expect(draftFacts).toHaveBeenCalledWith({ businessName: "Acme", website: "acme.test", serviceArea: null });
+    expect(draftFacts).toHaveBeenCalledWith(
+      { businessName: "Acme", website: "acme.test", serviceArea: null },
+      { clientAccountId: "cB", agencyId: "B" },
+    );
     expect(update).not.toHaveBeenCalled();
   });
 
   it("returns our own messages and hides other failure text", async () => {
     const { draftPortalClientBrainFromWebsite } = await import("../portal-brain");
     findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: null, serviceArea: null });
-    draftFacts.mockRejectedValueOnce(new Error("Add the client's website first."));
+    // No website: refused before the sidecar (and before the run is counted).
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: "Add the client's website first." });
+    expect(draftFacts).not.toHaveBeenCalled();
+    findFirst.mockResolvedValue({ id: "cB", businessName: "Acme", website: "acme.test", serviceArea: null });
+    draftFacts.mockRejectedValueOnce(new Error("Client not found"));
+    await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({ error: "Client not found" });
     draftFacts.mockRejectedValueOnce(new Error("sidecar 502 at http://internal:9000"));
     await expect(draftPortalClientBrainFromWebsite("cB")).resolves.toEqual({
       error: "Couldn't draft from the website. Fill it in by hand.",

@@ -125,6 +125,7 @@ export async function draftMonthlyReport(
     const out = await runSidecarPrompt({
       runId: `monthly-report:${clientAccountId}:${month}:${Date.now()}`,
       skillName: "monthly-report",
+      usage: { agencyId, clientAccountId },
       prompt: buildPrompt(snap, period),
     });
     const parsed = parseAiText(out, snap.clientName);

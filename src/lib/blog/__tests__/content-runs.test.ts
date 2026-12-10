@@ -7,6 +7,7 @@ const db = {
   blogContentRun: { create: jest.fn(), count: jest.fn(), findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   automation: { findUnique: jest.fn() },
   notification: { create: jest.fn() },
+  user: { findUnique: jest.fn() },
 };
 jest.mock("@/lib/agencies/features", () => ({
   ...jest.requireActual("@/lib/agencies/features"),
@@ -32,7 +33,7 @@ const run = runBlogSkillFor as jest.Mock;
 const flush = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
-const client = { businessName: "Acme", aiContext: "ctx", website: "acme.com", brain: {}, status: "ACTIVE" };
+const client = { businessName: "Acme", agencyId: "agA", aiContext: "ctx", website: "acme.com", brain: {}, status: "ACTIVE" };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -129,6 +130,17 @@ it("readinessOf lists what's missing", () => {
 describe("approve topics first with nothing queued", () => {
   beforeEach(() => (getOrCreateBlogConfig as jest.Mock).mockResolvedValue({ id: "cfg", approveTopicsFirst: true }));
 
+  it("writeNextRefusal says so without starting a run (Run now checks it before taking the day's run)", async () => {
+    const { writeNextRefusal } = jest.requireActual("@/lib/blog/content-runs") as { writeNextRefusal?: (id: string) => Promise<unknown> };
+    expect(typeof writeNextRefusal).toBe("function");
+    expect(await writeNextRefusal!("c1")).toMatchObject({ ok: false, code: "NEEDS_IDEAS" });
+    db.blogKeywordResearch.findFirst.mockResolvedValue({ id: "k9" });
+    expect(await writeNextRefusal!("c1")).toMatchObject({ ok: false, code: "LIST_WAITING", researchId: "k9" });
+    db.blogTopic.count.mockResolvedValue(2);
+    expect(await writeNextRefusal!("c1")).toBeNull();
+    expect(db.blogContentRun.create).not.toHaveBeenCalled();
+  });
+
   it("returns NEEDS_IDEAS", async () => {
     expect(await startBlogRun("c1", { kind: "WRITE_NEXT" }, "u1")).toMatchObject({ ok: false, code: "NEEDS_IDEAS" });
   });
@@ -168,8 +180,19 @@ it("finishing with a draft marks DONE, clears flags and notifies the starter", a
     userId: "u1",
     type: "PROJECT_UPDATED",
     title: "Your blog draft is ready",
-    linkUrl: "/tools/content",
+    // Opens the client's agency's portal Content page (Task 10 M3).
+    linkUrl: "/admin/agencies/agA/tools/content",
   });
+});
+
+it("an agency starter's notification links to the portal Content page", async () => {
+  waitingTopic();
+  db.user.findUnique.mockResolvedValue({ role: "AGENCY" });
+  run.mockResolvedValue({ ok: true, summary: "done", startedAt: new Date() });
+  db.blogPost.findFirst.mockResolvedValue({ id: "p1", title: "Draft title" });
+  await startBlogRun("c1", { kind: "WRITE_TOPIC", topicId: "t1" }, "u-agency");
+  await flush();
+  expect(db.notification.create.mock.calls[0][0].data).toMatchObject({ userId: "u-agency", linkUrl: "/portal/tools/content" });
 });
 
 it("finishing with no draft marks FAILED with the agent's message and restores PARKED", async () => {

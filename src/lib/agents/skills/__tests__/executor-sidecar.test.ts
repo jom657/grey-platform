@@ -61,3 +61,14 @@ it('without viaSidecar (agent chat, Test Run), PROMPT_ONLY still runs on the sid
   expect(runSidecarPrompt).toHaveBeenCalledTimes(1)
   expect(chat).not.toHaveBeenCalled()
 })
+
+it('a PROMPT_ONLY skill passes the run\'s client to the sidecar call for usage attribution', async () => {
+  runSidecarPrompt.mockResolvedValue('ok')
+  findRun.mockResolvedValue({ ...promptRun, clientAccountId: 'client1' })
+  await executeSkill('run1', {})
+  expect(runSidecarPrompt.mock.calls[0][0].usage).toEqual({ clientAccountId: 'client1' })
+  runSidecarPrompt.mockClear()
+  findRun.mockResolvedValue({ ...promptRun, clientAccountId: null })
+  await executeSkill('run1', {})
+  expect(runSidecarPrompt.mock.calls[0][0].usage).toEqual({ clientAccountId: undefined })
+})

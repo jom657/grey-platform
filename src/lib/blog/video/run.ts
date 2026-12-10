@@ -13,6 +13,7 @@ export async function executeClaudeCodeSkillPrompt(jobId: string, clientAccountI
   return runSidecarPrompt({
     runId: jobId,
     skillName: "client-video-pack",
+    usage: { clientAccountId },
     prompt: ctx ? `# Client context\n\n${ctx}\n\n---\n\n${prompt}` : prompt,
     onFrame: (frame) => {
       // The render started after any wait in the sidecar's video queue.

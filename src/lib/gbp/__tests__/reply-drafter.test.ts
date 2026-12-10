@@ -113,6 +113,14 @@ describe("drafting runs on the Claude Code sidecar, never the API key", () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it("passes the usage context to the sidecar call, and none when not given", async () => {
+    (runSidecarPrompt as jest.Mock).mockResolvedValue("Thanks");
+    await draftReviewReply(positive, { examples }, { clientAccountId: "c1" });
+    expect((runSidecarPrompt as jest.Mock).mock.calls[0][0].usage).toEqual({ clientAccountId: "c1" });
+    await draftReviewReply(positive, { examples });
+    expect((runSidecarPrompt as jest.Mock).mock.calls[1][0]).not.toHaveProperty("usage");
+  });
+
   it("keeps the client's dashes when examples are given, strips them otherwise", async () => {
     (runSidecarPrompt as jest.Mock).mockResolvedValue("Thanks — see you soon");
     expect(await draftReviewReply(positive, { examples })).toBe("Thanks — see you soon");

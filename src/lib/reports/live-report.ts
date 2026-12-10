@@ -11,7 +11,7 @@ import {
   readDashboardSources,
   readKpis,
   readLoadedThrough,
-  readSearchAndProfile,
+  readSearchHistory,
   readWeeklyQueryPositions,
   storeAccessFor,
   withStore,
@@ -110,7 +110,7 @@ export async function getLiveClientReport(agencyId: string, clientAccountId: str
     }),
     section("before and after", async () => {
       if (!links.gsc && !links.gbp) return null;
-      const hist = await withStore(access, (q) => readSearchAndProfile(q, readable, historyWindow(shiftMonth(lastFull, -MAX_LOOKBACK_MONTHS), month)));
+      const hist = await withStore(access, (q) => readSearchHistory(q, readable, historyWindow(shiftMonth(lastFull, -MAX_LOOKBACK_MONTHS), month)));
       return {
         before: links.gsc ? beforeAfter(hist.gsc?.daily ?? [], lastFull) : null,
         gscDaily: links.gsc ? hist.gsc?.daily ?? [] : [],

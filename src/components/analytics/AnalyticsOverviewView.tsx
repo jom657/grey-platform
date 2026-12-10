@@ -85,13 +85,10 @@ export function AnalyticsOverviewView({
   clientOptions = [],
   lockedClientIds = null,
   viewer = "team",
-  liveLsa,
 }: {
-  /** "agency" is the agency portal: everything about its own clients, except the live LSA panel
-   *  (team only) and links into team projects. */
+  /** "agency" is the agency portal: everything about its own clients, except links into team
+   *  projects. */
   viewer?: "team" | "agency";
-  /** The live LSA panel (getLsaKpis, active ADMIN/MANAGER). Default: team viewers only. */
-  liveLsa?: boolean;
   initial: AnalyticsOverview;
   initialClientId?: string | null;
   clientOptions?: ClientFilterOption[];
@@ -101,7 +98,6 @@ export function AnalyticsOverviewView({
 }) {
   const isLocked = lockedClientIds != null && lockedClientIds.length > 0;
   const isAgency = viewer === "agency";
-  const showLiveLsa = liveLsa ?? !isAgency;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -109,8 +105,6 @@ export function AnalyticsOverviewView({
   const [data, setData] = useState<AnalyticsOverview>(initial);
   const [customRange, setCustomRange] = useState<CustomRange | undefined>(undefined);
   const [clientId, setClientId] = useState<string | null>(initialClientId);
-  // Before vs after and Keyword rankings: read once per client, kept across tab switches.
-  const highlights = useHighlights(clientId);
   const [activeSource, setActiveSource] = useState<SourceId>(() =>
     resolveSource(parseSourceId(searchParams.get("source")), { clientId: initialClientId, agency: isAgency })
   );
@@ -138,21 +132,6 @@ export function AnalyticsOverviewView({
   const currentClient = filteringByClient ? clientOptions.find((o) => o.id === clientId) ?? null : null;
 
   useEffect(() => {
-    if (clientId == null) return;
-    let cancelled = false;
-    getClientActivity(clientId, data.window, customRange)
-      .then((result) => {
-        if (!cancelled) setActivity({ result, forClientId: clientId });
-      })
-      .catch(() => {
-        if (!cancelled) setActivity({ result: null, forClientId: clientId });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [clientId, data.window, customRange]);
-
-  useEffect(() => {
     let cancelled = false;
     getDetailedOverview(data.window, customRange, clientId)
       .then((d) => {
@@ -166,6 +145,27 @@ export function AnalyticsOverviewView({
       cancelled = true;
     };
   }, [data.window, customRange, clientId, dataKey]);
+
+  // Server actions run one at a time per tab (the Next.js router queues them), so the effects
+  // below fire in the order the page needs them: the trend and top searches (above) first, then
+  // Before vs after and Keyword rankings (read once per client, kept across tab switches), then
+  // reviews, leads and work done.
+  const highlights = useHighlights(clientId);
+
+  useEffect(() => {
+    if (clientId == null) return;
+    let cancelled = false;
+    getClientActivity(clientId, data.window, customRange)
+      .then((result) => {
+        if (!cancelled) setActivity({ result, forClientId: clientId });
+      })
+      .catch(() => {
+        if (!cancelled) setActivity({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, data.window, customRange]);
 
   // Overall analysis ranks the whole book (an agency's: its own clients), all clients only.
   useEffect(() => {
@@ -502,7 +502,6 @@ export function AnalyticsOverviewView({
                 clientId={clientId}
                 meta={sourceMeta}
                 scopeLabel={scopeLabel}
-                liveLsa={showLiveLsa}
               />
             ) : detailedLoading ? (
               <>
@@ -534,7 +533,6 @@ function SourceSectionRenderer({
   clientId,
   meta,
   scopeLabel,
-  liveLsa = true,
 }: {
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
@@ -542,11 +540,7 @@ function SourceSectionRenderer({
   clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
-  liveLsa?: boolean;
 }) {
-  // No live LSA panel for the agency portal or a read-only team MEMBER (an empty id list hides it;
-  // getLsaKpis is active ADMIN/MANAGER only).
-  if (!liveLsa) detailed = { ...detailed, lsa: { ...detailed.lsa, customerIds: [] } };
   switch (sourceId) {
     case "fb":
       return <FacebookAdsView data={detailed.fbAds} meta={meta} scopeLabel={scopeLabel} />;

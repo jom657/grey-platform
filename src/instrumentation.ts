@@ -4,7 +4,27 @@ export async function register() {
     // starts — no scheduler, no workers, no WhatsApp connection. A copied
     // database must never act on real clients. Sends are also refused at the
     // send layer (src/lib/platform/outbound.ts), for the inline fallbacks.
-    const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly, analyticsBackfillOnly } = await import("@/lib/platform/outbound");
+    const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly, analyticsBackfillOnly, agentsCarveOut } = await import("@/lib/platform/outbound");
+
+    // AGENTS=on outside live: only the agency-agent worker. No scheduler, no sender.
+    const startAgentWorkerOnly = async () => {
+      if (shouldStartBackgroundJobs() || !agentsCarveOut()) return;
+      const { redisMissingInProduction } = await import("@/lib/platform/redis-config");
+      if (redisMissingInProduction()) {
+        console.error("[instrumentation] AGENTS=on but REDIS_URL is not set in production: agent worker not started");
+        return;
+      }
+      try {
+        const { startAgencyAgentWorker } = await import("@/lib/agency-agents/worker");
+        const w = startAgencyAgentWorker();
+        w.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") console.error("[agency-agent] worker error:", err.message);
+        });
+        console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + AGENTS=on: agent worker started`);
+      } catch (err) {
+        console.error("[instrumentation] agent worker failed to start:", err);
+      }
+    };
     if (!shouldStartBackgroundJobs() && analyticsBackfillOnly()) {
       // ANALYTICS_FETCH=backfill: only the 30-day history of newly linked sources,
       // no nightly fetch. Reads only; nothing else starts.
@@ -15,6 +35,7 @@ export async function register() {
         console.error("[instrumentation] analytics backfill mode failed to start:", err);
       }
       console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + ANALYTICS_FETCH=backfill: only the analytics backfill started`);
+      await startAgentWorkerOnly();
       return;
     }
     if (!shouldStartBackgroundJobs() && analyticsFetchOnly()) {
@@ -24,6 +45,7 @@ export async function register() {
       const { redisMissingInProduction } = await import("@/lib/platform/redis-config");
       if (redisMissingInProduction()) {
         console.error("[instrumentation] ANALYTICS_FETCH=on but REDIS_URL is not set in production: analytics worker not started");
+        if (agentsCarveOut()) console.error("[instrumentation] AGENTS=on but REDIS_URL is not set in production: agent worker not started");
         return;
       }
       try {
@@ -33,12 +55,14 @@ export async function register() {
         console.error("[instrumentation] analytics fetch mode failed to start:", err);
       }
       console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + ANALYTICS_FETCH=on: only the analytics fetch worker and planner started`);
+      await startAgentWorkerOnly();
       return;
     }
     if (!shouldStartBackgroundJobs()) {
       console.log(
         `[instrumentation] OUTBOUND_MODE=${getOutboundMode()}: scheduler, workers and WhatsApp connection not started`
       );
+      await startAgentWorkerOnly();
       return;
     }
 
@@ -162,6 +186,22 @@ export async function register() {
         console.log("[vault] BullMQ worker started (Redis optional)");
       } catch (err) {
         console.warn("[vault] worker could not start — inline fallback active:", (err as Error).message);
+      }
+    }
+
+    // Agency agents (portal chat): the same worker the AGENTS=on carve-out starts.
+    if (!skipWorkers) {
+      try {
+        const { startAgencyAgentWorker } = await import("@/lib/agency-agents/worker");
+        const agentWorker = startAgencyAgentWorker();
+        agentWorker.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") {
+            console.error("[agency-agent] worker error:", err.message);
+          }
+        });
+        console.log("[agency-agent] agent worker started");
+      } catch (err) {
+        console.warn("[agency-agent] worker could not start — inline fallback active:", (err as Error).message);
       }
     }
 

@@ -101,7 +101,7 @@ export async function templateSettingsFor(
 export type DesignMode = "preview" | "wordpress";
 
 /** A media block → the template image frame (photo / graphic) or embed HTML (YouTube). */
-function mediaRenderer(postId: string, items: MediaItem[], mode: DesignMode) {
+function mediaRenderer(postId: string, items: MediaItem[], mode: DesignMode, imageUrl: (n: number) => string = blogMediaUrl(postId)) {
   const byN = new Map(items.map((m) => [m.n, m]));
   return (n: number): MediaRender => {
     const m = byN.get(n);
@@ -116,7 +116,7 @@ function mediaRenderer(postId: string, items: MediaItem[], mode: DesignMode) {
     }
     if (mode === "wordpress") return m.wpUrl ? { kind: "image", src: m.wpUrl, alt: m.alt, caption: m.caption } : null;
     if (m.kind === "graphic" && !m.driveFileId) return null;
-    return { kind: "image", src: blogMediaUrl(postId)(n), alt: m.alt, caption: m.caption };
+    return { kind: "image", src: imageUrl(n), alt: m.alt, caption: m.caption };
   };
 }
 
@@ -127,7 +127,13 @@ function mediaRenderer(postId: string, items: MediaItem[], mode: DesignMode) {
 export async function renderDesignedPost(
   post: { id: string; clientAccountId: string; doc: unknown; media: unknown; kind?: string | null; localArea?: string | null },
   mode: DesignMode,
-  extra: { media?: MediaItem[]; afterFirstSection?: string | null; config?: Pick<BlogAutomationConfig, "design"> | null } = {}
+  extra: {
+    media?: MediaItem[];
+    afterFirstSection?: string | null;
+    config?: Pick<BlogAutomationConfig, "design"> | null;
+    /** Preview image URLs (default: the team media route). */
+    imageUrl?: (n: number) => string;
+  } = {}
 ): Promise<{ html: string; warning: string | null } | null> {
   const doc = parseDoc(post.doc);
   if (!doc) return null;
@@ -141,7 +147,7 @@ export async function renderDesignedPost(
     else warnings.push("No Google Business Profile linked: no map");
   }
   const html = renderTemplate(doc, settings, {
-    media: mediaRenderer(post.id, extra.media ?? parseMedia(post.media), mode),
+    media: mediaRenderer(post.id, extra.media ?? parseMedia(post.media), mode, extra.imageUrl),
     afterFirstSection: extra.afterFirstSection ?? null,
     beforeCta,
   });

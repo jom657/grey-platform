@@ -56,6 +56,10 @@ jest.mock("@/lib/reports/links", () => ({ listReportLinks: jest.fn(async () => [
 jest.mock("@/lib/reports/goals", () => ({ getGoals: jest.fn(async () => null) }));
 // The agency brand (the This month panel scrubs task titles with it) is a platform-level read, stubbed too.
 jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async () => ({ name: "A Agency", logoUrl: null })) }));
+// The agency's enabled agents (Agency is platform-only, read with the agency id) are stubbed too.
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: jest.fn(async () => []), enabledAgents: jest.fn(() => []) }));
+// react-markdown is ESM-only; the agent chat sheet (via the team clients table) pulls it in.
+jest.mock("@/components/agency-agents/Markdown", () => ({ Markdown: () => null }));
 jest.mock("@/components/portal/PortalOnboardingForm", () => ({ PortalOnboardingForm: () => null }));
 jest.mock("@/components/portal/PortalAutomations", () => ({ PortalAutomations: () => null }));
 // A team viewer's extras on the Clients page (Health, checklist, board) are team-only platform

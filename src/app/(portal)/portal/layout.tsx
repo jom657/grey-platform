@@ -9,6 +9,7 @@ import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
 import { agencyFeatures } from "@/lib/agencies/features";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { readClientEmailState } from "@/lib/agencies/client-email-notice";
+import { loadEnabledAgents } from "@/lib/agency-agents/enabled";
 
 export async function generateMetadata(): Promise<Metadata> {
   const me = await portalAuth();
@@ -22,11 +23,12 @@ export default async function PortalLayout({ children }: { children: React.React
   const me = await portalAuth();
   if (!me) redirect(portalDeniedTarget(!!(await auth())));
   // Read-only on page load: the notice date is set by the send path and the team's agency page.
-  const [brand, clientEmail, tasksOn, features] = await Promise.all([
+  const [brand, clientEmail, tasksOn, features, agents] = await Promise.all([
     getAgencyBrand(me.agencyId),
     readClientEmailState(me.agencyId),
     agencyHasTasks(me.agencyId),
     agencyFeatures(me.agencyId),
+    loadEnabledAgents(me.agencyId),
   ]);
 
   // Our team only: the agencies for the switcher (the same list the team's sidebar loads).
@@ -42,7 +44,7 @@ export default async function PortalLayout({ children }: { children: React.React
           brandName={brand.name}
           logoUrl={brand.logoUrl ?? null}
           showSignOut={me.viewer === "agency"}
-          navOptions={{ features, viewer: me.viewer, tasks: tasksOn }}
+          navOptions={{ features, viewer: me.viewer, tasks: tasksOn, agents: agents.length > 0 }}
           team={team ? { agencies, currentAgencyId: me.agencyId } : undefined}
         />
         <main className="app-canvas min-w-0 flex-1 overflow-auto">

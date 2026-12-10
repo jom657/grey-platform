@@ -280,6 +280,7 @@ model ClientAccount {
   automationClients     AutomationClient[]
   gbpLocationLinks      GbpLocationLink[]
   gbpReviews            GbpReviewRecord[]
+  portalRunNows         PortalRunNow[]
   gbpConfig             GbpAutomationConfig?
   gbpPosts              GbpPost[]
   photoAutomationConfig PhotoAutomationConfig?
@@ -318,6 +319,7 @@ model ClientAccount {
   monthlyReports    ClientMonthlyReport[]
   agentDeliverables AgentDeliverable[]
   agentProposals    AgentProposal[]
+  agentChats        AgentChat[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -1126,6 +1128,8 @@ model TemplateSubtaskLink {
 // System-level settings singleton
 model SystemSettings {
   id                          String     @id @default("singleton")
+  // UTC YYYY-MM-DD of the last weekly AI budget alert.
+  aiUsageBudgetAlertedOn      String?
   generalDriveFolderId        String?
   // "<PLATFORM_NAME> Clients" root in the grey account's Drive, created once by
   // ensureClientDriveTree (drive.file). PLATFORM_DRIVE_ROOT_ID wins when visible.
@@ -1158,6 +1162,10 @@ model SystemSettings {
   videoEditorDriveFolderId    String?
   // SEO Autopilot: sidecar runs (scans that ran the agent + regenerates) per PHT day.
   seoAutopilotDailyRunCap     Int        @default(40)
+  // Agency agents: shown to agencies once launched; default monthly run cap per agency.
+  agentsLaunched              Boolean    @default(false)
+  agentDefaultMonthlyRunCap   Int        @default(200)
+  agentDefaultMonthlyDataCapUsd Float    @default(20)
 }
 
 enum ScheduledScope {
@@ -3026,10 +3034,15 @@ model Agency {
   features          String[]           @default([])
   // Agency-wide agent playbook (house voice, rules, format, never-do); every agent run gets it.
   agentPlaybook     Json?
+  // Agent runs per month; null = SystemSettings.agentDefaultMonthlyRunCap.
+  agentMonthlyRunCap Int?
+  // Keyword/SERP data dollars per month; null = SystemSettings.agentDefaultMonthlyDataCapUsd.
+  agentMonthlyDataCapUsd Float?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   clients           ClientAccount[]
   projects          Project[]          @relation("AgencyProjects")
+  agentChats        AgentChat[]        @relation("AgencyAgentChats")
   connections       AgencyConnection[]
   googleLogins      AgencyGoogleLogin[]
   accentColor       String?
@@ -4022,10 +4035,13 @@ model AgentDeliverable {
   files           Json                 @default("[]")
   driveFileId     String?
   wordpressPostId String?
+  // The assistant message whose run made it (set when the run ends). No FK, like chatId.
+  messageId       String?
   createdAt       DateTime             @default(now())
 
   @@index([clientAccountId, createdAt])
   @@index([chatId])
+  @@index([messageId])
 }
 
 // A change an agency agent suggests (Brain update or task) that a person accepts or dismisses.
@@ -4040,11 +4056,143 @@ model AgentProposal {
   status          AgentProposalStatus @default(PENDING)
   decidedById     String?
   decidedAt       DateTime?
+  // The assistant message whose run made it (set when the run ends). No FK, like chatId.
+  messageId       String?
   createdAt       DateTime            @default(now())
 
   @@index([clientAccountId, status])
   @@index([chatId])
   @@index([createdAt])
+  @@index([messageId])
+}
+
+enum AgentChatRole {
+  USER
+  ASSISTANT
+}
+
+enum AgentRunStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  STOPPED
+}
+
+// A conversation with one agency agent (Plan 5). A tenant carrier like Project:
+// agencyId is kept equal to the client's by the composite foreign key; an
+// agency-level chat has no client and carries its own agency.
+model AgentChat {
+  id               String             @id @default(cuid())
+  agencyId         String
+  agency           Agency             @relation("AgencyAgentChats", fields: [agencyId], references: [id], onDelete: Cascade)
+  clientAccountId  String?
+  clientAccount    ClientAccount?     @relation(fields: [clientAccountId, agencyId], references: [id, agencyId], onUpdate: Cascade, onDelete: Cascade)
+  agentKey         String
+  title            String
+  // The sidecar's Claude session, resumed on the next message when it still exists.
+  sidecarSessionId String?
+  createdById      String
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  messages         AgentChatMessage[]
+  files            AgentFile[]
+
+  @@index([agencyId, agentKey, updatedAt])
+  @@index([clientAccountId, agentKey, updatedAt])
+  // Leads with the composite foreign key's columns (fk-index-coverage).
+  @@index([clientAccountId, agencyId])
+  // The retention rule AgentChat.idle (src/lib/retention/rules.ts) orders by it.
+  @@index([updatedAt])
+}
+
+// One message in an agent chat. An ASSISTANT message carries its run's state;
+// `error` holds a public message only.
+model AgentChatMessage {
+  id          String          @id @default(cuid())
+  chatId      String
+  chat        AgentChat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role        AgentChatRole
+  content     String          @default("")
+  toolEvents  Json            @default("[]")
+  // Null for USER messages.
+  status      AgentRunStatus?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  error       String?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  // Usage of the run that wrote this reply (null on USER messages and older replies).
+  inputTokens      Int?
+  outputTokens     Int?
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+  costUsd          Float?
+  numTurns         Int?
+  files       AgentFile[]
+
+  @@index([chatId, createdAt])
+  @@index([status, startedAt])
+  // Target of AgentFile's composite foreign key (a file's message is in the file's chat).
+  @@unique([id, chatId])
+}
+
+// A file an agent run produced, stored server-side; the browser gets a download route.
+model AgentFile {
+  id        String           @id @default(cuid())
+  chatId    String
+  chat      AgentChat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  messageId String
+  // Composite: the message must be in this file's chat (so in this agency's chat).
+  message   AgentChatMessage @relation(fields: [messageId, chatId], references: [id, chatId], onUpdate: Cascade, onDelete: Cascade)
+  name      String
+  size      Int
+  mimeType  String
+  data      Bytes
+  createdAt DateTime         @default(now())
+
+  @@index([chatId, name])
+  @@index([messageId, chatId])
+}
+
+// Platform-only monthly agent usage per agency (month = UTC YYYY-MM). No relations.
+model AgentUsage {
+  id         String   @id @default(cuid())
+  agencyId   String
+  month      String
+  runs       Int      @default(0)
+  runSeconds Int      @default(0)
+  // Keyword/SERP data dollars reserved or spent this month.
+  dataSpendUsd Float  @default(0)
+  // Set when the 80% of cap warning was sent this month.
+  capWarnedAt DateTime?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([agencyId, month])
+}
+
+// Platform-only log of the tokens one Claude call used. No relations: a log outlives deletions.
+model AiUsageEvent {
+  id               String    @id @default(cuid())
+  agencyId         String?
+  clientAccountId  String?
+  agentKey         String?
+  source           String
+  chatMessageId    String?
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int
+  cacheWriteTokens Int
+  costUsd          Float?
+  numTurns         Int?
+  durationMs       Int?
+  model            String?
+  alertedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([agencyId, createdAt])
+  @@index([createdAt])
+  @@index([source, createdAt])
 }
 
 // Platform-only log of agent MCP tool calls. No relations: a log outlives deletions.
@@ -4062,4 +4210,17 @@ model AgentToolCall {
 
   @@index([agencyId, createdAt])
   @@index([createdAt])
+}
+
+// One row per agency-user Run now click, for the 24 h limit per client and tool.
+model PortalRunNow {
+  id              String        @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  tool            String
+  userId          String
+  ranAt           DateTime      @default(now())
+
+  @@index([clientAccountId, tool, ranAt])
+  @@index([ranAt])
 }

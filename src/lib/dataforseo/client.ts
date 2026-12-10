@@ -14,7 +14,11 @@ function authHeader(): string {
 /** POST to a DataForSEO v3 endpoint. Throws on transport error, non-2xx, or a
  *  top-level `status_code >= 40000` (auth / quota / malformed). Per-task errors
  *  are left for the caller to inspect. */
-export async function dfsPost<T = unknown>(path: string, body: unknown): Promise<T> {
+export async function dfsPost<T = unknown>(
+  path: string,
+  body: unknown,
+  opts?: { signal?: AbortSignal },
+): Promise<T> {
   const res = await fetch(`https://api.dataforseo.com${path}`, {
     method: "POST",
     headers: {
@@ -22,6 +26,7 @@ export async function dfsPost<T = unknown>(path: string, body: unknown): Promise
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    ...(opts?.signal ? { signal: opts.signal } : {}),
   });
 
   const json = (await res.json().catch(() => null)) as
@@ -37,4 +42,10 @@ export async function dfsPost<T = unknown>(path: string, body: unknown): Promise
     );
   }
   return json as T;
+}
+
+/** The top-level `cost` of a response (USD), when it is a finite number of 0 or more. */
+export function dfsCost(json: unknown): number | null {
+  const cost = (json as { cost?: unknown } | null)?.cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
 }

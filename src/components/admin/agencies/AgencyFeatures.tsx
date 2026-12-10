@@ -25,6 +25,8 @@ import {
   type ToolFeature,
 } from "@/lib/agencies/constants";
 import { isPathHidden } from "@/lib/platform/modules";
+import { AGENTS_FEATURE, RUNNABLE_AGENT_KEYS, agentFeatureKey } from "@/lib/agency-agents/features";
+import { AGENT_LABELS } from "@/lib/agency-agents/brain-profile";
 import { SectionHeader } from "./SectionHeader";
 
 const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
@@ -38,6 +40,12 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:analytics": "Search Console, GA4, Ads, GBP, Facebook, CallRail and HighLevel reporting",
   "tool:tasks": "Shared client projects with sub-projects in the agency portal",
   "tool:map-grids": "Google Maps rank grid scans, monthly and on demand (paid per scan)",
+};
+
+const AGENT_DESCRIPTIONS: Record<(typeof RUNNABLE_AGENT_KEYS)[number], string> = {
+  seo: "Audits, local SEO plans and fixes for a client's site and profile",
+  content: "Blog posts, social posts and page copy in the client's voice",
+  ads: "Google Ads reviews, search term clean-up and campaign ideas",
 };
 
 export const CONTACT_MANAGER = "Contact your account manager to add this";
@@ -169,6 +177,7 @@ export function AgencyFeatures({
   const tools = portal && enabledModules ? visibleTools(enabledModules) : TOOL_FEATURES;
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
+  const agentsOn = RUNNABLE_AGENT_KEYS.filter((k) => features.has(agentFeatureKey(k))).length;
   const spend = agency.mapGridSpend;
   // Our costs are never shown to the agency.
   const spendNote = !portal && spend ? `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})` : null;
@@ -246,6 +255,29 @@ export function AgencyFeatures({
               readOnly={portal}
             />
           ))}
+          <div className="mt-6">
+            <GroupHeading title="AI agents" on={agentsOn} total={RUNNABLE_AGENT_KEYS.length} />
+            <FeatureRow
+              id={`feature-${AGENTS_FEATURE}`}
+              label="AI agents"
+              description="Chat with agents that work on this agency's clients"
+              checked={features.has(AGENTS_FEATURE)}
+              onChange={(on) => toggle(AGENTS_FEATURE, on)}
+              readOnly={portal}
+            />
+            {RUNNABLE_AGENT_KEYS.map((k) => (
+              <FeatureRow
+                key={k}
+                nested
+                id={`feature-${agentFeatureKey(k)}`}
+                label={AGENT_LABELS[k]}
+                description={AGENT_DESCRIPTIONS[k]}
+                checked={features.has(agentFeatureKey(k))}
+                onChange={(on) => toggle(agentFeatureKey(k), on)}
+                readOnly={portal}
+              />
+            ))}
+          </div>
         </div>
       </div>
       {!portal && (

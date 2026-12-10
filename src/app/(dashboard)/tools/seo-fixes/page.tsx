@@ -1,37 +1,38 @@
+// Tools → SEO Fixes: the team's cross-agency overview (spec §6.5). Each row opens the agency's portal
+// SEO Fixes page. The header keeps the team-only controls: the daily run cap (ADMIN changes it) and
+// the all-client team view with its manual Scan now (portal scans are refused until detection reads
+// analytics_*), for ADMIN / MANAGER.
 import { FeatureNotEnabled } from "@/components/shared/FeatureNotEnabled";
 import { scopeAllowsFeature } from "@/lib/agencies/features";
 import { getAgencyScope } from "@/lib/agencies/scope";
-import { Wrench } from "lucide-react";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { listSeoClients, listSeoFixes } from "@/actions/seo-fixes";
-import { SeoFixesView } from "@/components/tools/seo-fixes/SeoFixesView";
+import { loadToolOverview } from "@/lib/tool-pages/overview";
+import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
+import { OverviewLink, ToolOverview } from "@/components/tool-pages/ToolOverview";
+import { DailyCapEditor } from "@/components/tools/seo-fixes/DailyCapEditor";
 
 export const dynamic = "force-dynamic";
 
-export default async function SeoFixesPage() {
-  await requireAdminOrManager(); // any team role (blocks CLIENT)
-  if (!(await scopeAllowsFeature(await getAgencyScope(), "tool:seo-fixes"))) return <FeatureNotEnabled />;
-  const [initialFixes, initialClients] = await Promise.all([listSeoFixes({}), listSeoClients()]);
-
+export default async function SeoFixesOverviewPage() {
+  const { role } = await requireAdminOrManager(); // any team role (blocks CLIENT)
+  const scope = await getAgencyScope();
+  if (!(await scopeAllowsFeature(scope, "tool:seo-fixes"))) return <FeatureNotEnabled />;
+  const [{ rows, off }, usage] = await Promise.all([loadToolOverview("seo-fixes", scope), checkAutopilotRunAllowed()]);
+  const lead = role === "ADMIN" || role === "MANAGER";
   return (
-    <div className="mx-auto max-w-[1440px] p-4 sm:p-6 lg:p-8 space-y-6">
-      <header className="space-y-3">
-        <div className="flex items-center gap-2.5">
-          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
-            <Wrench className="h-3.5 w-3.5" />
-            Tools · SEO Fixes
-          </p>
-          <div className="flex-1 h-px bg-gradient-to-r from-primary/40 via-border/60 to-transparent" />
-        </div>
-        <div>
-          <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight leading-none">SEO Fixes</h1>
-          <p className="mt-2 max-w-2xl text-[13.5px] text-muted-foreground leading-relaxed">
-            Recommended fixes for every client&apos;s site, ready to paste. Mark them done and see what they moved.
-          </p>
-        </div>
-      </header>
-
-      <SeoFixesView initialFixes={initialFixes} initialClients={initialClients} />
-    </div>
+    <ToolOverview
+      tool="seo-fixes"
+      title="SEO Fixes"
+      rows={rows}
+      off={off}
+      actions={
+        <>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {role === "ADMIN" ? <DailyCapEditor used={usage.used} cap={usage.cap} /> : <>runs today {usage.used}/{usage.cap}</>}
+          </span>
+          {lead ? <OverviewLink href="/tools/seo-fixes/all">All clients (team view)</OverviewLink> : null}
+        </>
+      }
+    />
   );
 }

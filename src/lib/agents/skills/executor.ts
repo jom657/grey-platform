@@ -128,6 +128,7 @@ async function executePromptSkill(
     prompt: `${PROMPT_SKILL_SYSTEM}
 
 ${prompt}`,
+    usage: { clientAccountId: run.clientAccountId ?? undefined },
   })
   return out.trim()
 }

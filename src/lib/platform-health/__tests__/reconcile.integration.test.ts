@@ -326,6 +326,14 @@ run("platform health reconcile", () => {
       const r = rows.find((x) => x.subjectKey === key);
       expect(r).toMatchObject({ kind: "AUTOMATION_FAILED", agencyId: agencies.A, clientAccountId: a1 });
     }
+    // Fix links open the client's agency's portal tool page (Task 10 M3).
+    const hrefs = await pool.query(`SELECT "subjectKey", "fixHref" FROM "PlatformIssue" WHERE "subjectKey" = ANY($1)`, [
+      [`publish:blog:${post}`, `publish:social:${id("social1")}`, `seofix:${id("fix1")}`],
+    ]);
+    const hrefOf = new Map(hrefs.rows.map((r: { subjectKey: string; fixHref: string }) => [r.subjectKey, r.fixHref]));
+    expect(hrefOf.get(`publish:blog:${post}`)).toBe(`/admin/agencies/${agencies.A}/tools/content`);
+    expect(hrefOf.get(`publish:social:${id("social1")}`)).toBe(`/admin/agencies/${agencies.A}/tools/content`);
+    expect(hrefOf.get(`seofix:${id("fix1")}`)).toBe(`/admin/agencies/${agencies.A}/tools/seo-fixes`);
 
     await pool.query(`UPDATE "BlogPost" SET status = 'PUBLISHED', "wpPostId" = 1, "wpUrl" = 'https://a1.test/spring', error = NULL WHERE id = $1`, [post]);
     await pool.query(`UPDATE "SocialPost" SET status = 'PUBLISHED', error = NULL WHERE id = $1`, [id("social1")]);

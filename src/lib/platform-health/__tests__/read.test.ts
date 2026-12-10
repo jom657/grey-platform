@@ -15,7 +15,7 @@ const senderMock = jest.fn();
 jest.mock("@/lib/platform/sender", () => ({ senderStatesForAgencies: (...a: unknown[]) => senderMock(...a) }));
 
 import prisma from "@/lib/prisma";
-import { readHealth } from "../read";
+import { fixHrefFor, readHealth } from "../read";
 
 const p = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const SINCE = new Date("2026-12-01T00:00:00Z");
@@ -113,6 +113,18 @@ describe("readHealth", () => {
     const stale = h.needsAttention.find((x) => x.kind === "ANALYTICS_STALE")!;
     expect(stale.items[0].clientName).toBe("Acme Plumbing");
     expect(h.openCount).toBe(3);
+  });
+
+  it("leaves client email setup out of the problems, but keeps the agency's email state", async () => {
+    p.platformIssue.findMany.mockResolvedValue([
+      issue(1),
+      issue(2, { kind: "CLIENT_EMAIL_OFF", agencyId: "a2", subjectKey: "sender:a2", message: "Client email is off: x" }),
+    ]);
+    const h = await readHealth({ agencyId: null, role: "ADMIN" });
+    expect(h.openCount).toBe(1);
+    expect(h.needsAttention.map((g) => g.kind)).toEqual(["LOGIN_BROKEN"]);
+    expect(h.needsAttention[0].items[0].subjectKey).toBe("login:AgencyConnection:x1");
+    expect(h.agencies.find((a) => a.id === "a2")!.clientEmail).toBe("OFF");
   });
 
   it("maps the client email state", async () => {
@@ -245,5 +257,13 @@ describe("readHealth under an agency scope", () => {
     expect(h.openCount).toBe(0);
     const all = await readHealth({ agencyId: null, role: "ADMIN" });
     expect(all.needsAttention[0].agencyName).toBe("No client");
+  });
+});
+
+describe("fixHrefFor and the agency tool links (Task 10 M3)", () => {
+  it("every team role keeps a Fix link that opens an agency's portal tool page", () => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"] as const) {
+      expect(fixHrefFor(role, "/admin/agencies/agA/tools/content", false)).toBe("/admin/agencies/agA/tools/content");
+    }
   });
 });

@@ -36,8 +36,12 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "Notification.unread", table: "Notification", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"isRead" = false AND ${KEEP_OPEN_OVERDUE}`, batch: BATCH },
   { name: "MuseAuditLog.responseBody", table: "MuseAuditLog", action: "null", columns: { responseBody: "NULL" }, olderThan: { column: "createdAt", days: 30 }, batch: BATCH },
   { name: "MuseAuditLog", table: "MuseAuditLog", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
+  // Agency Run now log: only the last 24 h matters for the limit.
+  { name: "PortalRunNow", table: "PortalRunNow", action: "delete", olderThan: { column: "ranAt", days: 7 }, batch: BATCH },
   // Agent MCP tool-call log: platform-only, no FK, so it needs its own age limit.
   { name: "AgentToolCall", table: "AgentToolCall", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
+  // AI usage log: platform-only, no FK, kept 400 days.
+  { name: "AiUsageEvent", table: "AiUsageEvent", action: "delete", olderThan: { column: "createdAt", days: 400 }, batch: BATCH },
   // Decided agent proposals; pending ones stay until decided or their client is deleted.
   { name: "AgentProposal.decided", table: "AgentProposal", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"status" <> 'PENDING'`, batch: BATCH },
   // Messages go with the conversation (AgentMessage.conversationId ON DELETE CASCADE).
@@ -48,6 +52,17 @@ export const RETENTION_RULES: RetentionRule[] = [
     action: "delete",
     olderThan: { column: "updatedAt", days: 730 },
     extraWhere: `"origin" = 'AGENTS_TAB' AND NOT EXISTS (SELECT 1 FROM "AgentMessage" m WHERE m."conversationId" = "AgentConversation"."id" AND m."createdAt" >= $1)`,
+    batch: BATCH,
+  },
+  // Agency agent chats: messages and stored files go with the chat (AgentChatMessage.chatId and
+  // AgentFile.chatId ON DELETE CASCADE). Idle = no update to the chat and no message in 2 years.
+  // Deliverables and proposals keep their own rows (chatId is a plain string, no FK).
+  {
+    name: "AgentChat.idle",
+    table: "AgentChat",
+    action: "delete",
+    olderThan: { column: "updatedAt", days: 730 },
+    extraWhere: `NOT EXISTS (SELECT 1 FROM "AgentChatMessage" m WHERE m."chatId" = "AgentChat"."id" AND m."createdAt" >= $1)`,
     batch: BATCH,
   },
   { name: "WhatsappMessage", table: "WhatsappMessage", action: "delete", olderThan: { column: "timestamp", days: 730 }, batch: BATCH },
@@ -68,6 +83,8 @@ export const RETENTION_RULES: RetentionRule[] = [
 /** Models whose rows are deleted by an FK cascade from a model that has a rule. */
 export const CASCADES_WITH: Record<string, string> = {
   AgentMessage: "AgentConversation",
+  AgentChatMessage: "AgentChat",
+  AgentFile: "AgentChat",
 };
 
 const CONFIG = "configuration or lookup data: one row per user, agency, client or setting, it does not grow with activity";
@@ -103,4 +120,6 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
   SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED, ClientMonthlyReport: OWNED, AgentDeliverable: OWNED,
   AutomationRuleVersion: VERSIONED,
+  // Agent usage counters (one row per agency per month): kept as usage history, like a ledger.
+  AgentUsage: "monthly agent usage counters: one small row per agency per month, kept as usage history",
 };

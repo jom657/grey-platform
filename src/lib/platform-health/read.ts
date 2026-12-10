@@ -14,6 +14,7 @@ import prisma from "@/lib/prisma";
 import { agencyMayConnect } from "@/lib/agencies/constants";
 import { clientEmailStatus } from "@/lib/agencies/client-email-notice";
 import { senderStatesForAgencies } from "@/lib/platform/sender";
+import { SETUP_KINDS } from "./kinds";
 
 export const GROUP_CAP = 10;
 
@@ -23,7 +24,7 @@ export type NeedsAttentionGroup = {
   agencyId: string | null;
   agencyName: string;
   kind: string;
-  items: Array<{ id: string; message: string; clientName: string | null; since: Date; fixHref: string | null }>;
+  items: Array<{ id: string; subjectKey: string; message: string; clientName: string | null; since: Date; fixHref: string | null }>;
   more: number;
 };
 
@@ -48,7 +49,7 @@ export type Health = {
   openCount: number;
 };
 
-const KIND_ORDER = ["GREY_NOT_CONNECTED", "LOGIN_BROKEN", "ANALYTICS_FAILING", "ANALYTICS_STALE", "AUTOMATION_FAILED", "CLIENT_EMAIL_OFF"];
+const KIND_ORDER = ["GREY_NOT_CONNECTED", "LOGIN_BROKEN", "ANALYTICS_FAILING", "ANALYTICS_STALE", "AUTOMATION_FAILED"];
 const kindRank = (k: string) => {
   const i = KIND_ORDER.indexOf(k);
   return i === -1 ? KIND_ORDER.length : i;
@@ -179,14 +180,15 @@ export async function readHealth(scope: HealthScope): Promise<Health> {
     }) as Promise<OpenIssue[]>,
   ]);
 
+  const problems = allIssues.filter((i) => !SETUP_KINDS.includes(i.kind));
   const affects = await platformAffects(
-    allIssues.filter((i) => !i.agencyId),
+    problems.filter((i) => !i.agencyId),
     agencies,
   );
   // Under a scope, a platform-level row stays only when it affects that agency.
   const issues = scope.agencyId
-    ? allIssues.filter((i) => i.agencyId === scope.agencyId || (!i.agencyId && affects.get(i.id)?.has(scope.agencyId!)))
-    : allIssues;
+    ? problems.filter((i) => i.agencyId === scope.agencyId || (!i.agencyId && affects.get(i.id)?.has(scope.agencyId!)))
+    : problems;
 
   const nameById = new Map(agencies.map((a) => [a.id, a.name]));
   const groups = new Map<string, { agencyId: string | null; kind: string; rows: OpenIssue[] }>();
@@ -229,6 +231,7 @@ export async function readHealth(scope: HealthScope): Promise<Health> {
       kind: g.kind,
       items: g.shown.map((r) => ({
         id: r.id,
+        subjectKey: r.subjectKey,
         message: r.message,
         clientName: r.clientAccountId ? (clientName.get(r.clientAccountId) ?? null) : null,
         since: r.firstSeenAt,

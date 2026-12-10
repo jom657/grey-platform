@@ -30,6 +30,9 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   if (pathname.startsWith("/join/")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
   if (AGENCY_CONNECT_ROUTES.has(pathname)) return "allow";
+  // The portal's agent chat routes (event stream, file downloads). Each one takes the agency from
+  // portalAuth() and reads only through tenantDb, so another agency's ids 404.
+  if (under(pathname, "/api/agency-agents")) return "allow";
   if (pathname === "/login" || pathname === "/client-login") return "allow";
   if (under(pathname, "/_next")) return "allow";
   if (under(pathname, "/api")) return "forbid";

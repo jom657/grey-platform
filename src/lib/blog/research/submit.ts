@@ -6,6 +6,7 @@ import { BlogSubmitError } from "@/lib/blog/validate";
 import { fetchOrganicTop10 } from "@/lib/blog/research/serp";
 import { mcpScraperExtras } from "@/lib/serp/providers/mcp-scraper";
 import { fetchQueryPositions } from "@/lib/blog/topics";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
 import { createTopicsFromRows, pickKeyword } from "@/lib/blog/research/queue";
@@ -110,12 +111,9 @@ export async function submitKeywordResearch(input: {
     if (pending) throw new BlogSubmitError("A keyword list is already waiting for approval for this client");
   }
 
-  const client = await prisma.clientAccount.findUnique({
-    where: { id: input.clientAccountId },
-    select: { magnetClientId: true },
-  });
-  const positions = client?.magnetClientId
-    ? await fetchQueryPositions(client.magnetClientId, candidates.map((c) => c.keyword)).catch(() => new Map<string, number>())
+  const gscScope = await loadGscScope(input.clientAccountId).catch(() => null);
+  const positions = gscScope
+    ? await fetchQueryPositions(gscScope, candidates.map((c) => c.keyword)).catch(() => new Map<string, number>())
     : new Map<string, number>();
 
   let locationUsed = research.location ?? "United States";

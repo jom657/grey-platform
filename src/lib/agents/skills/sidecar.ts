@@ -2,6 +2,7 @@ import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
 import { buildClientContextFromBrain, type ContextProfile } from '@/lib/clients/brain-context'
 import type { Prisma } from '@prisma/client'
+import { createUsageAccumulator, recordAiUsage, type UsageContext } from '@/lib/ai-usage/usage'
 import { sidecarPost, sidecarRefusal } from './sidecar-request'
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
@@ -29,6 +30,9 @@ export function parseSseFrames(buffer: string): { frames: object[]; rest: string
   return { frames, rest }
 }
 
+/** Who a sidecar call is for (agency and client are both optional). */
+export type SidecarUsage = NonNullable<Parameters<typeof runSidecarPrompt>[0]['usage']>
+
 export async function executeClaudeCodeSkill(
   run: SkillRunWithRelations,
   input: SkillInput,
@@ -49,6 +53,7 @@ export async function executeClaudeCodeSkill(
     runId: run.id,
     skillName: skill.claudeCodeSkillName,
     prompt,
+    usage: { clientAccountId: run.clientAccountId ?? undefined },
     onFrame: (frame) => broadcastRunEvent(run.id, frame),
   })
 }
@@ -67,17 +72,33 @@ export async function runSidecarPrompt(opts: {
   projectId?: string
   /** Covers the POST and the whole stream read. Unset = unbounded. */
   timeoutMs?: number
+  /** Who the call is for. `source` defaults to `skillName`. */
+  usage?: Omit<UsageContext, 'source'> & { source?: string }
 }): Promise<string> {
+  const tally = createUsageAccumulator()
   try {
-    return await runSidecarPromptInner(opts)
+    return await runSidecarPromptInner(opts, tally)
   } catch (err) {
     const name = (err as { name?: string } | null)?.name
     if (name === 'AbortError' || name === 'TimeoutError') throw new Error('Sidecar call timed out')
     throw err
+  } finally {
+    // After the stream ends or throws; recordAiUsage never throws, the catch is belt and braces.
+    const total = tally.total()
+    if (total) {
+      try {
+        await recordAiUsage({ ...opts.usage, source: opts.usage?.source ?? opts.skillName }, total)
+      } catch {
+        /* measuring a call never changes its outcome */
+      }
+    }
   }
 }
 
-async function runSidecarPromptInner(opts: Parameters<typeof runSidecarPrompt>[0]): Promise<string> {
+async function runSidecarPromptInner(
+  opts: Parameters<typeof runSidecarPrompt>[0],
+  tally: ReturnType<typeof createUsageAccumulator>,
+): Promise<string> {
   // Signed, https-only request (sidecar-request.ts); throws when the sidecar isn't configured.
   const res = await sidecarPost(
     '/run',
@@ -107,6 +128,7 @@ async function runSidecarPromptInner(opts: Parameters<typeof runSidecarPrompt>[0
     const parsed = parseSseFrames(buffer)
     buffer = parsed.rest
     for (const frame of parsed.frames) {
+      tally.add(frame)
       opts.onFrame?.(frame)
       const rec = frame as { type?: string; result?: unknown; message?: unknown }
       if (rec.type === 'done' && typeof rec.result === 'string') result = rec.result

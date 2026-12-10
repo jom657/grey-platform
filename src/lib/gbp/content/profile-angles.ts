@@ -24,7 +24,7 @@ export const profileAnglesProvider: PostContentProvider = {
       ctx.config.postInstructions ? `\nEXTRA STYLE RULES:\n${ctx.config.postInstructions}` : "",
     ].join("\n");
 
-    const body = await draftPostBody(prompt);
+    const body = await draftPostBody(prompt, { clientAccountId: ctx.config.clientAccountId });
     return { body, angle, suggestedCta: null };
   },
 };

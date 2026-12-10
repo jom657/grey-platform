@@ -7,7 +7,7 @@ type TaskResponse<I> = {
 };
 
 /** First task's items; throws on a task-level error (dfsPost only checks the top level). */
-function taskItems<I>(path: string, res: TaskResponse<I>): I[] {
+export function taskItems<I>(path: string, res: TaskResponse<I>): I[] {
   const task = res.tasks?.[0];
   if (!task) throw new Error(`DataForSEO ${path} → no task in response`);
   if (typeof task.status_code === "number" && task.status_code >= 40000) {

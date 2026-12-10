@@ -107,6 +107,11 @@ const readSearchAndProfile = jest.fn(async (_q: unknown, _c: unknown, win: { cur
     gbp: { hasData: gbpHasData, summary: { current: { calls: 22 }, prior: { calls: 18 } } },
   };
 });
+// The long history read (Before vs after, month history): daily series only.
+const readSearchHistory = jest.fn(async (q: unknown, c: unknown, win: { currentStart: string }) => {
+  const r = await readSearchAndProfile(q, c, win);
+  return { gsc: { daily: r.gsc.daily }, gbp: { daily: [] } };
+});
 // The month / live window read: same shape as readSearchAndProfile's non-history branch, plus GA.
 const readDashboardSources = jest.fn(async (q: unknown, c: unknown, win: { currentStart: string }) => ({
   ...(await readSearchAndProfile(q, c, win)),
@@ -138,6 +143,7 @@ jest.mock("@/lib/analytics-store/read", () => ({
   readWeeklyQueryPositions: (...a: unknown[]) => readWeekly(...a),
   readKpis: (...a: unknown[]) => (readKpis as (...x: unknown[]) => unknown)(...a),
   readSearchAndProfile: (...a: unknown[]) => (readSearchAndProfile as (...x: unknown[]) => unknown)(...a),
+  readSearchHistory: (...a: unknown[]) => (readSearchHistory as (...x: unknown[]) => unknown)(...a),
   readDashboardSources: (...a: unknown[]) => (readDashboardSources as (...x: unknown[]) => unknown)(...a),
 }));
 

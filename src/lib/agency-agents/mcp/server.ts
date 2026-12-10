@@ -4,6 +4,9 @@ import { CLIENT_SCOPE_REFUSAL, type RunContext } from '@/lib/agency-agents/run-c
 import { err, type AgentToolServer } from './tool-kit'
 import { registerAgentClientTools } from './client-tools'
 import { registerAgentDataTools } from './data-tools'
+import { registerAgentDriveTools } from './drive-tools'
+import { registerAgentGoogleTools } from './google-tools'
+import { registerAgentKeywordTools } from './keyword-tools'
 import { registerAgentProposeTools } from './propose-tools'
 
 const GENERIC_FAILURE = 'Something went wrong running this tool. Try again.'
@@ -70,6 +73,9 @@ export function buildAgentMcpServer(ctx: RunContext): McpServer {
 
   registerAgentClientTools(logged, ctx)
   registerAgentDataTools(logged, ctx)
+  registerAgentGoogleTools(logged, ctx)
+  registerAgentDriveTools(logged, ctx)
+  registerAgentKeywordTools(logged, ctx)
   registerAgentProposeTools(logged, ctx)
   return server
 }

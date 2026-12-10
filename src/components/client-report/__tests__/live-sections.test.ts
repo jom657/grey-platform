@@ -8,7 +8,6 @@ import { ReportHeader } from "../ReportHeader";
 import { reportLink } from "../views";
 import type { ClientReport } from "@/lib/reports/client-report";
 // The live LSA panel reads through a server action (and next-auth); the client report never renders it.
-jest.mock("@/components/analytics/LsaKpiPanel", () => ({ LsaKpiPanel: () => null }));
 
 const BANNED = /magnet|reporting ceo|team\.marketing/i;
 

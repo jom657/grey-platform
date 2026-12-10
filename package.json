@@ -34,7 +34,8 @@
     "analytics:backfill": "tsx scripts/analytics-backfill.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "agent:token": "tsx scripts/agent-run-token.ts",
-    "agent:try": "tsx scripts/agent-try.ts"
+    "agent:try": "tsx scripts/agent-try.ts",
+    "agent:dev-runner": "tsx scripts/dev-agent-runner.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",

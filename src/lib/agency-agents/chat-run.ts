@@ -1,0 +1,343 @@
+// Runs one queued agent chat reply (Plan 5, Task 3). The worker calls runChatMessage with the
+// ASSISTANT message's id; run state lives on that message (Decision 2). This is platform code: it
+// reads the chat and agency with raw prisma, the agency's tools go through the run token.
+import prisma from '@/lib/prisma'
+import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
+import { chatChannel, condenseFrame, RUN_STOPPED, WAITING_STATUS, type ChatEvent } from '@/lib/agency-agents/chat-events'
+import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from '@/lib/agency-agents/features'
+import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
+import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
+import { signAgentRunToken } from '@/lib/agency-agents/run-token'
+import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
+import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
+import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
+
+const ALREADY_RUNNING = 'This chat is already running.'
+export const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
+const TIMED_OUT = 'The agent took too long and was stopped.'
+const GENERIC = 'Something went wrong. Please try again.'
+const NOT_RUNNABLE = "This agent isn't available yet."
+
+/** A fixed message staff may see for a failed run. The raw error goes to the server log only. */
+export function publicAgentError(err: unknown): string {
+  console.error('[agent-chat] run failed:', err)
+  const msg = err instanceof Error ? err.message : ''
+  const name = (err as { name?: unknown } | null)?.name
+  if (msg.startsWith('This chat is already running')) return ALREADY_RUNNING
+  if (
+    msg.startsWith("The agent runner isn't configured") ||
+    msg.startsWith('Agent MCP URL not configured') ||
+    msg.startsWith('Claude Code sidecar not configured') ||
+    msg.startsWith('Run token unavailable')
+  ) {
+    return RUNNER_UNAVAILABLE
+  }
+  if (msg === 'Sidecar call timed out' || name === 'TimeoutError') return TIMED_OUT
+  if (msg === 'Sidecar call cancelled' || name === 'AbortError') return RUN_STOPPED
+  return GENERIC
+}
+
+const TRANSCRIPT_MESSAGES = 12
+const TRANSCRIPT_CHARS = 16_000
+
+function block(m: { role: 'USER' | 'ASSISTANT'; content: string }): string {
+  return `${m.role === 'USER' ? 'User' : 'Agent'}: ${m.content}`
+}
+
+/**
+ * The conversation so far for a fresh session: the last 12 earlier messages, oldest dropped first
+ * until the whole text fits in 16,000 characters, ending with the new text (always kept).
+ */
+export function buildTranscript(
+  messages: { role: 'USER' | 'ASSISTANT'; content: string }[],
+  newText: string,
+): string {
+  const last = block({ role: 'USER', content: newText })
+  const kept: string[] = []
+  let length = last.length
+  for (const m of messages.slice(-TRANSCRIPT_MESSAGES).reverse()) {
+    const b = block(m)
+    if (length + b.length + 2 > TRANSCRIPT_CHARS) break
+    kept.unshift(b)
+    length += b.length + 2
+  }
+  return [...kept, last].join('\n\n')
+}
+
+const MAX_REPLY = 100_000
+const SHORTENED = '\n\n[Reply shortened]'
+const FLUSH_MS = 2_000
+const MAX_TOOL_EVENTS = 200
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+const MAX_RUN_BYTES = 10 * 1024 * 1024
+const MAX_FILES = 20
+
+const MIME_TYPES: Record<string, string> = {
+  md: 'text/markdown',
+  html: 'text/html',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  json: 'application/json',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+}
+
+function mimeTypeFor(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+  return MIME_TYPES[ext] ?? 'application/octet-stream'
+}
+
+/** The files to store (name rule, 5 MB each, 10 MB per run, 20 files) and lines for the rest. */
+function pickFiles(result: AgentRunResult): { keep: { name: string; data: Buffer }[]; notSaved: string[] } {
+  const keep: { name: string; data: Buffer }[] = []
+  const notSaved = result.skipped.map((s) => `File not saved: ${String(s.name).slice(0, 120)}`)
+  let total = 0
+  for (const f of result.files) {
+    const name = String(f.name)
+    const shown = name.slice(0, 120)
+    if (!isAgentFileName(name)) {
+      notSaved.push(`File not saved: ${shown} (name not allowed)`)
+      continue
+    }
+    const data = Buffer.from(String(f.base64), 'base64')
+    if (data.length > MAX_FILE_BYTES) {
+      notSaved.push(`File not saved: ${shown} (over 5 MB)`)
+    } else if (total + data.length > MAX_RUN_BYTES) {
+      notSaved.push(`File not saved: ${shown} (over 10 MB in total)`)
+    } else if (keep.length >= MAX_FILES) {
+      notSaved.push(`File not saved: ${shown} (over 20 files)`)
+    } else {
+      keep.push({ name, data })
+      total += data.length
+    }
+  }
+  return { keep, notSaved }
+}
+
+/** The six per-reply usage columns, or nothing when no usage was seen. */
+function usageColumns(u: RunUsage | null) {
+  if (!u) return {}
+  return {
+    inputTokens: u.inputTokens,
+    outputTokens: u.outputTokens,
+    cacheReadTokens: u.cacheReadTokens,
+    cacheWriteTokens: u.cacheWriteTokens,
+    costUsd: u.costUsd,
+    numTurns: u.numTurns,
+  }
+}
+
+function isRunnable(agentKey: string): agentKey is RunnableAgentKey {
+  return (RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey)
+}
+
+export async function runChatMessage(
+  messageId: string,
+  deps: { run?: typeof runAgencyAgent; now?: () => Date } = {},
+): Promise<void> {
+  const run = deps.run ?? runAgencyAgent
+  const now = deps.now ?? (() => new Date())
+
+  const message = await prisma.agentChatMessage.findUnique({
+    where: { id: messageId },
+    include: {
+      chat: {
+        include: {
+          agency: { select: { id: true, kind: true, features: true } },
+          clientAccount: { select: { businessName: true } },
+        },
+      },
+    },
+  })
+  if (!message || message.role !== 'ASSISTANT' || message.status !== 'QUEUED') return
+
+  const { chat } = message
+  const { agency } = chat
+  const channel = chatChannel(chat.id)
+  const send = (event: ChatEvent) => broadcastRunEvent(channel, event)
+
+  // Refuses a reply before it is claimed. Only while still QUEUED: a Stop meanwhile keeps STOPPED.
+  const fail = async (error: string) => {
+    const failed = await prisma.agentChatMessage.updateMany({
+      where: { id: message.id, status: 'QUEUED' },
+      data: { status: 'FAILED', error, finishedAt: now() },
+    })
+    if (failed.count > 0) send({ type: 'error', message: error })
+  }
+  const agentKey = chat.agentKey
+  if (!isRunnable(agentKey)) return fail(NOT_RUNNABLE)
+  const blocked = agentAccessBlock(agency, agentKey) ?? (await agentRunCapBlock(agency.id))
+  if (blocked) return fail(blocked)
+
+  const startedAt = now()
+  // Only while still QUEUED: another worker or a Stop may have got there first.
+  const claimed = await prisma.agentChatMessage.updateMany({
+    where: { id: message.id, status: 'QUEUED' },
+    data: { status: 'RUNNING', startedAt, error: null },
+  })
+  if (claimed.count === 0) return
+
+  const controller = registerRun(message.id)
+  const toolEvents: string[] = []
+  let buffer = ''
+  let lastFlush = startedAt.getTime()
+  let flushing: Promise<unknown> = Promise.resolve()
+  // Summed over every `result` frame (a resume fallback runs twice). Tokens were spent whether or not
+  // the reply could still be saved, so the event is written once, whatever the final update matched.
+  // A resumed chat's frames carry session-cumulative totals, so only that reply's share is counted.
+  // A run that is stopped or times out has no result frame: the accumulator then estimates tokens.
+  const usageAcc = createUsageAccumulator({ resumed: !!chat.sidecarSessionId })
+  let usageRecorded = false
+  const recordUsageOnce = async () => {
+    const usage = usageAcc.total()
+    if (!usage || usageRecorded) return
+    usageRecorded = true
+    await recordAiUsage(
+      {
+        source: 'agent-chat',
+        agencyId: agency.id,
+        clientAccountId: chat.clientAccountId,
+        agentKey,
+        chatMessageId: message.id,
+      },
+      usage,
+    )
+  }
+
+  try {
+    await recordAgentRun(agency.id, 0)
+    send({ type: 'status', text: 'Starting…' })
+
+    const history = await prisma.agentChatMessage.findMany({
+      where: { chatId: chat.id, id: { not: message.id }, createdAt: { lte: message.createdAt } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 40,
+      select: { role: true, content: true },
+    })
+    history.reverse()
+    const triggerIndex = history.map((m) => m.role).lastIndexOf('USER')
+    if (triggerIndex < 0) throw new Error('No user message before the queued reply')
+    const newText = history[triggerIndex].content
+    const earlier = history.slice(0, triggerIndex).filter((m) => m.content.trim() !== '')
+
+    const intro = chat.clientAccountId
+      ? `The client for this chat is ${chat.clientAccount?.businessName ?? 'unnamed'} (clientAccountId ${chat.clientAccountId}).`
+      : 'This is an agency-level chat: no client is chosen yet.'
+    const prompt = `${intro}\n\n${buildTranscript(earlier, newText)}`
+
+    const runToken = signAgentRunToken(
+      { agencyId: agency.id, clientAccountId: chat.clientAccountId ?? null, chatId: chat.id, agentKey },
+      { ttlSeconds: 1800 },
+    )
+    if (!runToken) throw new Error('Run token unavailable (AUTH_SECRET is unset)')
+
+    const result = await run({
+      runId: message.id,
+      agencyId: agency.id,
+      chatId: chat.id,
+      agentKey,
+      channel: agentChannelFor(agency),
+      prompt,
+      ...(chat.sidecarSessionId ? { resume: { sessionId: chat.sidecarSessionId, prompt: newText } } : {}),
+      runToken,
+      signal: controller.signal,
+      onFrame: (frame) => {
+        usageAcc.add(frame)
+        const event = condenseFrame(frame)
+        if (!event) return
+        send(event)
+        if (event.type === 'status' && event.text !== WAITING_STATUS && toolEvents.length < MAX_TOOL_EVENTS) {
+          toolEvents.push(event.text)
+        }
+        if (event.type === 'text') {
+          buffer += buffer ? `\n\n${event.text}` : event.text
+          const t = now().getTime()
+          if (t - lastFlush >= FLUSH_MS) {
+            lastFlush = t
+            const content = buffer
+            flushing = flushing
+              .then(() => prisma.agentChatMessage.update({ where: { id: message.id }, data: { content } }))
+              .catch((e) => console.error('[agent-chat] partial reply not saved:', e))
+          }
+        }
+      },
+    })
+    await flushing
+
+    const content = result.result.length > MAX_REPLY ? result.result.slice(0, MAX_REPLY) + SHORTENED : result.result
+    const { keep, notSaved } = pickFiles(result)
+    const finishedAt = now()
+    const link = {
+      where: { chatId: chat.id, messageId: null, createdAt: { gte: startedAt } },
+      data: { messageId: message.id },
+    }
+    // DONE only while still RUNNING: a Stop or the 30-minute stale check may have ended the reply
+    // meanwhile. Then nothing else is saved (session, files, links) and no `done` goes out.
+    const finished = await prisma.$transaction(async (tx) => {
+      const done = await tx.agentChatMessage.updateMany({
+        where: { id: message.id, status: 'RUNNING' },
+        data: {
+          status: 'DONE',
+          content,
+          finishedAt,
+          error: null,
+          toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
+          ...usageColumns(usageAcc.total()),
+        },
+      })
+      if (done.count === 0) return false
+      if (result.sessionId) {
+        await tx.agentChat.update({ where: { id: chat.id }, data: { sidecarSessionId: result.sessionId } })
+      }
+      if (keep.length) {
+        await tx.agentFile.createMany({
+          data: keep.map((f) => ({
+            chatId: chat.id,
+            messageId: message.id,
+            name: f.name,
+            size: f.data.length,
+            mimeType: mimeTypeFor(f.name),
+            data: new Uint8Array(f.data),
+          })),
+        })
+      }
+      await tx.agentDeliverable.updateMany(link)
+      await tx.agentProposal.updateMany(link)
+      return true
+    })
+    await recordUsageOnce()
+    if (!finished) {
+      console.error('[agent-chat] reply ended elsewhere before the run finished:', message.id)
+      return
+    }
+
+    const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
+    await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
+    send({ type: 'done', messageId: message.id })
+  } catch (err) {
+    await flushing
+    const stopped = controller.signal.aborted
+    const error = stopped ? RUN_STOPPED : publicAgentError(err)
+    if (stopped) console.error('[agent-chat] run stopped:', err)
+    // Only while still RUNNING: a Stop's own fallback or the stale check may have ended it already
+    // (and told the stream), so a second error isn't sent.
+    let ended = true
+    try {
+      const res = await prisma.agentChatMessage.updateMany({
+        where: { id: message.id, status: 'RUNNING' },
+        data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now(), ...usageColumns(usageAcc.total()) },
+      })
+      ended = res.count > 0
+    } catch (e) {
+      console.error('[agent-chat] failed run not saved:', e)
+    }
+    await recordUsageOnce()
+    if (ended) send({ type: 'error', message: error })
+  } finally {
+    unregisterRun(message.id)
+  }
+}

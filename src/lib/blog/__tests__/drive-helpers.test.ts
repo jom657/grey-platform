@@ -7,6 +7,9 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { ensureFolder, renameFolder, trashFile, uploadReplace, GOOGLE_DOC } from "../video/drive";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
+import { getClientDrive as getClientDriveImport } from "@/lib/platform/client-drive";
+
+const getClientDrive = getClientDriveImport as unknown as jest.Mock;
 
 const owner = { clientAccountId: "c1" };
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -63,6 +66,36 @@ describe("with OUTBOUND_MODE=off", () => {
     ["ensureFolder", () => ensureFolder("p", "n", owner)],
   ])("%s throws OutboundBlockedError and calls no Drive method", async (_n, call) => {
     await expect(call()).rejects.toBeInstanceOf(OutboundBlockedError);
+    for (const fn of Object.values(files)) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the agent-deliverable reason under OUTBOUND_MODE=off", () => {
+  const prevAgents = process.env.AGENTS;
+  beforeEach(() => {
+    process.env.OUTBOUND_MODE = "off";
+    process.env.AGENTS = "on";
+  });
+  afterAll(() => {
+    if (prevAgents === undefined) delete process.env.AGENTS;
+    else process.env.AGENTS = prevAgents;
+  });
+
+  it("with AGENTS=on, ensureFolder and uploadReplace pass the guard and hand the reason to the Drive lookup", async () => {
+    const reason = { reason: "agent-deliverable" as const };
+    await expect(ensureFolder("p", "AI agents", owner, false, reason)).resolves.toBe("new1");
+    const r = await uploadReplace("p", "Doc", "text/html", Buffer.from("x"), owner, { convertTo: GOOGLE_DOC, ...reason });
+    expect(r.url).toBe("https://docs.google.com/document/d/new1/edit");
+    expect(files.create.mock.calls[1][0].requestBody).toEqual({ name: "Doc", parents: ["p"], mimeType: GOOGLE_DOC });
+    expect(getClientDrive.mock.calls.every((c) => c[2]?.reason === "agent-deliverable")).toBe(true);
+  });
+
+  it("without AGENTS=on the reason doesn't open the guard", async () => {
+    delete process.env.AGENTS;
+    await expect(ensureFolder("p", "n", owner, false, { reason: "agent-deliverable" })).rejects.toBeInstanceOf(OutboundBlockedError);
+    await expect(
+      uploadReplace("p", "n", "text/html", Buffer.from("x"), owner, { reason: "agent-deliverable" }),
+    ).rejects.toBeInstanceOf(OutboundBlockedError);
     for (const fn of Object.values(files)) expect(fn).not.toHaveBeenCalled();
   });
 });

@@ -43,3 +43,4 @@ paths:
 - **ContentOutput** - artifacts produced by agents (writeups, social posts, etc.). Used as voice references via the `getVoiceExamples` agent tool. Save-to-Library button exists on every assistant message; admins can also paste past content via the Add Content form on `/agents/clients/[id]/content`.
 - **AgentAccessKey / ApiKey** - encrypted API keys (AES-256-GCM) for external providers
 - **ClientProjectLink** - one project per client, shared by all agents in that client (so the agents can read/write tasks)
+- **Agent data cap** - `Agency.agentMonthlyDataCapUsd` (null = `SystemSettings.agentDefaultMonthlyDataCapUsd`, default 20), `AgentUsage.dataSpendUsd` (keyword/SERP dollars reserved or spent per UTC month; reserved atomically in `src/lib/agency-agents/data-spend.ts`; house agency uncapped but recorded). Team-only figures.

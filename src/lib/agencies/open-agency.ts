@@ -32,7 +32,8 @@ function withQuery(path: string, search: URLSearchParams): string {
  * translated on the agency page: `view=accounts` / `view=settings` become /portal/accounts
  * and /portal/settings; a Google / Meta sign-in result (`google=` / `meta=`, no view) opens
  * /portal/accounts, where its banner shows; a board filter (`tab=`, no view or the old
- * clients/board view) opens /portal?view=board; `view=clients` alone is dropped. Anything
+ * clients/board view) opens /portal?view=board; `view=clients` alone is dropped. On a client
+ * page `agents` is kept only as `agents=1` (it opens the AI agents sheet). Anything
  * unrecognised goes to the portal home.
  */
 export function portalPathFor(oldPath: string, search: URLSearchParams): string {
@@ -69,6 +70,10 @@ export function portalPathFor(oldPath: string, search: URLSearchParams): string 
     } catch {
       clientId = encodeURIComponent(clientId);
     }
+    // `agents` opens the AI agents sheet on the client page: only the exact value "1" is carried.
+    const agents = params.getAll("agents");
+    params.delete("agents");
+    if (rest.length === 2 && agents.length === 1 && agents[0] === "1") params.set("agents", "1");
     return withQuery(`/portal/clients/${clientId}${rest.length === 3 ? "/report" : ""}`, params);
   }
   return "/portal";
@@ -87,6 +92,23 @@ export function isPrefetchRequest(req: Request): boolean {
   return purpose.includes("prefetch");
 }
 
+/** An active team user: auth() plus the database role, re-read (it must still match the token). */
+export async function isActiveTeamUser(): Promise<boolean> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  const role = session?.user?.role;
+  const user =
+    userId && role && TEAM_ROLES.includes(role)
+      ? await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } })
+      : null;
+  return !!user && user.isActive && user.role === role;
+}
+
+/** Where a request without an active team session goes. */
+export function toLogin(): Response {
+  return NextResponse.redirect(appUrl("/login"), 307);
+}
+
 /**
  * An active team user (auth() + the database role, re-read) gets the agency-scope cookie
  * for `agencyId` and a redirect to `portalPath`; anyone else goes to /login (AGENCY and
@@ -96,14 +118,7 @@ export function isPrefetchRequest(req: Request): boolean {
  * like anyone (they render read-only for a MEMBER).
  */
 export async function openAgency(req: Request, agencyId: string, portalPath: string): Promise<Response> {
-  const session = await auth();
-  const userId = session?.user?.id;
-  const role = session?.user?.role;
-  const user =
-    userId && role && TEAM_ROLES.includes(role)
-      ? await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } })
-      : null;
-  if (!user || !user.isActive || user.role !== role) return NextResponse.redirect(appUrl("/login"), 307);
+  if (!(await isActiveTeamUser())) return toLogin();
 
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return new NextResponse("Agency not found", { status: 404 });

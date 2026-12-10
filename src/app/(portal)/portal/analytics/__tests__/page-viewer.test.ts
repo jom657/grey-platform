@@ -31,17 +31,3 @@ it("agency staff keep the agency view", async () => {
   mockPortalAuth.mockResolvedValue({ viewer: "agency", userId: "u", agencyId: "B", agencyRole: "STAFF", canWrite: true });
   expect(await viewerProp()).toBe("agency");
 });
-
-async function liveLsaProp(): Promise<boolean | undefined> {
-  const el = (await PortalAnalyticsPage({ searchParams: Promise.resolve({}) })) as ReactElement<{ children: ReactElement<{ liveLsa?: boolean }> }>;
-  return el.props.children.props.liveLsa;
-}
-
-it("the live LSA panel (getLsaKpis: active ADMIN/MANAGER) shows only to a team viewer who may write", async () => {
-  mockPortalAuth.mockResolvedValue({ viewer: "team", userId: "t", agencyId: "B", teamRole: "MANAGER", canWrite: true });
-  expect(await liveLsaProp()).toBe(true);
-  mockPortalAuth.mockResolvedValue({ viewer: "team", userId: "t", agencyId: "B", teamRole: "MEMBER", canWrite: false });
-  expect(await liveLsaProp()).toBe(false);
-  mockPortalAuth.mockResolvedValue({ viewer: "agency", userId: "u", agencyId: "B", agencyRole: "OWNER", canWrite: true });
-  expect(await liveLsaProp()).toBe(false);
-});

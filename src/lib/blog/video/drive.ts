@@ -6,7 +6,7 @@
 import { Readable } from "stream";
 import { DRIVE_NOT_VISIBLE_MESSAGE, extractFolderIdFromUrl, isDriveNotVisibleError } from "@/lib/google-drive";
 import prisma from "@/lib/prisma";
-import { assertOutboundAllowed } from "@/lib/platform/outbound";
+import { assertOutboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
 import { getClientDrive, type DriveOwner } from "@/lib/platform/client-drive";
 
 const FOLDER = "application/vnd.google-apps.folder";
@@ -14,8 +14,8 @@ export const GOOGLE_DOC = "application/vnd.google-apps.document";
 const COMMON = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-async function drive(owner: DriveOwner, target: string) {
-  return (await getClientDrive(owner, target)).drive;
+async function drive(owner: DriveOwner, target: string, out?: OutboundOpts) {
+  return (await (out ? getClientDrive(owner, target, out) : getClientDrive(owner, target))).drive;
 }
 
 /** drive.file: a client folder someone made by hand is invisible; say so in plain words. */
@@ -28,17 +28,22 @@ async function plain<T>(p: Promise<T>): Promise<T> {
   }
 }
 
+/** The Drive folder id from a client row: the project's Drive folder, else the client's Drive link. */
+export function driveRootOf(row: { clientDrive: string | null; project: { googleDriveFolderId: string | null } | null }): string | null {
+  return row.project?.googleDriveFolderId ?? (row.clientDrive ? extractFolderIdFromUrl(row.clientDrive) : null);
+}
+
 /** The client's Drive folder: the project's Drive folder, else the client's Drive link. */
 export async function clientDriveRoot(clientAccountId: string): Promise<string | null> {
   const c = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
     select: { clientDrive: true, project: { select: { googleDriveFolderId: true } } },
   });
-  return c?.project?.googleDriveFolderId ?? (c?.clientDrive ? extractFolderIdFromUrl(c.clientDrive) : null);
+  return c ? driveRootOf(c) : null;
 }
 
-async function childFolders(parentId: string, owner: DriveOwner): Promise<{ id: string; name: string }[]> {
-  const res = await (await drive(owner, parentId)).files.list({
+async function childFolders(parentId: string, owner: DriveOwner, out?: OutboundOpts): Promise<{ id: string; name: string }[]> {
+  const res = await (await drive(owner, parentId, out)).files.list({
     q: `'${parentId}' in parents and mimeType = '${FOLDER}' and trashed = false`,
     fields: "files(id, name)",
     pageSize: 200,
@@ -47,17 +52,26 @@ async function childFolders(parentId: string, owner: DriveOwner): Promise<{ id: 
   return (res.data.files ?? []).filter((f): f is { id: string; name: string } => !!f.id && !!f.name);
 }
 
-/** A child folder matched case-insensitively (or by prefix, for "Media Eclipse Roofing"), created when missing. */
-export async function ensureFolder(parentId: string, name: string, owner: DriveOwner, allowPrefix = false): Promise<string> {
-  assertOutboundAllowed("drive", parentId);
-  const kids = await childFolders(parentId, owner);
+/**
+ * A child folder matched case-insensitively (or by prefix, for "Media Eclipse Roofing"), created when missing.
+ * `out.reason` passes on to the outbound guard (agent deliverables, outbound.ts).
+ */
+export async function ensureFolder(
+  parentId: string,
+  name: string,
+  owner: DriveOwner,
+  allowPrefix = false,
+  out?: OutboundOpts
+): Promise<string> {
+  assertOutboundAllowed("drive", parentId, out);
+  const kids = await childFolders(parentId, owner, out);
   const want = name.toLowerCase();
   const hit =
     kids.find((f) => f.name.trim().toLowerCase() === want) ??
     (allowPrefix ? kids.find((f) => f.name.trim().toLowerCase().startsWith(`${want} `)) : undefined);
   if (hit) return hit.id;
   const res = await plain(
-    (await drive(owner, parentId)).files.create({
+    (await drive(owner, parentId, out)).files.create({
       requestBody: { name, mimeType: FOLDER, parents: [parentId] },
       fields: "id",
       supportsAllDrives: true,
@@ -108,6 +122,7 @@ export async function editedVideosFolders(root: string, owner: DriveOwner): Prom
  * Upload, or replace the content of a same-named file (stable link).
  * `convertTo` (a Google type such as the Doc type) makes Drive import the upload as that
  * type; `fileId` updates that file in place (content and name) instead of finding it by name.
+ * `reason` passes on to the outbound guard (agent deliverables, outbound.ts).
  */
 export async function uploadReplace(
   parentId: string,
@@ -115,10 +130,11 @@ export async function uploadReplace(
   mimeType: string,
   buf: Buffer,
   owner: DriveOwner,
-  opts: { convertTo?: string; fileId?: string } = {}
+  opts: { convertTo?: string; fileId?: string } & OutboundOpts = {}
 ): Promise<{ id: string; url: string }> {
-  assertOutboundAllowed("drive", parentId);
-  const d = await drive(owner, parentId);
+  const out: OutboundOpts | undefined = opts.reason ? { reason: opts.reason } : undefined;
+  assertOutboundAllowed("drive", parentId, out);
+  const d = await drive(owner, parentId, out);
   let prevId = opts.fileId;
   if (!prevId) {
     const existing = await d.files.list({

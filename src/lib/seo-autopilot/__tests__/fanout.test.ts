@@ -7,7 +7,6 @@ jest.mock("@/lib/prisma", () => ({
     seoScan: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
-jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: () => true }));
 jest.mock("@/lib/seo-autopilot/scan", () => ({ runSeoScan: jest.fn(), sweepStaleScans: jest.fn() }));
 jest.mock("@/lib/agents/skills/executor", () => ({ executeSkill: jest.fn() }));
 jest.mock("@/lib/agents/skills/scheduler", () => ({ computeNextRun: jest.fn(() => new Date("2026-11-02T18:00:00Z")) }));
@@ -16,7 +15,6 @@ jest.mock("@/lib/automations/lead-digest", () => ({ maybeSendLeadDigest: jest.fn
 jest.mock("@/lib/automations/discord-digest", () => ({ maybeSendClientDiscordDigest: jest.fn() }));
 
 import prisma from "@/lib/prisma";
-import { magnetQuery } from "@/lib/magnet/db";
 import { runSeoScan } from "@/lib/seo-autopilot/scan";
 import { runSeoAutopilotFanout } from "@/lib/seo-autopilot/fanout";
 import { runAutomation } from "@/lib/automations/scheduler";
@@ -30,19 +28,29 @@ const now = new Date("2026-10-26T18:00:00Z");
 beforeEach(() => {
   jest.clearAllMocks();
   db.clientAccount.findMany.mockResolvedValue([
-    { id: "c1", businessName: "Acme", magnetClientId: 1, aiContext: null, seoFixConfig: null },
-    { id: "c2", businessName: "Off", magnetClientId: 2, aiContext: "x", seoFixConfig: { enabled: false } },
-    { id: "c3", businessName: "Cancelled in magnet", magnetClientId: 3, aiContext: "x", seoFixConfig: null },
-    { id: "c4", businessName: "Bravo", magnetClientId: 4, aiContext: "x", seoFixConfig: { enabled: true } },
+    { id: "c1", businessName: "Acme", seoFixConfig: null },
+    { id: "c2", businessName: "Off", seoFixConfig: { enabled: false } },
+    { id: "c4", businessName: "Bravo", seoFixConfig: { enabled: true } },
   ]);
-  (magnetQuery as M).mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 4 }]);
   (runSeoScan as M).mockResolvedValue({ ok: true, status: "drafted", message: "3 fixes", added: 3 });
 });
 
-test("runs enabled, magnet-active clients, including ones without AI Context", async () => {
+test("runs enabled clients, including ones without AI Context", async () => {
   await runSeoAutopilotFanout(automation("seo-autopilot"), now);
   expect((runSeoScan as M).mock.calls.map(([a]) => a.clientAccountId)).toEqual(["c1", "c4"]);
   expect((runSeoScan as M).mock.calls[0][0]).toMatchObject({ trigger: "WEEKLY", automationId: "a1", skillId: "s1", skillName: "seo_autopilot" });
+});
+
+test("client selection is one query for ACTIVE clients with a live GSC source, and no magnet", async () => {
+  await runSeoAutopilotFanout(automation("seo-autopilot"), now);
+  expect(db.clientAccount.findMany).toHaveBeenCalledTimes(1);
+  const where = db.clientAccount.findMany.mock.calls[0][0].where;
+  expect(where).toMatchObject({
+    status: "ACTIVE",
+    dataSources: { some: { ids: { some: { service: "GOOGLE_GSC", active: true, releasedAt: null } } } },
+  });
+  expect(where).not.toHaveProperty("magnetClientId");
+  expect(db.clientAccount.findMany.mock.calls[0][0].select).not.toHaveProperty("magnetClientId");
 });
 
 test("skips a client whose scan is already running (e.g. a Scan now)", async () => {

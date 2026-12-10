@@ -25,6 +25,8 @@ export const DECAY_MIN_PRIOR_CLICKS = 50;
 /** Below this much GSC history, compare to the previous 3 months instead of a year ago. */
 export const DECAY_MIN_MONTHS_FOR_YOY = 15;
 export const DECAY_LOST_QUERIES = 10;
+/** Appended to a scan's result when decay was skipped for too little Search Console history. */
+export const DECAY_RAMP_UP_NOTE = "Content refresh checks start once there are 6 months of Search Console data.";
 
 /** Most pages a scan reads over HTTP (sequential, polite to client sites). */
 export const MAX_PAGE_READS = 25;

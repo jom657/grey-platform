@@ -11,7 +11,12 @@ export function lastRunNowBlock(runs: { status: string; ranAt: Date }[], now: Da
     .filter((r) => r.status === "DONE" && now.getTime() - r.ranAt.getTime() < RUN_NOW_COOLDOWN_MS)
     .sort((a, b) => b.ranAt.getTime() - a.ranAt.getTime())[0];
   if (!recent) return null;
-  const until = new Date(recent.ranAt.getTime() + RUN_NOW_COOLDOWN_MS);
+  return runAgainText(recent.ranAt);
+}
+
+/** "You can run this again after <time> UTC" for a run at `ranAt`. */
+export function runAgainText(ranAt: Date): string {
+  const until = new Date(ranAt.getTime() + RUN_NOW_COOLDOWN_MS);
   const when = until.toLocaleString("en-US", {
     timeZone: "UTC",
     month: "short",

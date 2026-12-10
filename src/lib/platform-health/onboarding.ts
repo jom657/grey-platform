@@ -209,14 +209,17 @@ function googleJoins(service: (typeof REQUIRED_GOOGLE)[number]): Prisma.Sql {
 }
 
 /**
- * Complete / total per agency for the Health page, without building the matrix:
+ * Complete / total per agency for the Health page, plus how many clients have each
+ * required account linked and working (Setup to finish), without building the matrix:
  * agencies, the open login problems (one or two queries) and one grouped count,
  * whatever the number of clients. "Complete" is the matrix's rule: GBP, GSC and
  * GA each have an active id on a working resolved login, plus website and Drive.
  */
 export async function onboardingSummary(
   scope: { agencyId: string | null },
-): Promise<Array<{ agencyId: string; agencyName: string; complete: number; total: number }>> {
+): Promise<
+  Array<{ agencyId: string; agencyName: string; complete: number; total: number; ok: Record<"GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "WEBSITE" | "DRIVE", number> }>
+> {
   const [agencies, broken] = await Promise.all([
     prisma.agency.findMany({
       where: scope.agencyId ? { id: scope.agencyId } : {},
@@ -225,12 +228,18 @@ export async function onboardingSummary(
     }),
     readBrokenLogins(),
   ]);
-  const complete = Prisma.join(
-    [Prisma.sql`coalesce(c.website, '') !~ '^[[:space:]]*$'`, Prisma.sql`coalesce(c."clientDrive", '') !~ '^[[:space:]]*$'`, ...REQUIRED_GOOGLE.map((s) => googleOk(s, broken))],
-    " AND ",
-  );
-  const rows = await prisma.$queryRaw<Array<{ agencyId: string; total: bigint | number; complete: bigint | number }>>`
-    SELECT c."agencyId", count(*) AS total, count(*) FILTER (WHERE ${complete}) AS complete
+  const website = Prisma.sql`coalesce(c.website, '') !~ '^[[:space:]]*$'`;
+  const drive = Prisma.sql`coalesce(c."clientDrive", '') !~ '^[[:space:]]*$'`;
+  const [gbp, gsc, ga] = REQUIRED_GOOGLE.map((s) => googleOk(s, broken));
+  const complete = Prisma.join([website, drive, gbp, gsc, ga], " AND ");
+  type N = bigint | number;
+  const rows = await prisma.$queryRaw<
+    Array<{ agencyId: string; total: N; complete: N; ok_gbp: N; ok_gsc: N; ok_ga: N; ok_website: N; ok_drive: N }>
+  >`
+    SELECT c."agencyId", count(*) AS total, count(*) FILTER (WHERE ${complete}) AS complete,
+           count(*) FILTER (WHERE ${gbp}) AS ok_gbp, count(*) FILTER (WHERE ${gsc}) AS ok_gsc,
+           count(*) FILTER (WHERE ${ga}) AS ok_ga, count(*) FILTER (WHERE ${website}) AS ok_website,
+           count(*) FILTER (WHERE ${drive}) AS ok_drive
       FROM "ClientAccount" c
       ${Prisma.join(REQUIRED_GOOGLE.map(googleJoins), " ")}
      WHERE c.status = 'ACTIVE' ${scope.agencyId ? Prisma.sql`AND c."agencyId" = ${scope.agencyId}` : Prisma.empty}
@@ -238,7 +247,20 @@ export async function onboardingSummary(
   const by = new Map(rows.map((r) => [r.agencyId, r]));
   return agencies.map((a) => {
     const r = by.get(a.id);
-    return { agencyId: a.id, agencyName: a.name, complete: Number(r?.complete ?? 0), total: Number(r?.total ?? 0) };
+    return {
+      agencyId: a.id,
+      agencyName: a.name,
+      complete: Number(r?.complete ?? 0),
+      total: Number(r?.total ?? 0),
+      // Clients with each required account linked and working (same rule as the matrix cells).
+      ok: {
+        GOOGLE_GBP: Number(r?.ok_gbp ?? 0),
+        GOOGLE_GSC: Number(r?.ok_gsc ?? 0),
+        GOOGLE_GA: Number(r?.ok_ga ?? 0),
+        WEBSITE: Number(r?.ok_website ?? 0),
+        DRIVE: Number(r?.ok_drive ?? 0),
+      },
+    };
   });
 }
 

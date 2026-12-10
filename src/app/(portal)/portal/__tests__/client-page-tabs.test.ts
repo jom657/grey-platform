@@ -92,6 +92,14 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
   loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null })),
 }));
 
+const enabledAgents = jest.fn<Promise<string[]>, [string]>(async () => []);
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => enabledAgents(id) }));
+const listDeliverables = jest.fn<Promise<unknown>, [string]>(async () => []);
+jest.mock("@/actions/agency-agent-chat", () => ({ listClientDeliverables: (id: string) => listDeliverables(id) }));
+// Named stubs: the real cards pull in react-markdown (ESM), and the tree only needs their props.
+jest.mock("@/components/agency-agents/ClientAgentsButton", () => ({ ClientAgentsButton: function ClientAgentsButton() { return null; } }));
+jest.mock("@/components/agency-agents/ClientDeliverablesCard", () => ({ ClientDeliverablesCard: function ClientDeliverablesCard() { return null; } }));
+
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
 const owner = { userId: "o1", agencyId: "agA", agencyRole: "OWNER", viewer: "agency", canWrite: true };
@@ -143,6 +151,8 @@ function allDone() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  enabledAgents.mockResolvedValue([]);
+  listDeliverables.mockResolvedValue([]);
   tasksOn.mockResolvedValue(false);
   currentLink.mockResolvedValue(null);
   linkedIds.mockResolvedValue(0);
@@ -404,5 +414,44 @@ describe("map grid business picker (Results tab, map grids on)", () => {
     portalAuth.mockResolvedValue({ userId: "m1", agencyId: "agA", viewer: "team", teamRole: "MANAGER", canWrite: true });
     await expect(render({ tab: "results" }, "b1")).rejects.toThrow("notFound");
     expect(teamGbpPicks).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI agents", () => {
+  it("with no agent on: no AI agents button and no saved work", async () => {
+    allDone();
+    const names = await render({ tab: "this-month" });
+    expect(names).not.toContain("ClientAgentsButton");
+    expect(names).not.toContain("ClientDeliverablesCard");
+    expect(listDeliverables).not.toHaveBeenCalled();
+  });
+
+  it("with agents on: the header button (open at load only for agents=1) and saved work on This month", async () => {
+    enabledAgents.mockResolvedValue(["seo", "content"]);
+    const D = [{ id: "d1" }];
+    listDeliverables.mockResolvedValue(D);
+    const tree = await renderTree({ tab: "this-month", agents: "1" });
+    const button = propsOf(tree, "ClientAgentsButton")[0];
+    expect(button).toMatchObject({ clientAccountId: "a1", agents: ["seo", "content"], canWrite: true, initialOpen: true });
+    expect(propsOf(tree, "ClientDeliverablesCard")[0]).toMatchObject({ deliverables: D, canWrite: true });
+    expect(listDeliverables).toHaveBeenCalledWith("a1");
+    expect(propsOf(await renderTree({ tab: "this-month", agents: "yes" }), "ClientAgentsButton")[0].initialOpen).toBe(false);
+  });
+
+  it("saved work loads only on This month; a refused read shows the card's unavailable state", async () => {
+    enabledAgents.mockResolvedValue(["seo"]);
+    await render({ tab: "setup" });
+    expect(listDeliverables).not.toHaveBeenCalled();
+    listDeliverables.mockResolvedValue({ error: "Not found." });
+    const tree = await renderTree({ tab: "this-month" });
+    expect(propsOf(tree, "ClientDeliverablesCard")[0].deliverables).toBeNull();
+  });
+
+  it("a read-only team MEMBER gets the button and saved work with canWrite false", async () => {
+    enabledAgents.mockResolvedValue(["seo"]);
+    portalAuth.mockResolvedValue({ viewer: "team", userId: "mb1", agencyId: "agA", teamRole: "MEMBER", canWrite: false });
+    const tree = await renderTree({ tab: "this-month" });
+    expect(propsOf(tree, "ClientAgentsButton")[0].canWrite).toBe(false);
+    expect(propsOf(tree, "ClientDeliverablesCard")[0].canWrite).toBe(false);
   });
 });

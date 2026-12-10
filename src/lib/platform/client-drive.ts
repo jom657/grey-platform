@@ -12,7 +12,7 @@ import { resolveAgencyGoogle, type AgencyGoogleLogin } from "@/lib/agencies/goog
 import { googleClientFor } from "@/lib/agencies/google-oauth";
 import { PlatformConnectionError, getPlatformConnection } from "@/lib/platform/connections";
 import { getPlatformGoogleToken } from "@/lib/platform/google";
-import { outboundAllowed } from "@/lib/platform/outbound";
+import { outboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
 
 /** Whose files: a client, a project (via its own agency), or null for house/internal work. */
 export type DriveOwner = { clientAccountId: string | null } | { projectId: string } | null;
@@ -105,11 +105,12 @@ export async function agencyDrive(agencyId: string): Promise<ClientDrive> {
 /**
  * The Drive for this owner. `target` is the folder or file the call is about,
  * checked against OUTBOUND_MODE before any token is fetched (fetching one is
- * itself a Google call and can mark a login broken).
+ * itself a Google call and can mark a login broken). `opts.reason` passes on to the guard
+ * (an agent deliverable may write under AGENTS=on; see outbound.ts).
  */
-export async function getClientDrive(owner: DriveOwner, target: string): Promise<ClientDrive> {
+export async function getClientDrive(owner: DriveOwner, target: string, opts?: OutboundOpts): Promise<ClientDrive> {
   const agencyId = await driveAgencyFor(owner);
-  if (!outboundAllowed("drive", target)) {
+  if (!outboundAllowed("drive", target, opts)) {
     throw new DriveAccountError("Drive is off (OUTBOUND_MODE)", null);
   }
   return agencyDrive(agencyId);

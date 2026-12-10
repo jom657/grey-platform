@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import {
   Bot, Building, Building2, Settings, MessageSquareMore, Key, BookOpen, Zap, Workflow, ListTodo,
   KeyRound, MapPin, Images, Clapperboard, Newspaper, Wrench, HelpCircle, Globe, BarChart3, Plug,
-  CreditCard, ClipboardList, Megaphone, Star, Users, HeartPulse, CheckSquare, FolderKanban, LayoutTemplate,
+  CreditCard, ClipboardList, Megaphone, Star, Users, HeartPulse, CheckSquare, FolderKanban, LayoutTemplate, Gauge,
 } from "lucide-react";
 import { visibleAgentItems, visibleToolItems } from "@/lib/agencies/constants";
 
@@ -166,19 +166,23 @@ export function buildSidebarNav({
   const otherTools = toolsItems.filter((t) => !["/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa"].includes(t.href));
   const troubleshoot: NavItemDef[] = [...troubleshootTools, ...pmItems, ...otherTools];
 
-  const settings: NavItemDef[] = isAdmin
-    ? shown<NavItemDef>([
-        { title: "Users", href: "/admin/users", icon: Users },
-        { title: "System", href: "/admin/settings", icon: Settings },
-        { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
-        { title: "Onboarding templates", href: "/admin/onboarding", icon: ClipboardList },
-        { title: "Departments", href: "/admin/departments", icon: Building2 },
-        { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
-        { title: "API Keys", href: "/admin/api-keys", icon: Key },
-        { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
-        ...(!isWhiteLabelView ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }] : []),
-      ])
-    : [];
+  // The settings group is ADMIN only, except AI usage, which ADMIN and MANAGER both get.
+  const settings: NavItemDef[] = shown<NavItemDef>([
+    ...(isAdmin
+      ? [
+          { title: "Users", href: "/admin/users", icon: Users },
+          { title: "System", href: "/admin/settings", icon: Settings },
+          { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquareMore },
+          { title: "Onboarding templates", href: "/admin/onboarding", icon: ClipboardList },
+          { title: "Departments", href: "/admin/departments", icon: Building2 },
+          { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
+          { title: "API Keys", href: "/admin/api-keys", icon: Key },
+          { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
+          ...(!isWhiteLabelView ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }] : []),
+        ]
+      : []),
+    ...(isAdminOrManager ? [{ title: "AI usage", href: "/admin/ai-usage", icon: Gauge }] : []),
+  ]);
 
   return {
     accountItems, agentChildren, primary, troubleshoot, settings,

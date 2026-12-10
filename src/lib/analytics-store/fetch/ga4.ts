@@ -227,3 +227,71 @@ export async function fetchDay(source: SourceRow, day: string, login: FetchLogin
   const [main, ...also] = loads;
   return { table: main.table, rows: main.rows, totals, flags, also };
 }
+
+// Live GA4 reports for agents (agent workbench W2 Task 4): one runReport, any metrics and dimensions.
+export interface Ga4LiveParams {
+  startDate: string;
+  endDate: string;
+  metrics: string[];
+  dimensions: string[];
+  filter?: { dimension: string; matchType: "EXACT" | "CONTAINS" | "BEGINS_WITH" | "ENDS_WITH" | "FULL_REGEXP"; value: string };
+  orderBy?: { field: string; desc: boolean };
+  limit: number;
+  offset: number;
+}
+
+export interface Ga4LiveResult {
+  rows: Record<string, string | number>[];
+  rowCount: number;
+  sampled: boolean;
+  thresholded: boolean;
+}
+
+/** The request body for a live report (exported for the parameter tests). */
+export function ga4LiveRequest(p: Ga4LiveParams): Record<string, unknown> {
+  const order = p.orderBy ?? { field: p.metrics[0], desc: true };
+  const orderBys = [
+    p.metrics.includes(order.field)
+      ? { metric: { metricName: order.field }, desc: order.desc }
+      : { dimension: { dimensionName: order.field }, desc: order.desc },
+  ];
+  return {
+    dateRanges: [{ startDate: p.startDate, endDate: p.endDate }],
+    metrics: p.metrics.map((name) => ({ name })),
+    dimensions: p.dimensions.map((name) => ({ name })),
+    ...(p.filter
+      ? { dimensionFilter: { filter: { fieldName: p.filter.dimension, stringFilter: { matchType: p.filter.matchType, value: p.filter.value } } } }
+      : {}),
+    orderBys,
+    limit: p.limit,
+    offset: p.offset,
+    returnPropertyQuota: true,
+  };
+}
+
+export async function ga4LiveReport(source: SourceRow, login: FetchLogin, p: Ga4LiveParams): Promise<Ga4LiveResult> {
+  if (source.kind !== "GOOGLE_GA") throw new Error(`ga4 live report got a ${source.kind} source`);
+  const propertyId = source.externalId;
+  const session = new FetchSession(source, login);
+  const url = runReportUrl(propertyId);
+  const body = ga4LiveRequest(p);
+  await rateLimiter.acquireGa4Property(propertyId);
+  const r = await session.call("ga4", (l) => googleJson<Ga4Report>("GA4", l, url, { body }));
+  rateLimiter.noteGa4Quota(propertyId, r.propertyQuota);
+  assertGa4Shape(r);
+  const dims = (r.dimensionHeaders ?? []).map((h) => h.name ?? "");
+  const mets = (r.metricHeaders ?? []).map((h) => h.name ?? "");
+  const rows = (r.rows ?? []).map((row) => {
+    const out: Record<string, string | number> = {};
+    dims.forEach((d, i) => {
+      out[d] = String(row.dimensionValues?.[i]?.value ?? "");
+    });
+    mets.forEach((m, i) => {
+      const n = Number(row.metricValues?.[i]?.value);
+      out[m] = Number.isFinite(n) ? n : 0;
+    });
+    return out;
+  });
+  const f = reportFlags(r);
+  return { rows, rowCount: r.rowCount ?? rows.length, sampled: !!f.sampled, thresholded: !!f.thresholded };
+}

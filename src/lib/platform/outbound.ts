@@ -50,9 +50,23 @@ function allowlist(): Set<string> {
   );
 }
 
-export function assertOutboundAllowed(channel: OutboundChannel, target: string): void {
+export type OutboundOpts = { reason?: "agent-deliverable" };
+
+/** AGENTS=on: outside live, the agency-agent worker runs (and nothing else starts). */
+export function agentsCarveOut(): boolean {
+  return process.env.AGENTS === "on";
+}
+
+/** True when the agency-agent worker should be running: live, or the AGENTS=on carve-out. */
+export function agentWorkerExpected(): boolean {
+  return getOutboundMode() === "live" || agentsCarveOut();
+}
+
+export function assertOutboundAllowed(channel: OutboundChannel, target: string, opts?: OutboundOpts): void {
   const mode = getOutboundMode();
   if (mode === "live") return;
+  // The one agent exception: a deliverable saved to Drive, with AGENTS=on. Every other channel stays refused.
+  if (channel === "drive" && opts?.reason === "agent-deliverable" && agentsCarveOut()) return;
   const t = (target ?? "").trim().toLowerCase();
   if (mode === "test" && t && allowlist().has(t)) return;
   throw new OutboundBlockedError(channel, target, mode);
@@ -63,9 +77,9 @@ export function assertOutboundAllowed(channel: OutboundChannel, target: string):
  * returns false and logs instead of throwing, so the caller carries on as if
  * the service weren't configured.
  */
-export function outboundAllowed(channel: OutboundChannel, target: string): boolean {
+export function outboundAllowed(channel: OutboundChannel, target: string, opts?: OutboundOpts): boolean {
   try {
-    assertOutboundAllowed(channel, target);
+    assertOutboundAllowed(channel, target, opts);
     return true;
   } catch (err) {
     console.warn(`[outbound] ${(err as Error).message}`);

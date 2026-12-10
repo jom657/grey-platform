@@ -142,6 +142,7 @@ export async function findServicesWithAi(clientAccountId: string): Promise<{ ser
   const out = await runSidecarPrompt({
     runId: `client-services-${randomUUID()}`,
     skillName: "client-services",
+    usage: { clientAccountId },
     prompt: buildServicesPrompt({ businessName: client.businessName, website: withScheme(client.website), formText, about }),
   });
   const found = parseSidecarServices(out);
