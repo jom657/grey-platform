@@ -11,6 +11,7 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { startRegenerate } from "@/lib/seo-autopilot/regenerate";
 import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import {
   fixRowOf,
   loadSeoFixDetailWith,
@@ -175,11 +176,11 @@ export async function markSeoFixDone(id: string): Promise<Result> {
   const r = await markSeoFixDoneWith(teamDb, id, userId, {
     // The team path keeps its existing 28-day baseline read (moves to analytics_* later).
     baseline: async (fix) => {
-      const client = await prisma.clientAccount.findUnique({ where: { id: fix.clientAccountId }, select: { magnetClientId: true } });
-      if (!client?.magnetClientId) return undefined;
+      const scope = await loadGscScope(fix.clientAccountId);
+      if (!scope) return undefined;
       const now = new Date();
       return fetchPageMetrics(
-        client.magnetClientId,
+        scope,
         fix.pageUrl,
         new Date(now.getTime() - 28 * DAY),
         now,

@@ -27,10 +27,12 @@ jest.mock("@/lib/seo-autopilot/scan", () => ({ startSeoScan: jest.fn().mockResol
 jest.mock("@/lib/seo-autopilot/regenerate", () => ({ startRegenerate: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/followups", () => ({ verifyDoneFix: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/seo-autopilot/gsc", () => ({ fetchPageMetrics: jest.fn().mockResolvedValue({ clicks: 1, impressions: 10, ctr: 0.1, position: 4 }) }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/limits", () => ({ checkAutopilotRunAllowed: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/fanout", () => ({ autopilotClients: jest.fn() }));
 jest.mock("@/lib/magnet/db", () => ({ magnetQuery: jest.fn(), isMagnetConfigured: () => false }));
 
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
@@ -53,6 +55,7 @@ const asRole = (role: string) => (requireAdminOrManager as M).mockResolvedValue(
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [11] });
   asRole("MEMBER");
   setFix({ id: "f1", status: "OPEN", clientAccountId: "c1", pageUrl: "https://a.com/x", type: "TITLE_META", query: "q" });
   twin = null;

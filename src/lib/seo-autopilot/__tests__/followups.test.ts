@@ -6,11 +6,13 @@ jest.mock("@/lib/prisma", () => ({
     blogAutomationConfig: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/page-reader", () => ({ readPage: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/gsc", () => ({ fetchPageMetrics: jest.fn() }));
 jest.mock("@/lib/blog/config", () => ({ getBlogWpCreds: jest.fn(() => null) }));
 
 import prisma from "@/lib/prisma";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import { readPage } from "@/lib/seo-autopilot/page-reader";
 import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
 import { checkLive, verifyDoneFix, measureFix } from "@/lib/seo-autopilot/followups";
@@ -89,7 +91,7 @@ describe("measureFix", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     db.seoFix.findUnique.mockResolvedValue(fix);
-    db.clientAccount.findUnique.mockResolvedValue({ magnetClientId: 7 });
+  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [11] });
     (fetchPageMetrics as M)
       .mockResolvedValueOnce({ clicks: 10, impressions: 1000, ctr: 0.01, position: 3.2 })
       .mockResolvedValueOnce({ clicks: 40, impressions: 1000, ctr: 0.04, position: 3.0 });

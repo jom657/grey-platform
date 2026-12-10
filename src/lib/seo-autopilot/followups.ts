@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { readPage, type PageHead } from "./page-reader";
 import { fetchPageMetrics, type PageMetrics } from "./gsc";
+import { loadGscScope } from "./gsc-store";
 import { schemaTypes } from "./schema-audit";
 import {
   LIVE_CHECK_MAX_TRIES,
@@ -76,18 +77,18 @@ export async function measureFix(fixId: string, now = new Date()): Promise<void>
   if (!fix || fix.status !== "DONE" || !fix.doneAt || fix.result) return;
   const done = fix.doneAt.getTime();
   if (now.getTime() < done + MEASURE_DUE_DAYS * DAY) return;
-  const client = await prisma.clientAccount.findUnique({ where: { id: fix.clientAccountId }, select: { magnetClientId: true } });
-  if (!client?.magnetClientId) return;
+  const scope = await loadGscScope(fix.clientAccountId);
+  if (!scope) return;
   const query = fix.type === "TITLE_META" ? fix.query : null;
   const before: PageMetrics = await fetchPageMetrics(
-    client.magnetClientId,
+    scope,
     fix.pageUrl,
     new Date(done - MEASURE_BEFORE_DAYS * DAY),
     fix.doneAt,
     query
   );
   const after: PageMetrics = await fetchPageMetrics(
-    client.magnetClientId,
+    scope,
     fix.pageUrl,
     new Date(done + MEASURE_LAG_DAYS * DAY),
     new Date(done + (MEASURE_LAG_DAYS + MEASURE_AFTER_DAYS) * DAY),

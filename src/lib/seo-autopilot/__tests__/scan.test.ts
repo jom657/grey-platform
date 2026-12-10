@@ -13,6 +13,7 @@ jest.mock("@/lib/seo-autopilot/gsc", () => ({
   fetchDecayPages: jest.fn(),
   fetchTopPages: jest.fn(),
 }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/page-reader", () => ({ readPage: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/limits", () => ({ checkAutopilotRunAllowed: jest.fn() }));
 jest.mock("@/lib/automations/scheduler", () => ({ runClientOnce: jest.fn() }));
@@ -21,6 +22,7 @@ jest.mock("@/lib/clients/service-list", () => ({ readServiceList: jest.fn() }));
 
 import prisma from "@/lib/prisma";
 import { fetchCtrOutlierPages, fetchDecayPages, fetchTopPages } from "@/lib/seo-autopilot/gsc";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import { readPage } from "@/lib/seo-autopilot/page-reader";
 import { checkAutopilotRunAllowed } from "@/lib/seo-autopilot/limits";
 import { runClientOnce } from "@/lib/automations/scheduler";
@@ -32,7 +34,6 @@ const db = prisma as unknown as Record<string, Record<string, M>>;
 
 const client = {
   businessName: "Acme Plumbing",
-  magnetClientId: 7,
   website: "https://acme.com",
   serviceArea: "Tampa, FL",
   address: "1 Main St, Tampa, FL 33601",
@@ -67,6 +68,7 @@ const manual = { ...base, trigger: "MANUAL" as const, types: ["TITLE_META" as co
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [11] });
   db.clientAccount.findUnique.mockResolvedValue(client);
   db.seoFix.count.mockResolvedValue(0);
   db.seoFix.findMany.mockResolvedValue([]);
@@ -110,8 +112,8 @@ test("blocked pages create no fixes and are counted", async () => {
   );
 });
 
-test("no magnet link → no-gsc, the scan row says so, no run", async () => {
-  db.clientAccount.findUnique.mockResolvedValue({ ...client, magnetClientId: null });
+test("no GSC source linked → no-gsc, the scan row says so, no run", async () => {
+  (loadGscScope as jest.Mock).mockResolvedValue(null);
   const r = await runSeoScan(manual);
   expect(r.status).toBe("no-gsc");
   expect(db.seoScan.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ message: "No GSC data" }) }));

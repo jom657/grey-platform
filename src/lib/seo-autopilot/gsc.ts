@@ -1,8 +1,9 @@
-// SEO Autopilot detection over the magnet GSC table (read-only). SQL pulls
+// SEO Autopilot detection over the analytics store (analytics_api.gsc_query_page_day,
+// read-only, scoped to one client's active GSC sources). SQL pulls
 // per-page / per-query sums; grouping, URL-variant merging and thresholds run
 // in TypeScript (pure helpers, unit-tested).
-import { magnetQuery } from "@/lib/magnet/db";
-import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "@/lib/magnet/ctr-curve";
+import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
+import { gscQuery, type GscScope } from "./gsc-store";
 import { normalizePageUrl } from "./urls";
 import {
   CTR_MAX_POSITION,
@@ -16,6 +17,8 @@ import {
 } from "./constants";
 
 const DAY = 86_400_000;
+const FROM = `FROM analytics_api.gsc_query_page_day`;
+const SCOPE = `client_key = $1 AND source_id = ANY($2::int[])`;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 const num = (v: unknown) => (v == null ? 0 : Number(v));
 const addMonths = (d: Date, n: number) => {
@@ -67,20 +70,21 @@ export function groupCtrRows(rows: CtrRow[]): CtrPage[] {
     .sort((a, b) => b.clickUpside - a.clickUpside);
 }
 
-export async function fetchCtrOutlierPages(magnetClientId: number, now = new Date()): Promise<CtrPage[]> {
+export async function fetchCtrOutlierPages(scope: GscScope, now = new Date()): Promise<CtrPage[]> {
   const end = startOfDay(now);
   const start = new Date(end.getTime() - CTR_WINDOW_DAYS * DAY);
-  const rows = await magnetQuery<CtrRow>(
-    `SELECT page, query,
+  const rows = await gscQuery<CtrRow>(
+    scope,
+    `SELECT page_url AS page, query_text AS query,
             SUM(impressions) AS impressions,
             SUM(clicks) AS clicks,
-            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
-       FROM google_search_console
-      WHERE id_client = $1 AND date >= $2::date AND date < $3::date
-        AND page IS NOT NULL AND page <> '' AND query IS NOT NULL AND query <> ''
-      GROUP BY page, query
-     HAVING SUM(impressions) >= $4`,
-    [magnetClientId, ymd(start), ymd(end), CTR_MIN_IMPRESSIONS]
+            SUM(position_x_impr)::float / NULLIF(SUM(impressions), 0) AS position
+       ${FROM}
+      WHERE ${SCOPE} AND day >= $3::date AND day < $4::date
+        AND page_url IS NOT NULL AND page_url <> '' AND query_text IS NOT NULL AND query_text <> ''
+      GROUP BY page_url, query_text
+     HAVING SUM(impressions) >= $5`,
+    [ymd(start), ymd(end), CTR_MIN_IMPRESSIONS]
   );
   return groupCtrRows(rows);
 }
@@ -138,10 +142,11 @@ export function pickDecayPages(
   return out.sort((a, b) => b.clicksPrior - b.clicksNow - (a.clicksPrior - a.clicksNow));
 }
 
-export async function fetchDecayPages(magnetClientId: number, now = new Date()): Promise<DecayPage[]> {
-  const [hist] = await magnetQuery<{ first: string | Date | null }>(
-    `SELECT MIN(date) AS first FROM google_search_console WHERE id_client = $1`,
-    [magnetClientId]
+export async function fetchDecayPages(scope: GscScope, now = new Date()): Promise<DecayPage[]> {
+  const [hist] = await gscQuery<{ first: string | Date | null }>(
+    scope,
+    `SELECT MIN(day) AS first ${FROM} WHERE ${SCOPE}`,
+    []
   );
   if (!hist?.first) return [];
   const curEnd = startOfDay(now);
@@ -151,15 +156,16 @@ export async function fetchDecayPages(magnetClientId: number, now = new Date()):
   const priorStart = noYearAgoData ? addMonths(curStart, -3) : addMonths(curStart, -12);
   const priorEnd = noYearAgoData ? curStart : addMonths(curEnd, -12);
 
-  const rows = await magnetQuery<{ page: string; clicks_now: unknown; clicks_prior: unknown }>(
-    `SELECT page,
-            SUM(CASE WHEN date >= $2::date AND date < $3::date THEN clicks ELSE 0 END) AS clicks_now,
-            SUM(CASE WHEN date >= $4::date AND date < $5::date THEN clicks ELSE 0 END) AS clicks_prior
-       FROM google_search_console
-      WHERE id_client = $1 AND page IS NOT NULL AND page <> ''
-        AND ((date >= $2::date AND date < $3::date) OR (date >= $4::date AND date < $5::date))
-      GROUP BY page`,
-    [magnetClientId, ymd(curStart), ymd(curEnd), ymd(priorStart), ymd(priorEnd)]
+  const rows = await gscQuery<{ page: string; clicks_now: unknown; clicks_prior: unknown }>(
+    scope,
+    `SELECT page_url AS page,
+            SUM(CASE WHEN day >= $3::date AND day < $4::date THEN clicks ELSE 0 END) AS clicks_now,
+            SUM(CASE WHEN day >= $5::date AND day < $6::date THEN clicks ELSE 0 END) AS clicks_prior
+       ${FROM}
+      WHERE ${SCOPE} AND page_url IS NOT NULL AND page_url <> ''
+        AND ((day >= $3::date AND day < $4::date) OR (day >= $5::date AND day < $6::date))
+      GROUP BY page_url`,
+    [ymd(curStart), ymd(curEnd), ymd(priorStart), ymd(priorEnd)]
   );
   const picked = pickDecayPages(
     rows.map((r) => ({ page: r.page, clicksNow: num(r.clicks_now), clicksPrior: num(r.clicks_prior) })),
@@ -167,7 +173,7 @@ export async function fetchDecayPages(magnetClientId: number, now = new Date()):
   ).slice(0, 10);
   if (picked.length === 0) return [];
 
-  const lost = await magnetQuery<{
+  const lost = await gscQuery<{
     page: string;
     query: string;
     clicks_now: unknown;
@@ -175,18 +181,19 @@ export async function fetchDecayPages(magnetClientId: number, now = new Date()):
     pos_now: unknown;
     pos_prior: unknown;
   }>(
-    `SELECT page, query,
-            SUM(CASE WHEN date >= $2::date AND date < $3::date THEN clicks ELSE 0 END) AS clicks_now,
-            SUM(CASE WHEN date >= $4::date AND date < $5::date THEN clicks ELSE 0 END) AS clicks_prior,
-            SUM(CASE WHEN date >= $2::date AND date < $3::date THEN position * impressions END)::float
-              / NULLIF(SUM(CASE WHEN date >= $2::date AND date < $3::date THEN impressions END), 0) AS pos_now,
-            SUM(CASE WHEN date >= $4::date AND date < $5::date THEN position * impressions END)::float
-              / NULLIF(SUM(CASE WHEN date >= $4::date AND date < $5::date THEN impressions END), 0) AS pos_prior
-       FROM google_search_console
-      WHERE id_client = $1 AND page = ANY($6::text[]) AND query IS NOT NULL AND query <> ''
-        AND ((date >= $2::date AND date < $3::date) OR (date >= $4::date AND date < $5::date))
-      GROUP BY page, query`,
-    [magnetClientId, ymd(curStart), ymd(curEnd), ymd(priorStart), ymd(priorEnd), picked.flatMap((p) => p.variants)]
+    scope,
+    `SELECT page_url AS page, query_text AS query,
+            SUM(CASE WHEN day >= $3::date AND day < $4::date THEN clicks ELSE 0 END) AS clicks_now,
+            SUM(CASE WHEN day >= $5::date AND day < $6::date THEN clicks ELSE 0 END) AS clicks_prior,
+            SUM(CASE WHEN day >= $3::date AND day < $4::date THEN position_x_impr END)::float
+              / NULLIF(SUM(CASE WHEN day >= $3::date AND day < $4::date THEN impressions END), 0) AS pos_now,
+            SUM(CASE WHEN day >= $5::date AND day < $6::date THEN position_x_impr END)::float
+              / NULLIF(SUM(CASE WHEN day >= $5::date AND day < $6::date THEN impressions END), 0) AS pos_prior
+       ${FROM}
+      WHERE ${SCOPE} AND page_url = ANY($7::text[]) AND query_text IS NOT NULL AND query_text <> ''
+        AND ((day >= $3::date AND day < $4::date) OR (day >= $5::date AND day < $6::date))
+      GROUP BY page_url, query_text`,
+    [ymd(curStart), ymd(curEnd), ymd(priorStart), ymd(priorEnd), picked.flatMap((p) => p.variants)]
   );
   const byPage = new Map<string, LostQuery[]>();
   for (const r of lost) {
@@ -222,7 +229,7 @@ export async function fetchDecayPages(magnetClientId: number, now = new Date()):
 export type PageMetrics = { clicks: number; impressions: number; ctr: number; position: number };
 
 export async function fetchPageMetrics(
-  magnetClientId: number,
+  scope: GscScope,
   pageUrl: string,
   from: Date,
   to: Date,
@@ -235,15 +242,16 @@ export async function fetchPageMetrics(
   } catch {
     /* keep "/" */
   }
-  const params: unknown[] = [magnetClientId, ymd(from), ymd(to), `%${path === "/" ? "" : path}%`];
+  const params: unknown[] = [ymd(from), ymd(to), `%${path === "/" ? "" : path}%`];
   if (query) params.push(query);
-  const rows = await magnetQuery<{ page: string; clicks: unknown; impressions: unknown; position_x_impr: unknown }>(
-    `SELECT page, SUM(clicks) AS clicks, SUM(impressions) AS impressions,
-            SUM(position * impressions) AS position_x_impr
-       FROM google_search_console
-      WHERE id_client = $1 AND date >= $2::date AND date < $3::date
-        AND page ILIKE $4 ${query ? "AND lower(query) = lower($5)" : ""}
-      GROUP BY page`,
+  const rows = await gscQuery<{ page: string; clicks: unknown; impressions: unknown; position_x_impr: unknown }>(
+    scope,
+    `SELECT page_url AS page, SUM(clicks) AS clicks, SUM(impressions) AS impressions,
+            SUM(position_x_impr) AS position_x_impr
+       ${FROM}
+      WHERE ${SCOPE} AND day >= $3::date AND day < $4::date
+        AND page_url ILIKE $5 ${query ? "AND lower(query_text) = lower($6)" : ""}
+      GROUP BY page_url`,
     params
   );
   let clicks = 0;
@@ -264,20 +272,21 @@ export async function fetchPageMetrics(
 }
 
 export async function fetchTopPages(
-  magnetClientId: number,
+  scope: GscScope,
   limit = SCHEMA_TOP_PAGES,
   now = new Date()
 ): Promise<{ pageUrl: string; pageUrlRaw: string; impressions: number }[]> {
   const end = startOfDay(now);
   const start = new Date(end.getTime() - 90 * DAY);
-  const rows = await magnetQuery<{ page: string; impressions: unknown }>(
-    `SELECT page, SUM(impressions) AS impressions
-       FROM google_search_console
-      WHERE id_client = $1 AND date >= $2::date AND date < $3::date AND page IS NOT NULL AND page <> ''
-      GROUP BY page
+  const rows = await gscQuery<{ page: string; impressions: unknown }>(
+    scope,
+    `SELECT page_url AS page, SUM(impressions) AS impressions
+       ${FROM}
+      WHERE ${SCOPE} AND day >= $3::date AND day < $4::date AND page_url IS NOT NULL AND page_url <> ''
+      GROUP BY page_url
       ORDER BY SUM(impressions) DESC
-      LIMIT $4`,
-    [magnetClientId, ymd(start), ymd(end), limit * 3]
+      LIMIT $5`,
+    [ymd(start), ymd(end), limit * 3]
   );
   const merged = new Map<string, { raw: string; rawImpr: number; impressions: number }>();
   for (const r of rows) {
