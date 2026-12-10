@@ -28,13 +28,18 @@ async function plain<T>(p: Promise<T>): Promise<T> {
   }
 }
 
+/** The Drive folder id from a client row: the project's Drive folder, else the client's Drive link. */
+export function driveRootOf(row: { clientDrive: string | null; project: { googleDriveFolderId: string | null } | null }): string | null {
+  return row.project?.googleDriveFolderId ?? (row.clientDrive ? extractFolderIdFromUrl(row.clientDrive) : null);
+}
+
 /** The client's Drive folder: the project's Drive folder, else the client's Drive link. */
 export async function clientDriveRoot(clientAccountId: string): Promise<string | null> {
   const c = await prisma.clientAccount.findUnique({
     where: { id: clientAccountId },
     select: { clientDrive: true, project: { select: { googleDriveFolderId: true } } },
   });
-  return c?.project?.googleDriveFolderId ?? (c?.clientDrive ? extractFolderIdFromUrl(c.clientDrive) : null);
+  return c ? driveRootOf(c) : null;
 }
 
 async function childFolders(parentId: string, owner: DriveOwner, out?: OutboundOpts): Promise<{ id: string; name: string }[]> {
