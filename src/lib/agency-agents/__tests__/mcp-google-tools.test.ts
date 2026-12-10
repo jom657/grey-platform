@@ -132,6 +132,23 @@ describe('gbp_read', () => {
     expect(listMedia).toHaveBeenCalledWith('accounts/9/locations/123', 'cB1')
   })
 
+  it('keeps an oversized result within 50,000 characters, with a marker', async () => {
+    const item = (i: number) => ({ reviewId: `r${i}`, name: 'n', reviewer: 'J', starRating: 5, comment: 'x'.repeat(2500), createTime: 't', reply: { comment: 'y'.repeat(2500), updateTime: 'u' } })
+    listRecentReviews.mockResolvedValue({ averageRating: 4.6, totalReviewCount: 87, reviews: Array.from({ length: 50 }, (_, i) => item(i)) })
+    const r = await call({ reviewsLimit: 50 })
+    expect(text(r).length).toBeLessThanOrEqual(50_000)
+    const b = body(r)
+    expect(b.reviews.items.length).toBeGreaterThan(0)
+    expect(b.reviews.items.length).toBeLessThan(50)
+    expect(b.reviews.items[0].reviewId).toBe('r0')
+    expect(b.reviews.truncated).toMatch(/More reviews/)
+    expect(b.profile.title).toBe('Acme Roofing')
+  })
+
+  it('has no marker when everything fits', async () => {
+    expect(body(await call()).reviews.truncated).toBeUndefined()
+  })
+
   it('marks photos capped at 500', async () => {
     listMedia.mockResolvedValue(new Array(500).fill({ name: 'm' }))
     expect(body(await call({ include: ['photos'] })).photos).toEqual({ count: 500, capped: true })

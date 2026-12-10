@@ -23,7 +23,7 @@ export const TOOL_STATUS: Record<string, string> = {
   get_rankings: 'Checking rankings…',
   list_tasks: 'Checking tasks…',
   list_past_work: 'Checking past work…',
-  gbp_read: 'Reading the Business Profile�',
+  gbp_read: 'Reading the Business Profile…',
   propose_deliverable: 'Saving a draft…',
   propose_brain_update: 'Suggesting a Brain update…',
   propose_task: 'Suggesting a task…',

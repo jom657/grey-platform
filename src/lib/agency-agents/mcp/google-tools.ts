@@ -9,13 +9,14 @@ import {
   listRecentReviews,
 } from '@/lib/gbp/api'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
-import { err, ok, type AgentToolServer } from './tool-kit'
+import { err, fitRows, ok, type AgentToolServer } from './tool-kit'
 import { clientSources, loginRefusal, pickSource } from './live-kit'
 
 const clientId = z.string().min(1).max(64)
 const SECTION_FAILED = "This part couldn't be read right now."
 const COMMENT_MAX = 2000
 const PHOTO_CAP = 500
+const REVIEWS_CUT_NOTE = 'More reviews exist than fit in this result. Ask again with a smaller reviewsLimit to see the newest ones in full.'
 
 const cut = (s: string) => (s.length > COMMENT_MAX ? s.slice(0, COMMENT_MAX) : s)
 
@@ -109,16 +110,22 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
       if (refusal) return err(refusal)
 
       const title = titles.get(id) ?? (profile && 'title' in profile ? profile.title : '(untitled)')
-      return ok({
+      const build = (rv: typeof reviews, marker: boolean) => ({
         location: { id, title },
         ...(sources.length > 1
           ? { locations: sources.map((s) => ({ id: s.externalId, title: titles.get(s.externalId) ?? '(untitled)' })) }
           : {}),
         ...(profile ? { profile } : {}),
-        ...(reviews ? { reviews } : {}),
+        ...(rv ? { reviews: marker && 'items' in rv ? { ...rv, truncated: REVIEWS_CUT_NOTE } : rv } : {}),
         ...(posts ? { posts } : {}),
         ...(photos ? { photos } : {}),
       })
+      // Keep the whole result inside MAX_INLINE_CHARS: cut the newest-first review list, with a marker.
+      if (reviews && 'items' in reviews) {
+        const { kept, cut } = fitRows(reviews.items, (items) => build({ ...reviews, items }, true))
+        return ok(build({ ...reviews, items: kept }, cut))
+      }
+      return ok(build(reviews, false))
     },
   )
 }
