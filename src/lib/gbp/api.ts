@@ -4,7 +4,7 @@ import { accessTokenOf, forgetClientLogin, resolveClientLogin } from "@/lib/plat
 import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { parseLocalPost, parseLocation, parseLocationProfile, parseReview } from "./parse";
-import type { GbpLocalPost, GbpLocation, GbpLocationProfile, GbpReview } from "./types";
+import type { GbpCategoryInfo, GbpLocalPost, GbpLocation, GbpLocationProfile, GbpReview } from "./types";
 
 const ACCT = "https://mybusinessaccountmanagement.googleapis.com/v1";
 const INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
@@ -274,11 +274,46 @@ export async function listMedia(
 // resolved login is used (no location-to-owner lookup). Reads never call the outbound guard.
 
 const PROFILE_MASK =
-  "name,title,categories,phoneNumbers,websiteUri,storefrontAddress,serviceArea,regularHours,specialHours,profile,openInfo,metadata,labels";
+  "name,title,categories,phoneNumbers,websiteUri,storefrontAddress,serviceArea,regularHours,specialHours,profile,openInfo,metadata,labels,serviceItems,languageCode";
 
 export async function getLocationProfile(clientAccountId: string, locationId: string): Promise<GbpLocationProfile> {
   const res = await authed(`${INFO}/locations/${locationId}?readMask=${PROFILE_MASK}`, {}, { clientAccountId });
   return parseLocationProfile((await res.json()) as Parameters<typeof parseLocationProfile>[0]);
+}
+
+const CATEGORY_BATCH_MAX = 10;
+
+/** Categories with the service types they allow (FULL view), in the order asked. Unknown ids are missing from the result. A read. */
+export async function getCategories(
+  clientAccountId: string,
+  categoryIds: string[],
+  regionCode: string,
+  languageCode: string,
+): Promise<GbpCategoryInfo[]> {
+  if (categoryIds.length === 0) return [];
+  if (categoryIds.length > CATEGORY_BATCH_MAX) throw new Error(`getCategories: at most ${CATEGORY_BATCH_MAX} category ids`);
+  const q = [
+    ...categoryIds.map((id) => `names=${encodeURIComponent(id)}`),
+    "view=FULL",
+    `regionCode=${encodeURIComponent(regionCode)}`,
+    `languageCode=${encodeURIComponent(languageCode)}`,
+  ].join("&");
+  const res = await authed(`${INFO}/categories:batchGet?${q}`, {}, { clientAccountId });
+  const j = (await res.json()) as {
+    categories?: { name?: string; displayName?: string; serviceTypes?: { serviceTypeId?: string; displayName?: string }[] }[];
+  };
+  const byId = new Map<string, GbpCategoryInfo>();
+  for (const c of j.categories ?? []) {
+    if (!c.name) continue;
+    byId.set(c.name, {
+      id: c.name,
+      name: String(c.displayName ?? ""),
+      serviceTypes: (c.serviceTypes ?? [])
+        .filter((t) => t.serviceTypeId)
+        .map((t) => ({ serviceTypeId: String(t.serviceTypeId), name: String(t.displayName ?? "") })),
+    });
+  }
+  return categoryIds.map((id) => byId.get(id)).filter((c): c is GbpCategoryInfo => !!c);
 }
 
 export async function getLocationAttributes(

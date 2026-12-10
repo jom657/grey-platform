@@ -160,7 +160,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `get_rankings` | Stored map grid results and Search Console query positions (no live paid check) |
 | `list_tasks` | The client's task board (needs `tool:tasks`) |
 | `list_past_work` | Earlier agent deliverables and published blog posts |
-| `gbp_read` | Live Business Profile: profile, recent reviews and replies, recent posts, photo count (needs `tool:gbp`) |
+| `gbp_read` | Live Business Profile: profile (category ids, services and the service types its categories allow, hours, edit flags), recent reviews and replies, recent posts, photo count. The result stays under 50,000 characters: reviews are cut first, then posts, then service types (200 at most), each with a marker; ask for `include` without reviews and posts, or a smaller `reviewsLimit`/`postsLimit`, to see more (needs `tool:gbp`) |
 | `gsc_query` | Live Search Console query over a date range, with dimensions and filters; 250 rows inline or a CSV export of up to 25,000 (needs `tool:analytics`) |
 | `ga4_report` | Live GA4 report with any metrics, dimensions and one filter; 250 rows inline or a CSV export of up to 10,000 (needs `tool:analytics`) |
 | `drive_list` | Lists a folder inside the client's Drive folder |

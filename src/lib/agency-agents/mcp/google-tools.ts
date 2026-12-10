@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   fullLocationName,
+  getCategories,
   getLocationAttributes,
   getLocationProfile,
   listClientLocations,
@@ -13,13 +14,16 @@ import { FetchHttpError } from '@/lib/analytics-store/fetch/types'
 import { GSC_LIVE_DIMENSIONS, gscLiveQuery, type GscDimension, type GscLiveRow } from '@/lib/analytics-store/fetch/gsc'
 import { ga4LiveReport, type Ga4LiveResult } from '@/lib/analytics-store/fetch/ga4'
 import { resolveFetchLogin } from '@/lib/analytics-store/fetch/login'
-import { err, fileResult, fitRows, ok, toCsv, type AgentToolServer } from './tool-kit'
+import { MAX_INLINE_CHARS, err, fileResult, fitRows, ok, toCsv, type AgentToolServer } from './tool-kit'
 import { clientSources, loginRefusal, parseDateRange, pickSource } from './live-kit'
 
 const clientId = z.string().min(1).max(64)
 const SECTION_FAILED = "This part couldn't be read right now."
 const COMMENT_MAX = 2000
 const PHOTO_CAP = 500
+const SERVICE_TYPES_MAX = 200
+const POSTS_CUT_NOTE = 'More posts exist than fit in this result. Ask again with a smaller postsLimit, or with include set to the sections you need (leave out reviews and posts).'
+const SERVICE_TYPES_CUT_NOTE = 'More service types exist than are shown. Ask again with include set to ["profile"] (no reviews or posts) to see more of them, or check specific category ids one at a time.'
 const REVIEWS_CUT_NOTE = 'More reviews exist than fit in this result. Ask again with a smaller reviewsLimit to see the newest ones in full.'
 
 const GSC_MAX_DAYS = 486
@@ -39,7 +43,7 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
 
   server.tool(
     'gbp_read',
-    "Reads a client's live Google Business Profile: profile (categories, hours, attributes, description), recent reviews and replies, recent posts and their status, and the photo count.",
+    "Reads a client's live Google Business Profile: profile (categories and their ids, hours, attributes, description, services and the service types its categories allow), recent reviews and replies, recent posts and their status, and the photo count.",
     {
       clientAccountId: clientId,
       locationId: z.string().min(1).max(64).optional(),
@@ -93,7 +97,22 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
         want.has('profile')
           ? section(async () => {
               const [p, attributes] = await Promise.all([getLocationProfile(clientId, id), getLocationAttributes(clientId, id)])
-              return { ...p, attributes }
+              const categoryIds = [p.primaryCategoryId, ...(p.additionalCategoryIds ?? [])].filter((c): c is string => !!c)
+              const cats = categoryIds.length
+                ? await section(() => getCategories(clientId, categoryIds.slice(0, 10), p.regionCode ?? 'US', p.languageCode ?? 'en'))
+                : []
+              const info = Array.isArray(cats) ? cats : []
+              const names = new Map(info.flatMap((c) => c.serviceTypes.map((t) => [t.serviceTypeId, t.name] as const)))
+              const services = (p.services ?? []).map((x) => (x.kind === 'structured' ? { ...x, name: names.get(x.serviceTypeId) ?? null } : x))
+              const allTypes = info.flatMap((c) => c.serviceTypes.map((t) => ({ categoryId: c.id, serviceTypeId: t.serviceTypeId, name: t.name })))
+              return {
+                ...p,
+                categoryIds: { primary: p.primaryCategoryId ?? null, additional: p.additionalCategoryIds ?? [] },
+                services,
+                attributes,
+                serviceTypes: allTypes.slice(0, SERVICE_TYPES_MAX),
+                ...(allTypes.length > SERVICE_TYPES_MAX ? { serviceTypesTruncated: SERVICE_TYPES_CUT_NOTE } : {}),
+              }
             })
           : undefined,
         want.has('reviews')
@@ -124,22 +143,54 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
       if (refusal) return err(refusal)
 
       const title = titles.get(id) ?? (profile && 'title' in profile ? profile.title : '(untitled)')
-      const build = (rv: typeof reviews, marker: boolean) => ({
+
+      // Keep the whole result inside MAX_INLINE_CHARS. Cut in this order: reviews (newest kept), then posts
+      // (newest kept), then service types, each with a marker that says how to get the rest.
+      const rv = reviews && 'items' in reviews ? reviews : null
+      const postList = Array.isArray(posts) ? posts : null
+      const types = profile && 'serviceTypes' in profile ? profile.serviceTypes : null
+      type Cuts = { reviews: number; posts: number; types: number }
+      const build = (n: Cuts) => ({
         location: { id, title },
         ...(sources.length > 1
           ? { locations: sources.map((s) => ({ id: s.externalId, title: titles.get(s.externalId) ?? '(untitled)' })) }
           : {}),
-        ...(profile ? { profile } : {}),
-        ...(rv ? { reviews: marker && 'items' in rv ? { ...rv, truncated: REVIEWS_CUT_NOTE } : rv } : {}),
-        ...(posts ? { posts } : {}),
+        ...(profile
+          ? {
+              profile:
+                types && n.types < types.length
+                  ? { ...profile, serviceTypes: types.slice(0, n.types), serviceTypesTruncated: SERVICE_TYPES_CUT_NOTE }
+                  : profile,
+            }
+          : {}),
+        ...(reviews
+          ? {
+              reviews:
+                rv && n.reviews < rv.items.length
+                  ? { ...rv, items: rv.items.slice(0, n.reviews), truncated: REVIEWS_CUT_NOTE }
+                  : reviews,
+            }
+          : {}),
+        ...(posts
+          ? { posts: postList && n.posts < postList.length ? { items: postList.slice(0, n.posts), truncated: POSTS_CUT_NOTE } : posts }
+          : {}),
         ...(photos ? { photos } : {}),
       })
-      // Keep the whole result inside MAX_INLINE_CHARS: cut the newest-first review list, with a marker.
-      if (reviews && 'items' in reviews) {
-        const { kept, cut } = fitRows(reviews.items, (items) => build({ ...reviews, items }, true))
-        return ok(build({ ...reviews, items: kept }, cut))
+      const full: Cuts = { reviews: rv?.items.length ?? 0, posts: postList?.length ?? 0, types: types?.length ?? 0 }
+      const fitsAt = (n: Cuts) => JSON.stringify(build(n), null, 2).length <= MAX_INLINE_CHARS
+      let n = full
+      if (!fitsAt(n) && rv) {
+        n = { ...n, reviews: fitRows(rv.items, (items) => build({ ...n, reviews: items.length })).kept.length }
       }
-      return ok(build(reviews, false))
+      if (!fitsAt(n) && postList) {
+        const base = n
+        n = { ...n, posts: fitRows(postList, (items) => build({ ...base, posts: items.length })).kept.length }
+      }
+      if (!fitsAt(n) && types) {
+        const base = n
+        n = { ...n, types: fitRows(types, (items) => build({ ...base, types: items.length })).kept.length }
+      }
+      return ok(build(n))
     },
   )
 

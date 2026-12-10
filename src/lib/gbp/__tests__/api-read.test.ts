@@ -13,7 +13,7 @@ jest.mock("@/lib/platform/client-login", () => ({
 import { resolveClientLogin } from "@/lib/platform/client-login";
 import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
-import { getLocationAttributes, getLocationProfile, listLocalPosts, listMedia, listRecentReviews } from "../api";
+import { getCategories, getLocationAttributes, getLocationProfile, listLocalPosts, listMedia, listRecentReviews } from "../api";
 import { parseLocalPost, parseLocationProfile } from "../parse";
 
 const fetchMock = jest.fn();
@@ -38,6 +38,30 @@ const RAW_PROFILE = {
   profile: { description: "We roof." },
   openInfo: { status: "OPEN" },
   metadata: { mapsUri: "https://maps.test/x" },
+};
+
+const RAW_PROFILE_FULL = {
+  ...RAW_PROFILE,
+  languageCode: "en",
+  storefrontAddress: { addressLines: ["1 Main St"], locality: "Springfield", administrativeArea: "IL", regionCode: "US" },
+  categories: {
+    primaryCategory: { name: "categories/gcid:roofing_contractor", displayName: "Roofing contractor" },
+    additionalCategories: [{ name: "categories/gcid:gutter_cleaning_service", displayName: "Gutter cleaning service" }],
+  },
+  regularHours: {
+    periods: [
+      { openDay: "MONDAY", openTime: { hours: 8 }, closeDay: "MONDAY", closeTime: { hours: 12 } },
+      { openDay: "MONDAY", openTime: { hours: 13 }, closeDay: "MONDAY", closeTime: { hours: 17 } },
+      { openDay: "FRIDAY", openTime: { hours: 18 }, closeDay: "SATURDAY", closeTime: { hours: 2 } },
+    ],
+  },
+  specialHours: { specialHourPeriods: [{ startDate: { year: 2026, month: 12, day: 24 }, endDate: { year: 2026, month: 12, day: 26 }, closed: true }] },
+  serviceItems: [
+    { structuredServiceItem: { serviceTypeId: "job_type_id:roof_repair", description: "Leaks fixed fast" } },
+    { freeFormServiceItem: { category: "categories/gcid:roofing_contractor", label: { displayName: "Skylight install" } } },
+    { price: { currencyCode: "USD", units: "5" } },
+  ],
+  metadata: { mapsUri: "https://maps.test/x", canModifyServiceList: true, hasPendingEdits: false },
 };
 
 beforeEach(() => {
@@ -120,4 +144,57 @@ it("parseLocationProfile maps hours, categories and address", () => {
 
 it("parseLocalPost tolerates an empty post", () => {
   expect(parseLocalPost({})).toMatchObject({ name: "", summary: null, callToAction: null });
+});
+
+it("profile read asks for serviceItems and languageCode", async () => {
+  fetchJson(RAW_PROFILE);
+  await getLocationProfile("cB1", "123");
+  expect(fetchUrls()[0]).toMatch(/readMask=.*serviceItems.*languageCode|readMask=.*languageCode.*serviceItems/);
+});
+
+it("parseLocationProfile keeps category ids, services, split and overnight hours", () => {
+  const p = parseLocationProfile(RAW_PROFILE_FULL);
+  expect(p.primaryCategoryId).toBe("categories/gcid:roofing_contractor");
+  expect(p.additionalCategoryIds).toEqual(["categories/gcid:gutter_cleaning_service"]);
+  expect(p.regionCode).toBe("US");
+  expect(p.languageCode).toBe("en");
+  expect(p.services).toEqual([
+    { kind: "structured", serviceTypeId: "job_type_id:roof_repair", name: null, description: "Leaks fixed fast", price: null },
+    { kind: "freeform", categoryId: "categories/gcid:roofing_contractor", name: "Skylight install", description: null, price: null },
+  ]);
+  expect(p.regularHours.filter((h) => h.day === "MONDAY")).toHaveLength(2);
+  expect(p.regularHours.find((h) => h.day === "MONDAY")).not.toHaveProperty("closeDay");
+  expect(p.regularHours.find((h) => h.day === "FRIDAY")).toMatchObject({ closeDay: "SATURDAY" });
+  expect(p.specialHours).toEqual([{ date: "2026-12-24", endDate: "2026-12-26", closed: true }]);
+  expect(p.canModifyServiceList).toBe(true);
+  expect(p.hasPendingEdits).toBe(false);
+});
+
+it("parseLocationProfile keeps a service price and defaults the new fields", () => {
+  const p = parseLocationProfile({ serviceItems: [{ structuredServiceItem: { serviceTypeId: "x" }, price: { currencyCode: "USD", units: "50", nanos: 5 } }] });
+  expect(p.services[0]).toMatchObject({ price: { currencyCode: "USD", units: "50", nanos: 5 } });
+  expect(p).toMatchObject({ primaryCategoryId: null, additionalCategoryIds: [], regionCode: null, canModifyServiceList: null, hasPendingEdits: false });
+});
+
+it("getCategories reads FULL view with the client login and no outbound guard", async () => {
+  fetchJson({
+    categories: [
+      { name: "categories/gcid:b", displayName: "B" },
+      { name: "categories/gcid:roofing_contractor", displayName: "Roofing contractor", serviceTypes: [{ serviceTypeId: "job_type_id:roof_repair", displayName: "Roof repair" }] },
+    ],
+  });
+  expect(await getCategories("cB1", ["categories/gcid:roofing_contractor", "categories/gcid:b", "categories/gcid:unknown"], "US", "en")).toEqual([
+    { id: "categories/gcid:roofing_contractor", name: "Roofing contractor", serviceTypes: [{ serviceTypeId: "job_type_id:roof_repair", name: "Roof repair" }] },
+    { id: "categories/gcid:b", name: "B", serviceTypes: [] },
+  ]);
+  expect(fetchUrls()[0]).toMatch(/categories:batchGet\?.*view=FULL/);
+  expect(fetchUrls()[0]).toContain("regionCode=US");
+  expect(resolveClientLogin).toHaveBeenCalledWith("cB1", "GOOGLE_GBP");
+  expect(assertOutboundAllowed).not.toHaveBeenCalled();
+});
+
+it("getCategories makes no call for no ids and refuses more than 10", async () => {
+  expect(await getCategories("cB1", [], "US", "en")).toEqual([]);
+  expect(fetchMock).not.toHaveBeenCalled();
+  await expect(getCategories("cB1", Array.from({ length: 11 }, (_, i) => `c${i}`), "US", "en")).rejects.toThrow(/at most 10/);
 });

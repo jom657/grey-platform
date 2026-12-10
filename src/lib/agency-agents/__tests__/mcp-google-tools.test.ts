@@ -34,6 +34,7 @@ jest.mock('@/lib/tenant/db', () => ({
 }))
 
 const getLocationProfile = jest.fn()
+const getCategories = jest.fn()
 const getLocationAttributes = jest.fn()
 const fullLocationName = jest.fn()
 const listClientLocations = jest.fn()
@@ -42,6 +43,7 @@ const listLocalPosts = jest.fn()
 const listMedia = jest.fn()
 jest.mock('@/lib/gbp/api', () => ({
   getLocationProfile: (...a: unknown[]) => getLocationProfile(...a),
+  getCategories: (...a: unknown[]) => getCategories(...a),
   getLocationAttributes: (...a: unknown[]) => getLocationAttributes(...a),
   fullLocationName: (...a: unknown[]) => fullLocationName(...a),
   listClientLocations: (...a: unknown[]) => listClientLocations(...a),
@@ -88,13 +90,24 @@ const call = (args: Record<string, unknown> = {}) => setup('agB', null).gbp_read
 
 beforeEach(() => {
   sourceQueries.length = 0
-  for (const m of [getLocationProfile, getLocationAttributes, fullLocationName, listClientLocations, listRecentReviews, listLocalPosts, listMedia]) m.mockReset()
+  for (const m of [getLocationProfile, getCategories, getLocationAttributes, fullLocationName, listClientLocations, listRecentReviews, listLocalPosts, listMedia]) m.mockReset()
   fullLocationName.mockResolvedValue('accounts/9/locations/123')
   listClientLocations.mockResolvedValue([
     { name: 'accounts/9/locations/123', title: 'Acme Roofing' },
     { name: 'accounts/9/locations/456', title: 'Acme Gutters' },
   ])
-  getLocationProfile.mockResolvedValue({ title: 'Acme Roofing', primaryCategory: 'Roofing contractor' })
+  getLocationProfile.mockResolvedValue({
+    title: 'Acme Roofing',
+    primaryCategory: 'Roofing contractor',
+    primaryCategoryId: 'categories/gcid:roofing_contractor',
+    additionalCategoryIds: [],
+    regionCode: null,
+    languageCode: null,
+    services: [{ kind: 'structured', serviceTypeId: 'job_type_id:roof_repair', name: null, description: null, price: null }],
+  })
+  getCategories.mockResolvedValue([
+    { id: 'categories/gcid:roofing_contractor', name: 'Roofing contractor', serviceTypes: [{ serviceTypeId: 'job_type_id:roof_repair', name: 'Roof repair' }] },
+  ])
   getLocationAttributes.mockResolvedValue([{ name: 'attributes/x', values: [true] }])
   listRecentReviews.mockResolvedValue({
     averageRating: 4.6,
@@ -163,6 +176,66 @@ describe('gbp_read', () => {
     expect(b.reviews.items[0].reviewId).toBe('r0')
     expect(b.reviews.truncated).toMatch(/More reviews/)
     expect(b.profile.title).toBe('Acme Roofing')
+  })
+
+  it('profile carries category ids, named services and service types', async () => {
+    const b = body(await call())
+    expect(b.profile.categoryIds).toEqual({ primary: 'categories/gcid:roofing_contractor', additional: [] })
+    expect(b.profile.services[0]).toMatchObject({ kind: 'structured', name: 'Roof repair' })
+    expect(b.profile.serviceTypes).toContainEqual(expect.objectContaining({ serviceTypeId: 'job_type_id:roof_repair', categoryId: 'categories/gcid:roofing_contractor' }))
+    expect(getCategories).toHaveBeenCalledWith('cB1', ['categories/gcid:roofing_contractor'], 'US', 'en')
+  })
+
+  it('a failed service type read keeps the profile', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    getCategories.mockRejectedValue(new Error('GBP GET 500: x'))
+    const b = body(await call())
+    expect(b.profile.title).toBe('Acme Roofing')
+    expect(b.profile.serviceTypes).toEqual([])
+    expect(b.profile.services[0].name).toBeNull()
+    log.mockRestore()
+  })
+
+  it('agency B token still refused agency A client, no service type read', async () => {
+    await setup('agB', null).gbp_read({ clientAccountId: 'cM1' })
+    expect(getCategories).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for service types when only reviews are wanted', async () => {
+    await call({ include: ['reviews'] })
+    expect(getCategories).not.toHaveBeenCalled()
+  })
+
+  it('cuts service types to 200 with a marker', async () => {
+    getCategories.mockResolvedValue([
+      { id: 'categories/gcid:roofing_contractor', name: 'R', serviceTypes: Array.from({ length: 250 }, (_, i) => ({ serviceTypeId: `t${i}`, name: 'n' })) },
+    ])
+    const b = body(await call({ include: ['profile'] }))
+    expect(b.profile.serviceTypes).toHaveLength(200)
+    expect(b.profile.serviceTypesTruncated).toMatch(/More service types/)
+  })
+
+  it('cuts posts, then service types, to stay within 50,000 characters', async () => {
+    const typesOf = (idLen: number) => [
+      { id: 'categories/gcid:roofing_contractor', name: 'R', serviceTypes: Array.from({ length: 300 }, (_, i) => ({ serviceTypeId: `${'s'.repeat(idLen)}_${i}`, name: 'n'.repeat(idLen === 10 ? 5 : 100) })) },
+    ]
+    getCategories.mockResolvedValue(typesOf(10))
+    listLocalPosts.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ name: `p${i}`, summary: 'z'.repeat(1500) })))
+    const r = await call({ include: ['profile', 'posts'], postsLimit: 20 })
+    expect(text(r).length).toBeLessThanOrEqual(50_000)
+    const b = body(r)
+    expect(b.posts.truncated).toMatch(/More posts/)
+    expect(b.posts.items[0].name).toBe('p0')
+
+    // No reviews, posts cut to nothing and 200 long service types: the types are cut too.
+    getCategories.mockResolvedValue(typesOf(150))
+    listLocalPosts.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ name: `p${i}`, summary: 'z'.repeat(20000) })))
+    const r2 = await call({ include: ['profile', 'posts'], postsLimit: 20 })
+    expect(text(r2).length).toBeLessThanOrEqual(50_000)
+    const b2 = body(r2)
+    expect(b2.profile.serviceTypes.length).toBeGreaterThan(0)
+    expect(b2.profile.serviceTypes.length).toBeLessThan(200)
+    expect(b2.profile.serviceTypesTruncated).toMatch(/More service types/)
   })
 
   it('has no marker when everything fits', async () => {

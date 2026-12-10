@@ -29,17 +29,39 @@ export type GbpReview = {
   reply: GbpReply | null;
 };
 
+export type GbpPrice = { currencyCode: string; units: string; nanos: number };
+
+/** One service on a profile: picked from the category's list (structured) or typed by the owner (freeform). */
+export type GbpService =
+  | { kind: "structured"; serviceTypeId: string; name: string | null; description: string | null; price: GbpPrice | null }
+  | { kind: "freeform"; categoryId: string; name: string; description: string | null; price: GbpPrice | null };
+
+/** A service type a category allows. */
+export type GbpServiceType = { categoryId: string; serviceTypeId: string; name: string };
+
+/** A category as Google describes it (FULL view). */
+export type GbpCategoryInfo = { id: string; name: string; serviceTypes: { serviceTypeId: string; name: string }[] };
+
 /** A location's live profile (Business Information API), flattened for reading. */
 export type GbpLocationProfile = {
   title: string;
   primaryCategory: string | null;
   additionalCategories: string[];
+  /** Google's full `categories/gcid:...` names, in the same order as the display names above. */
+  primaryCategoryId: string | null;
+  additionalCategoryIds: string[];
+  regionCode: string | null;
+  languageCode: string | null;
+  services: GbpService[];
+  canModifyServiceList: boolean | null;
+  hasPendingEdits: boolean;
   phone: string | null;
   website: string | null;
   address: string | null;
   serviceArea: string[];
-  regularHours: { day: string; open: string; close: string }[];
-  specialHours: { date: string; closed: boolean; open?: string; close?: string }[];
+  /** `closeDay` is set only when it differs from `day` (an overnight shift). Split shifts are separate entries. */
+  regularHours: { day: string; open: string; close: string; closeDay?: string }[];
+  specialHours: { date: string; endDate?: string; closed: boolean; open?: string; close?: string }[];
   description: string | null;
   openStatus: string | null;
   mapsUri: string | null;
