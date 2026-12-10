@@ -75,6 +75,7 @@ Results are size-limited and paged; every call is logged in `AgentToolCall` (no 
 - First kinds, each mapped to the existing feature's own helper (no second write path):
   - `gbp_post`: a Business Profile post (text, optional image from `./out`, optional schedule) → the GBP post feature (`src/lib/gbp/post-actions.ts` path).
   - `gbp_review_reply`: reply to a review → the GBP replies feature.
+  - `gbp_profile_update`: rewrite the Business Profile description and services, and change categories and hours only when needed → new profile helpers in `src/lib/gbp/api.ts` (section 6.7).
   - `social_post`: a post to the client's connected social channels with optional schedule → the Blog & Social publish path (`publishBlogPostTo` channels).
   - `wp_draft` / `wp_update_draft`: a page or post draft on the client's WordPress → the existing WordPress draft path (`deliver.ts`); publishing stays a human click in WordPress.
   - `task`: already `propose_task`, kept.
@@ -96,6 +97,49 @@ Results are size-limited and paged; every call is logged in `AgentToolCall` (no 
 
 - A test list of real jobs from the gap report (onboarding audit, monthly SEO report, GBP audit and posts, social batch, ads report), each with the Discord skill and the platform skill side by side.
 - Run on Magnet clients (house agency, edge channel) by the team: same prompt to both, outputs compared on a short checklist (correct facts, completeness, format, would the team send it). Results recorded in `platform-agents/REVIEW.md`; a skill is `reviewed` only after it matches.
+
+### 6.7 Business Profile content update (`gbp_profile_update`)
+
+Added 2026-12-10 at Bryce's request. Bryce (agency SEO lead) wants a profile rewrite done once in a client's first month of SEO. The agent rewrites the business description and the services. It changes categories and hours only when they are wrong or missing. Staff approve each change before anything reaches Google.
+
+**What it changes.** One action edits one location through Google's Business Information API v1 (`mybusinessbusinessinformation.googleapis.com/v1`), `PATCH /v1/locations/{id}?updateMask=…`, scope `business.manage`. The fields and update-mask paths:
+
+| Field | Mask path | Rules |
+|---|---|---|
+| Description | `profile.description` (or `profile`, which holds only the description, if Google refuses the sub-path) | 1–750 characters. No links, no HTML, no phone numbers (Google's content rules). |
+| Categories | `categories` | Primary plus 0–9 additional, as Google category ids (`categories/gcid:…`). Google takes primary and additional only together, so the action always sends the full set. |
+| Regular hours | `regularHours` | One or more periods per day (split shifts allowed), times `HH:MM` 00:00–24:00. A day with no period is closed. The action sends the full week. |
+| Special hours | `specialHours` | Dates in the next 365 days, `closed` or open/close times. Google refuses special hours without regular hours, so the action is refused when the profile has none and the payload doesn't add them. |
+| Services | `serviceItems` | The full list, at most 100 items. Each is either a structured item (Google `serviceTypeId` from one of the profile's categories, description ≤ 300) or a free-form item (category id, name ≤ 140, description ≤ 250). Google replaces the whole list, so a service missing from the payload is removed. The card shows removed services prominently. |
+
+Products are out of scope: Google has no products API. When the agent suggests products, it lists them as manual steps (`manualSteps`), which the card shows under "Do by hand in Business Profile". They are never sent. The agent's answer says so in plain words: "Products can't be changed through Google's API. Add these in Business Profile by hand." The same applies to photos and attributes here (photos have their own feature, attributes are a later kind).
+
+**Before and after.** `propose_action` reads the live profile first through `gbp_read`'s helper (`getLocationProfile`, owned by W2), drops any field whose proposed value equals the live one, refuses an action that changes nothing, and stores the live values of the changed fields as `before` in the payload. The agent can't set `before`. The card shows before and after for each field (a text diff for the description, added / removed / kept for categories and services, a day-by-day table for hours).
+
+**Approval per field.** Staff tick the fields to send; Approve sends only the ticked ones, in one `PATCH` whose mask names just those fields. Categories start unticked and carry a warning: "Changing categories can make Google ask to verify this profile again, and can change which searches it shows in." Ticking them is the explicit confirmation, and the server refuses a category change without it. Categories are never sent automatically or by default. At approval the platform reads the live profile again; if any ticked field no longer equals its `before`, the action fails with "The Business Profile changed since this was proposed. Ask the agent to propose it again." so a manual edit is never overwritten.
+
+**Google review and re-reading.** Google may hold edits for review. After the `PATCH` the platform re-reads the location and `locations/{id}:getGoogleUpdated` (its `pendingMask` and `diffMask`) and reports each sent field as **applied** (live value matches, not pending), **pending** (in `pendingMask`, waiting for Google's review) or **changed by Google** (in `diffMask`: Google shows another value). After a category change it also reads the verifications API's `VoiceOfMerchantState`; if the location lost its voice of merchant, the result says "Google wants this profile verified again. Open Business Profile to verify it." A failed re-read doesn't fail the action: the edit was accepted, so the result says "Sent. Google's status couldn't be read; check Business Profile." The per-field status goes on the action's result note and card.
+
+**Once per month, not once ever.** At most one open (`PENDING` / `RUNNING` / `FAILED`) `gbp_profile_update` per client. Bryce's "once in the first month" is the agent's job (its SEO onboarding skill), not a platform block; the card shows the date of the last applied profile update so staff can spot repeats.
+
+**Guards.** Same order as every action (section 6.3): `requirePortalWrite`, the row through `tenantDb`, `agentAccessBlock`, feature key **`tool:gbp`**, client ACTIVE, payload parses, claim, then preflight:
+- the login through the existing chain, agency → grey → fail (`isGbpConfigured({ clientAccountId })`; a BROKEN agency login fails, never drops to grey);
+- the location is one of the client's own (`locationUsableByClient`);
+- Google says the listing can be edited: services need `metadata.canModifyServiceList` from the approval-time read. A 403 from Google on the write (the connected account can see the listing but isn't a Manager or Owner) fails with "The connected Google account needs Manager or Owner access to this Business Profile.";
+- `OUTBOUND_MODE`: refused under `off` ("Changing the Business Profile is off right now."), only allowlisted locations under `test` (the target is the full `accounts/{a}/locations/{id}` name, same as posts and replies), sent under `live`.
+
+The write itself calls `assertOutboundAllowed("gbp", locationName)` on its first line, like every other GBP write.
+
+#### White label
+
+1. **Whose accounts:** the client's resolved GBP login, agency's own → grey → fail (`isGbpConfigured` / `locationUsableByClient`, through `resolveClientLogin`). The API acts with the rights of the connected account, so that account needs Manager or Owner on the listing. No env logins.
+2. **Sender:** no email.
+3. **Reaches the client:** changes the client's own public listing, in no one's name but the business's, only after staff approval and only under `OUTBOUND_MODE` rules.
+4. **Tenant isolation:** `agencyId` from the run token (propose) and `requirePortalWrite` (approve); the client, its location ids and the action row only through `tenantDb`. Cross-agency tests: agency B's token can't propose for agency A's client, and agency B can't approve, edit or read agency A's action or location.
+5. **Feature keys:** `tool:agents` + `agent:<key>` to propose, `tool:gbp` to propose and approve. No new key.
+6. **Data:** no magnet DB; reads and writes go to Google with the client's own login.
+7. **Agents:** run-token scoped to one agency.
+8. **Tests:** two agencies (house + canary: own login / grey / no login refused), an `OUTBOUND_MODE=off` refusal test that makes no Google call, the category confirmation refusal, and the stale-`before` refusal.
 
 ## 7. White label
 
@@ -126,7 +170,7 @@ Results are size-limited and paged; every call is logged in `AgentToolCall` (no 
 - **Tool files land in the run folder.** Tools that return files (images, large GSC/GA4 exports as CSV) return them as file outputs; the sidecar writes them into the run's `./in/` folder, so scripts can use them and large results don't pass through the model's context. Scripts themselves never reach the platform.
 - **Large files.** Small files keep today's path (`AgentFile`, limits raised for PDFs). Videos and other large files stay in the run's storage on the sidecar for 7 days; the card lists them, and "Save to Drive" makes the platform fetch the file from the sidecar (authenticated) and upload it to the client's Drive. No new object store.
 - **Parity check** is a written checklist plus a small script that runs the same prompt through the platform agent (on `agent:try`) and saves the output next to the Discord output the team pastes in.
-- **Feature keys per action:** `drive_save` / `google_doc` / `wp_draft`: `tool:agents` (as Save to Drive and WordPress draft today); `gbp_post` / `gbp_review_reply`: `tool:gbp`; `social_post`: `tool:content`; `seo_fix`: `tool:seo-fixes`; `task`: `tool:tasks`.
+- **Feature keys per action:** `drive_save` / `google_doc` / `wp_draft`: `tool:agents` (as Save to Drive and WordPress draft today); `gbp_post` / `gbp_review_reply` / `gbp_profile_update`: `tool:gbp`; `social_post`: `tool:content`; `seo_fix`: `tool:seo-fixes`; `task`: `tool:tasks`.
 - **Ads reads** (Google Ads, Meta, LSA) stay out of this phase.
 
 ## 9. Decided by Jom (2026-12-10, both as proposed)

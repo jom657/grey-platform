@@ -804,6 +804,103 @@ git commit -m "docs(agents): live read tools and keyword data cap"
 
 ---
 
+### Task 10: Editable profile fields in `gbp_read` (for W3's `gbp_profile_update`)
+
+Added 2026-12-10, after Tasks 1–4 were built on `feat/agent-read-tools` (spec §6.7). Task 2's profile already returns the description, category names and hours. W3's `gbp_profile_update` also needs the category ids, the services, the structured service types the categories allow, split and overnight hours, and the edit flags. Do this task on the same branch before it merges, then run Task 9 Step 3 again.
+
+**Files:**
+- Modify: `src/lib/gbp/api.ts`, `src/lib/gbp/types.ts`, `src/lib/gbp/parse.ts`, `src/lib/agency-agents/mcp/google-tools.ts`, `docs/MCP-REFERENCE.md`
+- Test: `src/lib/gbp/__tests__/api-read.test.ts` (extend), `src/lib/agency-agents/__tests__/mcp-google-tools.test.ts` (extend)
+
+**Interfaces:**
+- Consumes: Task 2's `getLocationProfile`, `parseLocationProfile` and `GbpLocationProfile`.
+- Produces (types.ts):
+  - `GbpPrice = { currencyCode: string; units: string; nanos: number }`
+  - `GbpService = { kind: "structured"; serviceTypeId: string; name: string | null; description: string | null; price: GbpPrice | null } | { kind: "freeform"; categoryId: string; name: string; description: string | null; price: GbpPrice | null }`
+  - `GbpServiceType = { categoryId: string; serviceTypeId: string; name: string }`
+  - `GbpCategoryInfo = { id: string; name: string; serviceTypes: { serviceTypeId: string; name: string }[] }`
+  - `GbpLocationProfile` gains:
+    - `primaryCategoryId: string | null` and `additionalCategoryIds: string[]` (Google's full `categories/gcid:…` names, same order as the display names)
+    - `regionCode: string | null` (from `storefrontAddress.regionCode`) and `languageCode: string | null`
+    - `services: GbpService[]`
+    - `canModifyServiceList: boolean | null` and `hasPendingEdits: boolean` (from `metadata`)
+  - `regularHours` entries gain `closeDay?: string`, set only when it differs from `day` (overnight). Several entries for one day are kept (split shifts). `specialHours` entries gain `endDate?: string`, set only when present.
+- Produces (api.ts):
+  - `PROFILE_MASK` gains `serviceItems` and `languageCode`.
+  - `getCategories(clientAccountId: string, categoryIds: string[], regionCode: string, languageCode: string): Promise<GbpCategoryInfo[]>`: `GET ${INFO}/categories:batchGet?names=<each id>&view=FULL&regionCode=…&languageCode=…` through `authed` with `{ clientAccountId }`. Returns each category's id, display name and `serviceTypes`, in the order asked (Google's answer is unordered). An unknown id is simply missing from the result. At most 10 ids (primary + 9). A read: no outbound guard. W3 also uses it to check proposed category ids.
+  - `parseLocationProfile` maps `serviceItems[]`: `structuredServiceItem` → `structured` (name null until joined), `freeFormServiceItem` → `freeform` with `label.displayName` / `label.description`. Items with neither are skipped.
+- Produces (`gbp_read`): the `profile` section gains `categoryIds`, `services` and `serviceTypes`:
+  - When the profile has categories, call `getCategories` with the profile's region (default `US`) and language (default `en`). Flatten its service types into `serviceTypes: GbpServiceType[]` and fill each structured service's `name` from them.
+  - `serviceTypes` is cut to 200 entries.
+  - A failure there leaves names null and `serviceTypes: []`; the profile section stays.
+  - The tool description adds: "services and the service types its categories allow".
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+// api-read.test.ts
+it('profile read asks for serviceItems and languageCode', async () => {
+  await getLocationProfile('cB1', '123')
+  expect(fetchUrls[0]).toMatch(/readMask=.*serviceItems.*languageCode|readMask=.*languageCode.*serviceItems/)
+})
+it('parseLocationProfile keeps category ids, services, split and overnight hours', () => {
+  const p = parseLocationProfile(RAW_PROFILE_FULL)
+  expect(p.primaryCategoryId).toBe('categories/gcid:roofing_contractor')
+  expect(p.additionalCategoryIds).toEqual(['categories/gcid:gutter_cleaning_service'])
+  expect(p.services).toEqual([
+    { kind: 'structured', serviceTypeId: 'job_type_id:roof_repair', name: null, description: 'Leaks fixed fast', price: null },
+    { kind: 'freeform', categoryId: 'categories/gcid:roofing_contractor', name: 'Skylight install', description: null, price: null },
+  ])
+  expect(p.regularHours.filter((h) => h.day === 'MONDAY')).toHaveLength(2)                   // split shift
+  expect(p.regularHours.find((h) => h.day === 'FRIDAY')).toMatchObject({ closeDay: 'SATURDAY' }) // overnight
+  expect(p.canModifyServiceList).toBe(true)
+})
+it('getCategories reads FULL view with the client login and no outbound guard', async () => {
+  fetchJson({ categories: [{ name: 'categories/gcid:roofing_contractor', displayName: 'Roofing contractor', serviceTypes: [{ serviceTypeId: 'job_type_id:roof_repair', displayName: 'Roof repair' }] }] })
+  expect(await getCategories('cB1', ['categories/gcid:roofing_contractor'], 'US', 'en'))
+    .toEqual([{ id: 'categories/gcid:roofing_contractor', name: 'Roofing contractor', serviceTypes: [{ serviceTypeId: 'job_type_id:roof_repair', name: 'Roof repair' }] }])
+  expect(fetchUrls[0]).toMatch(/categories:batchGet\?.*view=FULL/)
+  expect(resolveClientLogin).toHaveBeenCalledWith('cB1', 'GOOGLE_GBP')
+  expect(assertOutboundAllowed).not.toHaveBeenCalled()
+})
+
+// mcp-google-tools.test.ts
+it('gbp_read: profile carries category ids, named services and service types', async () => {
+  const b = body(await call())
+  expect(b.profile.services[0]).toMatchObject({ kind: 'structured', name: 'Roof repair' })
+  expect(b.profile.serviceTypes).toContainEqual(expect.objectContaining({ serviceTypeId: 'job_type_id:roof_repair' }))
+})
+it('gbp_read: a failed service type read keeps the profile', async () => {
+  getCategories.mockRejectedValue(new Error('GBP GET 500: x'))
+  const b = body(await call())
+  expect(b.profile.title).toBe('Acme Roofing'); expect(b.profile.serviceTypes).toEqual([]); expect(b.profile.services[0].name).toBeNull()
+})
+it('gbp_read: agency B token still refused agency A client, no service type read', async () => {
+  await setup('agB', null).gbp_read({ clientAccountId: 'cM1' })
+  expect(getCategories).not.toHaveBeenCalled()
+})
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `npx jest src/lib/gbp/__tests__/api-read.test.ts src/lib/agency-agents/__tests__/mcp-google-tools.test.ts`
+Expected: FAIL
+
+- [ ] **Step 3: Implement** the types, the parser, `getCategories`, the `gbp_read` join and the description line. In `docs/MCP-REFERENCE.md`, update the `gbp_read` row.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: the same command, plus `npx jest src/lib/gbp` and `npx tsc --noEmit`. Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/lib/gbp/api.ts src/lib/gbp/types.ts src/lib/gbp/parse.ts src/lib/gbp/__tests__/api-read.test.ts src/lib/agency-agents/mcp/google-tools.ts src/lib/agency-agents/__tests__/mcp-google-tools.test.ts docs/MCP-REFERENCE.md
+git commit -m "feat(agents): gbp_read returns category ids, services and service types"
+```
+
+---
+
 ## White label
 
 1. **Whose accounts:** Business Profile, Search Console and GA4 use `resolveClientLogin` (client login, agency, grey). Drive uses `agencyDrive` (agency Drive, grey). A BROKEN login fails. DataForSEO is the platform's own paid account, not a client login, and is limited per agency by the cap. No env logins.
@@ -817,4 +914,4 @@ git commit -m "docs(agents): live read tools and keyword data cap"
 
 ## Out of scope
 
-Ads reads (Google Ads, Meta, LSA), `generate_image` and its cap, `propose_action` (W3), a near-cap alert for keyword data in `ai-usage-alerts`, and reading files the agency made itself through Google's file picker (spec §8a, a later step).
+Ads reads (Google Ads, Meta, LSA), `generate_image` and its cap, `propose_action` and the Business Profile write helpers (W3; Task 10 only adds the reads `gbp_profile_update` needs), a near-cap alert for keyword data in `ai-usage-alerts`, and reading files the agency made itself through Google's file picker (spec §8a, a later step).
