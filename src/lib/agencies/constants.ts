@@ -178,3 +178,11 @@ export type AgencySummary = {
   name: string;
   brandName: string;
 };
+
+/** Whether the agency's stored feature list has this key. Pure, so client components can use it. */
+export function agencyHasFeature(
+  agency: { kind: string; features: string[] },
+  feature: string,
+): boolean {
+  return agency.features.includes(feature);
+}

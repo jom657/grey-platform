@@ -1,4 +1,4 @@
-import { agencyHasFeature } from '@/lib/agencies/features'
+import { agencyHasFeature } from '@/lib/agencies/constants'
 import { AGENT_KEYS, type AgentKey } from '@/lib/agency-agents/brain-profile'
 
 /** Switches the whole AI agents area on for an agency. Each agent also needs its own key. */
