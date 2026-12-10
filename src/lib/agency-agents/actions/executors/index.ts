@@ -3,6 +3,7 @@ import type { ActionExecutor } from './types'
 import { gbpPostExecutor, gbpReviewReplyExecutor } from './gbp'
 import { socialPostExecutor } from './social'
 import { driveSaveExecutor, googleDocExecutor } from './drive'
+import { seoFixExecutor } from './seo'
 import { wpDraftExecutor, wpUpdateDraftExecutor } from './wordpress'
 
 /**
@@ -16,6 +17,7 @@ export const ACTION_EXECUTORS: Partial<Record<ActionKind, ActionExecutor<any>>> 
   social_post: socialPostExecutor,
   wp_draft: wpDraftExecutor,
   wp_update_draft: wpUpdateDraftExecutor,
+  seo_fix: seoFixExecutor,
   drive_save: driveSaveExecutor,
   google_doc: googleDocExecutor,
 }

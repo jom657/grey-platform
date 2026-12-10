@@ -4,6 +4,7 @@ import { agencyFeatures, agencyHasFeature } from '@/lib/agencies/features'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { ACTION_FEATURE, ACTION_FEATURE_LABEL } from '@/lib/agency-agents/actions/kinds'
 import { isActionKind, parseActionPayload } from '@/lib/agency-agents/actions/kinds'
+import { seoFixDraftErrors, type SeoFixActionInput } from '@/lib/seo-autopilot/fix-actions'
 import { err, ok, type AgentToolServer } from './tool-kit'
 
 /** Most ACTION rows one reply may add. */
@@ -58,6 +59,12 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
           select: { id: true },
         })
         if (!review) return err(REVIEW_UNKNOWN)
+      }
+
+      if (kind === 'seo_fix') {
+        // The feature's own copy checks: the agent fixes its draft before staff see it.
+        const errors = await seoFixDraftErrors(scope.id, parsed.data as SeoFixActionInput)
+        if (errors.length) return err(errors.join('; '))
       }
 
       // Rows of the run in progress: no message yet, made since the running reply started (the window chat-run links).

@@ -14,7 +14,12 @@ jest.mock("@/lib/seo-autopilot/followups", () => ({ verifyDoneFix: (...a: unknow
 const reconcileAfterFix = jest.fn();
 jest.mock("@/lib/platform-health/after-fix", () => ({ reconcileAfterFix: (...a: unknown[]) => reconcileAfterFix(...a) }));
 
-import { markSeoFixDoneWith, reopenSeoFixWith, setSeoFixEnabledWith, skipSeoFixWith, type SeoDb } from "../fix-actions";
+const loadClient = jest.fn();
+jest.mock("@/lib/seo-autopilot/submit", () => ({ ...jest.requireActual("@/lib/seo-autopilot/submit"), loadClient: (...a: unknown[]) => loadClient(...a) }));
+const readPage = jest.fn();
+jest.mock("@/lib/seo-autopilot/page-reader", () => ({ ...jest.requireActual("@/lib/seo-autopilot/page-reader"), readPage: (...a: unknown[]) => readPage(...a) }));
+
+import { createSeoFixFromDraftWith, markSeoFixDoneWith, reopenSeoFixWith, setSeoFixEnabledWith, skipSeoFixWith, type SeoDb } from "../fix-actions";
 
 const A = "agA";
 const B = "agB";
@@ -56,8 +61,13 @@ beforeEach(() => {
       { id: "cB", agencyId: B, businessName: "Bravo", status: "ACTIVE" },
     ],
     seoFix: [fix()],
+    seoScan: [],
     seoFixConfig: [],
   };
+  loadClient.mockImplementation(async (id: string) => ({
+    facts: { businessName: id === "cA" ? "Alpha" : "Bravo", phone: null, address: null, website: id === "cA" ? "https://www.a.example" : "https://b.example", hours: null },
+  }));
+  readPage.mockResolvedValue({ status: "ok", httpStatus: 200, source: "page", head: { title: "Old title", metaDescription: "Old meta", plugin: "yoast" } });
   fake = fakeToolDb(t);
 });
 
@@ -193,3 +203,116 @@ function prisma() {
   return fake.root as unknown as SeoDb;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+describe("createSeoFixFromDraftWith (agent action)", () => {
+  const meta = (over: Row = {}) => ({
+    type: "TITLE_META" as const,
+    pageUrl: "https://a.example/water-heaters/",
+    query: "water heater repair",
+    title: "Water Heater Repair in Springfield",
+    metaDescription: "Fast water heater repair from licensed plumbers. We fix leaks, no hot water and failed heaters, with upfront pricing. Call us today.",
+    altTitle: "Springfield Water Heater Repair Experts",
+    altMetaDescription: "Need your water heater repair done right? Our licensed team arrives on time, finds the fault quickly and gives a clear price before work starts.",
+    why: "The page title doesn't use the search term.",
+    ...over,
+  });
+  const fixes = () => t.seoFix.filter((f) => f.id !== "fA");
+
+  it("agent fix lands OPEN under an AGENT scan", async () => {
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA");
+    expect(r).toEqual({ ok: true, fixId: expect.any(String) });
+    expect(t.seoScan).toHaveLength(1);
+    expect(t.seoScan[0]).toMatchObject({ kind: "AGENT", status: "DONE", types: ["TITLE_META"], createdById: "uA", message: "Added by an agent" });
+    expect(t.seoScan[0].finishedAt).toBeInstanceOf(Date);
+    expect(fixes()).toHaveLength(1);
+    expect(fixes()[0]).toMatchObject({
+      clientAccountId: "cA",
+      scanId: t.seoScan[0].id,
+      status: "OPEN",
+      type: "TITLE_META",
+      pageUrl: "https://a.example/water-heaters",
+      pageUrlRaw: "https://a.example/water-heaters/",
+      query: "water heater repair",
+      evidence: { source: "agent" },
+      expectedGain: 0,
+      plugin: "yoast",
+      current: { title: "Old title", metaDescription: "Old meta" },
+    });
+    expect(fixes()[0].draft).toEqual({
+      title: meta().title,
+      metaDescription: meta().metaDescription,
+      altTitle: meta().altTitle,
+      altMetaDescription: meta().altMetaDescription,
+      why: meta().why,
+    });
+  });
+
+  it("a page that can't be read still gets its fix, with an empty current", async () => {
+    readPage.mockRejectedValueOnce(new Error("timeout"));
+    expect((await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA")).ok).toBe(true);
+    expect(fixes()[0]).toMatchObject({ current: {}, plugin: null });
+  });
+
+  it("off-site page refused", async () => {
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta({ pageUrl: "https://other.example/x" }), "uA");
+    expect(r).toEqual({ ok: false, error: "That page isn't on this client's website." });
+    expect(t.seoScan).toHaveLength(0);
+    expect(readPage).not.toHaveBeenCalled();
+  });
+
+  it("dash in the title refused with the rule text", async () => {
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta({ title: "Water Heater Repair \u2014 Springfield" }), "uA");
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("Title has an em or en dash") });
+    expect(fixes()).toHaveLength(0);
+    expect(t.seoScan).toHaveLength(0);
+  });
+
+  it("the query's words must show in the copy", async () => {
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta({ query: "boiler installation" }), "uA");
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('search term "boiler installation"') });
+  });
+
+  it("open twin refused", async () => {
+    t.seoFix.push(fix({ id: "twin", pageUrl: "https://a.example/water-heaters" }));
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA");
+    expect(r).toEqual({ ok: false, error: "There's already an open fix like this for this page." });
+    expect(t.seoScan).toHaveLength(0);
+  });
+
+  it("a unique violation at the database is the open twin", async () => {
+    const d = db(A);
+    (d.seoFix.create as jest.Mock).mockRejectedValueOnce(Object.assign(new Error("dup"), { code: "P2002" }));
+    expect(await createSeoFixFromDraftWith(d, "cA", meta(), "uA")).toEqual({ ok: false, error: "There's already an open fix like this for this page." });
+  });
+
+  it("foreign client Not found", async () => {
+    const r = await createSeoFixFromDraftWith(db(B), "cA", meta(), "uB");
+    expect(r).toEqual({ ok: false, error: "Not found" });
+    expect(t.seoScan).toHaveLength(0);
+    expect(fixes()).toHaveLength(0);
+  });
+
+  it("two agencies: each lands its own client's fix; agency B can't add one for A's client", async () => {
+    expect((await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA")).ok).toBe(true);
+    expect((await createSeoFixFromDraftWith(db(B), "cB", meta({ pageUrl: "https://b.example/heaters" }), "uB")).ok).toBe(true);
+    expect(await createSeoFixFromDraftWith(db(B), "cA", meta(), "uB")).toEqual({ ok: false, error: "Not found" });
+    expect(fixes().map((f) => f.clientAccountId).sort()).toEqual(["cA", "cB"]);
+  });
+
+  it("an agency without SEO Fixes gets the feature text", async () => {
+    t.agency[0].features = [];
+    const r = await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA");
+    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("SEO Fixes turned on") });
+    expect(t.seoScan).toHaveLength(0);
+  });
+
+  it("a schema draft goes through the schema checks", async () => {
+    const bad = { type: "SCHEMA" as const, pageUrl: "https://a.example/", jsonLd: { "@context": "https://schema.org", "@type": "Plumber", name: "Alpha", telephone: "555-111-2222" }, notes: "n", missingFacts: [] };
+    const r = await createSeoFixFromDraftWith(db(A), "cA", bad, "uA");
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("telephone isn't on file") });
+    const good = { ...bad, jsonLd: { "@context": "https://schema.org", "@type": "Plumber", name: "Alpha" } };
+    expect((await createSeoFixFromDraftWith(db(A), "cA", good, "uA")).ok).toBe(true);
+    expect(fixes()[0]).toMatchObject({ type: "SCHEMA", query: null, current: {} });
+  });
+});

@@ -4,10 +4,14 @@
 // before anything else runs. State changes are atomic `updateMany` claims; a lost claim is
 // "Already handled". No feature check here: the callers check `tool:seo-fixes` themselves.
 import type { Prisma, SeoFix, SeoFixStatus, SeoFixType, SeoLiveCheck, SeoSkipReason } from "@prisma/client";
+import type { ActionPayloadMap } from "@/lib/agency-agents/actions/kinds";
+import { featureBlockFor } from "@/lib/agencies/features";
 import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { verifyDoneFix } from "./followups";
 import { gainLabelFor, howToApply } from "./instructions";
-import type { SeoPlugin } from "./page-reader";
+import type { Facts } from "./validate";
+import { readPage, type SeoPlugin } from "./page-reader";
+import { normalizePageUrl } from "./urls";
 import { SCAN_STALE_MS } from "./constants";
 
 export type SeoFixResult = { ok: boolean; message: string };
@@ -18,8 +22,9 @@ export type SeoDb = {
   seoFix: {
     findFirst(args: any): Promise<any>;
     updateMany(args: any): Promise<{ count: number }>;
+    create(args: any): Promise<any>;
   };
-  seoScan: { findFirst(args: any): Promise<any> };
+  seoScan: { findFirst(args: any): Promise<any>; create(args: any): Promise<any> };
   seoFixConfig: { upsert(args: any): Promise<any> };
   clientAccount: { findFirst(args: any): Promise<any> };
 };
@@ -207,4 +212,118 @@ export async function setSeoFixEnabledWith(db: SeoDb, clientAccountId: string, e
     update: { enabled },
   });
   return { ok: true, message: "Saved." };
+}
+
+/** What an agent proposes as an SEO fix (the `seo_fix` action payload). */
+export type SeoFixActionInput = ActionPayloadMap["seo_fix"];
+
+export const OFF_SITE = "That page isn't on this client's website.";
+
+const hostOf = (u: string | null | undefined): string => {
+  try {
+    return new URL(u ?? "").hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
+/** The draft the queue stores: the payload without its routing fields. */
+function draftOf(input: SeoFixActionInput): Record<string, unknown> {
+  if (input.type === "TITLE_META") {
+    const { title, metaDescription, altTitle, altMetaDescription, why } = input;
+    return { title, metaDescription, altTitle, altMetaDescription, why };
+  }
+  const { jsonLd, notes, missingFacts } = input;
+  return { jsonLd, notes, missingFacts };
+}
+
+type ClientFacts = Facts;
+
+/** submit.ts is loaded on demand: it pulls the client-context and queue modules the portal pages don't need. */
+const submit = () => import("./submit");
+
+async function draftErrorsWith(facts: ClientFacts, input: SeoFixActionInput): Promise<string[]> {
+  if (hostOf(input.pageUrl) !== hostOf(facts.website)) return [OFF_SITE];
+  const { validateDraft } = await submit();
+  return validateDraft(input.type, draftOf(input), input.type === "TITLE_META" ? (input.query ?? null) : null, facts);
+}
+
+/**
+ * The feature's own validators (lengths, house copy rules, schema facts) for an agent's draft, with
+ * the client's facts. Used before staff see the action, so the agent can fix its copy first.
+ */
+export async function seoFixDraftErrors(clientAccountId: string, input: SeoFixActionInput): Promise<string[]> {
+  const { facts } = await (await submit()).loadClient(clientAccountId);
+  return draftErrorsWith(facts, input);
+}
+
+/**
+ * Adds an agent's approved SEO fix to the client's queue as an OPEN fix (never applied to the site).
+ * Proves the client through `db`, then the feature key, the page host, the validators and the open twin.
+ * The fix sits under an AGENT scan, which the scan views ignore.
+ */
+export async function createSeoFixFromDraftWith(
+  db: SeoDb,
+  clientAccountId: string,
+  input: SeoFixActionInput,
+  userId: string,
+): Promise<{ ok: true; fixId: string } | { ok: false; error: string }> {
+  const client = typeof clientAccountId === "string" && clientAccountId
+    ? await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } })
+    : null;
+  if (!client) return { ok: false, error: SEO_NOT_FOUND };
+  const blocked = await featureBlockFor(clientAccountId, ["tool:seo-fixes"], "SEO Fixes");
+  if (blocked) return { ok: false, error: blocked };
+
+  const { facts } = await (await submit()).loadClient(clientAccountId);
+  if (hostOf(input.pageUrl) !== hostOf(facts.website)) return { ok: false, error: OFF_SITE };
+  const errors = await draftErrorsWith(facts, input);
+  if (errors.length) return { ok: false, error: errors.join("; ") };
+
+  const pageUrl = normalizePageUrl(input.pageUrl);
+  const twin = await db.seoFix.findFirst({ where: { clientAccountId, pageUrl, type: input.type, status: "OPEN" }, select: { id: true } });
+  if (twin) return { ok: false, error: OPEN_TWIN };
+
+  // Best effort: the live title and description for the "current" side, and the SEO plugin for the steps.
+  let current: Record<string, unknown> = {};
+  let plugin: SeoPlugin = null;
+  try {
+    const read = await readPage(input.pageUrl);
+    if (read.status === "ok") {
+      plugin = read.head.plugin;
+      current = input.type === "TITLE_META" ? { title: read.head.title, metaDescription: read.head.metaDescription } : {};
+    }
+  } catch {
+    /* an unreadable page still gets its fix */
+  }
+
+  const now = new Date();
+  const scan = await db.seoScan.create({
+    data: { clientAccountId, kind: "AGENT", status: "DONE", types: [input.type], createdById: userId, finishedAt: now, message: "Added by an agent" },
+    select: { id: true },
+  });
+  try {
+    const fix = await db.seoFix.create({
+      data: {
+        clientAccountId,
+        scanId: scan.id,
+        type: input.type,
+        status: "OPEN",
+        pageUrl,
+        pageUrlRaw: input.pageUrl,
+        query: input.type === "TITLE_META" ? (input.query ?? null) : null,
+        evidence: { source: "agent" },
+        current: current as Prisma.InputJsonValue,
+        draft: draftOf(input) as Prisma.InputJsonValue,
+        expectedGain: 0,
+        plugin,
+      },
+      select: { id: true },
+    });
+    return { ok: true, fixId: fix.id };
+  } catch (e) {
+    // The partial unique index (one OPEN fix per client + page + type): a twin opened meanwhile.
+    if ((e as { code?: string })?.code === "P2002") return { ok: false, error: OPEN_TWIN };
+    throw e;
+  }
 }

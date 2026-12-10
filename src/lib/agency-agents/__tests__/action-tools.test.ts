@@ -53,6 +53,9 @@ jest.mock('@/lib/social/connection', () => mockLiveModule())
 jest.mock('@/lib/wordpress/client', () => mockLiveModule())
 jest.mock('@/lib/google-drive', () => mockLiveModule())
 
+const seoFixDraftErrors = jest.fn()
+jest.mock('@/lib/seo-autopilot/fix-actions', () => ({ seoFixDraftErrors: (...a: unknown[]) => seoFixDraftErrors(...a) }))
+
 import { registerAgentActionTools } from '../mcp/action-tools'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 
@@ -76,6 +79,7 @@ beforeEach(() => {
   running = { startedAt: new Date('2026-12-10T10:00:00Z') }
   features.mockReset().mockResolvedValue(['tool:gbp', 'tool:content', 'tool:agents'])
   mockLive.mockReset()
+  seoFixDraftErrors.mockReset().mockResolvedValue([])
 })
 
 const post = { clientAccountId: 'cA1', kind: 'gbp_post', payload: { body: 'Hello' } }
@@ -162,4 +166,40 @@ it('nothing live is called', async () => {
   await h({ clientAccountId: 'cA1', kind: 'drive_save', payload: { fileName: 'a.txt' } })
   expect(writes).toHaveLength(3)
   expect(mockLive).not.toHaveBeenCalled()
+})
+
+describe('seo_fix', () => {
+  const seo = {
+    type: 'TITLE_META',
+    pageUrl: 'https://a.example/heaters',
+    title: 'Water heater repair',
+    metaDescription: 'Fast repair.',
+    altTitle: 'Heater repair',
+    altMetaDescription: 'Quick repair.',
+    why: 'Missing term.',
+  }
+  const seoCall = { clientAccountId: 'cA1', kind: 'seo_fix', payload: seo }
+  beforeEach(() => features.mockResolvedValue(['tool:seo-fixes']))
+
+  it('seo_fix copy errors go back to the agent', async () => {
+    seoFixDraftErrors.mockResolvedValue(['Title has an em or en dash', 'Meta description is 12 characters (120-160)'])
+    const r = await setup('agA')(seoCall)
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toBe('Error: Title has an em or en dash; Meta description is 12 characters (120-160)')
+    expect(seoFixDraftErrors).toHaveBeenCalledWith('cA1', expect.objectContaining({ type: 'TITLE_META', pageUrl: seo.pageUrl }))
+    expect(writes).toHaveLength(0)
+  })
+
+  it('a clean seo_fix is saved PENDING', async () => {
+    const r = await setup('agA')(seoCall)
+    expect(r.isError).toBeUndefined()
+    expect(writes).toHaveLength(1)
+    expect(writes[0].data).toMatchObject({ actionKind: 'seo_fix', clientAccountId: 'cA1' })
+  })
+
+  it("agency B's token never reaches the draft checks for A's client", async () => {
+    const r = await setup('agB')(seoCall)
+    expect(r.isError).toBe(true)
+    expect(seoFixDraftErrors).not.toHaveBeenCalled()
+  })
 })
