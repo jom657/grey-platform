@@ -9,14 +9,22 @@ import {
   listRecentReviews,
 } from '@/lib/gbp/api'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
-import { err, fitRows, ok, type AgentToolServer } from './tool-kit'
-import { clientSources, loginRefusal, pickSource } from './live-kit'
+import { FetchHttpError } from '@/lib/analytics-store/fetch/types'
+import { GSC_LIVE_DIMENSIONS, gscLiveQuery, type GscDimension, type GscLiveRow } from '@/lib/analytics-store/fetch/gsc'
+import { resolveFetchLogin } from '@/lib/analytics-store/fetch/login'
+import { err, fileResult, fitRows, ok, toCsv, type AgentToolServer } from './tool-kit'
+import { clientSources, loginRefusal, parseDateRange, pickSource } from './live-kit'
 
 const clientId = z.string().min(1).max(64)
 const SECTION_FAILED = "This part couldn't be read right now."
 const COMMENT_MAX = 2000
 const PHOTO_CAP = 500
 const REVIEWS_CUT_NOTE = 'More reviews exist than fit in this result. Ask again with a smaller reviewsLimit to see the newest ones in full.'
+
+const GSC_MAX_DAYS = 486
+const GSC_EXPORT_ROWS = 25_000
+const GSC_CUT_NOTE = 'More rows exist than fit in this result. Ask again from nextStartRow to see them.'
+const GSC_FILTER_DIMENSIONS = GSC_LIVE_DIMENSIONS.filter((d): d is Exclude<GscDimension, 'date'> => d !== 'date')
 
 const cut = (s: string) => (s.length > COMMENT_MAX ? s.slice(0, COMMENT_MAX) : s)
 
@@ -126,6 +134,95 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
         return ok(build({ ...reviews, items: kept }, cut))
       }
       return ok(build(reviews, false))
+    },
+  )
+
+  server.tool(
+    'gsc_query',
+    'Live Search Console data for a client: queries, pages, countries, devices or dates over a date range, with filters. Up to 250 rows inline (page with startRow), or exportCsv for up to 25,000 rows saved to ./in/ as CSV.',
+    {
+      clientAccountId: clientId,
+      siteUrl: z.string().min(1).max(300).optional(),
+      startDate: z.string(),
+      endDate: z.string(),
+      dimensions: z.array(z.enum(GSC_LIVE_DIMENSIONS)).max(4).optional(),
+      filters: z
+        .array(
+          z.object({
+            dimension: z.enum(GSC_FILTER_DIMENSIONS as [Exclude<GscDimension, 'date'>, ...Exclude<GscDimension, 'date'>[]]),
+            operator: z.enum(['contains', 'equals', 'notContains', 'notEquals', 'includingRegex', 'excludingRegex']),
+            expression: z.string().min(1).max(500),
+          }),
+        )
+        .max(5)
+        .optional(),
+      searchType: z.enum(['web', 'image', 'video', 'news', 'discover', 'googleNews']).optional(),
+      dataState: z.enum(['final', 'all']).optional(),
+      rowLimit: z.number().int().min(1).max(250).optional(),
+      startRow: z.number().int().min(0).max(100_000).optional(),
+      exportCsv: z.boolean().optional(),
+    },
+    async (args) => {
+      const scope = await assertClientInScope(ctx, args.clientAccountId)
+      if ('error' in scope) return err(CLIENT_SCOPE_REFUSAL)
+      const clientId = scope.id
+
+      const range = parseDateRange(args.startDate, args.endDate, { maxDays: GSC_MAX_DAYS })
+      if ('error' in range) return err(range.error)
+
+      const sources = await clientSources(agencyId, clientId, 'GOOGLE_GSC')
+      const picked = pickSource(sources, 'GOOGLE_GSC', args.siteUrl)
+      if ('error' in picked) return err(picked.error)
+
+      const dimensions = args.dimensions?.length ? args.dimensions : (['query'] as GscDimension[])
+      const rowLimit = args.rowLimit ?? 100
+      const startRow = args.startRow ?? 0
+      const exporting = args.exportCsv === true
+
+      let rows: GscLiveRow[]
+      try {
+        const login = await resolveFetchLogin(picked)
+        rows = await gscLiveQuery(picked, login, {
+          ...range,
+          dimensions,
+          filters: args.filters ?? [],
+          searchType: args.searchType ?? 'web',
+          dataState: args.dataState ?? 'final',
+          rowLimit: exporting ? GSC_EXPORT_ROWS : rowLimit,
+          startRow,
+        })
+      } catch (e) {
+        const text = loginRefusal('GOOGLE_GSC', e)
+        if (text) return err(text)
+        if (e instanceof FetchHttpError && e.status === 400 && e.reason) return err(`Search Console rejected the query: ${e.reason.slice(0, 200)}`)
+        throw e
+      }
+
+      const site = picked.externalId
+      if (exporting) {
+        const name = `search-console-${range.startDate}-to-${range.endDate}.csv`
+        const headers = [...dimensions, 'clicks', 'impressions', 'ctr', 'position']
+        const toCells = (r: GscLiveRow) => [...dimensions.map((d) => r[d] ?? ''), r.clicks, r.impressions, r.ctr, r.position]
+        const csv = toCsv(headers, rows.map(toCells))
+        return fileResult(
+          `Search Console: ${rows.length} rows for ${site}, ${range.startDate} to ${range.endDate}. Saved as CSV in ./in/.`,
+          [{ name, mimeType: 'text/csv', bytes: Buffer.from(csv, 'utf8') }],
+          { site, rows: rows.length, file: name, preview: rows.slice(0, 10) },
+        )
+      }
+
+      const build = (kept: GscLiveRow[], next: number | null, marker: boolean) => ({
+        site,
+        startDate: range.startDate,
+        endDate: range.endDate,
+        dimensions,
+        rows: kept,
+        nextStartRow: next,
+        ...(marker ? { truncated: GSC_CUT_NOTE } : {}),
+      })
+      const { kept, cut: wasCut } = fitRows(rows, (k) => build(k, startRow + k.length, true))
+      const next = wasCut || rows.length >= rowLimit ? startRow + kept.length : null
+      return ok(build(kept, next, wasCut))
     },
   )
 }

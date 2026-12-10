@@ -11,18 +11,20 @@ const CLIENTS: Row[] = [
   { id: 'cB3', agencyId: 'agB' },
 ]
 const SOURCES: Record<string, string[]> = { cB1: ['123'], cB3: ['123', '456'] }
-const sourceQueries: { agencyId: string; args: { where: { dataSource: { clientAccountId: string } } } }[] = []
+const GSC_SOURCES: Record<string, string[]> = { cB1: ['https://a.test/'], cB3: ['https://a.test/', 'sc-domain:b.test'] }
+const sourceQueries: { agencyId: string; args: unknown }[] = []
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
     clientAccount: {
       findFirst: (args: { where: { id: string } }) => Promise.resolve(CLIENTS.find((r) => r.agencyId === agencyId && r.id === args.where.id) ?? null),
     },
     clientDataSourceId: {
-      findMany: (args: { where: { dataSource: { clientAccountId: string } } }) => {
+      findMany: (args: { where: { service: string; dataSource: { clientAccountId: string } } }) => {
         sourceQueries.push({ agencyId, args })
+        const table = args.where.service === 'GOOGLE_GSC' ? GSC_SOURCES : SOURCES
         return Promise.resolve(
-          (SOURCES[args.where.dataSource.clientAccountId] ?? []).map((externalId) => ({
-            analyticsKey: `k${externalId}`, service: 'GOOGLE_GBP', externalId, timeZone: null, currency: null, active: true, linkStatus: null,
+          (table[args.where.dataSource.clientAccountId] ?? []).map((externalId) => ({
+            analyticsKey: `k${externalId}`, service: args.where.service, externalId, timeZone: null, currency: null, active: true, linkStatus: null,
           })),
         )
       },
@@ -47,9 +49,18 @@ jest.mock('@/lib/gbp/api', () => ({
   listMedia: (...a: unknown[]) => listMedia(...a),
 }))
 
+const resolveFetchLogin = jest.fn()
+jest.mock('@/lib/analytics-store/fetch/login', () => ({ resolveFetchLogin: (...a: unknown[]) => resolveFetchLogin(...a) }))
+const gscLiveQuery = jest.fn()
+jest.mock('@/lib/analytics-store/fetch/gsc', () => ({
+  ...jest.requireActual('@/lib/analytics-store/fetch/gsc'),
+  gscLiveQuery: (...a: unknown[]) => gscLiveQuery(...a),
+}))
+
 import { registerAgentGoogleTools } from '../mcp/google-tools'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 import { ClientLoginError } from '@/lib/platform/client-login'
+import { MAX_INLINE_CHARS } from '../mcp/tool-kit'
 
 type Result = { content: { text: string }[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
@@ -185,5 +196,70 @@ describe('gbp_read', () => {
     expect(listLocalPosts).not.toHaveBeenCalled()
     expect(listMedia).not.toHaveBeenCalled()
     expect(listRecentReviews).toHaveBeenCalledWith('cB1', 'accounts/9/locations/123', 20)
+  })
+})
+
+describe('gsc_query', () => {
+  const R = { startDate: '2026-11-01', endDate: '2026-11-30' }
+  const rows = (n: number, extra: Record<string, unknown> = {}) =>
+    Array.from({ length: n }, (_, i) => ({ query: `q${i}`, clicks: 1, impressions: 10, ctr: 0.1, position: 3.2, ...extra }))
+  const gcall = (args: Record<string, unknown> = {}) => setup('agB', null).gsc_query({ clientAccountId: 'cB1', ...R, ...args })
+
+  beforeEach(() => {
+    resolveFetchLogin.mockReset().mockResolvedValue({ kind: 'GREY' })
+    gscLiveQuery.mockReset().mockResolvedValue(rows(2))
+  })
+
+  it('agency B token is refused agency A client by id, with no login resolved', async () => {
+    const r = await setup('agB', null).gsc_query({ clientAccountId: 'cM1', ...R })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe(`Error: ${CLIENT_SCOPE_REFUSAL}`)
+    expect(resolveFetchLogin).not.toHaveBeenCalled()
+    expect(gscLiveQuery).not.toHaveBeenCalled()
+    expect(sourceQueries).toEqual([])
+  })
+  it("client-level token can't name another client of its own agency", async () => {
+    expect(text(await setup('agB', 'cB1').gsc_query({ clientAccountId: 'cB2', ...R }))).toBe(`Error: ${CLIENT_SCOPE_REFUSAL}`)
+  })
+  it("refuses a site that isn't the client's", async () => {
+    const r = await gcall({ siteUrl: 'https://other.test/' })
+    expect(text(r)).toBe("Error: That Search Console site isn't one of this client's.")
+    expect(gscLiveQuery).not.toHaveBeenCalled()
+  })
+  it('bad range is refused before any call', async () => {
+    expect(text(await gcall({ startDate: '2026-11-30', endDate: '2026-11-01' }))).toBe('Error: The start date must be on or before the end date.')
+    expect(resolveFetchLogin).not.toHaveBeenCalled()
+  })
+  it('feature off reads as a tool error', async () => {
+    resolveFetchLogin.mockRejectedValue(new ClientLoginError('feature_off', 'GOOGLE_GSC'))
+    expect(text(await gcall())).toBe('Error: Analytics is off for this agency.')
+  })
+  it('a full page sets nextStartRow, a short one does not', async () => {
+    gscLiveQuery.mockResolvedValue(rows(100))
+    expect(body(await gcall({ rowLimit: 100, startRow: 0 })).nextStartRow).toBe(100)
+    gscLiveQuery.mockResolvedValue(rows(40))
+    expect(body(await gcall({ rowLimit: 100, startRow: 0 })).nextStartRow).toBeNull()
+  })
+  it('passes defaults and picks the named site', async () => {
+    await setup('agB', null).gsc_query({ clientAccountId: 'cB3', siteUrl: 'sc-domain:b.test', ...R })
+    expect(gscLiveQuery.mock.calls[0][0]).toMatchObject({ externalId: 'sc-domain:b.test' })
+    expect(gscLiveQuery.mock.calls[0][2]).toMatchObject({ dimensions: ['query'], filters: [], searchType: 'web', dataState: 'final', rowLimit: 100, startRow: 0 })
+  })
+  it('long rows are cut under the inline limit with nextStartRow', async () => {
+    gscLiveQuery.mockResolvedValue(rows(250, { page: 'https://a.test/' + 'x'.repeat(400) }))
+    const r = await gcall({ rowLimit: 250, dimensions: ['page'], startRow: 50 })
+    expect(r.content[0].text.length).toBeLessThanOrEqual(MAX_INLINE_CHARS)
+    expect(body(r).rows.length).toBeLessThan(250)
+    expect(body(r).nextStartRow).toBe(50 + body(r).rows.length)
+    expect(body(r).truncated).toEqual(expect.any(String))
+  })
+  it('exportCsv returns a summary, then the CSV as a C1 block', async () => {
+    gscLiveQuery.mockResolvedValue(rows(3))
+    const r = await gcall({ exportCsv: true })
+    expect(gscLiveQuery.mock.calls[0][2]).toMatchObject({ rowLimit: 25000 })
+    expect(r.content[0].text).toMatch(/^Search Console: 3 rows .* Saved as CSV in \.\/in\/\.$/)
+    const res = r.content.at(-1) as unknown as { type: string; resource: { uri: string; mimeType: string; blob: string } }
+    expect(res.resource).toMatchObject({ uri: 'agent-file:///search-console-2026-11-01-to-2026-11-30.csv', mimeType: 'text/csv' })
+    expect(Buffer.from(res.resource.blob, 'base64').toString().split('\n')[0]).toBe('query,clicks,impressions,ctr,position')
   })
 })

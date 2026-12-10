@@ -24,6 +24,7 @@ export const TOOL_STATUS: Record<string, string> = {
   list_tasks: 'Checking tasks…',
   list_past_work: 'Checking past work…',
   gbp_read: 'Reading the Business Profile…',
+  gsc_query: 'Checking Search Console…',
   propose_deliverable: 'Saving a draft…',
   propose_brain_update: 'Suggesting a Brain update…',
   propose_task: 'Suggesting a task…',

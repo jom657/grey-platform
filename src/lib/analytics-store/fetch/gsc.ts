@@ -112,3 +112,63 @@ export async function fetchDay(source: SourceRow, day: string, login: FetchLogin
     flags: { dataFinal: true },
   };
 }
+
+// Live Search Console queries for agents (agent workbench W2 Task 3): one request, any dimensions.
+export const GSC_LIVE_DIMENSIONS = ["query", "page", "country", "device", "date", "searchAppearance"] as const;
+export type GscDimension = (typeof GSC_LIVE_DIMENSIONS)[number];
+
+export interface GscLiveParams {
+  startDate: string;
+  endDate: string;
+  dimensions: GscDimension[];
+  filters: {
+    dimension: Exclude<GscDimension, "date">;
+    operator: "contains" | "equals" | "notContains" | "notEquals" | "includingRegex" | "excludingRegex";
+    expression: string;
+  }[];
+  searchType: "web" | "image" | "video" | "news" | "discover" | "googleNews";
+  dataState: "final" | "all";
+  rowLimit: number;
+  startRow: number;
+}
+
+export type GscLiveRow = Partial<Record<GscDimension, string>> & {
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+};
+
+/** The request body for a live query (exported for the parameter tests). */
+export function gscLiveRequest(p: GscLiveParams): Record<string, unknown> {
+  return {
+    startDate: p.startDate,
+    endDate: p.endDate,
+    dimensions: p.dimensions,
+    type: p.searchType,
+    dataState: p.dataState,
+    rowLimit: p.rowLimit,
+    startRow: p.startRow,
+    ...(p.filters.length ? { dimensionFilterGroups: [{ groupType: "and", filters: p.filters }] } : {}),
+  };
+}
+
+export async function gscLiveQuery(source: SourceRow, login: FetchLogin, p: GscLiveParams): Promise<GscLiveRow[]> {
+  if (source.kind !== "GOOGLE_GSC") throw new Error(`gsc live query got a ${source.kind} source`);
+  const session = new FetchSession(source, login);
+  const url = queryUrl(source.externalId);
+  const body = gscLiveRequest(p);
+  const res = assertGscShape(await session.call("gsc", (l) => googleJson<GscResponse>("Search Console", l, url, { body })));
+  return (res.rows ?? []).map((r) => {
+    const row: GscLiveRow = {
+      clicks: int(r.clicks),
+      impressions: int(r.impressions),
+      ctr: Math.round(num(r.ctr) * 10000) / 10000,
+      position: Math.round(num(r.position) * 10) / 10,
+    };
+    p.dimensions.forEach((d, i) => {
+      row[d] = String(r.keys?.[i] ?? "");
+    });
+    return row;
+  });
+}
