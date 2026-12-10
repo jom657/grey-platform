@@ -29,6 +29,13 @@ export class DriveTooLargeError extends Error {
     this.name = "DriveTooLargeError";
   }
 }
+/** The id is a folder inside the client's folder (read it with drive_list). */
+export class DriveIsFolderError extends Error {
+  constructor() {
+    super("This is a Drive folder");
+    this.name = "DriveIsFolderError";
+  }
+}
 /** A Drive shortcut, form or other Google file type that can't be downloaded. */
 export class DriveUnreadableTypeError extends Error {
   constructor() {
@@ -119,7 +126,7 @@ export async function readClientDriveFile(
   const file = await fileInRoot(drive, rootId, fileId);
   const name = file.name ?? "file";
   const mimeType = file.mimeType ?? "application/octet-stream";
-  if (mimeType === FOLDER) throw new DriveOutsideRootError();
+  if (mimeType === FOLDER) throw new DriveIsFolderError();
   // Shortcuts, forms, drawings and other Google types have no download: refuse before alt=media.
   const google = mimeType.startsWith("application/vnd.google-apps.");
   if (google && ![GOOGLE_DOC, GOOGLE_SHEET, GOOGLE_SLIDES].includes(mimeType)) throw new DriveUnreadableTypeError();

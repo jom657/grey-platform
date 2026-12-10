@@ -88,6 +88,7 @@ jest.mock('@/lib/platform/outbound', () => ({
 }))
 
 import {
+  DriveIsFolderError,
   DriveOutsideRootError,
   DriveTooLargeError,
   DriveUnreadableTypeError,
@@ -157,8 +158,9 @@ describe('readClientDriveFile', () => {
     await expect(readClientDriveFile('agB', 'ROOT_B1', 'okdepth', OPTS)).resolves.toMatchObject({ name: 'ok.txt' })
   })
 
-  it('refuses a folder (use drive_list)', async () => {
-    await expect(readClientDriveFile('agB', 'ROOT_B1', 'F1', OPTS)).rejects.toBeInstanceOf(DriveOutsideRootError)
+  it('says folder for a folder inside the root, outside for one that is not', async () => {
+    await expect(readClientDriveFile('agB', 'ROOT_B1', 'F1', OPTS)).rejects.toBeInstanceOf(DriveIsFolderError)
+    await expect(readClientDriveFile('agB', 'ROOT_B1', 'ROOT_B2', OPTS)).rejects.toBeInstanceOf(DriveOutsideRootError)
   })
 
   it('exports a Google Doc as text', async () => {

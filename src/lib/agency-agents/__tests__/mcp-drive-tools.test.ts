@@ -29,7 +29,7 @@ jest.mock('@/lib/platform/client-drive-read', () => ({
 import { DRIVE_TEXT_PAGE, registerAgentDriveTools } from '../mcp/drive-tools'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 import { DriveAccountError } from '@/lib/platform/client-drive'
-import { DriveOutsideRootError, DriveTooLargeError, DriveUnreadableTypeError } from '@/lib/platform/client-drive-read'
+import { DriveIsFolderError, DriveOutsideRootError, DriveTooLargeError, DriveUnreadableTypeError } from '@/lib/platform/client-drive-read'
 import { MAX_INLINE_CHARS } from '../mcp/tool-kit'
 
 type Block = { type?: string; text?: string; resource?: { uri: string; mimeType: string; blob: string } }
@@ -126,6 +126,18 @@ describe('drive_read', () => {
   it('outside root reads as one refusal', async () => {
     readClientDriveFile.mockRejectedValue(new DriveOutsideRootError())
     expect(text(await read())).toBe("Error: That file isn't in this client's Drive folder.")
+  })
+
+  it('an in-root folder points to drive_list with its id; outside stays uniform', async () => {
+    readClientDriveFile.mockRejectedValueOnce(new DriveIsFolderError())
+    expect(text(await read({ fileId: 'F1' }))).toBe('Error: That is a folder. Use drive_list with folderId F1 to see what is in it.')
+  })
+
+  it('a Drive name ending in dots still gives a valid file name', async () => {
+    readClientDriveFile.mockResolvedValue({ name: 'Report..', mimeType: 'application/pdf', text: null, bytes: Buffer.from('%PDF') })
+    expect((await read()).content.at(-1)!.resource!.uri).toBe('agent-file:///Report.pdf')
+    readClientDriveFile.mockResolvedValue({ name: 'a...b.', mimeType: 'text/plain', text: null, bytes: Buffer.from('x') })
+    expect((await read()).content.at(-1)!.resource!.uri).toBe('agent-file:///a.b.txt')
   })
 
   it('too large and unreadable types read as plain messages', async () => {
