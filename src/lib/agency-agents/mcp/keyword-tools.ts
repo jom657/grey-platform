@@ -11,6 +11,7 @@ export const KEYWORD_DATA_OFF = "Keyword data isn't available right now."
 export const KEYWORD_DATA_FAILED = "Keyword data couldn't be fetched right now. Try again later."
 
 export const LOCATION_NOT_RECOGNISED = "That location wasn't recognised; use the form City,Region,Country, e.g. Austin,Texas,United States"
+export const IDEAS_LOCATION_NOT_RECOGNISED = 'Keyword ideas need a country, e.g. United States.'
 const LOCATION_FORMAT = 'locationName must be exactly "City,Region,Country", for example "Austin,Texas,United States" (default United States).'
 const isLocationRejection = (e: unknown): boolean => e instanceof Error && /location_(name|coordinate|code)/i.test(e.message)
 
@@ -64,6 +65,7 @@ async function paidCall<T extends { costUsd: number | null }>(
   estimate: number,
   call: (signal: AbortSignal) => Promise<T>,
   label: string,
+  locationHint: string = LOCATION_NOT_RECOGNISED,
 ): Promise<{ value: T } | { error: string }> {
   const reserved = await reserveDataSpend(agencyId, estimate)
   if (!reserved.ok) return { error: reserved.error }
@@ -80,7 +82,7 @@ async function paidCall<T extends { costUsd: number | null }>(
   } catch (e) {
     console.error(`[agent-mcp] ${label} failed:`, e instanceof Error ? e.message : e)
     await settle(isTimeout(e) ? estimate : 0)
-    return { error: isLocationRejection(e) ? LOCATION_NOT_RECOGNISED : KEYWORD_DATA_FAILED }
+    return { error: isLocationRejection(e) ? locationHint : KEYWORD_DATA_FAILED }
   }
   await settle(value.costUsd ?? estimate)
   return { value }
@@ -93,7 +95,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
 
   server.tool(
     'keyword_data',
-    'Keyword search volume, CPC, competition and 12-month trend for up to 50 keywords (mode volume), or up to 100 related keyword ideas for one seed (mode ideas), for a location. ' + LOCATION_FORMAT + ' With exportCsv, or when the list is long, the full list is saved to ./in/ as CSV. Paid data with a monthly limit per agency, so ask for what you need once.',
+    'Keyword search volume, CPC, competition and 12-month trend for up to 50 keywords (mode volume), or up to 100 related keyword ideas for one seed (mode ideas), for a location. Mode volume takes locationName as "City,Region,Country" (for example "Austin,Texas,United States"); mode ideas takes a country only (for example "United States"). The default is United States. With exportCsv, or when the list is long, the full list is saved to ./in/ as CSV. Paid data with a monthly limit per agency, so ask for what you need once.',
     {
       clientAccountId: clientId,
       mode: z.enum(['volume', 'ideas']),
@@ -127,7 +129,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
         const paid =
           mode === 'volume'
             ? await paidCall(agencyId, KEYWORD_VOLUME_EST_USD, (signal) => searchVolume({ keywords, locationName, languageCode, signal }), 'keyword_data')
-            : await paidCall(agencyId, relatedKeywordsEstimate(IDEAS_FETCH), (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data')
+            : await paidCall(agencyId, relatedKeywordsEstimate(IDEAS_FETCH), (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data', IDEAS_LOCATION_NOT_RECOGNISED)
         if ('error' in paid) return err(paid.error)
         rows = paid.value.rows
         cachePut(key, KEYWORD_TTL_MS, rows)

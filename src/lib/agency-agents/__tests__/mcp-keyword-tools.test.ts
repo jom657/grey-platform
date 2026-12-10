@@ -39,7 +39,7 @@ jest.mock('@/lib/dataforseo/serp-check', () => ({
   mapsSerp: (...a: unknown[]) => mapsSerp(...a),
 }))
 
-import { KEYWORD_DATA_FAILED, KEYWORD_DATA_OFF, LOCATION_NOT_RECOGNISED, registerAgentKeywordTools, resetKeywordCacheForTests } from '../mcp/keyword-tools'
+import { KEYWORD_DATA_FAILED, KEYWORD_DATA_OFF, IDEAS_LOCATION_NOT_RECOGNISED, LOCATION_NOT_RECOGNISED, registerAgentKeywordTools, resetKeywordCacheForTests } from '../mcp/keyword-tools'
 import { DATA_CAP_REACHED } from '../data-spend'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 import { KEYWORD_VOLUME_EST_USD, relatedKeywordsEstimate, type KeywordRow } from '@/lib/dataforseo/keywords'
@@ -140,6 +140,21 @@ describe('keyword_data', () => {
     expect(t).toMatch(/Austin,Texas,United States/)
     expect(t).not.toMatch(/vendor|40501/i)
     expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
+  })
+  it('ideas mode rejection asks for a country only, refunds, and hides the vendor text', async () => {
+    relatedKeywords.mockRejectedValue(new Error("DataForSEO /v3/labs → 40501: Invalid Field: 'location_name'. vendor words"))
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const t = text(await call({ mode: 'ideas', seed: 'roofing', keywords: undefined, locationName: 'Austin,Texas,United States' }))
+    spy.mockRestore()
+    expect(t).toBe(`Error: ${IDEAS_LOCATION_NOT_RECOGNISED}`)
+    expect(t).not.toMatch(/City,Region|vendor|40501/)
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100), 0, '2026-12')
+  })
+  it('the description says volume takes a city form and ideas a country only', () => {
+    setup('agB', null)
+    const d = descriptions.find((x) => /Keyword search volume/.test(x))!
+    expect(d).toMatch(/volume takes locationName as "City,Region,Country".*Austin,Texas,United States/)
+    expect(d).toMatch(/ideas takes a country only.*"United States"/)
   })
   it('a timeout keeps the estimate', async () => {
     searchVolume.mockRejectedValue(Object.assign(new Error('t'), { name: 'TimeoutError' }))

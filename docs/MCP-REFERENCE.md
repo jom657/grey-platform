@@ -165,7 +165,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `ga4_report` | Live GA4 report with any metrics, dimensions and one filter; 250 rows inline or a CSV export of up to 10,000 (needs `tool:analytics`) |
 | `drive_list` | Lists a folder inside the client's Drive folder |
 | `drive_read` | Reads one file from the client's Drive folder: Docs as text, Sheets as CSV or xlsx, text inline, other files saved to `./in/` |
-| `keyword_data` | Search volume, CPC, competition and trend for up to 50 keywords, or up to 100 related ideas for a seed; `locationName` is `City,Region,Country` (for example `Austin,Texas,United States`), an unrecognised one is refused with that hint; long lists and `exportCsv` are saved to ./in/ as CSV; paid, capped per agency |
+| `keyword_data` | Search volume, CPC, competition and trend for up to 50 keywords, or up to 100 related ideas for a seed; `locationName` is `City,Region,Country` in volume mode (for example `Austin,Texas,United States`) and a country only in ideas mode (for example `United States`); an unrecognised one is refused with the matching hint; long lists and `exportCsv` are saved to ./in/ as CSV; paid, capped per agency |
 | `serp_check` | Live Google organic or Maps results for one keyword at a location (`City,Region,Country`, for example `Austin,Texas,United States`) or point; paid, capped per agency |
 | `propose_deliverable` | Saves a deliverable (blog post, page, ad copy, audit, plan, social, other) for staff to use |
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
