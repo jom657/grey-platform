@@ -12,6 +12,9 @@ paths:
   - "src/lib/ai-usage/**"
   - "src/app/(dashboard)/admin/ai-usage/**"
   - "src/components/ai-usage/**"
+  - "src/lib/dataforseo/keywords.ts"
+  - "src/lib/dataforseo/serp-check.ts"
+  - "src/lib/platform/client-drive-read.ts"
 ---
 
 # Agency agents (agent MCP)
@@ -43,7 +46,7 @@ The server is built per request and stateless (JSON responses, no sessions).
 - `assertClientInScope` goes through `tenantDb(token.agencyId)`. A foreign client id and an id that doesn't exist get the same text, `CLIENT_SCOPE_REFUSAL` ("That client isn't available to this chat."), so ids can't be probed.
 - Every client read and write goes through `tenantDb(token.agencyId)` or a reader that takes `agencyId` (`loadPortalStoreClients`, `getPortalMapGrids`, `listAgencyTasks`). Never raw `prisma` for client data. The two raw uses are the agency/feature read in `loadRunContext` (platform-only `Agency`) and the tool-call log (platform-only).
 
-## The nine tools (`src/lib/agency-agents/mcp/`)
+## The tools (`src/lib/agency-agents/mcp/`)
 
 Read (`client-tools.ts`, `data-tools.ts`):
 - `list_clients`: active clients (id, name, website, service area, services). A client-level token returns just that client.
@@ -58,6 +61,34 @@ Propose (`propose-tools.ts`): each saves a row and changes nothing live. Staff a
 - `propose_brain_update`: Brain section key, `replace` or `append`, text (8,000), reason (500). `credentials` and `legacy` are refused, unknown sections too. Writes `AgentProposal` kind `BRAIN_UPDATE`.
 - `propose_task`: title, optional description and `YYYY-MM-DD` due date. Needs `tool:tasks`. Writes `AgentProposal` kind `TASK`.
 
+### Live reads (workbench W2)
+
+`google-tools.ts`, `drive-tools.ts`, `keyword-tools.ts`; shared helpers in `tool-kit.ts` (`fileResult`, `fitRows`, `MAX_INLINE_CHARS`). Every tool is registered for every agent key (`seo`, `content`, `ads`); `server.ts` has no per-agent list.
+- `gbp_read`: live Business Profile. `include` any of profile, reviews, posts, photos; `reviewsLimit` up to 50, `postsLimit` up to 20; optional `locationId`. Needs `tool:gbp`.
+- `gsc_query`: live Search Console. Dimensions up to 4, up to 5 filters, `rowLimit` up to 250 inline with `startRow` paging, or `exportCsv` for up to 25,000 rows as a CSV file. Needs `tool:analytics`.
+- `ga4_report`: live GA4. Up to 10 metrics, 9 dimensions, one filter, `limit` up to 250 with `offset`, or `exportCsv` for up to 10,000 rows. Needs `tool:analytics`.
+- `drive_list`: a folder inside the client's Drive folder, `pageSize` up to 100, `pageToken` paging.
+- `drive_read`: one file. Docs as text, Sheets as CSV (first tab) or xlsx, text inline (page with `offset`), PDFs, images, xlsx and long text as files. Folders point to `drive_list`; shortcuts, forms and other non-downloadable types get a readable refusal. Over 25 MB is refused.
+- `keyword_data`: mode `volume` (up to 50 keywords) or `ideas` (one seed, up to 100 results), location and language, optional CSV export.
+- `serp_check`: one keyword, `organic` (with local pack) or `maps`, at a location name or a lat/lng point, device, depth 10 to 100.
+
+Login order: Business Profile, Search Console and GA4 go through `resolveClientLogin` (client login, then agency, then grey), with Search Console and GA4 through `resolveFetchLogin` + `FetchSession`. Drive goes through `agencyDrive(agencyId)` (agency Drive, then grey). A BROKEN login fails and never falls to grey. No env login is read. The resolvers keep their own gates (`tool:gbp`, `tool:analytics`); `keyword_data` and `serp_check` need only `tool:agents` plus the cap.
+
+Drive ancestry: one agency or grey login sees every client's files, so `client-drive-read.ts` walks every folder or file id up to the client's own Drive folder (`clientDriveRootFor`, read through `tenantDb`) before any read, at most 12 levels. Outside it, missing, trashed or not visible all return one error, so ids can't be probed. Drive reads trust the stored client Drive folder id: only the team and provisioning set it, and a mis-link to a parent folder would expose its siblings. With the `drive.file` scope, only files the platform created or saved for the client are visible; files the agency made itself need the file picker (later step).
+
+Files and size: a file result is a one-line text summary, then C1 blocks `{ type: "resource", resource: { uri: "agent-file:///<name>", mimeType, blob } }`. Names are 1 to 100 characters of `[A-Za-z0-9._-]`, no leading dot, no `..`; at most 25 MB each and 5 files per result. The JSON text of any result is at most `MAX_INLINE_CHARS` (50,000); rows past that are cut with a next-page marker. Tool descriptions say "saved to ./in/".
+
+Nothing reaches the agent that is a token, a raw API body, a vendor message or a dollar figure; a Google 400 may pass its `googleErrorReason` cut to 200 characters.
+
+### Keyword data cap
+
+`keyword_data` and `serp_check` are the only paid reads. Prices were checked on 2026-12-10: $0.09 per volume task; $0.012 per task + $0.00012 per item for related keywords and ideas; $0.002 per 10 SERP results (depth rounded up to the next 10). Estimates use these exact values.
+- Columns: `SystemSettings.agentDefaultMonthlyDataCapUsd` (default 20), `Agency.agentMonthlyDataCapUsd` (null uses the default), `AgentUsage.dataSpendUsd` (per UTC month, `usageMonth`). The house agency (`kind` HOUSE) is uncapped but its spend is still recorded (`dataCapFor` in `usage.ts`).
+- `data-spend.ts`: `reserveDataSpend` reserves the estimate in one conditional UPDATE before the call and returns its month; `settleDataSpend(agencyId, reserved, actual, month)` replaces it with the real cost after (no cap check on the difference). A provider error refunds (settles at 0); a timeout keeps the reservation (the provider may still have charged). Settling happens only after a successful reserve.
+- Cache in `keyword-tools.ts`, per agency: keyword data 24 hours, SERP 1 hour. The cache key excludes `exportCsv` and `limit` (the full row set is cached), so a repeat call isn't paid twice.
+- A refused reservation returns `DATA_CAP_REACHED` ("This month's keyword data limit for your agency has been reached."). Not configured (`isDataForSeoConfigured()` false) returns a readable "off" text. Allowed in any `OUTBOUND_MODE`, like map grids Run now, so in practice only while agents run.
+- Team only: `AgentUsageCard` shows this month's data spend and the cap and edits it with `setAgencyAgentDataCap(agencyId, capUsd | null)` (`actions/agency-agents-admin.ts`). Agency viewers never see dollars. Follow-up not built: a near-cap alert in `ai-usage-alerts`.
+
 Every tool takes a client id and refuses out-of-scope clients with the scope text. Errors come back as tool errors with a readable message. `server.ts` wraps every call: it writes one `AgentToolCall` row (agency, chat, agent, tool, client, ok, ms, a short error; never arguments or results), turns a thrown error into a generic tool error (never the thrown message), and a failed log write never fails the tool. `tool-kit.ts` holds the `ok`/`err` result helpers.
 
 ## Models (`prisma/schema.prisma`)
@@ -70,7 +101,8 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 
 ## Rules
 
-- **Read or propose only.** No tool changes live client data, sends anything, or spends a paid API. No DataForSEO, image generation, WordPress, Drive or email from a tool.
+- **No tool changes live client data or sends anything.** Live reads use the resolvers above and never call a write helper or `assertOutboundAllowed`. DataForSEO only through `keyword_data` / `serp_check` under the cap (any `OUTBOUND_MODE`, like map grids Run now). No image generation (W3), WordPress or email from a tool. Tool text never names the data vendor.
+- **No `@/lib/prisma` in `src/lib/agency-agents/mcp/*-tools.ts`:** an ESLint override in `eslint.config.mjs` enforces it (client data through `tenantDb` or helpers that take `agencyId`).
 - **Credentials never reach a tool result.** Not the Brain's `credentials`/`legacy`, not `ProjectOverview.sectionData` credential rows.
 - **No magnet DB** and none of the legacy `get_client_kpis` / `get_client_platform_report` paths in `/api/mcp`.
 - Nothing an agency can read says "Magnet" or "MagnetOS" (tool descriptions and errors may show in Plan 5's tool-step UI).

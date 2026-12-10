@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- jest mock of the prisma delegate */
 type Row = { agencyId: string; month: string; dataSpendUsd: number }
 const rows = new Map<string, Row>()
 const agencies = new Map<string, { kind: string; agentMonthlyDataCapUsd: number | null }>()

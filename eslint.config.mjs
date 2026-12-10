@@ -45,6 +45,20 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Agent MCP tools read client data through tenantDb(agencyId) or helpers that take agencyId,
+  // never the unscoped client (the portal ban above doesn't cover these globs).
+  {
+    files: ["src/lib/agency-agents/mcp/*-tools.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "@/lib/prisma", message: "Agent tools must use tenantDb(agencyId) or a helper that takes agencyId." }],
+          patterns: [{ group: ["**/lib/prisma", "**/generated/prisma/**"], message: "Agent tools must use tenantDb(agencyId) or a helper that takes agencyId." }],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
