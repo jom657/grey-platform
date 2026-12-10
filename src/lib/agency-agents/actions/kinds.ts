@@ -262,8 +262,8 @@ export function parseWithSchemas(
 
 export const SCHEDULE_MIN_MS = 5 * 60_000
 export const SCHEDULE_MAX_MS = 90 * 24 * 60 * 60_000
-const SCHEDULE_PAST = 'The scheduled time has passed. Edit the time or clear it.'
-const SCHEDULE_FAR = 'Schedule no more than 90 days ahead.'
+export const SCHEDULE_PAST = 'The scheduled time has passed. Edit the time or clear it.'
+export const SCHEDULE_FAR = 'Schedule no more than 90 days ahead.'
 
 export type ParsedAction =
   | { ok: true; kind: ActionKind; data: ActionPayloadMap[ActionKind] }

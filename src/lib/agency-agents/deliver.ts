@@ -41,6 +41,7 @@ const WP_NO_LOGIN = "Add the WordPress login in Blog settings.";
 const WP_KIND = "Only blog posts and pages can go to WordPress.";
 const WP_FAILED = "Sending to WordPress failed. Check the WordPress login in Blog settings and try again.";
 const ALREADY_DECIDED = "Already decided.";
+const USE_APPROVE = "Use Approve on the action card.";
 const TASKS_OFF = "Tasks are off for this agency.";
 const CANT_APPLY = "That suggestion couldn't be applied. Try again.";
 const BAD_SUGGESTION = "This suggestion can't be applied.";
@@ -446,6 +447,8 @@ export async function acceptProposal(agencyId: string, proposalId: string, userI
     select: { id: true, kind: true, payload: true, status: true, clientAccountId: true },
   });
   if (!p) return { ok: false, error: NOT_FOUND };
+  // Actions have their own engine (actions/run.ts): approve, edit, dismiss.
+  if (p.kind === "ACTION") return { ok: false, error: USE_APPROVE };
   if (p.status !== "PENDING") return { ok: false, error: ALREADY_DECIDED };
   if (p.kind === "TASK" && !(await agencyHasTasks(agencyId))) return { ok: false, error: TASKS_OFF };
 
@@ -476,11 +479,12 @@ export async function acceptProposal(agencyId: string, proposalId: string, userI
   return { ok: true };
 }
 
-/** Dismisses a PENDING proposal (with who and when). Nothing else changes. */
+/** Dismisses a PENDING Brain update or task suggestion (with who and when). Nothing else changes. */
 export async function dismissProposal(agencyId: string, proposalId: string, userId: string): Promise<DecideResult> {
   const db = tenantDb(agencyId);
-  const p = await db.agentProposal.findFirst({ where: { id: proposalId }, select: { id: true, status: true } });
+  const p = await db.agentProposal.findFirst({ where: { id: proposalId }, select: { id: true, kind: true, status: true } });
   if (!p) return { ok: false, error: NOT_FOUND };
+  if (p.kind === "ACTION") return { ok: false, error: USE_APPROVE };
   const res = await db.agentProposal.updateMany({
     where: { id: p.id, status: "PENDING" },
     data: { status: "DISMISSED", decidedById: userId, decidedAt: new Date() },

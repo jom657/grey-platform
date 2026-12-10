@@ -1,0 +1,9 @@
+import type { ActionKind } from '../kinds'
+import type { ActionExecutor } from './types'
+
+/**
+ * One executor per action kind. Tasks 8 to 13 each add their lines; a kind with no executor answers
+ * "This kind of action isn't available yet." on Approve.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each executor is typed by its own kind
+export const ACTION_EXECUTORS: Partial<Record<ActionKind, ActionExecutor<any>>> = {}

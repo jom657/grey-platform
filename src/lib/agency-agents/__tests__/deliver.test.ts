@@ -441,6 +441,14 @@ describe("acceptProposal / dismissProposal", () => {
     expect((store.clients[0].brain as { core: { voiceTone: string } }).core.voiceTone).toBe("Warm.");
   });
 
+  it("accepting an ACTION through acceptProposal is refused", async () => {
+    store.proposals.push({ id: "p4", clientAccountId: "c1", kind: "ACTION", actionKind: "wp_draft", status: "PENDING", payload: { type: "post", title: "T", markdown: "M" } });
+    expect(await acceptProposal("A", "p4", "u1")).toEqual({ ok: false, error: "Use Approve on the action card." });
+    expect(await dismissProposal("A", "p4", "u1")).toEqual({ ok: false, error: "Use Approve on the action card." });
+    expect(store.proposals[3]).toMatchObject({ status: "PENDING" });
+    expect(store.proposals[3].decidedById).toBeUndefined();
+  });
+
   it("another agency's proposal is not found", async () => {
     expect(await acceptProposal("B", "p1", "u9")).toEqual({ ok: false, error: "Not found." });
     expect(await dismissProposal("B", "p1", "u9")).toEqual({ ok: false, error: "Not found." });

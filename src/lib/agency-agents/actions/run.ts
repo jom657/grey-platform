@@ -1,0 +1,408 @@
+import type { Prisma } from '@prisma/client'
+import { tenantDb, type TenantDb } from '@/lib/tenant/db'
+import { featureBlockFor } from '@/lib/agencies/features'
+import {
+  ACTION_FEATURE,
+  ACTION_FEATURE_LABEL,
+  SCHEDULE_FAR,
+  SCHEDULE_PAST,
+  isActionKind,
+  parseActionPayload,
+  type ActionKind,
+  type ActionPayloadMap,
+} from './kinds'
+import { ACTION_EXECUTORS } from './executors'
+import type { ActionCtx, ActionExecutor, ExecResult } from './executors/types'
+
+/**
+ * The approval engine for ACTION proposals (W3 Task 6, plan Decisions 1-3 and 14): approve, edit,
+ * dismiss, cancel a schedule, and the 15-minute stale sweep.
+ *
+ * Approve runs inline. Guards, in order (the portal action has already done requirePortalWrite, the
+ * row through tenantDb and agentAccessBlock): status and executor exist, the feature key, the client is
+ * ACTIVE, the stored payload still parses (schedule window included), the approval options parse, then
+ * the claim PENDING|FAILED → RUNNING on the version read, the executor's preflight, the executor.
+ * Every refusal before the claim leaves the row unchanged. Stored errors are fixed public texts; raw
+ * text goes only to `errorDetail` (team only, at most 500 characters).
+ */
+
+export const NOT_FOUND = 'Not found.'
+export const ALREADY_APPROVED = 'Already approved.'
+export const ALREADY_DISMISSED = 'Already dismissed.'
+export const CHANGED = 'This action changed. Review it again.'
+export const NOT_AVAILABLE = "This kind of action isn't available yet."
+export const NEEDS_EDIT = 'This action needs a fix before it can run. Edit it.'
+export const GENERIC_FAIL = "That didn't work. Try again."
+export const STALE_ACTION_ERROR = 'This action stopped before finishing. Check the result before approving it again.'
+export const CLIENT_INACTIVE = 'This client is cancelled, so nothing can run for it.'
+export const NOT_CANCELLABLE = "There's no schedule to cancel."
+export const PUBLISHED_PARTS = 'Some channels already posted. Dismiss this and ask again.'
+export const SCHEDULE_CANCELLED = 'Schedule cancelled.'
+
+/** Decision 3: a RUNNING action older than this reads as FAILED. */
+export const STALE_ACTION_MS = 15 * 60_000
+const DETAIL_MAX = 500
+
+type ActionStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | 'DISMISSED'
+
+export type ApproveResult =
+  | { ok: true; status: 'DONE'; url: string | null; note: string | null }
+  | { ok: false; error: string; status?: ActionStatus }
+
+type Executors = typeof ACTION_EXECUTORS
+type Deps = { executors?: Executors; now?: () => Date }
+
+const ACTION_SELECT = {
+  id: true,
+  clientAccountId: true,
+  chatId: true,
+  messageId: true,
+  agentKey: true,
+  actionKind: true,
+  payload: true,
+  status: true,
+  version: true,
+  targetId: true,
+  approval: true,
+  resultUrl: true,
+} as const
+
+function loadAction(db: TenantDb, id: string) {
+  return db.agentProposal.findFirst({ where: { id, kind: 'ACTION' }, select: ACTION_SELECT })
+}
+type ActionRow = NonNullable<Awaited<ReturnType<typeof loadAction>>>
+
+const STATUSES: readonly string[] = ['PENDING', 'RUNNING', 'DONE', 'FAILED', 'DISMISSED']
+
+function refuse(error: string, status?: string): { ok: false; error: string; status?: ActionStatus } {
+  return status && STATUSES.includes(status) ? { ok: false, error, status: status as ActionStatus } : { ok: false, error }
+}
+
+/** Why a row in this status can't be approved, edited or dismissed, or null for PENDING and FAILED. */
+function decidedRefusal(status: string): string | null {
+  if (status === 'PENDING' || status === 'FAILED') return null
+  return status === 'DISMISSED' ? ALREADY_DISMISSED : ALREADY_APPROVED
+}
+
+/** After a claim matched nothing: an edit bumped the version, or someone else decided it. */
+async function lostClaim(db: TenantDb, row: ActionRow): Promise<{ ok: false; error: string; status?: ActionStatus }> {
+  const cur = await db.agentProposal.findFirst({ where: { id: row.id }, select: { status: true, version: true } })
+  if (!cur) return refuse(NOT_FOUND)
+  if (cur.version !== row.version) return refuse(CHANGED, cur.status)
+  return refuse(decidedRefusal(cur.status) ?? ALREADY_APPROVED, cur.status)
+}
+
+function executorFor(row: ActionRow, executors: Executors): { kind: ActionKind; executor: ActionExecutor | undefined } | null {
+  if (!row.actionKind || !isActionKind(row.actionKind)) return null
+  return { kind: row.actionKind, executor: executors[row.actionKind] }
+}
+
+function cut(s: string | undefined | null): string | null {
+  return s ? s.slice(0, DETAIL_MAX) : null
+}
+
+/** The error's name and message for the team (never the stack). */
+function thrownDetail(e: unknown): string {
+  return e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+}
+
+function buildCtx(
+  db: TenantDb,
+  agencyId: string,
+  userId: string,
+  now: Date,
+  row: ActionRow,
+  payload: unknown,
+  approval: unknown,
+  saveTarget: (id: string) => Promise<void>,
+): ActionCtx {
+  const proposal = {
+    id: row.id,
+    clientAccountId: row.clientAccountId,
+    chatId: row.chatId,
+    messageId: row.messageId,
+    agentKey: row.agentKey,
+    targetId: row.targetId,
+  }
+  return {
+    db,
+    agencyId,
+    userId,
+    now,
+    proposal,
+    payload: payload as ActionPayloadMap[ActionKind],
+    approval,
+    saveTarget: async (id: string) => {
+      await saveTarget(id)
+      proposal.targetId = id
+    },
+  }
+}
+
+/** Options staff sent on Approve, through the executor's schema and its own rule. */
+function parseApproval(
+  executor: ActionExecutor,
+  approval: unknown,
+  payload: ActionPayloadMap[ActionKind],
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  if (!executor.approvalSchema) {
+    return approval === undefined || approval === null ? { ok: true, value: undefined } : { ok: false, error: NEEDS_EDIT }
+  }
+  const parsed = executor.approvalSchema.safeParse(approval)
+  if (!parsed.success) return { ok: false, error: NEEDS_EDIT }
+  const text = executor.checkApproval?.(payload, parsed.data) ?? null
+  return text ? { ok: false, error: text } : { ok: true, value: parsed.data }
+}
+
+/** RUNNING actions started more than 15 minutes ago become FAILED with the check-first text. */
+export async function failStaleActions(
+  db: TenantDb,
+  where: { chatId?: string; clientAccountId?: string },
+  now: Date = new Date(),
+): Promise<number> {
+  const res = await db.agentProposal.updateMany({
+    where: {
+      ...(where.chatId !== undefined ? { chatId: where.chatId } : {}),
+      ...(where.clientAccountId !== undefined ? { clientAccountId: where.clientAccountId } : {}),
+      kind: 'ACTION',
+      status: 'RUNNING',
+      startedAt: { lt: new Date(now.getTime() - STALE_ACTION_MS) },
+    },
+    data: { status: 'FAILED', error: STALE_ACTION_ERROR, finishedAt: now },
+  })
+  return res.count
+}
+
+/** Approves a PENDING or FAILED action and runs it. Only one approval claims it; a lost claim runs nothing. */
+export async function approveAction(
+  agencyId: string,
+  proposalId: string,
+  userId: string,
+  approval?: unknown,
+  deps: Deps = {},
+): Promise<ApproveResult> {
+  const executors = deps.executors ?? ACTION_EXECUTORS
+  const clock = deps.now ?? (() => new Date())
+  const db = tenantDb(agencyId)
+
+  let row = await loadAction(db, proposalId)
+  if (!row) return refuse(NOT_FOUND)
+  // A RUNNING row left by a dead process reads FAILED before the status check.
+  if ((await failStaleActions(db, { chatId: row.chatId }, clock())) > 0) {
+    row = await loadAction(db, proposalId)
+    if (!row) return refuse(NOT_FOUND)
+  }
+
+  const decided = decidedRefusal(row.status)
+  if (decided) return refuse(decided, row.status)
+  const found = executorFor(row, executors)
+  if (!found?.executor) return refuse(NOT_AVAILABLE, row.status)
+  const { kind, executor } = found
+
+  if (await featureBlockFor(row.clientAccountId, [ACTION_FEATURE[kind]], ACTION_FEATURE_LABEL[kind])) {
+    return refuse(`${ACTION_FEATURE_LABEL[kind]} is off for this agency.`, row.status)
+  }
+  const client = await db.clientAccount.findFirst({ where: { id: row.clientAccountId, status: 'ACTIVE' }, select: { id: true } })
+  if (!client) return refuse(CLIENT_INACTIVE, row.status)
+
+  const now = clock()
+  const parsed = parseActionPayload(kind, row.payload, now, { stored: true })
+  if (!parsed.ok) {
+    const scheduleText = parsed.error === SCHEDULE_PAST || parsed.error === SCHEDULE_FAR
+    return refuse(scheduleText ? parsed.error : NEEDS_EDIT, row.status)
+  }
+  const options = parseApproval(executor, approval, parsed.data)
+  if (!options.ok) return refuse(options.error, row.status)
+
+  const claimed = await db.agentProposal.updateMany({
+    where: { id: row.id, status: row.status, version: row.version },
+    data: {
+      status: 'RUNNING',
+      decidedById: userId,
+      decidedAt: now,
+      startedAt: now,
+      finishedAt: null,
+      attempts: { increment: 1 },
+      error: null,
+      errorDetail: null,
+      ...(executor.approvalSchema ? { approval: options.value as Prisma.InputJsonValue } : {}),
+    },
+  })
+  if (claimed.count === 0) return lostClaim(db, row)
+
+  // Writes after the claim are conditional on this claim still holding (RUNNING, our startedAt).
+  const mine = { id: row.id, status: 'RUNNING' as const, startedAt: now }
+  const ctx = buildCtx(db, agencyId, userId, now, row, parsed.data, options.value, async (targetId) => {
+    await db.agentProposal.updateMany({ where: mine, data: { targetId } })
+  })
+
+  let result: ExecResult
+  try {
+    const pre = await executor.preflight(ctx)
+    result = pre ? { ok: false, error: pre.error, detail: pre.detail } : await executor.execute(ctx)
+  } catch (e) {
+    console.error(`[agent-actions] ${kind} ${row.id} threw:`, thrownDetail(e))
+    result = { ok: false, error: GENERIC_FAIL, detail: thrownDetail(e) }
+  }
+
+  const finishedAt = clock()
+  if (result.ok) {
+    const url = result.url ?? null
+    const note = result.note ?? null
+    await db.agentProposal.updateMany({
+      where: mine,
+      data: { status: 'DONE', resultUrl: url, resultNote: note, error: null, errorDetail: null, finishedAt },
+    })
+    return { ok: true, status: 'DONE', url, note }
+  }
+  await db.agentProposal.updateMany({
+    where: mine,
+    data: { status: 'FAILED', error: result.error, errorDetail: cut(result.detail), finishedAt },
+  })
+  return refuse(result.error, 'FAILED')
+}
+
+/** A FAILED action's leftover target goes through the feature's discard helper. False when that throws. */
+async function discardLeftover(
+  db: TenantDb,
+  agencyId: string,
+  userId: string,
+  now: Date,
+  row: ActionRow,
+  executor: ActionExecutor | undefined,
+): Promise<boolean> {
+  if (!row.targetId || !executor?.discardTarget) return true
+  const ctx = buildCtx(db, agencyId, userId, now, row, row.payload, row.approval ?? undefined, async () => {})
+  try {
+    await executor.discardTarget({ ...ctx, targetId: row.targetId })
+    return true
+  } catch (e) {
+    console.error(`[agent-actions] discarding the target of ${row.id} failed:`, thrownDetail(e))
+    return false
+  }
+}
+
+/**
+ * Edits a PENDING or FAILED action's payload. `version` is the one staff saw; the stored `current`
+ * (server-filled at propose time) is kept. A FAILED action's target is discarded first, unless part of
+ * it already went out. The edit puts the action back to PENDING with `version + 1`.
+ */
+export async function editAction(
+  agencyId: string,
+  proposalId: string,
+  payload: unknown,
+  version: number,
+  deps: Deps = {},
+): Promise<{ ok: true; version: number } | { ok: false; error: string }> {
+  const executors = deps.executors ?? ACTION_EXECUTORS
+  const clock = deps.now ?? (() => new Date())
+  const db = tenantDb(agencyId)
+
+  const row = await loadAction(db, proposalId)
+  if (!row) return { ok: false, error: NOT_FOUND }
+  const decided = decidedRefusal(row.status)
+  if (decided) return { ok: false, error: decided }
+  if (!Number.isInteger(version) || version !== row.version) return { ok: false, error: CHANGED }
+  const found = executorFor(row, executors)
+  if (!found) return { ok: false, error: NOT_AVAILABLE }
+
+  const stored = row.payload as Record<string, unknown> | null
+  const input =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? { ...(payload as Record<string, unknown>), ...(stored && 'current' in stored ? { current: stored.current } : {}) }
+      : payload
+  const now = clock()
+  const parsed = parseActionPayload(found.kind, input, now, { stored: true })
+  if (!parsed.ok) return { ok: false, error: parsed.error }
+
+  const hadTarget = row.status === 'FAILED' && !!row.targetId
+  if (hadTarget && row.targetId) {
+    if (found.executor?.hasPublishedParts && (await found.executor.hasPublishedParts(db, row.targetId))) {
+      return { ok: false, error: PUBLISHED_PARTS }
+    }
+    // An edit records no decider, so the discard gets no user (the feature discard helpers take none).
+    if (!(await discardLeftover(db, agencyId, '', now, row, found.executor))) return { ok: false, error: GENERIC_FAIL }
+  }
+
+  const claimed = await db.agentProposal.updateMany({
+    where: { id: row.id, status: row.status, version: row.version },
+    data: {
+      payload: parsed.data as Prisma.InputJsonValue,
+      version: row.version + 1,
+      status: 'PENDING',
+      error: null,
+      errorDetail: null,
+      ...(hadTarget ? { targetId: null } : {}),
+    },
+  })
+  if (claimed.count === 0) {
+    const lost = await lostClaim(db, row)
+    return { ok: false, error: lost.error }
+  }
+  return { ok: true, version: row.version + 1 }
+}
+
+/** Dismisses a PENDING or FAILED action. A FAILED action's target is discarded first. */
+export async function dismissAction(
+  agencyId: string,
+  proposalId: string,
+  userId: string,
+  deps: Deps = {},
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const executors = deps.executors ?? ACTION_EXECUTORS
+  const clock = deps.now ?? (() => new Date())
+  const db = tenantDb(agencyId)
+
+  const row = await loadAction(db, proposalId)
+  if (!row) return { ok: false, error: NOT_FOUND }
+  const decided = decidedRefusal(row.status)
+  if (decided) return { ok: false, error: decided }
+
+  const now = clock()
+  if (row.status === 'FAILED' && !(await discardLeftover(db, agencyId, userId, now, row, executorFor(row, executors)?.executor))) {
+    return { ok: false, error: GENERIC_FAIL }
+  }
+  const res = await db.agentProposal.updateMany({
+    where: { id: row.id, status: row.status, version: row.version },
+    data: { status: 'DISMISSED', decidedById: userId, decidedAt: now },
+  })
+  if (res.count === 0) {
+    const lost = await lostClaim(db, row)
+    return { ok: false, error: lost.error }
+  }
+  return { ok: true }
+}
+
+/** Cancels the schedule of a DONE action whose target is still cancellable (a scheduled post). */
+export async function cancelActionSchedule(
+  agencyId: string,
+  proposalId: string,
+  userId: string,
+  deps: Deps = {},
+): Promise<ApproveResult> {
+  const executors = deps.executors ?? ACTION_EXECUTORS
+  const clock = deps.now ?? (() => new Date())
+  const db = tenantDb(agencyId)
+
+  const row = await loadAction(db, proposalId)
+  if (!row) return refuse(NOT_FOUND)
+  const executor = executorFor(row, executors)?.executor
+  const targetId = row.targetId
+  if (row.status !== 'DONE' || !targetId || !executor?.cancelScheduled) return refuse(NOT_CANCELLABLE, row.status)
+  if (executor.isCancellable && !(await executor.isCancellable(db, targetId))) return refuse(NOT_CANCELLABLE, row.status)
+
+  const ctx = buildCtx(db, agencyId, userId, clock(), row, row.payload, row.approval ?? undefined, async () => {})
+  let result: ExecResult
+  try {
+    result = await executor.cancelScheduled({ ...ctx, targetId })
+  } catch (e) {
+    console.error(`[agent-actions] cancelling the schedule of ${row.id} threw:`, thrownDetail(e))
+    result = { ok: false, error: GENERIC_FAIL }
+  }
+  if (!result.ok) {
+    if (result.detail) console.error(`[agent-actions] cancelling the schedule of ${row.id} failed:`, result.detail)
+    return refuse(result.error, row.status)
+  }
+  await db.agentProposal.updateMany({ where: { id: row.id, status: 'DONE' }, data: { resultNote: SCHEDULE_CANCELLED } })
+  return { ok: true, status: 'DONE', url: row.resultUrl ?? null, note: SCHEDULE_CANCELLED }
+}
