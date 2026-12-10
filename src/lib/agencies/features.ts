@@ -4,6 +4,7 @@ import {
   RUN_NOW_TOOL_FEATURE,
   runNowPermission,
   type RunNowTool,
+  agencyHasFeature,
 } from "@/lib/agencies/constants";
 import type { PortalContext } from "@/lib/auth";
 
@@ -14,12 +15,9 @@ import type { PortalContext } from "@/lib/auth";
  * the house agency (Magnet) included, has exactly its stored `features`.
  */
 
-export function agencyHasFeature(
-  agency: { kind: string; features: string[] },
-  feature: string,
-): boolean {
-  return agency.features.includes(feature);
-}
+// Lives in the client-safe constants file so client components can use it
+// without pulling Prisma into the browser bundle.
+export { agencyHasFeature };
 
 /** The agency's stored feature keys (empty for an unknown agency). */
 export async function agencyFeatures(agencyId: string): Promise<string[]> {
