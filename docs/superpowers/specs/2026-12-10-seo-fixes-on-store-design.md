@@ -29,7 +29,7 @@ Every agency's clients get SEO Fixes, because it is one of the non-negotiable pa
 
 ## Constraints
 
-- Reads go through the store reader's access path (`withStore` / `storeAccessFor`). Never raw cross-tenant SQL.
+- Reads go through the store reader's access path (`withStore` / `storeAccessFor`). Never raw cross-tenant SQL. (Built: every SEO / Content read covers one client and runs on the tenant login of the client's agency, `withTenantRead`.)
 - One client's scan only reads its own `client_key`.
 - No magnet database, ever (CLAUDE.md).
 - A client with no store data yet gets "No Search Console data yet" (status `no-gsc`), not an error.
@@ -54,6 +54,10 @@ Every agency's clients get SEO Fixes, because it is one of the non-negotiable pa
   - The portal scan keeps `requirePortalWrite`, then `tenantDb` ownership, then the features check.
 - **Feature keys:** unchanged.
 - **Data:** the store only, never the magnet database.
+
+## Known limits
+
+- **Decay ramp-up:** the store backfills 60 days of Search Console on link, so decay (REFRESH / Check indexing) is skipped until a client has about 6 months of history; the scan result says "Content refresh checks start once there are 6 months of Search Console data."
 
 ## Left to the builder
 
