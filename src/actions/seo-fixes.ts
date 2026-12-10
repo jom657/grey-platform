@@ -5,13 +5,12 @@
 import { clientHasFeature, featureClientWhere } from "@/lib/agencies/features";
 import { getAgencyScope, scopedClientIds, viaClientScope } from "@/lib/agencies/scope";
 import { revalidatePath } from "next/cache";
-import type { SeoFixStatus, SeoFixType, SeoSkipReason } from "@prisma/client";
+import type { Prisma, SeoFixStatus, SeoFixType, SeoSkipReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { startRegenerate } from "@/lib/seo-autopilot/regenerate";
-import { fetchPageMetrics } from "@/lib/seo-autopilot/gsc";
-import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
+import { seoFixBaseline } from "@/lib/seo-autopilot/gsc-store";
 import {
   fixRowOf,
   loadSeoFixDetailWith,
@@ -174,19 +173,7 @@ export async function scanClientNow(clientAccountId: string, types: SeoFixType[]
 export async function markSeoFixDone(id: string): Promise<Result> {
   const { userId } = await requireAdminOrManager();
   const r = await markSeoFixDoneWith(teamDb, id, userId, {
-    // The team path keeps its existing 28-day baseline read (moves to analytics_* later).
-    baseline: async (fix) => {
-      const scope = await loadGscScope(fix.clientAccountId);
-      if (!scope) return undefined;
-      const now = new Date();
-      return fetchPageMetrics(
-        scope,
-        fix.pageUrl,
-        new Date(now.getTime() - 28 * DAY),
-        now,
-        fix.type === "TITLE_META" ? fix.query : null
-      );
-    },
+    baseline: (fix) => seoFixBaseline(fix) as Promise<Prisma.InputJsonValue | undefined>,
   });
   if (r.ok) revalidatePath(PATH);
   return r;

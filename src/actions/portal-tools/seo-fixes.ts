@@ -9,11 +9,12 @@
 //      then refused for everyone until scans read analytics_* (ruling R13)
 //   4. the shared SEO Fixes helper (src/lib/seo-autopilot/fix-actions.ts), with the same tenant db.
 // The agency may switch a client's weekly scan on or off; the cap and the daily run limit stay team only.
-// Mark done here stores no baseline: the team path's baseline reads page metrics from a database the
-// platform doesn't use (moves to analytics_* later), so agency calls never trigger that read.
+// Mark done stores the same 28-day baseline as the team path, read from the analytics store with the
+// scope resolved through the tenant db (after step 2 proved the fix is the agency's).
 // Agency users never see raw scan messages or the team's regenerate notes.
 import { revalidatePath } from "next/cache";
-import type { SeoSkipReason } from "@prisma/client";
+import type { Prisma, SeoSkipReason } from "@prisma/client";
+import { seoFixBaseline, type GscScopeDb } from "@/lib/seo-autopilot/gsc-store";
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
@@ -171,8 +172,10 @@ export async function getPortalSeoFix(fixId: string): Promise<FixDetail | null> 
 export async function markPortalSeoFixDone(fixId: string): Promise<SeoFixResult> {
   const g = await gate(await requirePortalWrite(), ownedFix(fixId));
   if (!g.ok) return g;
-  // No baseline loader: see the note at the top of this file.
-  const r = await markSeoFixDoneWith(seoDb(g.db), fixId, g.me.userId);
+  // The scope is resolved through the tenant db, after the fix is proven visible through it.
+  const r = await markSeoFixDoneWith(seoDb(g.db), fixId, g.me.userId, {
+    baseline: (fix) => seoFixBaseline(fix, g.db as unknown as GscScopeDb) as Promise<Prisma.InputJsonValue | undefined>,
+  });
   if (r.ok) revalidate();
   return shown(g.me, r);
 }

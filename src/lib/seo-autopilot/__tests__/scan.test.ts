@@ -116,7 +116,7 @@ test("no GSC source linked → no-gsc, the scan row says so, no run", async () =
   (loadGscScope as jest.Mock).mockResolvedValue(null);
   const r = await runSeoScan(manual);
   expect(r.status).toBe("no-gsc");
-  expect(db.seoScan.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ message: "No GSC data" }) }));
+  expect(db.seoScan.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ message: "Search Console isn't linked for this client yet." }) }));
   expect(runClientOnce).not.toHaveBeenCalled();
 });
 
@@ -125,6 +125,17 @@ test("a linked client with zero GSC rows → no-gsc, not 'No new fixes'", async 
   (fetchTopPages as M).mockResolvedValue([]);
   const r = await runSeoScan(manual);
   expect(r.status).toBe("no-gsc");
+  expect(r.message).toMatch(/No Search Console data yet/);
+});
+
+test("detectors get the scope, and magnetClientId is never selected", async () => {
+  (fetchCtrOutlierPages as M).mockResolvedValue([]);
+  (fetchDecayPages as M).mockResolvedValue([]);
+  (fetchTopPages as M).mockResolvedValue([]);
+  await runSeoScan(manual);
+  expect((fetchTopPages as M).mock.calls[0][0]).toEqual({ clientKey: 7, sourceIds: [11] });
+  const sel = (prisma.clientAccount.findUnique as M).mock.calls[0][0].select;
+  expect(sel).not.toHaveProperty("magnetClientId");
 });
 
 test("WP-fallback reads never produce schema or refresh fixes", async () => {

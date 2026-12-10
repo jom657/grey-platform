@@ -19,8 +19,8 @@ const verifyDoneFix = jest.fn();
 jest.mock("@/lib/seo-autopilot/followups", () => ({ verifyDoneFix: (...a: unknown[]) => verifyDoneFix(...a) }));
 const reconcileAfterFix = jest.fn();
 jest.mock("@/lib/platform-health/after-fix", () => ({ reconcileAfterFix: (...a: unknown[]) => reconcileAfterFix(...a) }));
-const fetchPageMetrics = jest.fn();
-jest.mock("@/lib/seo-autopilot/gsc", () => ({ fetchPageMetrics: (...a: unknown[]) => fetchPageMetrics(...a) }));
+const seoFixBaseline = jest.fn();
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ seoFixBaseline: (...a: unknown[]) => seoFixBaseline(...a) }));
 
 import * as portalSeo from "../portal-tools/seo-fixes";
 import { seoFixesCounts } from "@/lib/tool-pages/seo-fixes";
@@ -133,7 +133,7 @@ beforeEach(() => {
   startSeoScan.mockResolvedValue({ ok: true, message: "Scan started. It can take a few minutes; this page updates when it's done." });
   verifyDoneFix.mockResolvedValue(undefined);
   reconcileAfterFix.mockResolvedValue(undefined);
-  fetchPageMetrics.mockResolvedValue({ clicks: 1 });
+  seoFixBaseline.mockResolvedValue({ clicks: 1 });
 });
 
 const writes: [string, () => Promise<unknown>][] = [
@@ -158,6 +158,7 @@ describe.each(writes)("%s", (_name, fn) => {
     asAgency(B);
     await expect(fn()).resolves.toEqual(NOT_FOUND);
     untouched();
+    expect(seoFixBaseline).not.toHaveBeenCalled();
   });
 
   it("MEMBER is refused", async () => {
@@ -202,11 +203,13 @@ describe("fixes", () => {
     expect(await getPortalSeoFix("fA")).toBeNull();
   });
 
-  it("mark done, skip and reopen go through the agency's own db; Mark done reads no page metrics", async () => {
+  it("mark done, skip and reopen go through the agency's own db; Mark done stores a baseline from the store, resolved through the tenant db", async () => {
     expect(await markPortalSeoFixDone("fA")).toEqual({ ok: true, message: "Marked done. We'll check the page and report the results in about 5 weeks." });
     expect(theFix("fA")).toMatchObject({ status: "DONE", doneById: `u-${A}`, liveCheck: "PENDING" });
-    expect(theFix("fA").baseline).toBeNull();
-    expect(fetchPageMetrics).not.toHaveBeenCalled();
+    expect(theFix("fA").baseline).toEqual({ clicks: 1 });
+    expect(seoFixBaseline).toHaveBeenCalledTimes(1);
+    expect(seoFixBaseline.mock.calls[0][0]).toMatchObject({ id: "fA", clientAccountId: "cA" });
+    expect(seoFixBaseline.mock.calls[0][1]).toBe(fake.scoped(A));
     expect(verifyDoneFix).toHaveBeenCalledWith("fA");
     expect(await reopenPortalSeoFix("fAs")).toEqual({ ok: true, message: "Reopened." });
     expect(theFix("fAs").status).toBe("OPEN");

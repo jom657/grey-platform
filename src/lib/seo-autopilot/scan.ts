@@ -82,7 +82,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
   });
   if (!client) return end({ ok: false, status: "failed", message: "Client not found.", added: 0 });
   const scope = await loadGscScope(p.clientAccountId);
-  if (!scope) return end({ ok: true, status: "no-gsc", message: "No GSC data", added: 0 });
+  if (!scope) return end({ ok: true, status: "no-gsc", message: "Search Console isn't linked for this client yet.", added: 0 });
 
   const open = await prisma.seoFix.count({ where: { clientAccountId: p.clientAccountId, status: "OPEN" } });
   if (p.trigger === "WEEKLY" && open >= OPEN_LIMIT) {
@@ -91,7 +91,7 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
 
   try {
     const topPages = await fetchTopPages(scope, undefined, now);
-    if (topPages.length === 0) return end({ ok: true, status: "no-gsc", message: "No GSC data", added: 0 });
+    if (topPages.length === 0) return end({ ok: true, status: "no-gsc", message: "No Search Console data yet", added: 0 });
     const config = await prisma.seoFixConfig.findUnique({ where: { clientAccountId: p.clientAccountId } });
     const cap = config?.cap ?? DEFAULT_CAP;
     const services = readServiceList(client);
