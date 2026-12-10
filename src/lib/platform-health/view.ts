@@ -61,7 +61,7 @@ export function nextStep(kind: string, subjectKey: string): NextStep {
     };
   }
   if (subjectKey.startsWith("login:Agency:")) {
-    return { todo: "Turn Analytics on for this agency in Plan & features, or unlink these sources.", action: "Open agency" };
+    return { todo: "Turn Analytics on for this agency in Features, or unlink these sources.", action: "Open agency" };
   }
   if (subjectKey.startsWith("login:ClientAccount:")) {
     return {
