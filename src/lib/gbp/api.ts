@@ -3,8 +3,8 @@ import { dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/goog
 import { accessTokenOf, forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
 import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
-import { parseLocation, parseReview } from "./parse";
-import type { GbpLocation, GbpReview } from "./types";
+import { parseLocalPost, parseLocation, parseLocationProfile, parseReview } from "./parse";
+import type { GbpLocalPost, GbpLocation, GbpLocationProfile, GbpReview } from "./types";
 
 const ACCT = "https://mybusinessaccountmanagement.googleapis.com/v1";
 const INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
@@ -250,13 +250,14 @@ export async function uploadMedia(locationName: string, sourceUrl: string): Prom
 
 /** A location's existing photos (for duplicate checks). Max 5 pages of 100. */
 export async function listMedia(
-  locationName: string
+  locationName: string,
+  clientAccountId?: string
 ): Promise<{ name: string; googleUrl: string | null; thumbnailUrl: string | null }[]> {
   const out: { name: string; googleUrl: string | null; thumbnailUrl: string | null }[] = [];
   let pageToken: string | undefined;
   for (let page = 0; page < 5; page++) {
     const qs = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
-    const res = await authed(`${V4}/${locationName}/media?${qs}`);
+    const res = await authed(`${V4}/${locationName}/media?${qs}`, {}, { clientAccountId: clientAccountId ?? null });
     const j = (await res.json()) as {
       mediaItems?: { name?: string; googleUrl?: string; thumbnailUrl?: string }[];
       nextPageToken?: string;
@@ -267,4 +268,58 @@ export async function listMedia(
     if (!pageToken) break;
   }
   return out;
+}
+
+// Live reads for the agency agents. Each takes the client, so the client's own
+// resolved login is used (no location-to-owner lookup). Reads never call the outbound guard.
+
+const PROFILE_MASK =
+  "name,title,categories,phoneNumbers,websiteUri,storefrontAddress,serviceArea,regularHours,specialHours,profile,openInfo,metadata,labels";
+
+export async function getLocationProfile(clientAccountId: string, locationId: string): Promise<GbpLocationProfile> {
+  const res = await authed(`${INFO}/locations/${locationId}?readMask=${PROFILE_MASK}`, {}, { clientAccountId });
+  return parseLocationProfile((await res.json()) as Parameters<typeof parseLocationProfile>[0]);
+}
+
+export async function getLocationAttributes(
+  clientAccountId: string,
+  locationId: string,
+): Promise<{ name: string; values: unknown[] }[]> {
+  const res = await authed(`${INFO}/locations/${locationId}/attributes`, {}, { clientAccountId });
+  const j = (await res.json()) as { attributes?: { name?: string; values?: unknown[] }[] };
+  return (j.attributes ?? []).map((a) => ({ name: String(a.name ?? ""), values: a.values ?? [] }));
+}
+
+/** The `accounts/{a}/locations/{id}` name of a location the client's login can see; null when it can't. */
+export async function fullLocationName(clientAccountId: string, locationId: string): Promise<string | null> {
+  const all = await listClientLocations(clientAccountId);
+  return all.find((l) => l.name.endsWith(`/locations/${locationId}`))?.name ?? null;
+}
+
+/** The latest reviews (one page, newest first) with the location's average and total. */
+export async function listRecentReviews(
+  clientAccountId: string,
+  locationName: string,
+  limit: number,
+): Promise<{ reviews: GbpReview[]; averageRating: number | null; totalReviewCount: number | null }> {
+  const qs = new URLSearchParams({ pageSize: String(Math.min(Math.max(limit, 1), 50)), orderBy: "updateTime desc" });
+  const res = await authed(`${V4}/${locationName}/reviews?${qs}`, {}, { clientAccountId });
+  const j = (await res.json()) as {
+    reviews?: unknown[];
+    averageRating?: number;
+    totalReviewCount?: number;
+  };
+  return {
+    reviews: (j.reviews ?? []).map((r) => parseReview(r as Parameters<typeof parseReview>[0], locationName)),
+    averageRating: typeof j.averageRating === "number" ? j.averageRating : null,
+    totalReviewCount: typeof j.totalReviewCount === "number" ? j.totalReviewCount : null,
+  };
+}
+
+/** The latest local posts (one page). */
+export async function listLocalPosts(clientAccountId: string, locationName: string, limit: number): Promise<GbpLocalPost[]> {
+  const qs = new URLSearchParams({ pageSize: String(Math.min(Math.max(limit, 1), 20)) });
+  const res = await authed(`${V4}/${locationName}/localPosts?${qs}`, {}, { clientAccountId });
+  const j = (await res.json()) as { localPosts?: unknown[] };
+  return (j.localPosts ?? []).map((p) => parseLocalPost(p as Parameters<typeof parseLocalPost>[0]));
 }

@@ -28,3 +28,29 @@ export type GbpReview = {
   createTime: string;
   reply: GbpReply | null;
 };
+
+/** A location's live profile (Business Information API), flattened for reading. */
+export type GbpLocationProfile = {
+  title: string;
+  primaryCategory: string | null;
+  additionalCategories: string[];
+  phone: string | null;
+  website: string | null;
+  address: string | null;
+  serviceArea: string[];
+  regularHours: { day: string; open: string; close: string }[];
+  specialHours: { date: string; closed: boolean; open?: string; close?: string }[];
+  description: string | null;
+  openStatus: string | null;
+  mapsUri: string | null;
+};
+
+export type GbpLocalPost = {
+  name: string;
+  summary: string | null;
+  topicType: string | null;
+  state: string | null;
+  createTime: string | null;
+  searchUrl: string | null;
+  callToAction: { actionType: string; url: string | null } | null;
+};

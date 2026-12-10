@@ -50,12 +50,12 @@ beforeEach(() => {
 })
 
 describe('buildAgentMcpServer', () => {
-  it('lists exactly the nine tools', async () => {
+  it('lists exactly the ten tools', async () => {
     const { client } = await connect(ctx)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
-        'get_client', 'get_client_analytics', 'get_rankings', 'list_clients', 'list_past_work',
+        'gbp_read', 'get_client', 'get_client_analytics', 'get_rankings', 'list_clients', 'list_past_work',
         'list_tasks', 'propose_brain_update', 'propose_deliverable', 'propose_task',
       ].sort(),
     )
@@ -160,7 +160,7 @@ describe('/api/agent-mcp route', () => {
     const res = await POST(rpc(sign()))
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.result.tools).toHaveLength(9)
+    expect(body.result.tools).toHaveLength(10)
   })
 
   it('500 with no detail when loading the context throws', async () => {
