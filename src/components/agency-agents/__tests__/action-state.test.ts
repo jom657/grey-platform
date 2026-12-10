@@ -1,4 +1,14 @@
-import { actionButtons, actionChip, applyEdit, editValues, fromLocalInput, toLocalInput } from '../action-state'
+import {
+  TIME_INCOMPLETE,
+  actionButtons,
+  actionChip,
+  applyEdit,
+  editGuard,
+  editValues,
+  fromLocalInput,
+  timeInputState,
+  toLocalInput,
+} from '../action-state'
 
 const view = (over: Partial<Parameters<typeof actionButtons>[0]> = {}) => ({
   status: 'PENDING' as const,
@@ -77,5 +87,68 @@ describe('edit values', () => {
     const values = editValues('social_post', payload)
     expect(values.channels).toEqual(['facebook'])
     expect(applyEdit('social_post', payload, { ...values, channels: ['facebook', 'x'] })).toEqual({ text: 'Hi', channels: ['facebook', 'x'] })
+  })
+})
+
+describe('time field: empty against invalid (ruling: a half-typed time never becomes "now")', () => {
+  const NOW = new Date('2026-12-10T12:00:00Z')
+  const LATER = '2026-12-20T09:30:00.000Z'
+  const stored = { body: 'Hi', scheduledFor: LATER }
+
+  it('tells empty, invalid and valid apart', () => {
+    expect(timeInputState('', false)).toBe('empty')
+    // A half-filled datetime-local reads "" with validity.badInput set.
+    expect(timeInputState('', true)).toBe('invalid')
+    expect(timeInputState('not a time', false)).toBe('invalid')
+    expect(timeInputState(toLocalInput(LATER), false)).toBe('valid')
+  })
+
+  it('empty means no scheduledFor, and Save is allowed', () => {
+    const g = editGuard('gbp_post', stored, { ...editValues('gbp_post', stored), scheduledFor: '' }, {}, NOW)
+    expect(g.payload).not.toHaveProperty('scheduledFor')
+    expect(g).toMatchObject({ canSave: true, postsOnApproval: true, error: null, fieldErrors: {} })
+  })
+
+  it('a partly typed time blocks Save with a field error and keeps nothing changed', () => {
+    const g = editGuard('gbp_post', stored, { ...editValues('gbp_post', stored), scheduledFor: '' }, { scheduledFor: true }, NOW)
+    expect(g.canSave).toBe(false)
+    expect(g.fieldErrors).toEqual({ scheduledFor: TIME_INCOMPLETE })
+    expect(TIME_INCOMPLETE).toBe('Finish the date and time, or clear it.')
+    expect(g.postsOnApproval).toBe(false)
+  })
+
+  it('a non-empty value that is not a time blocks Save and is never dropped', () => {
+    const values = { ...editValues('gbp_post', stored), scheduledFor: '2026-12-20T' }
+    expect(applyEdit('gbp_post', stored, values).scheduledFor).toBe('2026-12-20T')
+    const g = editGuard('gbp_post', stored, values, {}, NOW)
+    expect(g.canSave).toBe(false)
+    expect(g.fieldErrors.scheduledFor).toBe(TIME_INCOMPLETE)
+  })
+
+  it('a valid value is kept (as ISO), and an unchanged one keeps the stored value with its seconds', () => {
+    const exact = { body: 'Hi', scheduledFor: '2026-12-20T09:30:37.123Z' }
+    const unchanged = editGuard('gbp_post', exact, { ...editValues('gbp_post', exact), body: 'Hello' }, {}, NOW)
+    expect(unchanged).toMatchObject({ canSave: true, postsOnApproval: false })
+    expect(unchanged.payload.scheduledFor).toBe('2026-12-20T09:30:37.123Z')
+    const moved = toLocalInput('2026-12-21T10:00:00.000Z')
+    const changed = editGuard('gbp_post', exact, { ...editValues('gbp_post', exact), scheduledFor: moved }, {}, NOW)
+    expect(changed.canSave).toBe(true)
+    expect(changed.payload.scheduledFor).toBe('2026-12-21T10:00:00.000Z')
+  })
+
+  it('a stored time the input cannot show is reported, not silently dropped', () => {
+    const odd = { body: 'Hi', scheduledFor: 'sometime' }
+    const values = editValues('gbp_post', odd)
+    expect(values.scheduledFor).toBe('sometime')
+    const g = editGuard('gbp_post', odd, values, {}, NOW)
+    expect(g.canSave).toBe(false)
+    expect(g.payload.scheduledFor).toBe('sometime')
+  })
+
+  it('the payload rules still apply to a full time (schedule window)', () => {
+    const past = toLocalInput('2026-12-10T11:00:00.000Z')
+    const g = editGuard('gbp_post', stored, { ...editValues('gbp_post', stored), scheduledFor: past }, {}, NOW)
+    expect(g.canSave).toBe(false)
+    expect(g.error).toBe('The scheduled time has passed. Edit the time or clear it.')
   })
 })

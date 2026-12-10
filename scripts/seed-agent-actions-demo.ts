@@ -10,7 +10,7 @@
  *
  * - Idempotent: the chat id is fixed per client (`demo-agent-actions-<clientId>`); re-running
  *   deletes that chat (messages and files cascade) and its actions, then writes them again.
- * - Refuses unless DATABASE_URL is a platform_* database, and refuses platform_prod.
+ * - Refuses unless DATABASE_URL is platform_dev (checked on the decoded database name).
  * - Doesn't change the agency's features: the cards show only where AI agents are on.
  */
 import "dotenv/config";
@@ -25,9 +25,10 @@ async function main(): Promise<void> {
     console.error("Usage: npx tsx scripts/seed-agent-actions-demo.ts <clientAccountId>");
     process.exit(1);
   }
-  const dbName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
-  if (dbName === "platform_prod") {
-    console.error("Refusing to seed demo agent actions into platform_prod.");
+  // Allowlist on the decoded name (pg decodes it too), so no other platform_* database is touched.
+  const dbName = decodeURIComponent(new URL(process.env.DATABASE_URL!).pathname.slice(1));
+  if (dbName !== "platform_dev") {
+    console.error(`Refusing to seed demo agent actions into ${dbName}: platform_dev only.`);
     process.exit(1);
   }
   const { default: prisma } = await import("../src/lib/prisma");

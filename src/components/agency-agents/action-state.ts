@@ -1,7 +1,7 @@
 // Pure helpers behind the agent action cards (W3 Task 7): which buttons a card offers, its status
 // chip, its kind label, and the Edit dialog's form values. No React, no server code (kinds.ts is
 // client-safe), so Jest tests them directly.
-import { ACTION_EDIT_FIELDS, type ActionKind } from '@/lib/agency-agents/actions/kinds'
+import { ACTION_EDIT_FIELDS, parseActionPayload, type ActionKind } from '@/lib/agency-agents/actions/kinds'
 import type { ActionStatus, ActionView } from '@/lib/agency-agents/chat-read'
 
 /** How often a RUNNING card re-reads its action. */
@@ -86,16 +86,37 @@ export function editValues(kind: ActionKind, payload: Record<string, unknown>): 
   for (const f of ACTION_EDIT_FIELDS[kind]) {
     const v = payload[f.key]
     if (f.input === 'channels') values[f.key] = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-    else if (f.input === 'datetime') values[f.key] = typeof v === 'string' ? toLocalInput(v) : ''
+    // A stored time the input can't show stays as it is, so the guard reports it instead of dropping it.
+    else if (f.input === 'datetime') values[f.key] = typeof v === 'string' ? toLocalInput(v) || v : ''
     else values[f.key] = typeof v === 'string' ? v : ''
   }
   return values
 }
 
 /**
+ * A datetime value as staff left it. `empty`: cleared (the action then goes out when approved).
+ * `invalid`: partly typed or not a time (`badInput` is the input's `validity.badInput`, set while a
+ * `datetime-local` field is half filled even though its value reads ""). `valid`: a full date and time.
+ */
+export function timeInputState(value: string, badInput: boolean): 'empty' | 'invalid' | 'valid' {
+  if (badInput) return 'invalid'
+  if (!value) return 'empty'
+  return fromLocalInput(value) === null ? 'invalid' : 'valid'
+}
+
+/** The time a stored payload keeps when its field is unchanged, else the field as ISO; null = cleared. */
+function editedTime(stored: unknown, local: string): string | null {
+  if (!local) return null
+  if (typeof stored === 'string' && (toLocalInput(stored) === local || stored === local)) return stored
+  // A value that isn't a time is kept as typed, so the payload rules refuse it rather than drop it.
+  return fromLocalInput(local) ?? local
+}
+
+/**
  * The payload after an edit: the stored payload (fields that aren't edited, such as the image, stay)
  * with each edit field replaced. A cleared optional field is dropped, so the payload rules see it as
- * unset; a datetime is sent as ISO.
+ * unset. A datetime is sent as ISO; an unchanged one keeps the stored value (seconds included); one
+ * that isn't a time is kept as typed (never dropped).
  */
 export function applyEdit(kind: ActionKind, payload: Record<string, unknown>, values: EditValues): Record<string, unknown> {
   const next: Record<string, unknown> = { ...payload }
@@ -106,9 +127,51 @@ export function applyEdit(kind: ActionKind, payload: Record<string, unknown>, va
       continue
     }
     const text = typeof v === 'string' ? v : ''
-    const value = f.input === 'datetime' ? fromLocalInput(text) : text.trim() ? text : null
+    const value = f.input === 'datetime' ? editedTime(payload[f.key], text) : text.trim() ? text : null
     if (value === null) delete next[f.key]
     else next[f.key] = value
   }
   return next
+}
+
+export const TIME_INCOMPLETE = 'Finish the date and time, or clear it.'
+
+export type EditGuard = {
+  payload: Record<string, unknown>
+  /** Errors shown under a field (a partly typed time). */
+  fieldErrors: Record<string, string>
+  /** The payload rules' refusal, as returned. */
+  error: string | null
+  canSave: boolean
+  /** A time field is empty: the action goes out as soon as it is approved (the dialog says so). */
+  postsOnApproval: boolean
+}
+
+/**
+ * What the Edit dialog may save. A partly typed or invalid time blocks Save with a field error and
+ * is never treated as cleared; an empty one is allowed (posts on approval). Then the same payload
+ * rules the server applies (stored mode, schedule window included).
+ */
+export function editGuard(
+  kind: ActionKind,
+  stored: Record<string, unknown>,
+  values: EditValues,
+  badInput: Record<string, boolean>,
+  now: Date,
+): EditGuard {
+  const fieldErrors: Record<string, string> = {}
+  let postsOnApproval = false
+  for (const f of ACTION_EDIT_FIELDS[kind]) {
+    if (f.input !== 'datetime') continue
+    const v = values[f.key]
+    const state = timeInputState(typeof v === 'string' ? v : '', badInput[f.key] === true)
+    if (state === 'invalid') fieldErrors[f.key] = TIME_INCOMPLETE
+    else if (state === 'empty') postsOnApproval = true
+  }
+  const payload = applyEdit(kind, stored, values)
+  const parsed = parseActionPayload(kind, payload, now, { stored: true })
+  const blocked = Object.keys(fieldErrors).length > 0
+  // While a time is half typed its field error says what to do; the rules' text would repeat it.
+  const error = parsed.ok || blocked ? null : parsed.error
+  return { payload, fieldErrors, error, canSave: !blocked && parsed.ok, postsOnApproval: postsOnApproval && !blocked }
 }

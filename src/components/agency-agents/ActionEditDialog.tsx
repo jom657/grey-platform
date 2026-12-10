@@ -15,10 +15,10 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { editAgentAction } from '@/actions/agency-agent-work'
-import { ACTION_EDIT_FIELDS, parseActionPayload, type EditField } from '@/lib/agency-agents/actions/kinds'
+import { ACTION_EDIT_FIELDS, type EditField } from '@/lib/agency-agents/actions/kinds'
 import { CHANNEL_LABELS, CTA_LABELS } from '@/lib/agency-agents/actions/preview'
 import type { ActionView } from '@/lib/agency-agents/chat-read'
-import { ACTION_KIND_LABELS, applyEdit, editValues, type EditValues } from './action-state'
+import { ACTION_KIND_LABELS, editGuard, editValues, type EditValues } from './action-state'
 
 const FAILED = 'Something went wrong. Please try again.'
 const NO_BUTTON = '__none'
@@ -37,19 +37,26 @@ export function ActionEditDialog({
 }) {
   const fields = ACTION_EDIT_FIELDS[action.actionKind]
   const [values, setValues] = useState<EditValues>(() => editValues(action.actionKind, action.payload))
+  // datetime fields whose input reports `validity.badInput` (partly typed: its value reads "" then).
+  const [badInput, setBadInput] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
 
-  const payload = useMemo(() => applyEdit(action.actionKind, action.payload, values), [action.actionKind, action.payload, values])
-  // The same rules the server applies (schedule window included), so most mistakes show before saving.
-  const check = useMemo(() => parseActionPayload(action.actionKind, payload, new Date(), { stored: true }), [action.actionKind, payload])
-  const hasTime = fields.some((f) => f.input === 'datetime')
-  const set = (key: string, v: string | string[]) => setValues((prev) => ({ ...prev, [key]: v }))
+  // A half-typed time blocks Save with a field error; then the same rules the server applies
+  // (schedule window included), so most mistakes show before saving.
+  const guard = useMemo(
+    () => editGuard(action.actionKind, action.payload, values, badInput, new Date()),
+    [action.actionKind, action.payload, values, badInput],
+  )
+  const set = (key: string, v: string | string[], bad = false) => {
+    setValues((prev) => ({ ...prev, [key]: v }))
+    setBadInput((prev) => (prev[key] === bad ? prev : { ...prev, [key]: bad }))
+  }
 
   async function save() {
-    if (!check.ok) return
+    if (!guard.canSave) return
     setSaving(true)
     try {
-      const res = await editAgentAction(action.id, payload, action.version)
+      const res = await editAgentAction(action.id, guard.payload, action.version)
       if (res.ok) {
         toast.success('Changes saved')
         onOpenChange(false)
@@ -72,12 +79,19 @@ export function ActionEditDialog({
 
         <div className="space-y-4">
           {fields.map((f) => (
-            <FieldInput key={f.key} field={f} value={values[f.key]} onChange={(v) => set(f.key, v)} disabled={saving} />
+            <FieldInput
+              key={f.key}
+              field={f}
+              value={values[f.key]}
+              error={guard.fieldErrors[f.key]}
+              onChange={(v, bad) => set(f.key, v, bad)}
+              disabled={saving}
+            />
           ))}
-          {hasTime && !payload.scheduledFor && <p className="text-xs text-muted-foreground">{RIGHT_AWAY}</p>}
-          {!check.ok && (
+          {guard.postsOnApproval && <p className="text-xs text-muted-foreground">{RIGHT_AWAY}</p>}
+          {guard.error && (
             <p role="alert" className="rounded-xl bg-[var(--bad-soft)] px-3 py-2 text-xs text-bad">
-              {check.error}
+              {guard.error}
             </p>
           )}
         </div>
@@ -86,7 +100,7 @@ export function ActionEditDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => void save()} disabled={saving || !check.ok}>
+          <Button type="button" onClick={() => void save()} disabled={saving || !guard.canSave}>
             {saving && <Loader2 className="animate-spin" />} Save changes
           </Button>
         </DialogFooter>
@@ -98,12 +112,15 @@ export function ActionEditDialog({
 function FieldInput({
   field,
   value,
+  error,
   onChange,
   disabled,
 }: {
   field: EditField
   value: string | string[] | undefined
-  onChange: (v: string | string[]) => void
+  error?: string
+  /** `badInput`: the input's `validity.badInput` (only datetime fields report it). */
+  onChange: (v: string | string[], badInput?: boolean) => void
   disabled: boolean
 }) {
   const id = `action-edit-${field.key}`
@@ -156,15 +173,32 @@ function FieldInput({
       <Label htmlFor={id}>{field.label}</Label>
       {field.input === 'textarea' ? (
         <Textarea id={id} value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} rows={6} className="max-h-80" />
+      ) : field.input === 'datetime' ? (
+        <Input
+          id={id}
+          type="datetime-local"
+          value={text}
+          // A half-filled field reads "" with validity.badInput set: report it so it isn't taken as cleared.
+          onChange={(e) => onChange(e.target.value, e.target.validity.badInput)}
+          onBlur={(e) => onChange(e.target.value, e.target.validity.badInput)}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+        />
       ) : (
         <Input
           id={id}
-          type={field.input === 'datetime' ? 'datetime-local' : field.input === 'url' ? 'url' : 'text'}
+          type={field.input === 'url' ? 'url' : 'text'}
           value={text}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           placeholder={field.input === 'url' ? 'https://' : undefined}
         />
+      )}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-xs text-bad">
+          {error}
+        </p>
       )}
     </div>
   )
