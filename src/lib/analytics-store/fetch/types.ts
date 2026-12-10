@@ -125,6 +125,8 @@ export function googleErrorReason(detail: string): string | null {
 
 /** A non-2xx answer from a source API. The body excerpt never includes a token. */
 export class FetchHttpError extends Error {
+  /** Google's own reason from the body (see googleErrorReason), null when there is none. */
+  reason: string | null;
   constructor(
     public status: number,
     public api: string,
@@ -134,6 +136,7 @@ export class FetchHttpError extends Error {
     const excerpt = reason ? `${reason.slice(0, 400)} | ${detail.slice(0, 200)}` : detail.slice(0, 300);
     super(`${api} returned ${status}${excerpt ? `: ${excerpt}` : ""}`);
     this.name = "FetchHttpError";
+    this.reason = reason;
   }
 }
 
