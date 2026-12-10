@@ -41,9 +41,15 @@ const listClientLocations = jest.fn()
 const listRecentReviews = jest.fn()
 const listLocalPosts = jest.fn()
 const listMedia = jest.fn()
+// categoryServiceTypes is recorded, and reads its categories from the getCategories mock (its own
+// US / en fallback is tested in api-profile-write.test.ts).
+const categoryServiceTypes = jest.fn(async (c: string, ids: string[]) => {
+  const { serviceTypesOf } = jest.requireActual('@/lib/gbp/profile-patch')
+  return serviceTypesOf(ids.length ? await getCategories(c, ids) : [])
+})
 jest.mock('@/lib/gbp/api', () => ({
   getLocationProfile: (...a: unknown[]) => getLocationProfile(...a),
-  getCategories: (...a: unknown[]) => getCategories(...a),
+  categoryServiceTypes: (...a: [string, string[]]) => categoryServiceTypes(...a),
   getLocationAttributes: (...a: unknown[]) => getLocationAttributes(...a),
   fullLocationName: (...a: unknown[]) => fullLocationName(...a),
   listClientLocations: (...a: unknown[]) => listClientLocations(...a),
@@ -183,7 +189,7 @@ describe('gbp_read', () => {
     expect(b.profile.categoryIds).toEqual({ primary: 'categories/gcid:roofing_contractor', additional: [] })
     expect(b.profile.services[0]).toMatchObject({ kind: 'structured', name: 'Roof repair' })
     expect(b.profile.serviceTypes).toContainEqual(expect.objectContaining({ serviceTypeId: 'job_type_id:roof_repair', categoryId: 'categories/gcid:roofing_contractor' }))
-    expect(getCategories).toHaveBeenCalledWith('cB1', ['categories/gcid:roofing_contractor'], 'US', 'en')
+    expect(categoryServiceTypes).toHaveBeenCalledWith('cB1', ['categories/gcid:roofing_contractor'], null, null)
   })
 
   it('a failed service type read keeps the profile', async () => {
