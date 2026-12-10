@@ -22,6 +22,7 @@ jest.mock('../client', () => ({ crmFetch: (...a: unknown[]) => crmFetch(...a) })
 import {
   HIGHLEVEL_PLATFORM,
   NO_ADMIN_USER,
+  SocialPlannerAmbiguousError,
   SOCIAL_PLANNER_SCOPES,
   clientHighLevelLocation,
   createSocialPlannerPost,
@@ -105,6 +106,29 @@ describe('createSocialPlannerPost', () => {
   it('a non-2xx response throws with the status', async () => {
     crmFetch.mockImplementation(async (_l: string, path: string) => (path.startsWith('/users/') ? json(USERS) : json({ message: 'bad' }, 422)))
     await expect(createSocialPlannerPost('loc1', { accountIds: ['a'], summary: 'x', mediaUrls: [], scheduleDate: null }, NOW)).rejects.toThrow(/422/)
+  })
+})
+
+describe('create outcomes', () => {
+  const NOW = new Date('2026-12-10T12:00:00Z')
+  const input = { accountIds: ['a'], summary: 'x', mediaUrls: [], scheduleDate: null }
+  const withCreate = (create: () => unknown) =>
+    crmFetch.mockImplementation(async (_l: string, path: string) => (path.startsWith('/users/') ? json(USERS) : create()))
+
+  it('a 4xx is a plain error (not created)', async () => {
+    withCreate(() => json({ message: 'bad' }, 422))
+    const e = await createSocialPlannerPost('loc1', input, NOW).catch((x) => x)
+    expect(e).toBeInstanceOf(Error)
+    expect(e).not.toBeInstanceOf(SocialPlannerAmbiguousError)
+  })
+
+  it.each([
+    ['a 5xx', () => json({}, 503)],
+    ['a 2xx with no id', () => json({ results: {} }, 201)],
+    ['a network error or timeout', () => Promise.reject(new Error('HighLevel request timed out after 30s'))],
+  ])('%s is ambiguous', async (_n, create) => {
+    withCreate(create as () => unknown)
+    await expect(createSocialPlannerPost('loc1', input, NOW)).rejects.toBeInstanceOf(SocialPlannerAmbiguousError)
   })
 })
 

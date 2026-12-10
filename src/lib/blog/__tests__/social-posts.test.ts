@@ -42,6 +42,7 @@ jest.mock('@/lib/crm/social-planner', () => ({
 const fetchFullImage = jest.fn()
 jest.mock('@/lib/photos/drive', () => ({ fetchFullImage: (...a: unknown[]) => fetchFullImage(...a) }))
 
+import { SocialPlannerAmbiguousError } from '@/lib/crm/social-planner'
 import {
   cancelClientSocialPostWith,
   createClientSocialPostWith,
@@ -339,6 +340,53 @@ describe('HighLevel route', () => {
       detail: 'HighLevel POST /posts -> 422: bad',
     })
     expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+  })
+
+  const UNCLEAR = "HighLevel may have received this post. Check the client's Social Planner before asking again."
+
+  it('a 4xx on create is FAILED and approving again retries it', async () => {
+    createSocialPlannerPost.mockRejectedValueOnce(new Error('HighLevel POST /posts -> 422: bad'))
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    expect((await publishClientSocialPost(scoped(B), 'p1', NOW)).ok).toBe(false)
+    expect(post('p1').status).toBe('FAILED')
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(2)
+  })
+
+  it('an unclear create (timeout, 5xx) stays PUBLISHING and approving again makes no second post', async () => {
+    createSocialPlannerPost.mockRejectedValueOnce(new SocialPlannerAmbiguousError('timed out'))
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: false, status: 'FAILED', error: UNCLEAR, detail: 'timed out' })
+    expect(post('p1')).toMatchObject({ status: 'PUBLISHING', error: UNCLEAR })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toMatchObject({ ok: false, error: UNCLEAR })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed save after the post id came back is retried once, then stays PUBLISHING with the id logged', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    const handle = scoped(B)
+    const real = handle.clientSocialPost.update as jest.Mock
+    const orig = real.getMockImplementation()!
+    // Save fails once: the retry saves it.
+    real.mockRejectedValueOnce(new Error('db down'))
+    expect(await publishClientSocialPost(handle, 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    // Save fails twice: PUBLISHING, same text, id logged, and approving again posts nothing.
+    seed({ id: 'p2', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    const h2 = scoped(B)
+    const upd = h2.clientSocialPost.update as jest.Mock
+    upd.mockImplementation(async (a: { data: Record<string, unknown> }) => {
+      if (a.data.status) throw new Error('db down')
+      return orig(a)
+    })
+    const res = await publishClientSocialPost(h2, 'p2', NOW)
+    expect(res).toMatchObject({ ok: false, error: UNCLEAR })
+    expect(post('p2').status).toBe('PUBLISHING')
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('hl1'), expect.any(String))
+    expect(await publishClientSocialPost(h2, 'p2', NOW)).toMatchObject({ ok: false, error: UNCLEAR })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(2)
+    err.mockRestore()
   })
 
   it('OUTBOUND_MODE=off refuses before claiming or sending', async () => {

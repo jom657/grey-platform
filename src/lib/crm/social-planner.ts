@@ -34,6 +34,14 @@ export class SocialPlannerError extends Error {
   }
 }
 
+/** The create request was sent but its outcome is unknown (timeout, network error, 5xx, no id back): HighLevel may hold the post. */
+export class SocialPlannerAmbiguousError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SocialPlannerAmbiguousError";
+  }
+}
+
 export const NO_ADMIN_USER = "HighLevel has no admin user for this client, so social posts can't be sent.";
 
 /**
@@ -147,11 +155,22 @@ export async function createSocialPlannerPost(
     type: "post",
     userId,
   };
-  const out = await planner<{ results?: { post?: { _id?: string } } }>(locationId, `/social-media-posting/${encodeURIComponent(locationId)}/posts`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-  const postId = out.results?.post?._id;
-  if (!postId) throw new Error("HighLevel create post returned no post id");
+  // Only the create call below can leave a post behind. A 4xx means HighLevel refused it (a plain
+  // Error: nothing was made); a timeout, network error, 5xx or a reply with no id is ambiguous.
+  const path = `/social-media-posting/${encodeURIComponent(locationId)}/posts`;
+  let res: Response;
+  try {
+    res = await crmFetch(locationId, path, { method: "POST", body: JSON.stringify(body) });
+  } catch (e) {
+    throw new SocialPlannerAmbiguousError(`HighLevel POST ${path} did not answer: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const msg = `HighLevel POST ${path} -> ${res.status}: ${text || res.statusText}`;
+    throw res.status >= 500 ? new SocialPlannerAmbiguousError(msg) : new Error(msg);
+  }
+  const out = (await res.json().catch(() => null)) as { results?: { post?: { _id?: string } } } | null;
+  const postId = out?.results?.post?._id;
+  if (!postId) throw new SocialPlannerAmbiguousError("HighLevel create post returned no post id");
   return { postId };
 }

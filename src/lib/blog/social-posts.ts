@@ -26,6 +26,7 @@ import { publicMediaUrl } from "@/lib/meta/public-media";
 import { driveDirectUrl } from "@/lib/gbp/media";
 import { fetchFullImage } from "@/lib/photos/drive";
 import {
+  SocialPlannerAmbiguousError,
   SocialPlannerError,
   clientHighLevelLocation,
   createSocialPlannerPost,
@@ -51,6 +52,7 @@ export type PublishSocialResult =
 export const ALREADY_HANDLED = "Already handled";
 export const HIGHLEVEL_RECONNECT = "Reconnect HighLevel for this client to allow social posts.";
 export const HIGHLEVEL_NOT_LINKED = "HighLevel isn't connected for this client.";
+export const HIGHLEVEL_UNCLEAR = "HighLevel may have received this post. Check the client's Social Planner before asking again.";
 export const HIGHLEVEL_FAILED = "Posting through HighLevel failed. Try again.";
 const NOT_FOUND = "Not found";
 const NO_CHANNELS = "Pick at least one channel.";
@@ -188,9 +190,11 @@ export async function createClientSocialPostWith(
 
 /** After a claim matched nothing: a post that went out or is scheduled counts as done. */
 async function settled(db: SocialPostDb, postId: string): Promise<PublishSocialResult> {
-  const cur = await db.clientSocialPost.findFirst({ where: { id: postId }, select: { status: true } });
+  const cur = await db.clientSocialPost.findFirst({ where: { id: postId }, select: { status: true, via: true } });
   if (cur?.status === "PUBLISHED") return { ok: true, status: "PUBLISHED" };
   if (cur?.status === "SCHEDULED") return { ok: true, status: "SCHEDULED" };
+  // A HighLevel post left PUBLISHING after an unclear create: say so, never "try again".
+  if (cur?.status === "PUBLISHING" && cur.via === "HIGHLEVEL") return { ok: false, status: "FAILED", error: HIGHLEVEL_UNCLEAR, detail: "post PUBLISHING" };
   return { ok: false, status: "FAILED", error: ALREADY_HANDLED, detail: `post ${cur?.status ?? "missing"}` };
 }
 
@@ -254,6 +258,11 @@ async function publishViaHighLevel(
     await db.clientSocialPost.update({ where: { id: post.id }, data: { status: "FAILED", error: detail ?? error } });
     return { ok: false, status: "FAILED", error, ...(detail ? { detail } : {}) };
   };
+  // Outcome unknown: the post stays PUBLISHING (never claimable again) and says so.
+  const unclear = async (detail: string): Promise<PublishSocialResult> => {
+    await db.clientSocialPost.update({ where: { id: post.id }, data: { error: HIGHLEVEL_UNCLEAR } }).catch(() => {});
+    return { ok: false, status: "FAILED", error: HIGHLEVEL_UNCLEAR, detail };
+  };
   try {
     const { accountIds, missing } = pickAccounts(await listSocialAccounts(location.locationId), post.channels);
     if (missing.length > 0) return fail(`${channelList(missing)} isn't connected in HighLevel for this client.`);
@@ -264,13 +273,28 @@ async function publishViaHighLevel(
       mediaUrls.push(await uploadSocialMedia(location.locationId, { name: png ? "post.png" : "post.jpg", mimeType: png ? "image/png" : "image/jpeg", data }));
     }
     const scheduleDate = post.scheduledFor && new Date(post.scheduledFor).getTime() > now.getTime() ? new Date(post.scheduledFor) : null;
-    const { postId } = await createSocialPlannerPost(location.locationId, { accountIds, summary: plannerSummary(post), mediaUrls, scheduleDate }, now);
-    const status = scheduleDate ? "SCHEDULED" : "PUBLISHED";
+    let postId: string;
+    try {
+      ({ postId } = await createSocialPlannerPost(location.locationId, { accountIds, summary: plannerSummary(post), mediaUrls, scheduleDate }, now));
+    } catch (e) {
+      if (!(e instanceof SocialPlannerAmbiguousError)) throw e;
+      return unclear(raw(e).slice(0, 500));
+    }
+    // HighLevel holds the post now. From here on the post is never made claimable again.
+    const status = scheduleDate ? ("SCHEDULED" as const) : ("PUBLISHED" as const);
     const results: SocialResult[] = post.channels.map((channel) => ({ channel, status: "PUBLISHED", externalId: postId }));
-    await db.clientSocialPost.update({
-      where: { id: post.id },
-      data: { status, results, error: null, ...(status === "PUBLISHED" ? { publishedAt: now } : {}) },
-    });
+    const data = { status, results, error: null, ...(status === "PUBLISHED" ? { publishedAt: now } : {}) };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await db.clientSocialPost.update({ where: { id: post.id }, data });
+        break;
+      } catch (e) {
+        if (attempt === 2) {
+          console.error(`[social-posts] HighLevel post ${postId} was created for post ${post.id} but could not be saved:`, raw(e));
+          return unclear(`HighLevel post ${postId} created; save failed: ${raw(e).slice(0, 300)}`);
+        }
+      }
+    }
     return { ok: true, status };
   } catch (e) {
     if (e instanceof SocialPlannerError) return fail(e.message);
