@@ -10,6 +10,10 @@ import { err, fileResult, fitRows, ok, toCsv, type AgentToolServer } from './too
 export const KEYWORD_DATA_OFF = "Keyword data isn't available right now."
 export const KEYWORD_DATA_FAILED = "Keyword data couldn't be fetched right now. Try again later."
 
+export const LOCATION_NOT_RECOGNISED = "That location wasn't recognised; use the form City,Region,Country, e.g. Austin,Texas,United States"
+const LOCATION_FORMAT = 'locationName must be exactly "City,Region,Country", for example "Austin,Texas,United States" (default United States).'
+const isLocationRejection = (e: unknown): boolean => e instanceof Error && /location_(name|coordinate|code)/i.test(e.message)
+
 const clientId = z.string().min(1).max(64)
 const CALL_TIMEOUT_MS = 60_000
 const KEYWORD_TTL_MS = 24 * 60 * 60 * 1000
@@ -76,7 +80,7 @@ async function paidCall<T extends { costUsd: number | null }>(
   } catch (e) {
     console.error(`[agent-mcp] ${label} failed:`, e instanceof Error ? e.message : e)
     await settle(isTimeout(e) ? estimate : 0)
-    return { error: KEYWORD_DATA_FAILED }
+    return { error: isLocationRejection(e) ? LOCATION_NOT_RECOGNISED : KEYWORD_DATA_FAILED }
   }
   await settle(value.costUsd ?? estimate)
   return { value }
@@ -89,7 +93,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
 
   server.tool(
     'keyword_data',
-    'Keyword search volume, CPC, competition and 12-month trend for up to 50 keywords (mode volume), or up to 100 related keyword ideas for one seed (mode ideas), for a location. Paid data with a monthly limit per agency, so ask for what you need once.',
+    'Keyword search volume, CPC, competition and 12-month trend for up to 50 keywords (mode volume), or up to 100 related keyword ideas for one seed (mode ideas), for a location. ' + LOCATION_FORMAT + ' With exportCsv, or when the list is long, the full list is saved to ./in/ as CSV. Paid data with a monthly limit per agency, so ask for what you need once.',
     {
       clientAccountId: clientId,
       mode: z.enum(['volume', 'ideas']),
@@ -158,7 +162,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
 
   server.tool(
     'serp_check',
-    'Live Google results for one keyword: organic (with local pack) or Maps, at a location or a point. Shows where this client ranks and the top results. Paid data with a monthly limit per agency.',
+    'Live Google results for one keyword: organic (with local pack) or Maps, at a location or a point. ' + LOCATION_FORMAT + ' Shows where this client ranks and the top results. Paid data with a monthly limit per agency.',
     {
       clientAccountId: clientId,
       keyword: z.string().trim().min(1).max(80),

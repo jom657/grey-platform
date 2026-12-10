@@ -24,6 +24,10 @@ const PHOTO_CAP = 500
 const SERVICE_TYPES_MAX = 200
 const POSTS_CUT_NOTE = 'More posts exist than fit in this result. Ask again with a smaller postsLimit, or with include set to the sections you need (leave out reviews and posts).'
 const SERVICE_TYPES_CUT_NOTE = 'More service types exist than are shown. Ask again with include set to ["profile"] (no reviews or posts) to see more of them, or check specific category ids one at a time.'
+const SERVICES_CUT_NOTE = 'More services exist than are shown. Ask again with include set to ["profile"] to see as many as fit.'
+const ATTRIBUTES_CUT_NOTE = 'More attributes exist than are shown.'
+const LOCATIONS_CUT_NOTE = 'This client has more locations than are listed. Pass locationId to read one.'
+const GBP_TOO_BIG = 'This Business Profile is too large to return in one result. Ask again for one section at a time with include (for example ["profile"]) and a smaller reviewsLimit or postsLimit.'
 const REVIEWS_CUT_NOTE = 'More reviews exist than fit in this result. Ask again with a smaller reviewsLimit to see the newest ones in full.'
 
 const GSC_MAX_DAYS = 486
@@ -149,18 +153,26 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
       const rv = reviews && 'items' in reviews ? reviews : null
       const postList = Array.isArray(posts) ? posts : null
       const types = profile && 'serviceTypes' in profile ? profile.serviceTypes : null
-      type Cuts = { reviews: number; posts: number; types: number }
+      type Cuts = { reviews: number; posts: number; types: number; services: number; attributes: number; locations: number }
+      const services = profile && 'services' in profile && Array.isArray(profile.services) ? profile.services : null
+      const attrs = profile && 'attributes' in profile && Array.isArray(profile.attributes) ? profile.attributes : null
+      const locs = sources.length > 1 ? sources.map((s) => ({ id: s.externalId, title: titles.get(s.externalId) ?? '(untitled)' })) : null
       const build = (n: Cuts) => ({
         location: { id, title },
-        ...(sources.length > 1
-          ? { locations: sources.map((s) => ({ id: s.externalId, title: titles.get(s.externalId) ?? '(untitled)' })) }
+        ...(locs
+          ? {
+              locations: locs.slice(0, n.locations),
+              ...(n.locations < locs.length ? { locationsTruncated: LOCATIONS_CUT_NOTE } : {}),
+            }
           : {}),
         ...(profile
           ? {
-              profile:
-                types && n.types < types.length
-                  ? { ...profile, serviceTypes: types.slice(0, n.types), serviceTypesTruncated: SERVICE_TYPES_CUT_NOTE }
-                  : profile,
+              profile: {
+                ...profile,
+                ...(types && n.types < types.length ? { serviceTypes: types.slice(0, n.types), serviceTypesTruncated: SERVICE_TYPES_CUT_NOTE } : {}),
+                ...(services && n.services < services.length ? { services: services.slice(0, n.services), servicesTruncated: SERVICES_CUT_NOTE } : {}),
+                ...(attrs && n.attributes < attrs.length ? { attributes: attrs.slice(0, n.attributes), attributesTruncated: ATTRIBUTES_CUT_NOTE } : {}),
+              },
             }
           : {}),
         ...(reviews
@@ -176,7 +188,14 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
           : {}),
         ...(photos ? { photos } : {}),
       })
-      const full: Cuts = { reviews: rv?.items.length ?? 0, posts: postList?.length ?? 0, types: types?.length ?? 0 }
+      const full: Cuts = {
+        reviews: rv?.items.length ?? 0,
+        posts: postList?.length ?? 0,
+        types: types?.length ?? 0,
+        services: services?.length ?? 0,
+        attributes: attrs?.length ?? 0,
+        locations: locs?.length ?? 0,
+      }
       const fitsAt = (n: Cuts) => JSON.stringify(build(n), null, 2).length <= MAX_INLINE_CHARS
       let n = full
       if (!fitsAt(n) && rv) {
@@ -190,6 +209,13 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
         const base = n
         n = { ...n, types: fitRows(types, (items) => build({ ...base, types: items.length })).kept.length }
       }
+      for (const k of ['services', 'attributes', 'locations'] as const) {
+        const rows: unknown[] | null = k === 'services' ? services : k === 'attributes' ? attrs : locs
+        if (fitsAt(n) || !rows) continue
+        const base = n
+        n = { ...n, [k]: fitRows(rows, (items) => build({ ...base, [k]: items.length })).kept.length }
+      }
+      if (!fitsAt(n)) return err(GBP_TOO_BIG)
       return ok(build(n))
     },
   )
@@ -251,7 +277,9 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
       } catch (e) {
         const text = loginRefusal('GOOGLE_GSC', e)
         if (text) return err(text)
-        if (e instanceof FetchHttpError && e.status === 400 && e.reason) return err(`Search Console rejected the query: ${e.reason.slice(0, 200)}`)
+        if (e instanceof FetchHttpError && e.status === 400) {
+          return err(e.reason ? `Search Console rejected the query: ${e.reason.slice(0, 200)}` : 'Search Console rejected the query. Check the dimensions, filters and dates.')
+        }
         throw e
       }
 
@@ -261,10 +289,13 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
         const headers = [...dimensions, 'clicks', 'impressions', 'ctr', 'position']
         const toCells = (r: GscLiveRow) => [...dimensions.map((d) => r[d] ?? ''), r.clicks, r.impressions, r.ctr, r.position]
         const csv = toCsv(headers, rows.map(toCells))
+        const more = rows.length >= GSC_EXPORT_ROWS
+        const nextStartRow = more ? startRow + rows.length : null
         return fileResult(
-          `Search Console: ${rows.length} rows for ${site}, ${range.startDate} to ${range.endDate}. Saved as CSV in ./in/.`,
+          `Search Console: ${rows.length} rows for ${site}, ${range.startDate} to ${range.endDate}. Saved as CSV in ./in/.` +
+            (more ? ` More rows may exist; ask again with startRow ${nextStartRow} for the rest.` : ''),
           [{ name, mimeType: 'text/csv', bytes: Buffer.from(csv, 'utf8') }],
-          { site, rows: rows.length, file: name, preview: rows.slice(0, 10) },
+          { site, rows: rows.length, nextStartRow, file: name, preview: rows.slice(0, 10) },
         )
       }
 

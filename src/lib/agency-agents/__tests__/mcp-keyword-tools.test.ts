@@ -39,7 +39,7 @@ jest.mock('@/lib/dataforseo/serp-check', () => ({
   mapsSerp: (...a: unknown[]) => mapsSerp(...a),
 }))
 
-import { KEYWORD_DATA_FAILED, KEYWORD_DATA_OFF, registerAgentKeywordTools, resetKeywordCacheForTests } from '../mcp/keyword-tools'
+import { KEYWORD_DATA_FAILED, KEYWORD_DATA_OFF, LOCATION_NOT_RECOGNISED, registerAgentKeywordTools, resetKeywordCacheForTests } from '../mcp/keyword-tools'
 import { DATA_CAP_REACHED } from '../data-spend'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 import { KEYWORD_VOLUME_EST_USD, relatedKeywordsEstimate, type KeywordRow } from '@/lib/dataforseo/keywords'
@@ -131,6 +131,16 @@ describe('keyword_data', () => {
     expect(t).toBe(`Error: ${KEYWORD_DATA_FAILED}`)
     expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
   })
+  it('a rejected location refunds and explains the format, without the vendor text', async () => {
+    searchVolume.mockRejectedValue(new Error("DataForSEO /v3/x → 40501: Invalid Field: 'location_name'. Secret vendor words"))
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const t = text(await call({ locationName: 'Austin' }))
+    spy.mockRestore()
+    expect(t).toBe(`Error: ${LOCATION_NOT_RECOGNISED}`)
+    expect(t).toMatch(/Austin,Texas,United States/)
+    expect(t).not.toMatch(/vendor|40501/i)
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
+  })
   it('a timeout keeps the estimate', async () => {
     searchVolume.mockRejectedValue(Object.assign(new Error('t'), { name: 'TimeoutError' }))
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -204,6 +214,13 @@ describe('serp_check', () => {
     await serp()
     expect(body(await serp()).cached).toBe(true)
     expect(organicSerp).toHaveBeenCalledTimes(1)
+  })
+  it('serp_check says the same for a rejected location', async () => {
+    organicSerp.mockRejectedValueOnce(new Error("DataForSEO /v3/y → 40501: Invalid Field: 'location_name'."))
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    expect(text(await serp({ locationName: 'Nowhere' }))).toBe(`Error: ${LOCATION_NOT_RECOGNISED}`)
+    spy.mockRestore()
+    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', serpEstimate(20), 0, '2026-12')
   })
   it('a provider error refunds and a timeout keeps', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})

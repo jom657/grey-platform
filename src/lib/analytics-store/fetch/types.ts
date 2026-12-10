@@ -106,7 +106,12 @@ export function loadInputsFor(sourceId: number, day: string, result: FetchDayRes
 export function googleErrorReason(detail: string): string | null {
   try {
     const body = JSON.parse(detail) as {
-      error?: { details?: Array<{ errors?: Array<{ errorCode?: Record<string, unknown>; message?: string }> }> };
+      error?: {
+        message?: string;
+        status?: string;
+        errors?: Array<{ reason?: string; message?: string }>;
+        details?: Array<{ errors?: Array<{ errorCode?: Record<string, unknown>; message?: string }> }>;
+      };
     };
     const reasons = (body.error?.details ?? [])
       .flatMap((d) => d.errors ?? [])
@@ -117,7 +122,15 @@ export function googleErrorReason(detail: string): string | null {
         return [code, e.message].filter(Boolean).join(": ");
       })
       .filter(Boolean);
-    return reasons.length ? reasons.join("; ") : null;
+    if (reasons.length) return reasons.join("; ");
+    // The standard Google API shape (Search Console, GA4): { error: { code, message, status, errors: [{ reason, message }] } }.
+    const std = body.error;
+    const text = (std?.errors ?? [])
+      .map((e) => [e.reason, e.message].filter(Boolean).join(": "))
+      .filter(Boolean)
+      .join("; ");
+    const out = text || [std?.status, std?.message].filter(Boolean).join(": ");
+    return out ? out.slice(0, 200) : null;
   } catch {
     return null;
   }

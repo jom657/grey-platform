@@ -238,6 +238,28 @@ describe('gbp_read', () => {
     expect(b2.profile.serviceTypesTruncated).toMatch(/More service types/)
   })
 
+  it('services too long to fit are cut with a marker, after reviews, posts and types', async () => {
+    getLocationProfile.mockResolvedValue({
+      title: 'Acme Roofing',
+      primaryCategoryId: null,
+      additionalCategoryIds: [],
+      services: Array.from({ length: 200 }, (_, i) => ({ kind: 'freeform', categoryId: 'c', name: `s${i}`, description: 'd'.repeat(1000), price: null })),
+    })
+    const r = await call({ include: ['profile'] })
+    expect(text(r).length).toBeLessThanOrEqual(50_000)
+    const b = body(r)
+    expect(b.profile.services.length).toBeGreaterThan(0)
+    expect(b.profile.services.length).toBeLessThan(200)
+    expect(b.profile.services[0].name).toBe('s0')
+    expect(b.profile.servicesTruncated).toMatch(/More services/)
+  })
+  it('refuses with a readable message when nothing can be cut small enough', async () => {
+    getLocationProfile.mockResolvedValue({ title: 'T', primaryCategoryId: null, additionalCategoryIds: [], description: 'x'.repeat(60_000), services: [] })
+    const r = await call({ include: ['profile'] })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(/too large/)
+    expect(text(r).length).toBeLessThan(1000)
+  })
   it('has no marker when everything fits', async () => {
     expect(body(await call()).reviews.truncated).toBeUndefined()
   })
@@ -335,6 +357,23 @@ describe('gsc_query', () => {
     expect(body(r).nextStartRow).toBe(50 + body(r).rows.length)
     expect(body(r).truncated).toEqual(expect.any(String))
   })
+  it('a real-shaped Search Console 400 shows its reason, cut to 200 characters', async () => {
+    const body400 = JSON.stringify({ error: { code: 400, message: 'Invalid value at dimension_filter_groups: ' + 'q'.repeat(400), status: 'INVALID_ARGUMENT' } })
+    gscLiveQuery.mockRejectedValue(new FetchHttpError(400, 'Search Console', body400))
+    const t = text(await gcall())
+    expect(t).toMatch(/^Error: Search Console rejected the query: INVALID_ARGUMENT: Invalid value/)
+    expect(t.length).toBeLessThanOrEqual('Error: Search Console rejected the query: '.length + 200)
+  })
+  it('a Search Console 400 with no reason still reads well', async () => {
+    gscLiveQuery.mockRejectedValue(new FetchHttpError(400, 'Search Console', 'garbage'))
+    expect(text(await gcall())).toBe('Error: Search Console rejected the query. Check the dimensions, filters and dates.')
+  })
+  it('a full 25,000-row export says more rows may exist and where to continue', async () => {
+    gscLiveQuery.mockResolvedValue(rows(25_000))
+    const r = await gcall({ exportCsv: true, startRow: 10 })
+    expect(r.content[0].text).toMatch(/startRow 25010 for the rest\.$/)
+    expect(JSON.parse(r.content[1].text).nextStartRow).toBe(25_010)
+  })
   it('exportCsv returns a summary, then the CSV as a C1 block', async () => {
     gscLiveQuery.mockResolvedValue(rows(3))
     const r = await gcall({ exportCsv: true })
@@ -394,6 +433,9 @@ describe('ga4_report', () => {
     expect(t).not.toMatch(/\{"error"/)
   })
   it('a 400 with no reason gives the generic hint', async () => {
+    const real = JSON.stringify({ error: { code: 400, message: "Field foo is not a valid dimension.", status: 'INVALID_ARGUMENT', errors: [{ reason: 'badRequest', message: 'Field foo is not a valid dimension.' }] } })
+    ga4LiveReport.mockRejectedValue(new FetchHttpError(400, 'GA4', real))
+    expect(text(await call())).toBe("Error: Google Analytics rejected the report: badRequest: Field foo is not a valid dimension.")
     ga4LiveReport.mockRejectedValue(new FetchHttpError(400, 'GA4', 'raw'))
     expect(text(await call())).toBe('Error: Google Analytics rejected the report. Check the metric and dimension names.')
   })

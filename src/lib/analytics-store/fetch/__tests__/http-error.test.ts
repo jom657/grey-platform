@@ -25,6 +25,15 @@ describe("Google error reasons", () => {
     expect(err.message).toMatch(/^Google Ads returned 400: queryError=PROHIBITED_METRIC_IN_SELECT_OR_WHERE_CLAUSE: Metric is not allowed\. \| /);
   });
 
+  it("reads the standard Google error shape, cut to 200 characters", () => {
+    const std = JSON.stringify({ error: { code: 400, message: "m".repeat(500), status: "INVALID_ARGUMENT", errors: [{ reason: "badRequest", message: "m".repeat(500) }] } });
+    const r = googleErrorReason(std);
+    expect(r).toMatch(/^badRequest: m+$/);
+    expect(r!.length).toBe(200);
+    expect(googleErrorReason(JSON.stringify({ error: { code: 400, message: "Bad thing", status: "INVALID_ARGUMENT" } }))).toBe("INVALID_ARGUMENT: Bad thing");
+    expect(googleErrorReason(JSON.stringify({ error: { code: 400 } }))).toBeNull();
+  });
+
   it("keeps a plain excerpt for bodies without a reason", () => {
     expect(googleErrorReason("not json")).toBeNull();
     expect(new FetchHttpError(500, "HighLevel", "boom").message).toBe("HighLevel returned 500: boom");

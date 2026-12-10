@@ -160,13 +160,13 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `get_rankings` | Stored map grid results and Search Console query positions (no live paid check) |
 | `list_tasks` | The client's task board (needs `tool:tasks`) |
 | `list_past_work` | Earlier agent deliverables and published blog posts |
-| `gbp_read` | Live Business Profile: profile (category ids, services and the service types its categories allow, hours, edit flags), recent reviews and replies, recent posts, photo count. The result stays under 50,000 characters: reviews are cut first, then posts, then service types (200 at most), each with a marker; ask for `include` without reviews and posts, or a smaller `reviewsLimit`/`postsLimit`, to see more (needs `tool:gbp`) |
-| `gsc_query` | Live Search Console query over a date range, with dimensions and filters; 250 rows inline or a CSV export of up to 25,000 (needs `tool:analytics`) |
+| `gbp_read` | Live Business Profile: profile (category ids, services and the service types its categories allow, hours, edit flags), recent reviews and replies, recent posts, photo count. The result stays under 50,000 characters: reviews are cut first, then posts, then service types (200 at most), then services, attributes and the locations list, each with a marker (if it still can't fit, the call says so); ask for `include` without reviews and posts, or a smaller `reviewsLimit`/`postsLimit`, to see more (needs `tool:gbp`) |
+| `gsc_query` | Live Search Console query over a date range, with dimensions and filters; 250 rows inline or a CSV export of up to 25,000 saved to ./in/ (a full export says where to continue with `startRow`); a rejected query returns Google's reason (needs `tool:analytics`) |
 | `ga4_report` | Live GA4 report with any metrics, dimensions and one filter; 250 rows inline or a CSV export of up to 10,000 (needs `tool:analytics`) |
 | `drive_list` | Lists a folder inside the client's Drive folder |
 | `drive_read` | Reads one file from the client's Drive folder: Docs as text, Sheets as CSV or xlsx, text inline, other files saved to `./in/` |
-| `keyword_data` | Search volume, CPC, competition and trend for up to 50 keywords, or up to 100 related ideas for a seed; paid, capped per agency |
-| `serp_check` | Live Google organic or Maps results for one keyword at a location or point; paid, capped per agency |
+| `keyword_data` | Search volume, CPC, competition and trend for up to 50 keywords, or up to 100 related ideas for a seed; `locationName` is `City,Region,Country` (for example `Austin,Texas,United States`), an unrecognised one is refused with that hint; long lists and `exportCsv` are saved to ./in/ as CSV; paid, capped per agency |
+| `serp_check` | Live Google organic or Maps results for one keyword at a location (`City,Region,Country`, for example `Austin,Texas,United States`) or point; paid, capped per agency |
 | `propose_deliverable` | Saves a deliverable (blog post, page, ad copy, audit, plan, social, other) for staff to use |
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
 | `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
