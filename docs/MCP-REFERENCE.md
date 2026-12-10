@@ -170,6 +170,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `propose_deliverable` | Saves a deliverable (blog post, page, ad copy, audit, plan, social, other) for staff to use |
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
 | `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
+| `propose_action` | Proposes one typed action (GBP post or review reply, social post, WordPress draft, SEO fix, Drive save, Google Doc) for staff to approve; saved as PENDING, nothing runs until approved; needs the kind's feature key; at most 25 per reply |
 
 Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
 

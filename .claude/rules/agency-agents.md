@@ -60,6 +60,7 @@ Propose (`propose-tools.ts`): each saves a row and changes nothing live. Staff a
 - `propose_deliverable`: kind `blog_post|page|ad_copy|audit|plan|social|other`, title (200), body (150,000), optional `files` (up to 20 names from the run's `out/` folder; letters, numbers, `.`, `-`, `_`, no `..`). Writes `AgentDeliverable`.
 - `propose_brain_update`: Brain section key, `replace` or `append`, text (8,000), reason (500). `credentials` and `legacy` are refused, unknown sections too. Writes `AgentProposal` kind `BRAIN_UPDATE`.
 - `propose_task`: title, optional description and `YYYY-MM-DD` due date. Needs `tool:tasks`. Writes `AgentProposal` kind `TASK`.
+- `propose_action` (`action-tools.ts`): `kind` + `payload`, checked by `parseActionPayload` (agent input). Order: client scope, payload, `ACTION_FEATURE[kind]` on the agency (`<label> is off for this agency.`), review is synced for `gbp_review_reply`, at most 25 ACTION rows with no `messageId` since the running reply started. Writes `AgentProposal` kind `ACTION`, status PENDING; nothing runs.
 
 ### Live reads (workbench W2)
 

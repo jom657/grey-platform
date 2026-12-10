@@ -9,6 +9,7 @@ import { registerAgentGoogleTools } from './google-tools'
 import { registerAgentImageTools } from './image-tools'
 import { registerAgentKeywordTools } from './keyword-tools'
 import { registerAgentProposeTools } from './propose-tools'
+import { registerAgentActionTools } from './action-tools'
 
 const GENERIC_FAILURE = 'Something went wrong running this tool. Try again.'
 
@@ -79,5 +80,6 @@ export function buildAgentMcpServer(ctx: RunContext): McpServer {
   registerAgentKeywordTools(logged, ctx)
   registerAgentImageTools(logged, ctx)
   registerAgentProposeTools(logged, ctx)
+  registerAgentActionTools(logged, ctx)
   return server
 }
