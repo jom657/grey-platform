@@ -32,6 +32,8 @@ jest.mock("@/lib/agency-agents/usage", () => ({
   agentUsageSummary: (...a: unknown[]) => agentUsageSummary(...a),
   usageMonth: () => "2026-12",
 }));
+const agencyDataSpend = jest.fn();
+jest.mock("@/lib/agency-agents/data-spend", () => ({ agencyDataSpend: (...a: unknown[]) => agencyDataSpend(...a) }));
 const agencyUsageReport = jest.fn();
 jest.mock("@/lib/ai-usage/report", () => ({
   agencyUsageReport: (...a: unknown[]) => agencyUsageReport(...a),
@@ -477,5 +479,24 @@ describe("getAgentUsage", () => {
     expect(team.report.totals.costUsd).toBe(0.4);
     expect(agentUsageSummary).toHaveBeenCalledWith("A");
     expect(agencyUsageReport).toHaveBeenCalledWith("A", "2026-12");
+  });
+
+  it("gives the team viewer the keyword data spend and cap", async () => {
+    agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
+    agencyUsageReport.mockResolvedValue(report);
+    portalAuth.mockResolvedValue(memberInA);
+    agencyDataSpend.mockResolvedValue({ usd: 3.4, capUsd: 20 });
+    expect(await getAgentUsage()).toMatchObject({ dataSpend: { usd: 3.4, capUsd: 20 } });
+    expect(agencyDataSpend).toHaveBeenCalledWith("A");
+  });
+
+  it("leaves dataSpend out for an agency user, without reading it", async () => {
+    agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
+    agencyUsageReport.mockResolvedValue(report);
+    agencyDataSpend.mockClear();
+    const r = await getAgentUsage();
+    expect(r).not.toHaveProperty("dataSpend");
+    expect(JSON.stringify(r)).not.toContain("capUsd");
+    expect(agencyDataSpend).not.toHaveBeenCalled();
   });
 });

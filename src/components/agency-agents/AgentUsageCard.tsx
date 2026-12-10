@@ -10,11 +10,12 @@ import { Gauge, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { setAgencyAgentRunCap } from '@/actions/agency-agents-admin'
+import { setAgencyAgentDataCap, setAgencyAgentRunCap } from '@/actions/agency-agents-admin'
 import { UsageTable } from '@/components/ai-usage/UsageTables'
 import { formatCost, formatTokens } from '@/lib/ai-usage/format'
 import type { AgencyUsageView } from '@/lib/ai-usage/report'
 
+const dollars = (usd: number) => '$' + usd.toFixed(2)
 const FAILED = 'Something went wrong. Please try again.'
 
 export function AgentUsageCard({
@@ -24,6 +25,8 @@ export function AgentUsageCard({
   canEdit,
   report,
   showCost,
+  dataSpend,
+  canEditDataCap,
 }: {
   agencyId: string
   runs: number
@@ -33,11 +36,16 @@ export function AgentUsageCard({
   report: AgencyUsageView
   /** The team only: the dollar estimate column. */
   showCost: boolean
+  /** The team only: keyword data dollars this month and the cap (null: no cap). Absent for agency users. */
+  dataSpend?: { usd: number; capUsd: number | null }
+  canEditDataCap: boolean
 }) {
   const router = useRouter()
   const [draft, setDraft] = useState(cap === null ? '' : String(cap))
   const [pending, start] = useTransition()
   const editable = canEdit && cap !== null
+  const [dataDraft, setDataDraft] = useState(dataSpend?.capUsd == null ? '' : String(dataSpend.capUsd))
+  const dataEditable = canEditDataCap && dataSpend !== undefined && dataSpend.capUsd !== null
 
   function save(next: number | null) {
     start(async () => {
@@ -53,6 +61,32 @@ export function AgentUsageCard({
         toast.error(FAILED)
       }
     })
+  }
+
+  function saveData(next: number | null) {
+    start(async () => {
+      try {
+        const res = await setAgencyAgentDataCap(agencyId, next)
+        if ('error' in res) {
+          toast.error(res.error)
+          return
+        }
+        toast.success(next === null ? 'The keyword data cap is back to the default.' : 'Keyword data cap saved.')
+        router.refresh()
+      } catch {
+        toast.error(FAILED)
+      }
+    })
+  }
+
+  function submitData(e: React.FormEvent) {
+    e.preventDefault()
+    const n = Number(dataDraft.trim())
+    if (!dataDraft.trim() || !Number.isFinite(n) || n < 0 || n > 1000 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) {
+      toast.error('The cap must be a dollar amount from 0 to 1000')
+      return
+    }
+    saveData(n)
   }
 
   function submit(e: React.FormEvent) {
@@ -106,6 +140,40 @@ export function AgentUsageCard({
           </form>
         )}
       </div>
+      {dataSpend && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm tabular-nums text-muted-foreground">
+            Keyword data this month: <span className="font-medium text-foreground">{dollars(dataSpend.usd)}</span> of{' '}
+            {dataSpend.capUsd === null ? 'No cap' : dollars(dataSpend.capUsd)}
+          </p>
+          {dataEditable && (
+            <form onSubmit={submitData} className="flex flex-wrap items-center gap-2">
+              <label htmlFor="agent-data-cap" className="text-sm text-muted-foreground">
+                Monthly keyword data cap ($)
+              </label>
+              <Input
+                id="agent-data-cap"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={1000}
+                step={0.01}
+                value={dataDraft}
+                onChange={(e) => setDataDraft(e.target.value)}
+                className="h-9 w-28 tabular-nums"
+                disabled={pending}
+              />
+              <Button type="submit" size="sm" disabled={pending}>
+                {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                Save
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => saveData(null)}>
+                Use default
+              </Button>
+            </form>
+          )}
+        </div>
+      )}
       <p className="mt-3 text-sm tabular-nums text-muted-foreground">
         Tokens this month: <span className="font-medium text-foreground">{formatTokens(report.totals.tokens)}</span>
         {showCost && report.totals.costUsd !== undefined && <> · {formatCost(report.totals.costUsd)}</>}

@@ -28,6 +28,7 @@ import {
 import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from "@/lib/agency-agents/features";
 import { enqueueAgentRun } from "@/lib/agency-agents/queue";
 import { abortRun } from "@/lib/agency-agents/run-registry";
+import { agencyDataSpend } from "@/lib/agency-agents/data-spend";
 import { agentRunCapBlock, agentUsageSummary, usageMonth } from "@/lib/agency-agents/usage";
 import { agencyUsageReport, withoutCost, type AgencyUsageReport, type AgencyUsageView } from "@/lib/ai-usage/report";
 
@@ -212,13 +213,21 @@ export async function listClientDeliverables(clientAccountId: string): Promise<R
  * viewer; an agency user's report has its dollar figures and per-source rows removed here, on the server.
  */
 export async function getAgentUsage(): Promise<
-  Result<{ runs: number; cap: number | null; report: AgencyUsageReport | AgencyUsageView }>
+  Result<{
+    runs: number;
+    cap: number | null;
+    report: AgencyUsageReport | AgencyUsageView;
+    /** Team viewers only: keyword data dollars this month and the cap (null: no cap). */
+    dataSpend?: { usd: number; capUsd: number | null };
+  }>
 > {
   const me = await portalAuth();
   if (!me) return { error: SIGN_IN };
-  const [summary, report] = await Promise.all([
+  const team = me.viewer === "team";
+  const [summary, report, dataSpend] = await Promise.all([
     agentUsageSummary(me.agencyId),
     agencyUsageReport(me.agencyId, usageMonth()),
+    team ? agencyDataSpend(me.agencyId) : undefined,
   ]);
-  return { ...summary, report: me.viewer === "team" ? report : withoutCost(report) };
+  return { ...summary, report: team ? report : withoutCost(report), ...(dataSpend ? { dataSpend } : {}) };
 }
