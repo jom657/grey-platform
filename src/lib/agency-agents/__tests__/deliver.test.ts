@@ -648,6 +648,28 @@ describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
     err.mockRestore();
   });
 
+  it("a Drive refusal after the upload took the stream closes the sidecar stream too", async () => {
+    process.env.AGENTS = "on";
+    // The sidecar sends a chunk and then goes quiet: only an abort ends this stream.
+    const stalled = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("zip by"));
+      },
+    });
+    sidecarGet.mockImplementation(async () => new Response(stalled, { status: 200, headers: { "Content-Length": String(BYTES.length), "X-Sha256": sha(BYTES) } }));
+    uploadStream.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("The user does not have sufficient permissions for this file."), { code: 403 });
+    });
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({
+      ok: false,
+      error: "Saving to Drive failed. Try again; if it keeps failing, reconnect the client's Drive.",
+    });
+    expect((sidecarGet.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+    expect(trashFile).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
   it("a transfer still going after 10 minutes is aborted, on the sidecar and on Drive", async () => {
     jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
     try {

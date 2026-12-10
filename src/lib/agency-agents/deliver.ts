@@ -230,9 +230,13 @@ export async function saveRunFileToDrive(
     if (signal.aborted) throw signal.reason;
     return { ok: true, url: up.url, fileId: up.id };
   } catch (e) {
+    // Any failure ends the transfer: a Drive refusal (403 and the like) after the pipeline took the body
+    // would otherwise leave the sidecar stream open. The abort listener destroys the source.
+    const aborted = signal.aborted;
+    if (!aborted) transfer.abort(e);
     if (e instanceof OutboundBlockedError) return { ok: false, error: DRIVE_OFF };
     console.error("[agent-deliver] large file save failed:", rawMsg(e));
-    if (!signal.aborted) return { ok: false, error: plainDriveError(e) };
+    if (!aborted) return { ok: false, error: plainDriveError(e) };
     // The bytes didn't all arrive (timeout, broken stream, hash mismatch). A Drive file made anyway is trashed.
     if (up && dest) {
       await trashFile(up.id, dest.owner, AGENT_DELIVERABLE).catch((err) => console.error("[agent-deliver] trashing a bad upload failed:", rawMsg(err)));

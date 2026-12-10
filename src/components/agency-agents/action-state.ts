@@ -185,12 +185,21 @@ export function initialProfileTicks(fields: ProfileField[]): ProfileField[] {
   return fields.filter((f) => f !== 'categories')
 }
 
-/** What Approve sends for the ticked fields; it may be pressed once one field is ticked. */
-export function profileApproveOptions(ticked: ProfileField[]): {
+/** The ticks that still count: only fields the card shows now (an edit may have taken one out). */
+export function shownProfileTicks(ticked: ProfileField[], shown: readonly ProfileField[]): ProfileField[] {
+  return ticked.filter((f) => shown.includes(f))
+}
+
+/** What Approve sends for the ticked fields still shown; it may be pressed once one of them is ticked. */
+export function profileApproveOptions(
+  ticked: ProfileField[],
+  shown: readonly ProfileField[],
+): {
   approval: { fields: ProfileField[]; confirmCategoryChange?: true }
   ready: boolean
 } {
-  const fields = PROFILE_FIELDS.filter((f) => ticked.includes(f))
+  const live = shownProfileTicks(ticked, shown)
+  const fields = PROFILE_FIELDS.filter((f) => live.includes(f))
   return { approval: { fields, ...(fields.includes('categories') ? { confirmCategoryChange: true as const } : {}) }, ready: fields.length > 0 }
 }
 

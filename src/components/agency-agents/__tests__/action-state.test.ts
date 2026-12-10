@@ -8,6 +8,7 @@ import {
   fromLocalInput,
   initialProfileTicks,
   profileApproveOptions,
+  shownProfileTicks,
   timeInputState,
   toLocalInput,
   wordDiff,
@@ -157,11 +158,21 @@ describe('time field: empty against invalid (ruling: a half-typed time never bec
 })
 
 describe('Business Profile update approve body', () => {
+  const ALL = ['description', 'categories', 'regularHours', 'specialHours', 'services'] as const
+
   it('profile update approve needs a ticked field', () => {
-    expect(profileApproveOptions([])).toEqual({ approval: { fields: [] }, ready: false })
-    expect(profileApproveOptions(['services', 'description'])).toEqual({ approval: { fields: ['description', 'services'] }, ready: true })
+    expect(profileApproveOptions([], ALL)).toEqual({ approval: { fields: [] }, ready: false })
+    expect(profileApproveOptions(['services', 'description'], ALL)).toEqual({ approval: { fields: ['description', 'services'] }, ready: true })
     // Ticking categories is the confirmation.
-    expect(profileApproveOptions(['categories'])).toEqual({ approval: { fields: ['categories'], confirmCategoryChange: true }, ready: true })
+    expect(profileApproveOptions(['categories'], ALL)).toEqual({ approval: { fields: ['categories'], confirmCategoryChange: true }, ready: true })
+  })
+
+  it('a tick on a field an edit took out is neither shown nor sent', () => {
+    // Ticked when the card opened: description and services. The edit then dropped services.
+    expect(shownProfileTicks(['description', 'services'], ['description'])).toEqual(['description'])
+    expect(profileApproveOptions(['description', 'services'], ['description'])).toEqual({ approval: { fields: ['description'] }, ready: true })
+    // Only the dropped field was ticked: Approve waits for a tick that's on the card.
+    expect(profileApproveOptions(['services'], ['description', 'categories'])).toEqual({ approval: { fields: [] }, ready: false })
   })
 
   it('categories start unticked', () => {

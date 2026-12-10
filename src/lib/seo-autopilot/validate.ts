@@ -6,6 +6,7 @@ import { usEnglishHits } from "@/lib/blog/us-english";
 import { sanitizeBlogHtml } from "@/lib/blog/validate";
 import { DEPRECATED_SCHEMA_TYPES, META_MAX, META_MIN, TITLE_MAX } from "./constants";
 import { isLocalBusinessType } from "./schema-audit";
+import { hasScheme, siteHost } from "./urls";
 
 export type TitleMetaDraft = {
   title: string;
@@ -80,13 +81,8 @@ const typesOf = (o: Obj): string[] => {
 };
 const digits = (s: string) => s.replace(/\D/g, "").slice(-10);
 const alnum = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-const hostOf = (u: string) => {
-  try {
-    return new URL(u).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
+/** The host of an absolute URL only (a relative or scheme-less value has none). */
+const hostOf = (u: string) => (hasScheme(u) ? siteHost(u) : "");
 const REVIEW_TYPES = ["AggregateRating", "Review", "EmployerAggregateRating"];
 
 /** Address parts the agent wrote must be in the client's address on file. */
@@ -134,7 +130,7 @@ export function validateSchemaDraft(d: SchemaDraft, facts: Facts): string[] {
       if (k === "aggregateRating") errors.push("aggregateRating isn't allowed (we never mark up ratings)");
       if (k === "review" || k === "reviews") errors.push("review isn't allowed (we never mark up reviews)");
       if (k === "address") errors.push(...addressErrors(val, facts));
-      if (k === "url" && typeof val === "string" && facts.website && hostOf(val) && hostOf(val) !== hostOf(facts.website))
+      if (k === "url" && typeof val === "string" && facts.website && hostOf(val) && hostOf(val) !== siteHost(facts.website))
         errors.push(`url ${val} isn't on the client's site (${facts.website})`);
       if ((k === "openingHours" || k === "openingHoursSpecification") && !facts.hours)
         errors.push("Opening hours aren't stated for this client; leave them out");

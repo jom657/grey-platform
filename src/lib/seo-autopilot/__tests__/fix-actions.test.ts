@@ -19,7 +19,7 @@ jest.mock("@/lib/seo-autopilot/submit", () => ({ ...jest.requireActual("@/lib/se
 const readPage = jest.fn();
 jest.mock("@/lib/seo-autopilot/page-reader", () => ({ ...jest.requireActual("@/lib/seo-autopilot/page-reader"), readPage: (...a: unknown[]) => readPage(...a) }));
 
-import { createSeoFixFromDraftWith, markSeoFixDoneWith, reopenSeoFixWith, setSeoFixEnabledWith, skipSeoFixWith, type SeoDb } from "../fix-actions";
+import { createSeoFixFromDraftWith, markSeoFixDoneWith, reopenSeoFixWith, seoFixDraftErrors, setSeoFixEnabledWith, skipSeoFixWith, type SeoDb } from "../fix-actions";
 
 const A = "agA";
 const B = "agB";
@@ -251,6 +251,25 @@ describe("createSeoFixFromDraftWith (agent action)", () => {
     readPage.mockRejectedValueOnce(new Error("timeout"));
     expect((await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA")).ok).toBe(true);
     expect(fixes()[0]).toMatchObject({ current: {}, plugin: null });
+  });
+
+  it("a client website stored without a scheme still matches its pages", async () => {
+    loadClient.mockImplementation(async () => ({
+      facts: { businessName: "Alpha", phone: null, address: null, website: "www.a.example", hours: null },
+    }));
+    expect(await createSeoFixFromDraftWith(db(A), "cA", meta(), "uA")).toEqual({ ok: true, fixId: expect.any(String) });
+    expect(await seoFixDraftErrors("cA", meta())).toEqual([]);
+    // Still off-site for another host, and for a client with no website at all.
+    expect(await seoFixDraftErrors("cA", meta({ pageUrl: "https://other.example/x" }))).toEqual(["That page isn't on this client's website."]);
+    loadClient.mockImplementation(async () => ({ facts: { businessName: "Alpha", phone: null, address: null, website: null, hours: null } }));
+    expect(await seoFixDraftErrors("cA", meta())).toEqual(["That page isn't on this client's website."]);
+  });
+
+  it("the agent's draft check turns a client read failure into a plain error", async () => {
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    loadClient.mockRejectedValueOnce(new Error("connection reset"));
+    expect(await seoFixDraftErrors("cA", meta())).toEqual(["This client's details couldn't be read right now. Try again."]);
+    err.mockRestore();
   });
 
   it("off-site page refused", async () => {

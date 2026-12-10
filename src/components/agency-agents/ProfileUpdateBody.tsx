@@ -11,21 +11,24 @@ import { PROFILE_FIELD_LABEL, parseProfileResultNote, type ProfileDiffView, type
 import { cn } from '@/lib/utils'
 import type { ApproveBodyProps } from './ActionCard'
 import { CHIP } from './DeliverableCard'
-import { initialProfileTicks, profileApproveOptions, wordDiff, type WordPart } from './action-state'
+import { initialProfileTicks, profileApproveOptions, shownProfileTicks, wordDiff, type WordPart } from './action-state'
 
 const CATEGORY_WARNING = 'Changing categories can make Google ask to verify this profile again, and can change which searches it shows in.'
 const SERVICES_REMOVED = 'These services will be removed from the profile.'
 const WARN_BOX = 'rounded-lg bg-[var(--warn-soft)] px-2.5 py-2 text-xs text-warn'
 const SUB = 'text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
+const NO_FIELDS: ProfileField[] = []
 
 export function ProfileUpdateBody({ action, disabled, onChange }: ApproveBodyProps) {
   const profile = action.preview.profile
-  const fields = profile?.fields ?? []
+  const fields = profile?.fields ?? NO_FIELDS
   const [ticked, setTicked] = useState<ProfileField[]>(() => initialProfileTicks(fields))
+  // After an edit a field may be gone from the card: its tick neither shows nor is sent.
+  const shownTicks = shownProfileTicks(ticked, fields)
 
   useEffect(() => {
-    onChange(profileApproveOptions(ticked))
-  }, [ticked, onChange])
+    onChange(profileApproveOptions(ticked, fields))
+  }, [ticked, fields, onChange])
 
   if (!profile) return null
   const toggle = (f: ProfileField, on: boolean) => setTicked((t) => (on ? [...t.filter((x) => x !== f), f] : t.filter((x) => x !== f)))
@@ -38,7 +41,7 @@ export function ProfileUpdateBody({ action, disabled, onChange }: ApproveBodyPro
         return (
           <section key={f} className="rounded-xl border border-border p-3">
             <div className="flex items-center gap-2">
-              <Checkbox id={id} checked={ticked.includes(f)} disabled={disabled} onCheckedChange={(v) => toggle(f, v === true)} />
+              <Checkbox id={id} checked={shownTicks.includes(f)} disabled={disabled} onCheckedChange={(v) => toggle(f, v === true)} />
               <label htmlFor={id} className={cn('text-sm font-medium text-foreground', !disabled && 'cursor-pointer')}>
                 {PROFILE_FIELD_LABEL[f]}
               </label>

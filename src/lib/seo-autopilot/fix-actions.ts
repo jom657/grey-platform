@@ -11,7 +11,7 @@ import { verifyDoneFix } from "./followups";
 import { gainLabelFor, howToApply } from "./instructions";
 import type { Facts } from "./validate";
 import { readPage, type SeoPlugin } from "./page-reader";
-import { normalizePageUrl } from "./urls";
+import { normalizePageUrl, siteHost } from "./urls";
 import { SCAN_STALE_MS } from "./constants";
 
 export type SeoFixResult = { ok: boolean; message: string };
@@ -218,14 +218,7 @@ export async function setSeoFixEnabledWith(db: SeoDb, clientAccountId: string, e
 export type SeoFixActionInput = ActionPayloadMap["seo_fix"];
 
 export const OFF_SITE = "That page isn't on this client's website.";
-
-const hostOf = (u: string | null | undefined): string => {
-  try {
-    return new URL(u ?? "").hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
+export const CLIENT_UNREADABLE = "This client's details couldn't be read right now. Try again.";
 
 /** The draft the queue stores: the payload without its routing fields. */
 function draftOf(input: SeoFixActionInput): Record<string, unknown> {
@@ -242,8 +235,10 @@ type ClientFacts = Facts;
 /** submit.ts is loaded on demand: it pulls the client-context and queue modules the portal pages don't need. */
 const submit = () => import("./submit");
 
+/** The page host check (once, here: a scheme-less client website reads as https), then the validators. */
 async function draftErrorsWith(facts: ClientFacts, input: SeoFixActionInput): Promise<string[]> {
-  if (hostOf(input.pageUrl) !== hostOf(facts.website)) return [OFF_SITE];
+  const site = siteHost(facts.website);
+  if (!site || siteHost(input.pageUrl) !== site) return [OFF_SITE];
   const { validateDraft } = await submit();
   return validateDraft(input.type, draftOf(input), input.type === "TITLE_META" ? (input.query ?? null) : null, facts);
 }
@@ -253,7 +248,13 @@ async function draftErrorsWith(facts: ClientFacts, input: SeoFixActionInput): Pr
  * the client's facts. Used before staff see the action, so the agent can fix its copy first.
  */
 export async function seoFixDraftErrors(clientAccountId: string, input: SeoFixActionInput): Promise<string[]> {
-  const { facts } = await (await submit()).loadClient(clientAccountId);
+  let facts: ClientFacts;
+  try {
+    ({ facts } = await (await submit()).loadClient(clientAccountId));
+  } catch (e) {
+    console.error("[seo-fix-actions] loading the client's facts failed:", e instanceof Error ? e.message : String(e));
+    return [CLIENT_UNREADABLE];
+  }
   return draftErrorsWith(facts, input);
 }
 
@@ -276,7 +277,6 @@ export async function createSeoFixFromDraftWith(
   if (blocked) return { ok: false, error: blocked };
 
   const { facts } = await (await submit()).loadClient(clientAccountId);
-  if (hostOf(input.pageUrl) !== hostOf(facts.website)) return { ok: false, error: OFF_SITE };
   const errors = await draftErrorsWith(facts, input);
   if (errors.length) return { ok: false, error: errors.join("; ") };
 
