@@ -1,4 +1,4 @@
-import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
+import { gscQuery, type GscScope } from "@/lib/seo-autopilot/gsc-store";
 
 export type TopicSuggestion = { keyword: string; impressions: number; position: number; source: "GSC" | "SERVICE_CITY" };
 
@@ -11,21 +11,22 @@ const words = (s: string) =>
     .filter((w) => w.length >= 3 && !STOP.has(w));
 
 /** Positions 4–20 over the last 90 days, ≥ 10 impressions, most impressions first. */
-export async function fetchStrikingQueries(magnetClientId: number) {
-  const rows = await magnetQuery<{ query: string; impressions: string | number; position: string | number }>(
-    `SELECT query,
+export async function fetchStrikingQueries(scope: GscScope) {
+  const rows = await gscQuery<{ query: string; impressions: string | number; position: string | number }>(
+    scope,
+    `SELECT query_text AS query,
             SUM(impressions) AS impressions,
-            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
-       FROM google_search_console
-      WHERE id_client = $1
-        AND date >= CURRENT_DATE - INTERVAL '90 days'
-        AND query IS NOT NULL AND query <> ''
-      GROUP BY query
+            SUM(position_x_impr)::float / NULLIF(SUM(impressions), 0) AS position
+       FROM analytics_api.gsc_query_page_day
+      WHERE client_key = $1 AND source_id = ANY($2::int[])
+        AND day >= CURRENT_DATE - INTERVAL '90 days'
+        AND query_text IS NOT NULL AND query_text <> ''
+      GROUP BY query_text
      HAVING SUM(impressions) >= 10
-        AND SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) BETWEEN 4 AND 20
+        AND SUM(position_x_impr)::float / NULLIF(SUM(impressions), 0) BETWEEN 4 AND 20
       ORDER BY SUM(impressions) DESC
       LIMIT 30`,
-    [magnetClientId]
+    []
   );
   return rows.map((r) => ({
     query: r.query,
@@ -38,22 +39,23 @@ export async function fetchStrikingQueries(magnetClientId: number) {
  * LOCAL posts: 90-day GSC queries containing any of the area names (>= 5
  * impressions, top 50). Coarse ILIKE here; mentionsArea does the whole-word check.
  */
-export async function fetchAreaQueries(magnetClientId: number, areaNames: string[]) {
+export async function fetchAreaQueries(scope: GscScope, areaNames: string[]) {
   const patterns = [...new Set(areaNames.map((a) => a.trim().toLowerCase()).filter(Boolean))].map((a) => `%${a}%`);
   if (patterns.length === 0) return [];
-  const rows = await magnetQuery<{ query: string; impressions: string | number; position: string | number }>(
-    `SELECT query,
+  const rows = await gscQuery<{ query: string; impressions: string | number; position: string | number }>(
+    scope,
+    `SELECT query_text AS query,
             SUM(impressions) AS impressions,
-            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
-       FROM google_search_console
-      WHERE id_client = $1
-        AND date >= CURRENT_DATE - INTERVAL '90 days'
-        AND query ILIKE ANY($2)
-      GROUP BY query
+            SUM(position_x_impr)::float / NULLIF(SUM(impressions), 0) AS position
+       FROM analytics_api.gsc_query_page_day
+      WHERE client_key = $1 AND source_id = ANY($2::int[])
+        AND day >= CURRENT_DATE - INTERVAL '90 days'
+        AND query_text ILIKE ANY($3)
+      GROUP BY query_text
      HAVING SUM(impressions) >= 5
       ORDER BY SUM(impressions) DESC
       LIMIT 50`,
-    [magnetClientId, patterns]
+    [patterns]
   );
   return rows.map((r) => ({
     query: r.query,
@@ -86,18 +88,19 @@ export function serviceCityIdeas(services: string[], areas: string[], covered: s
 }
 
 /** kw-weakness-finder "Current Rank": the client's 90-day GSC average position for each exact query. */
-export async function fetchQueryPositions(magnetClientId: number, keywords: string[]): Promise<Map<string, number>> {
+export async function fetchQueryPositions(scope: GscScope, keywords: string[]): Promise<Map<string, number>> {
   const qs = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))];
   if (qs.length === 0) return new Map();
-  const rows = await magnetQuery<{ query: string; position: string | number | null }>(
-    `SELECT lower(query) AS query,
-            SUM(position * impressions)::float / NULLIF(SUM(impressions), 0) AS position
-       FROM google_search_console
-      WHERE id_client = $1
-        AND date >= CURRENT_DATE - INTERVAL '90 days'
-        AND lower(query) = ANY($2)
-      GROUP BY lower(query)`,
-    [magnetClientId, qs]
+  const rows = await gscQuery<{ query: string; position: string | number | null }>(
+    scope,
+    `SELECT lower(query_text) AS query,
+            SUM(position_x_impr)::float / NULLIF(SUM(impressions), 0) AS position
+       FROM analytics_api.gsc_query_page_day
+      WHERE client_key = $1 AND source_id = ANY($2::int[])
+        AND day >= CURRENT_DATE - INTERVAL '90 days'
+        AND lower(query_text) = ANY($3)
+      GROUP BY lower(query_text)`,
+    [qs]
   );
   return new Map(
     rows.filter((r) => r.position !== null).map((r) => [r.query, Math.round(Number(r.position) * 10) / 10])
@@ -106,15 +109,15 @@ export async function fetchQueryPositions(magnetClientId: number, keywords: stri
 
 /** Up to 5 uncovered striking-distance queries; topped up with service × city ideas when fewer than 3. */
 export async function suggestTopics(opts: {
-  magnetClientId: number | null;
+  gsc: GscScope | null;
   services: string[];
   areas: string[];
   covered: string[];
 }): Promise<TopicSuggestion[]> {
   let gsc: TopicSuggestion[] = [];
-  if (opts.magnetClientId && isMagnetConfigured()) {
+  if (opts.gsc) {
     try {
-      gsc = (await fetchStrikingQueries(opts.magnetClientId))
+      gsc = (await fetchStrikingQueries(opts.gsc))
         .filter((q) => !isCovered(q.query, opts.covered))
         .slice(0, 5)
         .map((q) => ({ keyword: q.query, impressions: q.impressions, position: q.position, source: "GSC" as const }));

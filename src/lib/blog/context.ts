@@ -4,7 +4,7 @@ import { getOrCreateBlogConfig, getBlogWpCreds, isDue, isManualRequest } from "@
 import { wpListPosts, wpPublicList, wpRecentPostCards } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
 import { locationNameFor } from "@/lib/blog/research/serp";
-import { isMagnetConfigured } from "@/lib/magnet/db";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { resolvePhotosFolder } from "@/lib/photos/context";
@@ -143,7 +143,6 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
         phone: true,
         serviceArea: true,
         address: true,
-        magnetClientId: true,
         brain: true,
         aiContext: true,
         project: { select: { id: true } },
@@ -254,7 +253,7 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
     localPhotos = await blogPhotos(clientAccountId, photoCfg);
     local = await planLocalPost({
       clientAccountId,
-      magnetClientId: client.magnetClientId ?? null,
+      gsc: await loadGscScope(clientAccountId).catch(() => null),
       services: base.services,
       areas: config.localAreas?.length ? config.localAreas : defaultLocalAreas(client.serviceArea, client.address),
       photos: localPhotos,
@@ -308,10 +307,8 @@ export async function buildBlogContext(clientAccountId: string, now = new Date()
 
   let research: ResearchInputs | null = null;
   if (mode === "RESEARCH") {
-    const gscQueries =
-      client.magnetClientId && isMagnetConfigured()
-        ? await fetchStrikingQueries(client.magnetClientId).catch(() => [])
-        : [];
+    const gscScope = await loadGscScope(clientAccountId).catch(() => null);
+    const gscQueries = gscScope ? await fetchStrikingQueries(gscScope).catch(() => []) : [];
     research = {
       autoPick: !approveFirst,
       seedTopic: base.manual ? config.manualSeedTopic ?? null : null,

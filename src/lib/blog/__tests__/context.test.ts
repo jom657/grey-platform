@@ -25,7 +25,7 @@ jest.mock("@/lib/wordpress/client", () => ({
   wpRecentPostCards: jest.fn(async () => [{ title: "Hello", url: "https://acme.com/hello/", image: "https://acme.com/h.jpg" }]),
 }));
 jest.mock("@/lib/blog/topics", () => ({ fetchStrikingQueries: jest.fn() }));
-jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: jest.fn() }));
 jest.mock("@/lib/photos/drive", () => ({ listImagesRecursive: jest.fn() }));
 jest.mock("@/lib/photos/context", () => ({ resolvePhotosFolder: jest.fn(async () => "raw") }));
 jest.mock("@/lib/clients/service-list", () => ({
@@ -43,6 +43,7 @@ import prisma from "@/lib/prisma";
 import { getOrCreateBlogConfig } from "@/lib/blog/config";
 import { wpListPosts, wpPublicList } from "@/lib/wordpress/client";
 import { fetchStrikingQueries } from "@/lib/blog/topics";
+import { loadGscScope } from "@/lib/seo-autopilot/gsc-store";
 import { listImagesRecursive } from "@/lib/photos/drive";
 import { buildBlogContext, siteDomain, BLOG_NO_SERVICES_BLOCK, TOPIC_GONE_BLOCK } from "@/lib/blog/context";
 import { readServiceList, saveServiceList, servicesFromOnboarding } from "@/lib/clients/service-list";
@@ -82,7 +83,6 @@ beforeEach(() => {
     project: { id: "p1" },
     serviceArea: "Tampa, FL; Brandon, FL",
     phone: " 813-555-0100 ",
-    magnetClientId: 7,
   });
   (wpPublicList as jest.Mock).mockImplementation(async (_site: string, type: string) =>
     type === "pages" ? [{ title: "AC Repair", url: "https://acme.com/ac-repair/" }] : [{ title: "Pub", url: "https://acme.com/pub/" }]
@@ -94,6 +94,7 @@ beforeEach(() => {
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
   db.blogPost.findMany.mockResolvedValue([{ title: "Old", wpUrl: "https://acme.com/old/", keyword: "old kw" }]);
   (wpListPosts as jest.Mock).mockResolvedValue([{ title: "Hello", url: "https://acme.com/hello/", slug: "hello", id: 1 }]);
+  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [3] });
   (fetchStrikingQueries as jest.Mock).mockResolvedValue([{ query: "ac repair tampa", impressions: 120, position: 8.2 }]);
   db.photoAutomationConfig.findUnique.mockResolvedValue({ optimizedFolderId: "opt" });
   (listImagesRecursive as jest.Mock).mockImplementation(async (root: string) =>
@@ -373,6 +374,13 @@ describe("LOCAL posts", () => {
     expect(c.postKind).toBe("LOCAL");
   });
 
+  it("builds the Search Console scope from the client id and selects no magnetClientId", async () => {
+    await buildBlogContext("cla", now);
+    expect(loadGscScope).toHaveBeenCalledWith("cla");
+    const select = db.clientAccount.findUnique.mock.calls[0][0].select;
+    expect(select).not.toHaveProperty("magnetClientId");
+  });
+
   it("without a Blog settings list, splits a comma service area into one area per city", async () => {
     db.clientAccount.findUnique.mockResolvedValueOnce({
       businessName: "Acme Air",
@@ -383,7 +391,6 @@ describe("LOCAL posts", () => {
       serviceArea: "Plano, Frisco, McKinney TX",
       address: null,
       phone: null,
-      magnetClientId: 7,
     });
     db.blogPost.findFirst.mockResolvedValueOnce({ kind: "AUTHORITY" });
     (planLocalPost as jest.Mock).mockResolvedValueOnce(plan);

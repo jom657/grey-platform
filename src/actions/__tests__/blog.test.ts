@@ -4,12 +4,19 @@ jest.mock("@/lib/agents/security/crypto", () => ({ decryptKey: (s: string) => s,
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    clientAccount: { findFirst: jest.fn().mockResolvedValue({ id: "c1" }) },
+    clientAccount: { findFirst: jest.fn().mockResolvedValue({ id: "c1" }), findMany: jest.fn() },
+    automationClient: { findMany: jest.fn() },
     blogPost: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     blogTopic: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}), aggregate: jest.fn(), create: jest.fn() },
     socialPost: { update: jest.fn().mockResolvedValue({}) },
     $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
   },
+}));
+jest.mock("@/lib/magnet/db", () => ({
+  isMagnetConfigured: jest.fn(() => true),
+  magnetQuery: jest.fn(() => {
+    throw new Error("magnet DB must not be read");
+  }),
 }));
 jest.mock("@/lib/blog/publish", () => ({ publishBlogTargets: jest.fn() }));
 jest.mock("@/lib/blog/content-feature", () => ({ contentFeatureBlock: jest.fn().mockResolvedValue(null) }));
@@ -17,11 +24,26 @@ jest.mock("@/lib/wordpress/client", () => ({ wpTestConnection: jest.fn(), wpList
 
 import prisma from "@/lib/prisma";
 import { publishBlogTargets } from "@/lib/blog/publish";
-import { publishBlogPostTo, rejectBlogPost, updateBlogDraft, addBlogTopic } from "@/actions/blog";
+import { publishBlogPostTo, rejectBlogPost, updateBlogDraft, addBlogTopic, listBlogClients } from "@/actions/blog";
+import { magnetQuery } from "@/lib/magnet/db";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
 beforeEach(() => jest.clearAllMocks());
+
+it("listBlogClients lists active clients by scope and makes no magnet call", async () => {
+  db.clientAccount.findMany.mockResolvedValue([
+    { id: "c1", businessName: "Acme" },
+    { id: "c2", businessName: "Beta" },
+  ]);
+  db.automationClient.findMany.mockResolvedValue([{ clientAccountId: "c2" }]);
+  expect(await listBlogClients()).toEqual([
+    { id: "c1", businessName: "Acme", scheduled: false },
+    { id: "c2", businessName: "Beta", scheduled: true },
+  ]);
+  expect(db.clientAccount.findMany.mock.calls[0][0].where.status).toBe("ACTIVE");
+  expect(magnetQuery).not.toHaveBeenCalled();
+});
 
 it("publishes to the chosen targets as the current user", async () => {
   db.blogPost.findUnique.mockResolvedValue({ clientAccountId: "c1" });
