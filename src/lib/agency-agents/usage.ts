@@ -21,6 +21,20 @@ async function capFor(agencyId: string): Promise<{ cap: number | null }> {
   return { cap: s.agentDefaultMonthlyRunCap }
 }
 
+/** The monthly keyword/SERP data cap in dollars. The house agency has none; an unknown agency gets the default (fails closed). */
+export async function dataCapFor(agencyId: string): Promise<{ capUsd: number | null }> {
+  const agency = await prisma.agency.findUnique({
+    where: { id: agencyId },
+    select: { kind: true, agentMonthlyDataCapUsd: true },
+  })
+  if (agency?.kind === 'HOUSE') return { capUsd: null }
+  if (agency && agency.agentMonthlyDataCapUsd !== null && agency.agentMonthlyDataCapUsd !== undefined) {
+    return { capUsd: agency.agentMonthlyDataCapUsd }
+  }
+  const s = await prisma.systemSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton' }, update: {} })
+  return { capUsd: s.agentDefaultMonthlyDataCapUsd }
+}
+
 async function runsThisMonth(agencyId: string, now: Date): Promise<number> {
   const row = await prisma.agentUsage.findUnique({
     where: { agencyId_month: { agencyId, month: usageMonth(now) } },

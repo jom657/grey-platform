@@ -1165,6 +1165,7 @@ model SystemSettings {
   // Agency agents: shown to agencies once launched; default monthly run cap per agency.
   agentsLaunched              Boolean    @default(false)
   agentDefaultMonthlyRunCap   Int        @default(200)
+  agentDefaultMonthlyDataCapUsd Float    @default(20)
 }
 
 enum ScheduledScope {
@@ -3035,6 +3036,8 @@ model Agency {
   agentPlaybook     Json?
   // Agent runs per month; null = SystemSettings.agentDefaultMonthlyRunCap.
   agentMonthlyRunCap Int?
+  // Keyword/SERP data dollars per month; null = SystemSettings.agentDefaultMonthlyDataCapUsd.
+  agentMonthlyDataCapUsd Float?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   clients           ClientAccount[]
@@ -4159,6 +4162,8 @@ model AgentUsage {
   month      String
   runs       Int      @default(0)
   runSeconds Int      @default(0)
+  // Keyword/SERP data dollars reserved or spent this month.
+  dataSpendUsd Float  @default(0)
   // Set when the 80% of cap warning was sent this month.
   capWarnedAt DateTime?
   updatedAt  DateTime @updatedAt

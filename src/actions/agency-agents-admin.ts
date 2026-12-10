@@ -24,6 +24,24 @@ export async function setAgentsLaunched(on: boolean): Promise<Result> {
   return { ok: true }
 }
 
+/** ADMIN or MANAGER. `capUsd` is dollars from 0 to 1000 with at most two decimals, or null for the default. */
+export async function setAgencyAgentDataCap(agencyId: string, capUsd: number | null): Promise<Result> {
+  const role = await teamRole()
+  if (role !== 'ADMIN' && role !== 'MANAGER') return { error: 'Forbidden' }
+  if (
+    capUsd !== null &&
+    (!Number.isFinite(capUsd) || capUsd < 0 || capUsd > 1000 || Math.abs(capUsd * 100 - Math.round(capUsd * 100)) > 1e-6)
+  ) {
+    return { error: 'The cap must be a dollar amount from 0 to 1000' }
+  }
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } })
+  if (!agency) return { error: 'Agency not found' }
+  await prisma.agency.update({ where: { id: agencyId }, data: { agentMonthlyDataCapUsd: capUsd } })
+  revalidatePath('/portal/agents')
+  revalidatePath('/admin/agencies')
+  return { ok: true }
+}
+
 /** ADMIN or MANAGER. `cap` is a whole number from 0 to 100000, or null for the default. */
 export async function setAgencyAgentRunCap(agencyId: string, cap: number | null): Promise<Result> {
   const role = await teamRole()
