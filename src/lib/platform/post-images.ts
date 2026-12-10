@@ -24,32 +24,58 @@ export class PostImageError extends Error {
 }
 
 export const POST_IMAGE_TYPES_MESSAGE = "Only PNG, JPEG or WebP images can be posted.";
+export const POST_IMAGE_TOO_LARGE_MESSAGE = "That image is too large to post.";
 
 const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+/** What the bytes must really be (sharp sniffs the content; the declared type alone isn't trusted). */
+const ACCEPTED_FORMATS = new Set(["png", "jpeg", "webp"]);
+/** Far above any real post image; refuses decompression bombs that fit in a 5 MB run file. */
+export const MAX_INPUT_PIXELS = 50_000_000;
+const SHARP_INPUT = { limitInputPixels: MAX_INPUT_PIXELS };
 const AGENTS_FOLDER = "AI agents";
 const MAX_SIDE = 2048;
 const AGENT_DELIVERABLE: OutboundOpts = { reason: "agent-deliverable" };
 
-/** The saved file's name: the run file's name with a .jpg extension. */
-function jpegName(name: string): string {
+/**
+ * The saved file's name: `<actionId>-<run file name>.jpg`. Unique per action, so one action can never
+ * replace the image of another action's pending post; the same action retried replaces its own file.
+ */
+export function postImageName(actionId: string, name: string): string {
   const base = name.replace(/\.[^.]*$/, "");
-  return `${base || "image"}.jpg`;
+  return `${actionId}-${base || "image"}.jpg`;
+}
+
+/** The image's real format, refused unless png, jpeg or webp; a pixel bomb is too large. */
+async function checkImageBytes(data: Buffer): Promise<void> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(data, SHARP_INPUT).metadata()).format;
+  } catch (err) {
+    if (err instanceof Error && /pixel limit/i.test(err.message)) throw new PostImageError(POST_IMAGE_TOO_LARGE_MESSAGE);
+    throw err;
+  }
+  if (!format || !ACCEPTED_FORMATS.has(format)) throw new PostImageError(POST_IMAGE_TYPES_MESSAGE);
 }
 
 /**
- * Saves one image for a post and returns its Drive id and a direct-content URL. Saving the same name
- * again replaces that file's content (same id), so a retried approval doesn't leave copies.
+ * Saves one image for a post and returns its Drive id and a direct-content URL. `actionId` (the
+ * approved action's id) is required and goes into the file name (`postImageName`): saving again for
+ * the same action replaces that file's content (same id), so a retried approval leaves no copies,
+ * and two actions never share a file.
  */
 export async function savePostImage(
   clientAccountId: string,
   image: { name: string; mimeType: string; data: Buffer },
   folder: PostImageFolder,
+  actionId: string,
 ): Promise<{ driveFileId: string; publicUrl: string }> {
+  if (!actionId) throw new Error("savePostImage needs the action id");
   if (!ACCEPTED_TYPES.has(image.mimeType.toLowerCase())) throw new PostImageError(POST_IMAGE_TYPES_MESSAGE);
   const root = await clientDriveRoot(clientAccountId);
   if (!root) throw new PostImageError(NO_DRIVE_FOLDER_MESSAGE);
+  await checkImageBytes(image.data);
 
-  const jpeg = await sharp(image.data)
+  const jpeg = await sharp(image.data, SHARP_INPUT)
     .rotate()
     .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85 })
@@ -58,7 +84,7 @@ export async function savePostImage(
   const owner = { clientAccountId };
   const agents = await ensureFolder(root, AGENTS_FOLDER, owner, false, AGENT_DELIVERABLE);
   const dest = await ensureFolder(agents, folder, owner, false, AGENT_DELIVERABLE);
-  const { id } = await uploadReplace(dest, jpegName(image.name), "image/jpeg", jpeg, owner, AGENT_DELIVERABLE);
+  const { id } = await uploadReplace(dest, postImageName(actionId, image.name), "image/jpeg", jpeg, owner, AGENT_DELIVERABLE);
   try {
     await shareAnyoneReader(id, owner, AGENT_DELIVERABLE);
   } catch (err) {

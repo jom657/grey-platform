@@ -34,7 +34,11 @@ jest.mock('@/lib/platform/post-images', () => {
       this.name = 'PostImageError'
     }
   }
-  return { PostImageError, savePostImage: (...a: unknown[]) => savePostImage(...a) }
+  return {
+    PostImageError,
+    POST_IMAGE_TOO_LARGE_MESSAGE: 'That image is too large to post.',
+    savePostImage: (...a: unknown[]) => savePostImage(...a),
+  }
 })
 const loadRunFile = jest.fn()
 jest.mock('@/lib/agency-agents/run-files', () => ({ loadRunFile: (...a: unknown[]) => loadRunFile(...a) }))
@@ -223,7 +227,8 @@ describe('gbp_post execute', () => {
     const ctx = ctxFor(CANARY, 'cC', { body: 'Hello', imageFile: 'image-20261210-ab12.png' })
     expect((await gbpPostExecutor.execute(ctx)).ok).toBe(true)
     expect(loadRunFile).toHaveBeenCalledWith(ctx.db, { chatId: 'chat1', messageId: 'm1' }, 'image-20261210-ab12.png')
-    expect(savePostImage).toHaveBeenCalledWith('cC', { name: 'image-20261210-ab12.png', mimeType: 'image/png', data }, 'Business Profile images')
+    // The action id goes in, so the Drive file is this action's own (never shared with another action).
+    expect(savePostImage).toHaveBeenCalledWith('cC', { name: 'image-20261210-ab12.png', mimeType: 'image/png', data }, 'Business Profile images', 'a1')
     expect(createGbpPostFromPayloadWith.mock.calls[0][2].image).toEqual({ driveFileId: 'f1', publicUrl: 'https://drive.google.com/uc?export=view&id=f1' })
   })
 
@@ -258,7 +263,7 @@ describe('gbp_post execute', () => {
     expect(await gbpPostExecutor.execute(ctx)).toEqual({
       ok: false,
       error: GBP_POST_FAILED,
-      detail: 'Outbound drive blocked (OUTBOUND_MODE=test): root1',
+      detail: 'Error: Outbound drive blocked (OUTBOUND_MODE=test): root1',
     })
     expect(createGbpPostFromPayloadWith).not.toHaveBeenCalled()
   })

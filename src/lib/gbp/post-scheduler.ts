@@ -2,7 +2,7 @@ import { featureBlockFor, featureClientWhere } from "@/lib/agencies/features";
 import { locationUsableByClient } from "@/lib/agencies/google";
 import prisma from "@/lib/prisma";
 import { isGbpConfigured } from "./oauth";
-import { publishClaimedGbpPost } from "./post-actions";
+import { LOCATION_UNLINKED, publishClaimedGbpPost } from "./post-actions";
 import { getPostProvider } from "./content";
 import { pickPostImage } from "./media";
 import { createLocalPost } from "./api";
@@ -187,9 +187,7 @@ async function duePostBlock(post: { clientAccountId: string; locationName: strin
   const client = await prisma.clientAccount.findUnique({ where: { id: post.clientAccountId }, select: { status: true } });
   if (client?.status !== "ACTIVE") return "This client is cancelled, so nothing can run for it.";
   if (!(await isGbpConfigured({ clientAccountId: post.clientAccountId }))) return "Connect Business Profile for this agency first.";
-  if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) {
-    return "This location isn't linked to the client's agency any more";
-  }
+  if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) return LOCATION_UNLINKED;
   return null;
 }
 

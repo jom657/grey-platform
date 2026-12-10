@@ -18,6 +18,7 @@ const OPEN_STATES: ("QUEUED" | "FAILED")[] = ["QUEUED", "FAILED"];
 const DISCARDABLE_STATES: ("QUEUED" | "FAILED" | "SCHEDULED")[] = [...OPEN_STATES, "SCHEDULED"];
 
 export const NO_GBP_LOCATION = "No Business Profile location is linked to this client.";
+export const LOCATION_UNLINKED = "This location isn't linked to the client's agency any more";
 
 /** Load a post through `db` (a tenant db only sees its agency's) and check `tool:gbp`. */
 async function loadPost(db: GbpDb, postId: string) {
@@ -41,7 +42,7 @@ export async function approveGbpPostWith(db: GbpDb, postId: string, userId: stri
   if (!(await isGbpConfigured({ clientAccountId: post.clientAccountId }))) return { ok: false, error: "GBP is not configured" };
   if (post.status !== "QUEUED") return { ok: false, error: "Already handled" };
   if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) {
-    return { ok: false, error: "This location isn't linked to the client's agency any more" };
+    return { ok: false, error: LOCATION_UNLINKED };
   }
 
   const now = new Date();

@@ -10,7 +10,7 @@ import { isGbpConfigured } from '@/lib/gbp/oauth'
 import { getClientGbpLocationNames } from '@/lib/gbp/linkage'
 import { NO_GBP_LOCATION, approveGbpPostWith, createGbpPostFromPayloadWith, discardGbpPostWith } from '@/lib/gbp/post-actions'
 import { postGbpReplyWith } from '@/lib/gbp/reply-actions'
-import { PostImageError, savePostImage } from '@/lib/platform/post-images'
+import { POST_IMAGE_TOO_LARGE_MESSAGE, PostImageError, savePostImage } from '@/lib/platform/post-images'
 import { loadRunFile } from '@/lib/agency-agents/run-files'
 import type { ActionCtx, ActionExecutor, ExecResult, PreflightResult } from './types'
 
@@ -22,7 +22,7 @@ export const GBP_POST_FAILED = 'Posting to Business Profile failed. Try again.'
 export const GBP_REPLY_FAILED = 'Posting the reply failed. Try again.'
 export const REVIEW_UNAVAILABLE = "That review isn't available."
 export const REVIEW_HAS_REPLY = 'This review already has a reply.'
-export const IMAGE_TOO_LARGE = 'That image is too large to post.'
+export const IMAGE_TOO_LARGE = POST_IMAGE_TOO_LARGE_MESSAGE
 export const POSTED_NOTE = 'Posted to Business Profile.'
 export const REPLY_NOTE = 'Reply posted.'
 /** Same text as run.ts NOT_CANCELLABLE (not imported: run.ts imports the executor registry). */
@@ -65,11 +65,16 @@ async function postImage(ctx: ActionCtx<'gbp_post'>): Promise<ImageResult> {
   if (!file) return { ok: false, result: { ok: false, error: imageMissing(name) } }
   if (file.kind !== 'stored') return { ok: false, result: { ok: false, error: IMAGE_TOO_LARGE } }
   try {
-    const image = await savePostImage(ctx.proposal.clientAccountId, { name: file.name, mimeType: file.mimeType, data: file.data }, POST_IMAGE_FOLDER)
+    const image = await savePostImage(
+      ctx.proposal.clientAccountId,
+      { name: file.name, mimeType: file.mimeType, data: file.data },
+      POST_IMAGE_FOLDER,
+      ctx.proposal.id,
+    )
     return { ok: true, image }
   } catch (e) {
     if (e instanceof PostImageError) return { ok: false, result: { ok: false, error: e.message } }
-    return { ok: false, result: { ok: false, error: GBP_POST_FAILED, detail: e instanceof Error ? e.message : String(e) } }
+    return { ok: false, result: { ok: false, error: GBP_POST_FAILED, detail: raw(e) } }
   }
 }
 
