@@ -52,7 +52,7 @@ describe('action kinds', () => {
   })
 
   it('instagram needs an image', () => {
-    expect(err('social_post', { text: 'x', channels: ['instagram'] })).toBe('imageFile: Instagram posts need an image.')
+    expect(err('social_post', { text: 'x', channels: ['instagram'] })).toBe('Instagram posts need an image.')
     expect(parseActionPayload('social_post', { text: 'x', channels: ['instagram'], imageFile: 'a.png' }, NOW).ok).toBe(true)
   })
 
@@ -90,12 +90,12 @@ describe('action kinds', () => {
 
   it('schedule window', () => {
     const past = 'The scheduled time has passed. Edit the time or clear it.'
-    expect(err('gbp_post', { body: 'x', scheduledFor: plus(MIN) })).toContain(past)
-    expect(err('gbp_post', { body: 'x', scheduledFor: plus(-DAY) })).toContain(past)
+    expect(err('gbp_post', { body: 'x', scheduledFor: plus(MIN) })).toBe(past)
+    expect(err('gbp_post', { body: 'x', scheduledFor: plus(-DAY) })).toBe(past)
     expect(parseActionPayload('gbp_post', { body: 'x', scheduledFor: plus(5 * MIN) }, NOW).ok).toBe(true)
     expect(parseActionPayload('gbp_post', { body: 'x', scheduledFor: plus(DAY) }, NOW).ok).toBe(true)
     expect(parseActionPayload('social_post', { text: 'x', channels: ['facebook'], scheduledFor: plus(90 * DAY) }, NOW).ok).toBe(true)
-    expect(err('gbp_post', { body: 'x', scheduledFor: plus(91 * DAY) })).toContain('Schedule no more than 90 days ahead.')
+    expect(err('gbp_post', { body: 'x', scheduledFor: plus(91 * DAY) })).toBe('Schedule no more than 90 days ahead.')
     expect(err('gbp_post', { body: 'x', scheduledFor: '2026-12-20 09:00' })).toContain('scheduledFor:')
     expect(parseActionPayload('gbp_post', { body: 'x', scheduledFor: '2026-12-20T09:00:00+10:00' }, NOW).ok).toBe(true)
   })
@@ -161,6 +161,8 @@ describe('action kinds', () => {
       if (seen.has(file)) return
       seen.add(file)
       const src = fs.readFileSync(file, 'utf8')
+      expect(src).not.toMatch(/\bimport\s*\(|\brequire\s*\(/)
+      expect(src).not.toMatch(/import\s*\(|require\s*\(/)
       for (const m of src.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
         const spec = m[1]
         expect(spec).not.toMatch(/prisma|client-login|gbp\/api|^server-only$/)
@@ -175,6 +177,7 @@ describe('action kinds', () => {
       }
     }
     walk(path.resolve(__dirname, '../kinds.ts'))
+    walk(path.resolve(__dirname, '../preview.ts'))
     expect(seen.size).toBeGreaterThanOrEqual(2)
   })
 })

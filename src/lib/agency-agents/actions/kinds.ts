@@ -239,7 +239,11 @@ export type ActionPayloadMap = {
   google_doc: z.infer<typeof googleDoc>
 }
 
+/** Pinned refusal texts reach staff verbatim, with no field prefix. */
+const PINNED_REFUSALS = new Set(['Instagram posts need an image.'])
+
 function describeIssue(issue: z.core.$ZodIssue): string {
+  if (PINNED_REFUSALS.has(issue.message)) return issue.message
   const path = issue.path.map(String).join('.')
   return path ? `${path}: ${issue.message}` : issue.message
 }
@@ -287,8 +291,8 @@ export function parseActionPayload(
   const at = (data as { scheduledFor?: string }).scheduledFor
   if (at !== undefined) {
     const t = Date.parse(at)
-    if (t < now.getTime() + SCHEDULE_MIN_MS) return { ok: false, error: `scheduledFor: ${SCHEDULE_PAST}` }
-    if (t > now.getTime() + SCHEDULE_MAX_MS) return { ok: false, error: `scheduledFor: ${SCHEDULE_FAR}` }
+    if (t < now.getTime() + SCHEDULE_MIN_MS) return { ok: false, error: SCHEDULE_PAST }
+    if (t > now.getTime() + SCHEDULE_MAX_MS) return { ok: false, error: SCHEDULE_FAR }
   }
   return { ok: true, kind, data }
 }
