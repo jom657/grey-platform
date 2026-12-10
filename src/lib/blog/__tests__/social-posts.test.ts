@@ -245,7 +245,38 @@ describe('publishClientSocialPost', () => {
     expect(publish.FACEBOOK).toHaveBeenCalledTimes(1)
     expect(publish.LINKEDIN).toHaveBeenCalledTimes(1)
     expect([x.ok, y.ok].filter(Boolean)).toHaveLength(1)
-    expect([x, y].find((r) => !r.ok)).toMatchObject({ ok: false, status: 'FAILED', error: 'Already handled' })
+    // The loser sees the post in flight (PUBLISHING): it may have posted, so never "try again".
+    expect([x, y].find((r) => !r.ok)).toMatchObject({ ok: false, status: 'FAILED', error: 'Some channels may have posted. Check them before asking again.' })
+  })
+
+  it('a platform post left PUBLISHING says check the channels, and nothing is sent', async () => {
+    seed({ id: 'p1', clientAccountId: 'cB', channels: ['FACEBOOK', 'LINKEDIN'], status: 'PUBLISHING', results: [{ channel: 'FACEBOOK', status: 'PUBLISHED', externalId: 'fb1' }] })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({
+      ok: false,
+      status: 'FAILED',
+      error: 'Some channels may have posted. Check them before asking again.',
+      detail: 'post PUBLISHING',
+    })
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(publish.LINKEDIN).not.toHaveBeenCalled()
+  })
+
+  it('posts from a fresh read after the claim: a channel an earlier run recorded meanwhile is not sent again', async () => {
+    seed({ id: 'p1', clientAccountId: 'cB', channels: ['FACEBOOK', 'LINKEDIN'], status: 'PUBLISHING' })
+    const d = scoped(B)
+    const read = d.clientSocialPost.findFirst as unknown as jest.Mock
+    const real = read.getMockImplementation()!
+    read.mockImplementationOnce(async (args: unknown) => {
+      // This approval reads the post while the first (swept but alive) run is posting...
+      const snapshot = { ...(await real(args)) }
+      // ...which then records Facebook and ends PARTIAL before this approval claims.
+      Object.assign(post('p1'), { status: 'PARTIAL', results: [{ channel: 'FACEBOOK', status: 'PUBLISHED', externalId: 'fb1' }, { channel: 'LINKEDIN', status: 'FAILED', error: 'x' }] })
+      return snapshot
+    })
+    expect(await publishClientSocialPost(d, 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(publish.LINKEDIN).toHaveBeenCalledTimes(1)
+    expect(post('p1')).toMatchObject({ status: 'PUBLISHED' })
   })
 
   it("agency B's db can't publish agency A's post", async () => {

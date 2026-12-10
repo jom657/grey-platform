@@ -92,13 +92,13 @@ it('seo_fix is registered', () => {
 })
 
 it('seo_fix needs tool:seo-fixes', async () => {
-  const r = await approveAction('agB', 'act-cB', 'u1')
+  const r = await approveAction('agB', 'act-cB', 'u1', 0)
   expect(r).toEqual({ ok: false, error: 'SEO Fixes is off for this agency.', status: 'PENDING' })
   expect(createFix).not.toHaveBeenCalled()
 })
 
 it('an approved fix goes into the queue and saves its id as the target', async () => {
-  const r = await approveAction('agA', 'act-cA', 'u1')
+  const r = await approveAction('agA', 'act-cA', 'u1', 0)
   expect(r).toEqual({
     ok: true,
     status: 'DONE',
@@ -110,13 +110,13 @@ it('an approved fix goes into the queue and saves its id as the target', async (
 })
 
 it("agency B can't approve agency A's action", async () => {
-  expect(await approveAction('agB', 'act-cA', 'u1')).toEqual({ ok: false, error: 'Not found.' })
+  expect(await approveAction('agB', 'act-cA', 'u1', 0)).toEqual({ ok: false, error: 'Not found.' })
   expect(createFix).not.toHaveBeenCalled()
 })
 
 it('a refused fix fails with its public text and saves no target', async () => {
   createFix.mockResolvedValue({ ok: false, error: "That page isn't on this client's website." })
-  const r = await approveAction('agA', 'act-cA', 'u1')
+  const r = await approveAction('agA', 'act-cA', 'u1', 0)
   expect(r).toEqual({ ok: false, error: "That page isn't on this client's website.", status: 'FAILED' })
   expect(proposals[0].targetId).toBeNull()
 })

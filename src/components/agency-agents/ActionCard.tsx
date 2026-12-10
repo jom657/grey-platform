@@ -118,7 +118,8 @@ export function ActionCard({ action, canWrite }: { action: ActionView; canWrite:
     setBusy(kind)
     try {
       if (kind === 'approve') {
-        const res = await approveAgentAction(v.id, ApproveBody ? options?.approval : undefined)
+        // The version on screen: if the action changed since, the server refuses instead of running it.
+        const res = await approveAgentAction(v.id, v.version, ApproveBody ? options?.approval : undefined)
         if (res.ok) toast.success(res.note || 'Done')
         else toast.error(res.error)
       } else if (kind === 'dismiss') {

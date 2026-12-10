@@ -7,6 +7,8 @@
 //
 // No discardTarget: the Drive file id is saved only after a successful save, so a FAILED action holds
 // none, and a saved file is the agency's to keep or delete in Drive. A DONE action can't be edited.
+// The id exists only once Drive made the file, so it can't be saved before the send: a run whose claim
+// was lost to the stale sweep meanwhile has its saveTarget throw, and approving again saves a new file.
 import { outboundAllowed } from '@/lib/platform/outbound'
 import { clientDriveRoot } from '@/lib/blog/video/drive'
 import { NO_DRIVE_FOLDER_MESSAGE } from '@/lib/blog/drive-delivery'

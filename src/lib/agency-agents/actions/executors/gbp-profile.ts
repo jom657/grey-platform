@@ -4,7 +4,7 @@
 // updateLocationProfile (the send layer's OUTBOUND_MODE guard is its first line). Preflight refuses first
 // (D4: gbpPreflight), so a refused send reads nothing. Errors are fixed public texts, except a 400 carries
 // Google's own reason (cut to 200); raw text goes to `detail` (team only). A sent profile edit isn't
-// undone from the card, so there is no discardTarget, isCancellable or cancelScheduled.
+// undone from the card, so there is no isCancellable or cancelScheduled, and discardTarget takes nothing back.
 import { locationUsableByClient } from '@/lib/agencies/google'
 import { getLocationGoogleUpdated, getLocationProfile, getVoiceOfMerchantState, updateLocationProfile } from '@/lib/gbp/api'
 import { GbpHttpError, gbpErrorReason, gbpErrorStatus } from '@/lib/gbp/errors'
@@ -108,6 +108,9 @@ export const gbpProfileExecutor: ActionExecutor<'gbp_profile_update'> = {
     }
     if (toSend.includes('services') && first.canModifyServiceList === false) return { ok: false, error: PROFILE_SERVICES_LOCKED }
 
+    // Saved before the write: a run whose claim is gone (stale sweep) stops here, before it PATCHes.
+    await ctx.saveTarget(locationName)
+
     let statuses: FieldStatus[] = fields.map((field) => ({ field, status: 'applied' }))
     let verifyAgain = false
     let statusUnknown = false
@@ -121,22 +124,30 @@ export const gbpProfileExecutor: ActionExecutor<'gbp_profile_update'> = {
       }
       // What Google shows now. A failed re-read still counts as sent.
       try {
-        const [now, updated, voice] = await Promise.all([
-          getLocationProfile(clientId, locationId),
-          getLocationGoogleUpdated(clientId, locationId, mask),
-          toSend.includes('categories') ? getVoiceOfMerchantState(clientId, locationId) : Promise.resolve(null),
-        ])
+        const [now, updated] = await Promise.all([getLocationProfile(clientId, locationId), getLocationGoogleUpdated(clientId, locationId, mask)])
         statuses = fieldStatuses(fields, after, profileValuesFrom(now), updated.pendingMask, updated.diffMask)
-        verifyAgain = !!voice && (!voice.hasVoiceOfMerchant || voice.verifyPending)
         mapsUri = now.mapsUri ?? mapsUri
       } catch (e) {
         console.error(`[agent-actions] gbp_profile_update ${ctx.proposal.id} re-read failed:`, raw(e))
         statusUnknown = true
       }
+      // Only Google's `verify` says it wants the profile verified (no voice of merchant alone is also a
+      // profile under review or suspended). Its own read: a failure (API off, refused) loses only this line.
+      if (toSend.includes('categories')) {
+        try {
+          verifyAgain = (await getVoiceOfMerchantState(clientId, locationId)).verifyPending === true
+        } catch (e) {
+          console.error(`[agent-actions] gbp_profile_update ${ctx.proposal.id} voice of merchant read failed:`, raw(e))
+        }
+      }
     }
 
-    // The target is saved only after the change went out (or was already live).
-    await ctx.saveTarget(locationName)
     return { ok: true, url: mapsUri && mapsUri.startsWith('https://') ? mapsUri : null, note: profileResultNote(statuses, { verifyAgain, statusUnknown }) }
   },
+
+  /**
+   * Nothing to take back: the target is the location's name. A failed write changed nothing; a field
+   * that did go through is skipped as live, or stops as changed, on the next approval.
+   */
+  async discardTarget() {},
 }

@@ -34,6 +34,8 @@ export const SOCIAL_POST_FAILED = 'Posting to social channels failed. Try again.
 export const SOCIAL_IMAGE_TOO_LARGE = POST_IMAGE_TOO_LARGE_MESSAGE
 /** Same text as run.ts NOT_CANCELLABLE (not imported: run.ts imports the executor registry). */
 const NOT_CANCELLABLE = "There's no schedule to cancel."
+/** Statuses a discard leaves alone: the post went out or may have (cancel refuses them). */
+const OUT_STATUSES: readonly string[] = ['PUBLISHED', 'PUBLISHING', 'PARTIAL', 'SCHEDULED']
 
 const notConnected = (channel: SocialChannel) => `${SOCIAL_CHANNEL_LABELS[channel]} isn't connected for this client. Edit the channels or connect it.`
 const notConnectedInHighLevel = (channels: SocialChannel[]) =>
@@ -156,12 +158,17 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
     return { ok: false, error: res.error, ...(res.detail ? { detail: res.detail } : {}) }
   },
 
-  /** Takes the left-over post out (QUEUED, FAILED, PARTIAL or SCHEDULED). Already cancelled or gone is fine; a published one throws. */
+  /**
+   * Takes the left-over post out (QUEUED, FAILED, PARTIAL or SCHEDULED). Already cancelled or gone is
+   * fine. A post that went out or may have (PUBLISHED, PUBLISHING: in flight, a crash mid-post or an
+   * unclear HighLevel create; a HighLevel SCHEDULED post is HighLevel's now) is kept: nothing to take back.
+   */
   async discardTarget(ctx) {
     const res = await cancelClientSocialPostWith(ctx.db, ctx.targetId)
     if (res.ok) return
     const post = await readPost(ctx.db, ctx.targetId)
     if (!post || post.status === 'CANCELLED') return
+    if (OUT_STATUSES.includes(post.status)) return 'kept'
     throw new Error(`Social post ${ctx.targetId} wasn't cancelled (${post.status}): ${res.error}`)
   },
 

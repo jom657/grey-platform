@@ -7,6 +7,7 @@ paths:
   - "src/app/(dashboard)/tools/**"
   - "src/app/(dashboard)/admin/agencies/[agencyId]/tools/**"
   - "src/lib/lsa/old-links.ts"
+  - "src/lib/gbp/api.ts"
 ---
 
 # Agency tool pages and team overviews

@@ -211,6 +211,14 @@ describe('gbp_post execute', () => {
     expect(ctx.saveTarget.mock.invocationCallOrder[0]).toBeLessThan(approveGbpPostWith.mock.invocationCallOrder[0])
   })
 
+  it('the target is saved before the publish, so a run whose claim is gone never posts', async () => {
+    const ctx = ctxFor(CANARY, 'cC', { body: 'Hello' })
+    ctx.saveTarget.mockRejectedValueOnce(new Error('claim lost'))
+    await expect(gbpPostExecutor.execute(ctx)).rejects.toThrow('claim lost')
+    expect(createGbpPostFromPayloadWith).toHaveBeenCalledTimes(1)
+    expect(approveGbpPostWith).not.toHaveBeenCalled()
+  })
+
   it('with a schedule: the note gives the time', async () => {
     const at = '2026-12-20T09:00:00.000Z'
     seedPost('p1', 'cC', 'SCHEDULED', new Date(at))
@@ -319,13 +327,18 @@ describe('gbp_post discard and cancel', () => {
     expect(discardGbpPostWith).toHaveBeenCalledTimes(2)
   })
 
-  it('discardTarget on an already-discarded post is fine; on a published one it throws', async () => {
+  it("discardTarget on an already-discarded post is fine; a published one is kept; anything else throws", async () => {
     discardGbpPostWith.mockResolvedValue({ ok: false, error: 'Already handled' })
     seedPost('pGone', 'cC', 'DISCARDED')
+    // Published from the GBP tool page's Review tab after the action failed (or published with a failed
+    // name write): nothing to take back, so dismiss can succeed and keep the target.
     seedPost('pPub', 'cC', 'PUBLISHED')
+    seedPost('pOdd', 'cC', 'QUEUED')
     const ctx = ctxFor(CANARY, 'cC', { body: 'x' })
     await expect(gbpPostExecutor.discardTarget!({ ...ctx, targetId: 'pGone' })).resolves.toBeUndefined()
-    await expect(gbpPostExecutor.discardTarget!({ ...ctx, targetId: 'pPub' })).rejects.toThrow()
+    await expect(gbpPostExecutor.discardTarget!({ ...ctx, targetId: 'pPub' })).resolves.toBe('kept')
+    // A real failure (the post is still open but the discard didn't take) still throws: try again.
+    await expect(gbpPostExecutor.discardTarget!({ ...ctx, targetId: 'pOdd' })).rejects.toThrow()
   })
 
   it('cancelScheduled refusal is a plain text', async () => {
@@ -387,10 +400,18 @@ describe('gbp_review_reply', () => {
     expect(postGbpReplyWith).not.toHaveBeenCalled()
   })
 
-  it('a failed reply keeps no target and gives the plain text', async () => {
+  it('a failed reply gives the plain text; its target discards to nothing, so it can still be edited', async () => {
     postGbpReplyWith.mockResolvedValue({ error: 'GBP PUT 403: denied' })
     const ctx = ctxFor(CANARY, 'cC', { reviewId: 'rev1', text: 'Hi' })
     expect(await gbpReviewReplyExecutor.execute(ctx)).toEqual({ ok: false, error: GBP_REPLY_FAILED, detail: 'GBP PUT 403: denied' })
-    expect(ctx.saveTarget).not.toHaveBeenCalled()
+    await expect(gbpReviewReplyExecutor.discardTarget!({ ...ctx, targetId: 'rec1' })).resolves.toBeUndefined()
+  })
+
+  it('the target is saved before the reply is sent, so a run whose claim is gone sends nothing', async () => {
+    postGbpReplyWith.mockResolvedValue({ ok: true })
+    const ctx = ctxFor(CANARY, 'cC', { reviewId: 'rev1', text: 'Hi' })
+    ctx.saveTarget.mockRejectedValueOnce(new Error('claim lost'))
+    await expect(gbpReviewReplyExecutor.execute(ctx)).rejects.toThrow('claim lost')
+    expect(postGbpReplyWith).not.toHaveBeenCalled()
   })
 })

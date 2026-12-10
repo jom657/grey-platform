@@ -54,6 +54,8 @@ export const HIGHLEVEL_RECONNECT = "Reconnect HighLevel for this client to allow
 export const HIGHLEVEL_NOT_LINKED = "HighLevel isn't connected for this client.";
 export const HIGHLEVEL_UNCLEAR = "HighLevel may have received this post. Check the client's Social Planner before asking again.";
 export const HIGHLEVEL_FAILED = "Posting through HighLevel failed. Try again.";
+/** A platform post left PUBLISHING (a crash mid-post, or a failed save after a channel took it). */
+export const SOCIAL_MAY_HAVE_POSTED = "Some channels may have posted. Check them before asking again.";
 const NOT_FOUND = "Not found";
 const NO_CHANNELS = "Pick at least one channel.";
 const NO_CONNECTOR = "This channel can't be posted to from here.";
@@ -193,15 +195,17 @@ async function settled(db: SocialPostDb, postId: string): Promise<PublishSocialR
   const cur = await db.clientSocialPost.findFirst({ where: { id: postId }, select: { status: true, via: true } });
   if (cur?.status === "PUBLISHED") return { ok: true, status: "PUBLISHED" };
   if (cur?.status === "SCHEDULED") return { ok: true, status: "SCHEDULED" };
-  // A HighLevel post left PUBLISHING after an unclear create: say so, never "try again".
+  // A post left PUBLISHING can never be claimed again: say so, never "try again".
   if (cur?.status === "PUBLISHING" && cur.via === "HIGHLEVEL") return { ok: false, status: "FAILED", error: HIGHLEVEL_UNCLEAR, detail: "post PUBLISHING" };
+  if (cur?.status === "PUBLISHING") return { ok: false, status: "FAILED", error: SOCIAL_MAY_HAVE_POSTED, detail: "post PUBLISHING" };
   return { ok: false, status: "FAILED", error: ALREADY_HANDLED, detail: `post ${cur?.status ?? "missing"}` };
 }
 
 /**
  * Publishes a post (or schedules it). Through `db`, so another agency's post is "Not found". A future
  * `scheduledFor` claims QUEUED → SCHEDULED (the scheduled-posts job posts it). Otherwise the post is
- * claimed QUEUED|FAILED|PARTIAL → PUBLISHING and the channels not yet PUBLISHED are posted.
+ * claimed QUEUED|FAILED|PARTIAL → PUBLISHING, read again, and the channels not yet PUBLISHED in that
+ * fresh read are posted (an earlier run may have recorded a channel between the first read and the claim).
  */
 export async function publishClientSocialPost(db: TenantDb, postId: string, now: Date = new Date()): Promise<PublishSocialResult> {
   const post = await db.clientSocialPost.findFirst({ where: { id: postId } });
@@ -222,7 +226,9 @@ export async function publishClientSocialPost(db: TenantDb, postId: string, now:
     data: { status: "PUBLISHING", error: null },
   });
   if (claim.count !== 1) return settled(db, postId);
-  return publishClaimedSocialPost(db, post, now);
+  const fresh = await db.clientSocialPost.findFirst({ where: { id: postId } });
+  if (!fresh) return { ok: false, status: "FAILED", error: NOT_FOUND };
+  return publishClaimedSocialPost(db, fresh, now);
 }
 
 /** Post, as HighLevel's planner takes it: the link goes at the end of the caption. */
@@ -253,6 +259,13 @@ async function publishViaHighLevel(
     data: { status: "PUBLISHING", error: null },
   });
   if (claim.count !== 1) return settled(db, post.id);
+  return createOnHighLevel(db, post.id, location.locationId, now);
+}
+
+/** The HighLevel create for a post this call just claimed PUBLISHING, from a fresh read of the post. */
+async function createOnHighLevel(db: TenantDb, claimedId: string, locationId: string, now: Date): Promise<PublishSocialResult> {
+  const post = (await db.clientSocialPost.findFirst({ where: { id: claimedId } })) as (ClaimedSocialPost & { scheduledFor: Date | string | null }) | null;
+  if (!post) return { ok: false, status: "FAILED", error: NOT_FOUND };
 
   const fail = async (error: string, detail?: string): Promise<PublishSocialResult> => {
     await db.clientSocialPost.update({ where: { id: post.id }, data: { status: "FAILED", error: detail ?? error } });
@@ -264,18 +277,18 @@ async function publishViaHighLevel(
     return { ok: false, status: "FAILED", error: HIGHLEVEL_UNCLEAR, detail };
   };
   try {
-    const { accountIds, missing } = pickAccounts(await listSocialAccounts(location.locationId), post.channels);
+    const { accountIds, missing } = pickAccounts(await listSocialAccounts(locationId), post.channels);
     if (missing.length > 0) return fail(`${channelList(missing)} isn't connected in HighLevel for this client.`);
     const mediaUrls: string[] = [];
     if (post.imageDriveFileId) {
       const data = await fetchFullImage(post.imageDriveFileId, { clientAccountId: post.clientAccountId });
       const png = data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-      mediaUrls.push(await uploadSocialMedia(location.locationId, { name: png ? "post.png" : "post.jpg", mimeType: png ? "image/png" : "image/jpeg", data }));
+      mediaUrls.push(await uploadSocialMedia(locationId, { name: png ? "post.png" : "post.jpg", mimeType: png ? "image/png" : "image/jpeg", data }));
     }
     const scheduleDate = post.scheduledFor && new Date(post.scheduledFor).getTime() > now.getTime() ? new Date(post.scheduledFor) : null;
     let postId: string;
     try {
-      ({ postId } = await createSocialPlannerPost(location.locationId, { accountIds, summary: plannerSummary(post), mediaUrls, scheduleDate }, now));
+      ({ postId } = await createSocialPlannerPost(locationId, { accountIds, summary: plannerSummary(post), mediaUrls, scheduleDate }, now));
     } catch (e) {
       if (!(e instanceof SocialPlannerAmbiguousError)) throw e;
       return unclear(raw(e).slice(0, 500));

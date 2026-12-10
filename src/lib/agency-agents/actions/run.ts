@@ -21,15 +21,17 @@ import type { ActionCtx, ActionExecutor, ExecResult } from './executors/types'
  * Approve runs inline. Guards, in order (the portal action has already done requirePortalWrite, the
  * row through tenantDb and agentAccessBlock): status and executor exist, the feature key, the client is
  * ACTIVE, the stored payload still parses (schedule window included), the approval options parse, then
- * the claim PENDING|FAILED → RUNNING on the version read, the executor's preflight, the executor.
- * Every refusal before the claim leaves the row unchanged. Stored errors are fixed public texts; raw
- * text goes only to `errorDetail` (team only, at most 500 characters).
+ * the claim PENDING|FAILED → RUNNING on the version the card showed, the executor's preflight, the
+ * executor. Every refusal before the claim leaves the row unchanged. Stored errors are fixed public
+ * texts; raw text goes only to `errorDetail` (team only, at most 500 characters).
  */
 
 export const NOT_FOUND = 'Not found.'
 export const ALREADY_APPROVED = 'Already approved.'
 export const ALREADY_DISMISSED = 'Already dismissed.'
 export const CHANGED = 'This action changed. Review it again.'
+/** Approve on a version other than the one staff saw: they must never approve content they didn't see. */
+export const APPROVE_CHANGED = 'This action changed. Look at it again before approving.'
 export const NOT_AVAILABLE = "This kind of action isn't available yet."
 export const NEEDS_EDIT = 'This action needs a fix before it can run. Edit it.'
 export const GENERIC_FAIL = "That didn't work. Try again."
@@ -38,7 +40,20 @@ export const CLIENT_INACTIVE = 'This client is cancelled, so nothing can run for
 export const NOT_CANCELLABLE = "There's no schedule to cancel."
 export const PUBLISHED_PARTS = 'Some channels already posted. Dismiss this and ask again.'
 export const ALREADY_CREATED = 'This action already created something. Dismiss it and ask again.'
+/** Edit of an action whose target already went out (or is going out): it can't be taken back. */
+export const ALREADY_OUT = 'This action already went out. Dismiss it and ask again.'
 export const SCHEDULE_CANCELLED = 'Schedule cancelled.'
+
+/**
+ * Thrown by `ctx.saveTarget` when this approval's claim is gone (the stale sweep failed the row, and
+ * maybe another approval claimed it since). The executor stops before any send; the engine writes nothing.
+ */
+export class ClaimLostError extends Error {
+  constructor(proposalId: string) {
+    super(`The claim on action ${proposalId} was lost before its target was saved`)
+    this.name = 'ClaimLostError'
+  }
+}
 
 /** Decision 3: a RUNNING action older than this reads as FAILED. */
 export const STALE_ACTION_MS = 15 * 60_000
@@ -174,11 +189,15 @@ export async function failStaleActions(
   return res.count
 }
 
-/** Approves a PENDING or FAILED action and runs it. Only one approval claims it; a lost claim runs nothing. */
+/**
+ * Approves a PENDING or FAILED action and runs it. `version` is the one the card showed: another
+ * version refuses before any claim. Only one approval claims it; a lost claim runs nothing.
+ */
 export async function approveAction(
   agencyId: string,
   proposalId: string,
   userId: string,
+  version: number,
   approval?: unknown,
   deps: Deps = {},
 ): Promise<ApproveResult> {
@@ -196,6 +215,7 @@ export async function approveAction(
 
   const decided = decidedRefusal(row.status)
   if (decided) return refuse(decided, row.status)
+  if (!Number.isInteger(version) || version !== row.version) return refuse(APPROVE_CHANGED, row.status)
   const found = executorFor(row, executors)
   if (!found?.executor) return refuse(NOT_AVAILABLE, row.status)
   const { kind, executor } = found
@@ -229,12 +249,17 @@ export async function approveAction(
       ...(executor.approvalSchema ? { approval: options.value as Prisma.InputJsonValue } : {}),
     },
   })
-  if (claimed.count === 0) return lostClaim(db, row)
+  if (claimed.count === 0) {
+    const lost = await lostClaim(db, row)
+    return lost.error === CHANGED ? refuse(APPROVE_CHANGED, lost.status) : lost
+  }
 
-  // Writes after the claim are conditional on this claim still holding (RUNNING, our startedAt).
+  // Writes after the claim are conditional on this claim still holding (RUNNING, our startedAt). A
+  // target save that matches nothing throws, so the executor stops before it sends anything.
   const mine = { id: row.id, status: 'RUNNING' as const, startedAt: now }
   const ctx = buildCtx(db, agencyId, userId, now, row, parsed.data, options.value, async (targetId) => {
-    await db.agentProposal.updateMany({ where: mine, data: { targetId } })
+    const saved = await db.agentProposal.updateMany({ where: mine, data: { targetId } })
+    if (saved.count === 0) throw new ClaimLostError(row.id)
   })
 
   let result: ExecResult
@@ -242,6 +267,12 @@ export async function approveAction(
     const pre = await executor.preflight(ctx)
     result = pre ? { ok: false, error: pre.error, detail: pre.detail } : await executor.execute(ctx)
   } catch (e) {
+    if (e instanceof ClaimLostError) {
+      // The sweep already failed the row (and another approval may hold it now): write nothing.
+      console.error(`[agent-actions] ${kind} ${row.id} stopped:`, e.message)
+      const cur = await db.agentProposal.findFirst({ where: { id: row.id }, select: { status: true } })
+      return refuse(STALE_ACTION_ERROR, cur?.status)
+    }
     console.error(`[agent-actions] ${kind} ${row.id} threw:`, thrownDetail(e))
     result = { ok: false, error: GENERIC_FAIL, detail: thrownDetail(e) }
   }
@@ -265,8 +296,9 @@ export async function approveAction(
 
 /**
  * Sends an earlier attempt's target through the feature's discard helper. `none`: no target;
- * `unavailable`: a target the kind can't discard (no executor or no `discardTarget`); `failed`: the
- * helper threw. Only `discarded` lets the caller clear `targetId`, so a live target is never orphaned.
+ * `unavailable`: a target the kind can't discard (no executor or no `discardTarget`); `kept`: the
+ * target already went out or is going out, so there is nothing to take back; `failed`: the helper
+ * threw. Only `discarded` lets the caller clear `targetId`, so a live target is never orphaned.
  */
 async function discardLeftover(
   db: TenantDb,
@@ -275,13 +307,12 @@ async function discardLeftover(
   now: Date,
   row: ActionRow,
   executor: ActionExecutor | undefined,
-): Promise<'none' | 'discarded' | 'unavailable' | 'failed'> {
+): Promise<'none' | 'discarded' | 'unavailable' | 'kept' | 'failed'> {
   if (!row.targetId) return 'none'
   if (!executor?.discardTarget) return 'unavailable'
   const ctx = buildCtx(db, agencyId, userId, now, row, row.payload, row.approval ?? undefined, async () => {})
   try {
-    await executor.discardTarget({ ...ctx, targetId: row.targetId })
-    return 'discarded'
+    return (await executor.discardTarget({ ...ctx, targetId: row.targetId })) === 'kept' ? 'kept' : 'discarded'
   } catch (e) {
     console.error(`[agent-actions] discarding the target of ${row.id} failed:`, thrownDetail(e))
     return 'failed'
@@ -291,8 +322,8 @@ async function discardLeftover(
 /**
  * Edits a PENDING or FAILED action's payload. `version` is the one staff saw; the stored `current`
  * (server-filled at propose time) is kept. An earlier attempt's target is discarded first (as `userId`);
- * the edit is refused when part of it already went out or the kind can't discard it. The edit puts the
- * action back to PENDING with `version + 1`.
+ * the edit is refused when part of it already went out (or is going out) or the kind can't discard it.
+ * The edit puts the action back to PENDING with `version + 1`.
  */
 export async function editAction(
   agencyId: string,
@@ -328,6 +359,7 @@ export async function editAction(
   }
   const discard = await discardLeftover(db, agencyId, userId, now, row, found.executor)
   if (discard === 'unavailable') return { ok: false, error: ALREADY_CREATED }
+  if (discard === 'kept') return { ok: false, error: ALREADY_OUT }
   if (discard === 'failed') return { ok: false, error: GENERIC_FAIL }
 
   const claimed = await db.agentProposal.updateMany({
@@ -350,7 +382,8 @@ export async function editAction(
 
 /**
  * Dismisses a PENDING or FAILED action. An earlier attempt's target is discarded first; a target the
- * kind can't discard stays on the row (traceable, and a DISMISSED row can't be approved again).
+ * kind can't discard, or one that already went out or is going out, stays on the row (traceable, and a
+ * DISMISSED row can't be approved again).
  */
 export async function dismissAction(
   agencyId: string,

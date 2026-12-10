@@ -119,7 +119,7 @@ describe("agent work actions", () => {
 
 describe("agent action actions", () => {
   const actions = [
-    ["approveAgentAction", () => approveAgentAction("a1", { fields: ["description"] })],
+    ["approveAgentAction", () => approveAgentAction("a1", 0, { fields: ["description"] })],
     ["editAgentAction", () => editAgentAction("a1", { title: "T" }, 0)],
     ["dismissAgentAction", () => dismissAgentAction("a1")],
     ["cancelAgentActionSchedule", () => cancelAgentActionSchedule("a1")],
@@ -127,8 +127,8 @@ describe("agent action actions", () => {
 
   it("call the lib with the session's agency and user, then refresh the client page", async () => {
     portalAuth.mockResolvedValue(staffA);
-    expect(await approveAgentAction("a1", { fields: ["description"] })).toEqual({ ok: true, status: "DONE", url: null, note: "Done." });
-    expect(run.approveAction).toHaveBeenCalledWith("A", "a1", "uA", { fields: ["description"] });
+    expect(await approveAgentAction("a1", 0, { fields: ["description"] })).toEqual({ ok: true, status: "DONE", url: null, note: "Done." });
+    expect(run.approveAction).toHaveBeenCalledWith("A", "a1", "uA", 0, { fields: ["description"] });
     expect(await editAgentAction("a1", { title: "T" }, 0)).toEqual({ ok: true, version: 1 });
     expect(run.editAction).toHaveBeenCalledWith("A", "a1", "uA", { title: "T" }, 0);
     await dismissAgentAction("a1");
@@ -164,18 +164,40 @@ describe("agent action actions", () => {
 
   it("agent switched off blocks approval", async () => {
     portalAuth.mockResolvedValue(staffA);
-    expect(await approveAgentAction("a2")).toEqual({ ok: false, error: "This agent is off for this agency." });
+    expect(await approveAgentAction("a2", 0)).toEqual({ ok: false, error: "This agent is off for this agency." });
     agencies.A.features = ["agent:content"];
-    expect(await approveAgentAction("a1")).toEqual({ ok: false, error: "AI agents are off for this agency." });
+    expect(await approveAgentAction("a1", 0)).toEqual({ ok: false, error: "AI agents are off for this agency." });
     expect(await editAgentAction("a1", {}, 0)).toEqual({ ok: false, error: "AI agents are off for this agency." });
     agencies.A.features = ["tool:agents", "agent:content"];
     for (const fn of Object.values(run)) expect(fn).not.toHaveBeenCalled();
   });
 
+  it("approve passes on the version the card showed", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    await approveAgentAction("a1", 3);
+    expect(run.approveAction).toHaveBeenCalledWith("A", "a1", "uA", 3, undefined);
+  });
+
+  it("cancelling a schedule still works with the agent or AI agents switched off", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    // a2's agent (seo) is off for agency A; then AI agents are off altogether.
+    expect(await cancelAgentActionSchedule("a2")).toEqual({ ok: true, status: "DONE", url: null, note: "Schedule cancelled." });
+    agencies.A.features = [];
+    expect(await cancelAgentActionSchedule("a1")).toEqual({ ok: true, status: "DONE", url: null, note: "Schedule cancelled." });
+    agencies.A.features = ["tool:agents", "agent:content"];
+    expect(run.cancelActionSchedule).toHaveBeenNthCalledWith(1, "A", "a2", "uA");
+    expect(run.cancelActionSchedule).toHaveBeenNthCalledWith(2, "A", "a1", "uA");
+    // Still tenant-only: agency B gets Not found., and a bad id never reaches a lookup.
+    portalAuth.mockResolvedValue(staffB);
+    expect(await cancelAgentActionSchedule("a2")).toEqual({ ok: false, error: "Not found." });
+    expect(await cancelAgentActionSchedule("")).toEqual({ ok: false, error: "Not found." });
+    expect(run.cancelActionSchedule).toHaveBeenCalledTimes(2);
+  });
+
   it("a bad id is Not found before any lookup", async () => {
     portalAuth.mockResolvedValue(staffA);
-    expect(await approveAgentAction("")).toEqual({ ok: false, error: "Not found." });
-    expect(await approveAgentAction("x".repeat(65))).toEqual({ ok: false, error: "Not found." });
+    expect(await approveAgentAction("", 0)).toEqual({ ok: false, error: "Not found." });
+    expect(await approveAgentAction("x".repeat(65), 0)).toEqual({ ok: false, error: "Not found." });
     expect(run.approveAction).not.toHaveBeenCalled();
   });
 });

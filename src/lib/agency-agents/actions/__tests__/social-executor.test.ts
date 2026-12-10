@@ -69,6 +69,7 @@ const loadRunFile = jest.fn()
 jest.mock('@/lib/agency-agents/run-files', () => ({ loadRunFile: (...a: unknown[]) => loadRunFile(...a) }))
 
 import { PostImageError } from '@/lib/platform/post-images'
+import { SocialPlannerAmbiguousError } from '@/lib/crm/social-planner'
 import { SOCIAL_IMAGE_TOO_LARGE, SOCIAL_OFF, SOCIAL_POST_FAILED, socialPostExecutor } from '../executors/social'
 import { ACTION_EXECUTORS } from '../executors'
 
@@ -347,12 +348,48 @@ describe('cancel and discard', () => {
     })
   })
 
-  it('discardTarget on a published post throws, so the engine never clears its target', async () => {
+  it("discardTarget on a published post keeps it, so the engine never clears its target", async () => {
     const ctx = ctxFor(CANARY, 'cC', { text: 'Hello', channels: ['facebook'] })
     await socialPostExecutor.execute(ctx)
     const postId = posts()[0].id as string
-    await expect(socialPostExecutor.discardTarget!({ ...ctx, targetId: postId })).rejects.toThrow()
+    await expect(socialPostExecutor.discardTarget!({ ...ctx, targetId: postId })).resolves.toBe('kept')
     expect(posts()[0].status).toBe('PUBLISHED')
+  })
+
+  it('a platform post stuck PUBLISHING: approve again says check the channels, and discard keeps it', async () => {
+    // A crash mid-post (or a failed save after a channel took it) leaves the post PUBLISHING for good.
+    t.clientSocialPost.push({
+      id: 'pStuck',
+      clientAccountId: 'cC',
+      via: 'PLATFORM',
+      text: 'Hello',
+      link: null,
+      channels: ['FACEBOOK', 'INSTAGRAM'],
+      imageDriveFileId: null,
+      scheduledFor: null,
+      status: 'PUBLISHING',
+      results: [{ channel: 'FACEBOOK', status: 'PUBLISHED', externalId: 'fb1' }],
+      error: null,
+    })
+    db = fakeToolDb(t)
+    const ctx = ctxFor(CANARY, 'cC', { text: 'Hello', channels: ['facebook', 'instagram'] }, 'pStuck')
+    expect(await socialPostExecutor.execute(ctx)).toEqual({
+      ok: false,
+      error: 'Some channels may have posted. Check them before asking again.',
+      detail: 'post PUBLISHING',
+    })
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(publish.INSTAGRAM).not.toHaveBeenCalled()
+    await expect(socialPostExecutor.discardTarget!({ ...ctx, targetId: 'pStuck' })).resolves.toBe('kept')
+    expect(posts().find((p) => p.id === 'pStuck')!.status).toBe('PUBLISHING')
+  })
+
+  it('the target is saved before anything is sent, so a run whose claim is gone posts nothing', async () => {
+    const ctx = ctxFor(CANARY, 'cC', { text: 'Hello', channels: ['facebook'] })
+    ctx.saveTarget.mockRejectedValueOnce(new Error('claim lost'))
+    await expect(socialPostExecutor.execute(ctx)).rejects.toThrow('claim lost')
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(posts()[0].status).toBe('QUEUED')
   })
 })
 
@@ -411,6 +448,20 @@ describe('HighLevel route', () => {
     expect(await socialPostExecutor.execute(again)).toEqual({ ok: true, note: 'Sent to HighLevel Social Planner.' })
     expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
     expect(posts()).toHaveLength(1)
+  })
+
+  it('an unclear HighLevel create stays PUBLISHING: approve again repeats the text, discard keeps it', async () => {
+    createSocialPlannerPost.mockRejectedValueOnce(new SocialPlannerAmbiguousError('timed out'))
+    const ctx = ctxFor(CANARY, 'cL', payload)
+    const unclear = "HighLevel may have received this post. Check the client's Social Planner before asking again."
+    expect(await socialPostExecutor.execute(ctx)).toEqual({ ok: false, error: unclear, detail: 'timed out' })
+    const postId = posts()[0].id as string
+    expect(posts()[0]).toMatchObject({ via: 'HIGHLEVEL', status: 'PUBLISHING' })
+    expect(await socialPostExecutor.execute(ctxFor(CANARY, 'cL', payload, postId))).toMatchObject({ ok: false, error: unclear })
+    // Dismiss (and edit) used to die here with "try again" forever: the post is kept, not cancelled.
+    await expect(socialPostExecutor.discardTarget!({ ...ctx, targetId: postId })).resolves.toBe('kept')
+    expect(posts()[0].status).toBe('PUBLISHING')
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
   })
 
   it('a schedule is HighLevel schedule, and the card can not cancel it', async () => {

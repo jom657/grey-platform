@@ -4,9 +4,10 @@
 // WordPress as a draft, accept or dismiss a proposal, save a reply's large file to Drive (W3 Task 2),
 // approve, edit, dismiss or cancel an agent action (W3 Task 6). The agency always comes from the portal
 // session; each row is found through tenantDb(agencyId) (another agency's id and a missing one both
-// give "Not found."), the agency's switch for the row's agent is checked server-side, then the work
-// is done in src/lib/agency-agents/deliver.ts. Every action changes data, so each calls
-// requirePortalWrite() first (a team MEMBER viewer can read the work but not act on it).
+// give "Not found."), the agency's switch for the row's agent is checked server-side (not for cancelling
+// a schedule, which only stops something), then the work is done in src/lib/agency-agents/deliver.ts.
+// Every action changes data, so each calls requirePortalWrite() first (a team MEMBER viewer can read
+// the work but not act on it).
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
@@ -125,13 +126,16 @@ export async function dismissAgentProposal(proposalId: string): Promise<DecideRe
   return dismissProposal(w.me.agencyId, row.id, w.me.userId);
 }
 
-/** Approves an agent action and runs it (options only for kinds that take them, e.g. ticked profile fields). */
-export async function approveAgentAction(id: string, approval?: unknown): Promise<ApproveResult> {
+/**
+ * Approves an agent action and runs it (options only for kinds that take them, e.g. ticked profile
+ * fields). `version` is the one the card showed: a changed action is refused, never run unseen.
+ */
+export async function approveAgentAction(id: string, version: number, approval?: unknown): Promise<ApproveResult> {
   const w = await requirePortalWrite();
   if (!w.ok) return { ok: false, error: w.error };
   const row = await ownRow(w.me, "proposal", id);
   if (!row.ok) return row;
-  const res = await approveAction(w.me.agencyId, row.id, w.me.userId, approval);
+  const res = await approveAction(w.me.agencyId, row.id, w.me.userId, version, approval);
   revalidateClient(row.clientAccountId);
   return res;
 }
@@ -162,12 +166,17 @@ export async function dismissAgentAction(id: string): Promise<{ ok: true } | { o
   return res;
 }
 
-/** Cancels the schedule of a done agent action (a scheduled post). */
+/**
+ * Cancels the schedule of a done agent action (a scheduled post). Cancelling only stops something, so
+ * the row is found through the tenant alone, without the agent switch: a post approved before the agent
+ * (or AI agents) was turned off can still be stopped.
+ */
 export async function cancelAgentActionSchedule(id: string): Promise<ApproveResult> {
   const w = await requirePortalWrite();
   if (!w.ok) return { ok: false, error: w.error };
-  const row = await ownRow(w.me, "proposal", id);
-  if (!row.ok) return row;
+  if (!validId(id)) return { ok: false, error: NOT_FOUND };
+  const row = await tenantDb(w.me.agencyId).agentProposal.findFirst({ where: { id, kind: "ACTION" }, select: { id: true, clientAccountId: true } });
+  if (!row) return { ok: false, error: NOT_FOUND };
   const res = await cancelActionSchedule(w.me.agencyId, row.id, w.me.userId);
   revalidateClient(row.clientAccountId);
   return res;

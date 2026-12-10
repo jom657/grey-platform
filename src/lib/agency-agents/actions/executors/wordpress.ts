@@ -6,7 +6,9 @@
 //
 // No discardTarget: the draft id is saved only right after the draft is made and the action then
 // finishes, so a FAILED action never holds a draft to take back; a made draft belongs to the agency
-// in WordPress, where staff publish or delete it.
+// in WordPress, where staff publish or delete it. The id exists only once WordPress made the draft, so
+// it can't be saved before the send: a run whose claim was lost to the stale sweep meanwhile has its
+// saveTarget throw, and approving again makes a second (unpublished) draft.
 import { outboundAllowed } from '@/lib/platform/outbound'
 import { WP_NO_LOGIN, WP_OFF, clientWpCreds, createWordPressDraftFor, updateWordPressDraftFor, wpEditUrl } from '@/lib/agency-agents/deliver'
 import type { ActionCtx, ActionExecutor, PreflightResult } from './types'

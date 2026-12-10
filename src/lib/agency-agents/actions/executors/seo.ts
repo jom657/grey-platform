@@ -1,7 +1,8 @@
 // SEO fix executor (W3 Task 12). An approved fix goes into the client's SEO Fixes queue as an OPEN
 // fix (Jom: the queue only, never applied to the site). The work is createSeoFixFromDraftWith, the
 // one path the feature owns; nothing is sent, so there is no preflight. `saveTarget` comes only after
-// the fix exists, and approving again with a target reuses it instead of adding a second fix.
+// the fix exists (its id is the target), and approving again with a target reuses it instead of adding
+// a second fix. A run whose claim was lost meanwhile has saveTarget throw: the fix stays OPEN in the queue.
 import { createSeoFixFromDraftWith } from '@/lib/seo-autopilot/fix-actions'
 import type { ActionExecutor } from './types'
 

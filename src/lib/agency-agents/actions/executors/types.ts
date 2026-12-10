@@ -24,7 +24,11 @@ export type ActionCtx<K extends ActionKind = ActionKind> = {
   payload: ActionPayloadMap[K]
   /** The options staff sent, parsed by the executor's `approvalSchema`; `undefined` when it has none. */
   approval: unknown
-  /** Stores the feature row or external id as soon as it exists, so approving again reuses it. */
+  /**
+   * Stores the feature row or external id as soon as it exists, so approving again reuses it. Throws
+   * when this approval's claim is gone (stale sweep): call it before the outbound send wherever the
+   * id exists by then, so a late run stops before it sends.
+   */
   saveTarget(id: string): Promise<void>
 }
 
@@ -41,8 +45,12 @@ export type ActionExecutor<K extends ActionKind = ActionKind> = {
   /** Connection, channel and OUTBOUND_MODE checks, before any feature row is made. */
   preflight(ctx: ActionCtx<K>): Promise<PreflightResult>
   execute(ctx: ActionCtx<K>): Promise<ExecResult>
-  /** Discards the target a FAILED attempt left, before an edit or a dismiss. */
-  discardTarget?(ctx: ActionCtx<K> & { targetId: string }): Promise<void>
+  /**
+   * Discards the target a FAILED attempt left, before an edit or a dismiss. `'kept'`: the target already
+   * went out or is going out, so nothing can be taken back (dismiss keeps `targetId`, edit refuses).
+   * Throws only on a real failure (try again).
+   */
+  discardTarget?(ctx: ActionCtx<K> & { targetId: string }): Promise<void | 'kept'>
   /** Whether a DONE action's target can still have its schedule cancelled. */
   isCancellable?(db: TenantDb, targetId: string): Promise<boolean>
   /** Cancels a DONE action's scheduled target. */

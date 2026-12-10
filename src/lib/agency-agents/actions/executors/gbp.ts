@@ -114,12 +114,17 @@ export const gbpPostExecutor: ActionExecutor<'gbp_post'> = {
     return { ok: false, error: GBP_POST_FAILED, detail: `${res.ok ? 'Approved' : res.error} (post ${post?.status ?? 'missing'})` }
   },
 
-  /** Takes the left-over post out (QUEUED, FAILED or SCHEDULED). Already discarded or gone is fine; a published one throws. */
+  /**
+   * Takes the left-over post out (QUEUED, FAILED or SCHEDULED). Already discarded or gone is fine. A
+   * PUBLISHED one (it went out, or is going out: the claim comes before Google's call, e.g. published
+   * from the GBP tool page after the action failed) is kept: nothing to take back.
+   */
   async discardTarget(ctx) {
     const res = await discardGbpPostWith(ctx.db, ctx.targetId)
     if (res.ok) return
     const post = await readPost(ctx.db, ctx.targetId)
     if (!post || post.status === 'DISCARDED') return
+    if (post.status === 'PUBLISHED') return 'kept'
     throw new Error(`Post ${ctx.targetId} wasn't discarded (${post.status}): ${res.error}`)
   },
 
@@ -152,6 +157,8 @@ export const gbpReviewReplyExecutor: ActionExecutor<'gbp_review_reply'> = {
   async execute(ctx) {
     const rec = await findReview(ctx)
     if (!rec) return { ok: false, error: REVIEW_UNAVAILABLE }
+    // Saved before the send: a run whose claim is gone stops here, before it posts.
+    await ctx.saveTarget(rec.id)
     let res: Awaited<ReturnType<typeof postGbpReplyWith>>
     try {
       res = await postGbpReplyWith(ctx.db, ctx.payload.reviewId, ctx.payload.text, ctx.userId)
@@ -159,8 +166,12 @@ export const gbpReviewReplyExecutor: ActionExecutor<'gbp_review_reply'> = {
       return { ok: false, error: GBP_REPLY_FAILED, detail: raw(e) }
     }
     if ('error' in res) return { ok: false, error: GBP_REPLY_FAILED, detail: res.error }
-    // The target is saved only once the reply is posted, so a failed reply can still be edited.
-    await ctx.saveTarget(rec.id)
     return { ok: true, note: REPLY_NOTE }
   },
+
+  /**
+   * Nothing to take back: the target is the review record. A failed reply posted nothing, and Google
+   * keeps one reply per review (posting again replaces it), so an edit or a dismiss just lets it go.
+   */
+  async discardTarget() {},
 }
