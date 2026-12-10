@@ -66,6 +66,7 @@ jest.mock('../kinds', () => {
 import { parseActionPayload } from '../kinds'
 import {
   ALREADY_APPROVED,
+  ALREADY_CREATED,
   ALREADY_DISMISSED,
   CHANGED,
   CLIENT_INACTIVE,
@@ -198,7 +199,7 @@ describe('approveAction', () => {
   it('approve after an edit refuses', async () => {
     // The edit lands between the read (version 0) and the claim.
     featureBlockFor.mockImplementationOnce(async () => {
-      expect(await editAction('agA', 'a1', { type: 'post', title: 'New title', markdown: 'New text.' }, 0, { now })).toEqual({
+      expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'New title', markdown: 'New text.' }, 0, { now })).toEqual({
         ok: true,
         version: 1,
       })
@@ -414,7 +415,7 @@ describe('approveAction', () => {
 describe('editAction', () => {
   it('stores the re-parsed payload with version + 1 and clears the error', async () => {
     store.proposals = [action({ status: 'FAILED', error: 'Failed.', errorDetail: 'd', version: 2 })]
-    expect(await editAction('agA', 'a1', { type: 'page', title: 'About us', markdown: 'Text.', junk: 1 }, 2, { executors: executors(), now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { type: 'page', title: 'About us', markdown: 'Text.', junk: 1 }, 2, { executors: executors(), now })).toEqual({
       ok: true,
       version: 3,
     })
@@ -423,13 +424,13 @@ describe('editAction', () => {
   })
 
   it('refuses a stale version, a bad payload and a past schedule, changing nothing', async () => {
-    expect(await editAction('agA', 'a1', { type: 'post', title: 'T', markdown: 'M' }, 5, { now })).toEqual({ ok: false, error: CHANGED })
-    expect(await editAction('agA', 'a1', { type: 'post', title: '', markdown: 'M' }, 0, { now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T', markdown: 'M' }, 5, { now })).toEqual({ ok: false, error: CHANGED })
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: '', markdown: 'M' }, 0, { now })).toEqual({
       ok: false,
       error: 'title: Title is required.',
     })
     store.proposals = [action({ actionKind: 'gbp_post', payload: { body: 'Spring offer.' } })]
-    expect(await editAction('agA', 'a1', { body: 'Spring offer.', scheduledFor: at(MIN).toISOString() }, 0, { now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { body: 'Spring offer.', scheduledFor: at(MIN).toISOString() }, 0, { now })).toEqual({
       ok: false,
       error: 'The scheduled time has passed. Edit the time or clear it.',
     })
@@ -439,14 +440,14 @@ describe('editAction', () => {
   it('only from PENDING or FAILED', async () => {
     store.proposals = [action({ id: 'a1', status: 'DONE' }), action({ id: 'a2', status: 'DISMISSED' }), action({ id: 'a3', status: 'RUNNING' })]
     const p = { type: 'post', title: 'T', markdown: 'M' }
-    expect(await editAction('agA', 'a1', p, 0, { now })).toEqual({ ok: false, error: ALREADY_APPROVED })
-    expect(await editAction('agA', 'a2', p, 0, { now })).toEqual({ ok: false, error: ALREADY_DISMISSED })
-    expect(await editAction('agA', 'a3', p, 0, { now })).toEqual({ ok: false, error: ALREADY_APPROVED })
+    expect(await editAction('agA', 'a1', 'u1', p, 0, { now })).toEqual({ ok: false, error: ALREADY_APPROVED })
+    expect(await editAction('agA', 'a2', 'u1', p, 0, { now })).toEqual({ ok: false, error: ALREADY_DISMISSED })
+    expect(await editAction('agA', 'a3', 'u1', p, 0, { now })).toEqual({ ok: false, error: ALREADY_APPROVED })
   })
 
   it('keeps the stored current and re-parses as stored', async () => {
     store.proposals = [action({ payload: { type: 'post', title: 'T', markdown: 'M', current: { before: 'x' } } })]
-    await editAction('agA', 'a1', { type: 'post', title: 'T2', markdown: 'M', current: { before: 'forged' } }, 0, { now })
+    await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M', current: { before: 'forged' } }, 0, { now })
     expect(parseActionPayload).toHaveBeenCalledWith(
       'wp_draft',
       { type: 'post', title: 'T2', markdown: 'M', current: { before: 'x' } },
@@ -459,13 +460,34 @@ describe('editAction', () => {
     const discardTarget = jest.fn(async () => {})
     exec = makeExecutor({ discardTarget })
     store.proposals = [action({ status: 'FAILED', targetId: 't1', error: 'Failed.' })]
-    expect(await editAction('agA', 'a1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
       ok: true,
       version: 1,
     })
     expect(discardTarget).toHaveBeenCalledTimes(1)
-    expect((discardTarget.mock.calls[0] as unknown[])[0]).toMatchObject({ targetId: 't1', agencyId: 'agA', proposal: { id: 'a1', targetId: 't1' } })
+    expect((discardTarget.mock.calls[0] as unknown[])[0]).toMatchObject({
+      targetId: 't1',
+      agencyId: 'agA',
+      userId: 'u1',
+      proposal: { id: 'a1', targetId: 't1' },
+    })
+    // A successful discard clears the target.
     expect(row()).toMatchObject({ status: 'PENDING', targetId: null, version: 1, error: null })
+  })
+
+  it('edit refused with a target and no discardTarget', async () => {
+    store.proposals = [action({ status: 'FAILED', targetId: 't1', error: 'Failed.' })]
+    expect(ALREADY_CREATED).toBe('This action already created something. Dismiss it and ask again.')
+    // The kind has an executor without discardTarget, then no executor at all.
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
+      ok: false,
+      error: ALREADY_CREATED,
+    })
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: {}, now })).toEqual({
+      ok: false,
+      error: ALREADY_CREATED,
+    })
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: 't1', version: 0, error: 'Failed.', payload: { title: 'Roof repair costs' } })
   })
 
   it('a target with channels already posted refuses the edit', async () => {
@@ -473,7 +495,7 @@ describe('editAction', () => {
     const hasPublishedParts = jest.fn(async () => true)
     exec = makeExecutor({ discardTarget, hasPublishedParts })
     store.proposals = [action({ status: 'FAILED', targetId: 't1' })]
-    expect(await editAction('agA', 'a1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
       ok: false,
       error: PUBLISHED_PARTS,
     })
@@ -483,11 +505,11 @@ describe('editAction', () => {
     expect(row()).toMatchObject({ status: 'FAILED', targetId: 't1', version: 0 })
   })
 
-  it('a failed discard changes nothing', async () => {
+  it('a failed discard keeps the target and changes nothing', async () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => {})
     exec = makeExecutor({ discardTarget: jest.fn(async () => Promise.reject(new Error('drive down'))) })
     store.proposals = [action({ status: 'FAILED', targetId: 't1' })]
-    expect(await editAction('agA', 'a1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
+    expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'T2', markdown: 'M' }, 0, { executors: executors(), now })).toEqual({
       ok: false,
       error: GENERIC_FAIL,
     })
@@ -508,8 +530,26 @@ describe('dismissAction', () => {
     exec = makeExecutor({ discardTarget })
     store.proposals = [action({ status: 'FAILED', targetId: 't1' })]
     expect(await dismissAction('agA', 'a1', 'u1', { executors: executors(), now })).toEqual({ ok: true })
-    expect((discardTarget.mock.calls[0] as unknown[])[0]).toMatchObject({ targetId: 't1' })
-    expect(row()).toMatchObject({ status: 'DISMISSED', decidedById: 'u1' })
+    expect((discardTarget.mock.calls[0] as unknown[])[0]).toMatchObject({ targetId: 't1', userId: 'u1' })
+    // A successful discard clears the target.
+    expect(row()).toMatchObject({ status: 'DISMISSED', decidedById: 'u1', targetId: null })
+  })
+
+  it('dismiss keeps targetId when there is no discardTarget', async () => {
+    store.proposals = [action({ id: 'a1', status: 'FAILED', targetId: 't1' }), action({ id: 'a2', actionKind: 'seo_fix', status: 'FAILED', targetId: 't2' })]
+    expect(await dismissAction('agA', 'a1', 'u1', { executors: executors(), now })).toEqual({ ok: true })
+    expect(await dismissAction('agA', 'a2', 'u1', { executors: executors(), now })).toEqual({ ok: true })
+    expect(row('a1')).toMatchObject({ status: 'DISMISSED', decidedById: 'u1', targetId: 't1' })
+    expect(row('a2')).toMatchObject({ status: 'DISMISSED', targetId: 't2' })
+  })
+
+  it('a failed discard keeps the target and the row', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    exec = makeExecutor({ discardTarget: jest.fn(async () => Promise.reject(new Error('drive down'))) })
+    store.proposals = [action({ status: 'FAILED', targetId: 't1' })]
+    expect(await dismissAction('agA', 'a1', 'u1', { executors: executors(), now })).toEqual({ ok: false, error: GENERIC_FAIL })
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: 't1', decidedById: null })
+    log.mockRestore()
   })
 
   it('DONE, RUNNING and DISMISSED rows are refused', async () => {
@@ -573,7 +613,7 @@ describe('two agencies', () => {
     const d = { executors: executors(), now }
 
     expect(await approveAction('agB', 'a1', 'uB', undefined, d)).toEqual({ ok: false, error: NOT_FOUND })
-    expect(await editAction('agB', 'a1', { type: 'post', title: 'T', markdown: 'M' }, 0, d)).toEqual({ ok: false, error: NOT_FOUND })
+    expect(await editAction('agB', 'a1', 'uB', { type: 'post', title: 'T', markdown: 'M' }, 0, d)).toEqual({ ok: false, error: NOT_FOUND })
     expect(await dismissAction('agB', 'a1', 'uB', d)).toEqual({ ok: false, error: NOT_FOUND })
     expect(await cancelActionSchedule('agB', 'a2', 'uB', d)).toEqual({ ok: false, error: NOT_FOUND })
     expect(tenantDb).toHaveBeenCalledWith('agB')

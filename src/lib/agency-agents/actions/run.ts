@@ -37,6 +37,7 @@ export const STALE_ACTION_ERROR = 'This action stopped before finishing. Check t
 export const CLIENT_INACTIVE = 'This client is cancelled, so nothing can run for it.'
 export const NOT_CANCELLABLE = "There's no schedule to cancel."
 export const PUBLISHED_PARTS = 'Some channels already posted. Dismiss this and ask again.'
+export const ALREADY_CREATED = 'This action already created something. Dismiss it and ask again.'
 export const SCHEDULE_CANCELLED = 'Schedule cancelled.'
 
 /** Decision 3: a RUNNING action older than this reads as FAILED. */
@@ -262,7 +263,11 @@ export async function approveAction(
   return refuse(result.error, 'FAILED')
 }
 
-/** A FAILED action's leftover target goes through the feature's discard helper. False when that throws. */
+/**
+ * Sends an earlier attempt's target through the feature's discard helper. `none`: no target;
+ * `unavailable`: a target the kind can't discard (no executor or no `discardTarget`); `failed`: the
+ * helper threw. Only `discarded` lets the caller clear `targetId`, so a live target is never orphaned.
+ */
 async function discardLeftover(
   db: TenantDb,
   agencyId: string,
@@ -270,26 +275,29 @@ async function discardLeftover(
   now: Date,
   row: ActionRow,
   executor: ActionExecutor | undefined,
-): Promise<boolean> {
-  if (!row.targetId || !executor?.discardTarget) return true
+): Promise<'none' | 'discarded' | 'unavailable' | 'failed'> {
+  if (!row.targetId) return 'none'
+  if (!executor?.discardTarget) return 'unavailable'
   const ctx = buildCtx(db, agencyId, userId, now, row, row.payload, row.approval ?? undefined, async () => {})
   try {
     await executor.discardTarget({ ...ctx, targetId: row.targetId })
-    return true
+    return 'discarded'
   } catch (e) {
     console.error(`[agent-actions] discarding the target of ${row.id} failed:`, thrownDetail(e))
-    return false
+    return 'failed'
   }
 }
 
 /**
  * Edits a PENDING or FAILED action's payload. `version` is the one staff saw; the stored `current`
- * (server-filled at propose time) is kept. A FAILED action's target is discarded first, unless part of
- * it already went out. The edit puts the action back to PENDING with `version + 1`.
+ * (server-filled at propose time) is kept. An earlier attempt's target is discarded first (as `userId`);
+ * the edit is refused when part of it already went out or the kind can't discard it. The edit puts the
+ * action back to PENDING with `version + 1`.
  */
 export async function editAction(
   agencyId: string,
   proposalId: string,
+  userId: string,
   payload: unknown,
   version: number,
   deps: Deps = {},
@@ -315,14 +323,12 @@ export async function editAction(
   const parsed = parseActionPayload(found.kind, input, now, { stored: true })
   if (!parsed.ok) return { ok: false, error: parsed.error }
 
-  const hadTarget = row.status === 'FAILED' && !!row.targetId
-  if (hadTarget && row.targetId) {
-    if (found.executor?.hasPublishedParts && (await found.executor.hasPublishedParts(db, row.targetId))) {
-      return { ok: false, error: PUBLISHED_PARTS }
-    }
-    // An edit records no decider, so the discard gets no user (the feature discard helpers take none).
-    if (!(await discardLeftover(db, agencyId, '', now, row, found.executor))) return { ok: false, error: GENERIC_FAIL }
+  if (row.targetId && found.executor?.hasPublishedParts && (await found.executor.hasPublishedParts(db, row.targetId))) {
+    return { ok: false, error: PUBLISHED_PARTS }
   }
+  const discard = await discardLeftover(db, agencyId, userId, now, row, found.executor)
+  if (discard === 'unavailable') return { ok: false, error: ALREADY_CREATED }
+  if (discard === 'failed') return { ok: false, error: GENERIC_FAIL }
 
   const claimed = await db.agentProposal.updateMany({
     where: { id: row.id, status: row.status, version: row.version },
@@ -332,7 +338,7 @@ export async function editAction(
       status: 'PENDING',
       error: null,
       errorDetail: null,
-      ...(hadTarget ? { targetId: null } : {}),
+      ...(discard === 'discarded' ? { targetId: null } : {}),
     },
   })
   if (claimed.count === 0) {
@@ -342,7 +348,10 @@ export async function editAction(
   return { ok: true, version: row.version + 1 }
 }
 
-/** Dismisses a PENDING or FAILED action. A FAILED action's target is discarded first. */
+/**
+ * Dismisses a PENDING or FAILED action. An earlier attempt's target is discarded first; a target the
+ * kind can't discard stays on the row (traceable, and a DISMISSED row can't be approved again).
+ */
 export async function dismissAction(
   agencyId: string,
   proposalId: string,
@@ -359,12 +368,11 @@ export async function dismissAction(
   if (decided) return { ok: false, error: decided }
 
   const now = clock()
-  if (row.status === 'FAILED' && !(await discardLeftover(db, agencyId, userId, now, row, executorFor(row, executors)?.executor))) {
-    return { ok: false, error: GENERIC_FAIL }
-  }
+  const discard = await discardLeftover(db, agencyId, userId, now, row, executorFor(row, executors)?.executor)
+  if (discard === 'failed') return { ok: false, error: GENERIC_FAIL }
   const res = await db.agentProposal.updateMany({
     where: { id: row.id, status: row.status, version: row.version },
-    data: { status: 'DISMISSED', decidedById: userId, decidedAt: now },
+    data: { status: 'DISMISSED', decidedById: userId, decidedAt: now, ...(discard === 'discarded' ? { targetId: null } : {}) },
   })
   if (res.count === 0) {
     const lost = await lostClaim(db, row)

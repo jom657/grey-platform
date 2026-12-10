@@ -130,7 +130,7 @@ describe("agent action actions", () => {
     expect(await approveAgentAction("a1", { fields: ["description"] })).toEqual({ ok: true, status: "DONE", url: null, note: "Done." });
     expect(run.approveAction).toHaveBeenCalledWith("A", "a1", "uA", { fields: ["description"] });
     expect(await editAgentAction("a1", { title: "T" }, 0)).toEqual({ ok: true, version: 1 });
-    expect(run.editAction).toHaveBeenCalledWith("A", "a1", { title: "T" }, 0);
+    expect(run.editAction).toHaveBeenCalledWith("A", "a1", "uA", { title: "T" }, 0);
     await dismissAgentAction("a1");
     expect(run.dismissAction).toHaveBeenCalledWith("A", "a1", "uA");
     await cancelAgentActionSchedule("a1");

@@ -146,7 +146,7 @@ export async function editAgentAction(
   if (!w.ok) return { ok: false, error: w.error };
   const row = await ownRow(w.me, "proposal", id);
   if (!row.ok) return row;
-  const res = await editAction(w.me.agencyId, row.id, payload, version);
+  const res = await editAction(w.me.agencyId, row.id, w.me.userId, payload, version);
   revalidateClient(row.clientAccountId);
   return res;
 }
