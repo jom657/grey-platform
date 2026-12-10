@@ -7,32 +7,82 @@ export function usageMonth(now: Date = new Date()): string {
   return now.toISOString().slice(0, 7)
 }
 
-async function capFor(agencyId: string): Promise<{ cap: number | null }> {
-  const agency = await prisma.agency.findUnique({
+const CAP_FIELDS = {
+  run: { override: 'agentMonthlyRunCap', fallback: 'agentDefaultMonthlyRunCap' },
+  data: { override: 'agentMonthlyDataCapUsd', fallback: 'agentDefaultMonthlyDataCapUsd' },
+  image: { override: 'agentMonthlyImageCap', fallback: 'agentDefaultMonthlyImageCap' },
+} as const
+
+/**
+ * An agency's monthly cap for one kind of metered use: the house agency has none (null), else the
+ * agency's override, else the SystemSettings default. An unknown agency is not unlimited: it gets the default.
+ */
+export async function agencyMonthlyCap(agencyId: string, kind: keyof typeof CAP_FIELDS): Promise<number | null> {
+  const f = CAP_FIELDS[kind]
+  const agency = (await prisma.agency.findUnique({
     where: { id: agencyId },
-    select: { kind: true, agentMonthlyRunCap: true },
-  })
-  if (agency?.kind === 'HOUSE') return { cap: null }
-  // An unknown agency is not unlimited: it gets the default cap.
-  if (agency && agency.agentMonthlyRunCap !== null && agency.agentMonthlyRunCap !== undefined) {
-    return { cap: agency.agentMonthlyRunCap }
-  }
-  const s = await prisma.systemSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton' }, update: {} })
-  return { cap: s.agentDefaultMonthlyRunCap }
+    select: { kind: true, [f.override]: true },
+  })) as ({ kind: string } & Record<string, number | null | undefined | string>) | null
+  if (agency?.kind === 'HOUSE') return null
+  const own = agency?.[f.override]
+  if (typeof own === 'number') return own
+  const s = (await prisma.systemSettings.upsert({
+    where: { id: 'singleton' },
+    create: { id: 'singleton' },
+    update: {},
+  })) as unknown as Record<string, number>
+  return s[f.fallback]
+}
+
+async function capFor(agencyId: string): Promise<{ cap: number | null }> {
+  return { cap: await agencyMonthlyCap(agencyId, 'run') }
 }
 
 /** The monthly keyword/SERP data cap in dollars. The house agency has none; an unknown agency gets the default (fails closed). */
 export async function dataCapFor(agencyId: string): Promise<{ capUsd: number | null }> {
-  const agency = await prisma.agency.findUnique({
-    where: { id: agencyId },
-    select: { kind: true, agentMonthlyDataCapUsd: true },
+  return { capUsd: await agencyMonthlyCap(agencyId, 'data') }
+}
+
+export const IMAGE_CAP_REACHED = "Your agency has used this month's images."
+
+/** The monthly image cap: null for the house agency, else the override, else the default (100); an unknown agency gets the default. */
+export async function agentImageCap(agencyId: string): Promise<number | null> {
+  return agencyMonthlyCap(agencyId, 'image')
+}
+
+/**
+ * Counts one image against this month's cap in a single conditional UPDATE, so two concurrent
+ * calls can't both take the last slot. The house agency is counted without a condition.
+ * Returns false when the cap is reached.
+ */
+export async function reserveAgentImage(agencyId: string, now: Date = new Date()): Promise<boolean> {
+  const month = usageMonth(now)
+  await prisma.agentUsage.upsert({
+    where: { agencyId_month: { agencyId, month } },
+    create: { agencyId, month, runs: 0, runSeconds: 0 },
+    update: {},
   })
-  if (agency?.kind === 'HOUSE') return { capUsd: null }
-  if (agency && agency.agentMonthlyDataCapUsd !== null && agency.agentMonthlyDataCapUsd !== undefined) {
-    return { capUsd: agency.agentMonthlyDataCapUsd }
+  const cap = await agentImageCap(agencyId)
+  if (cap === null) {
+    await prisma.agentUsage.update({
+      where: { agencyId_month: { agencyId, month } },
+      data: { images: { increment: 1 } },
+    })
+    return true
   }
-  const s = await prisma.systemSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton' }, update: {} })
-  return { capUsd: s.agentDefaultMonthlyDataCapUsd }
+  const { count } = await prisma.agentUsage.updateMany({
+    where: { agencyId, month, images: { lt: cap } },
+    data: { images: { increment: 1 } },
+  })
+  return count === 1
+}
+
+/** Gives a reservation back (the image wasn't made). Never goes below 0. */
+export async function releaseAgentImage(agencyId: string, now: Date = new Date()): Promise<void> {
+  await prisma.agentUsage.updateMany({
+    where: { agencyId, month: usageMonth(now), images: { gt: 0 } },
+    data: { images: { decrement: 1 } },
+  })
 }
 
 async function runsThisMonth(agencyId: string, now: Date): Promise<number> {
@@ -73,7 +123,14 @@ export async function addAgentRunSeconds(agencyId: string, seconds: number, now:
 export async function agentUsageSummary(
   agencyId: string,
   now: Date = new Date(),
-): Promise<{ runs: number; cap: number | null }> {
-  const [{ cap }, runs] = await Promise.all([capFor(agencyId), runsThisMonth(agencyId, now)])
-  return { runs, cap }
+): Promise<{ runs: number; cap: number | null; images: number; imageCap: number | null }> {
+  const [{ cap }, imageCap, row] = await Promise.all([
+    capFor(agencyId),
+    agentImageCap(agencyId),
+    prisma.agentUsage.findUnique({
+      where: { agencyId_month: { agencyId, month: usageMonth(now) } },
+      select: { runs: true, images: true },
+    }),
+  ])
+  return { runs: row?.runs ?? 0, cap, images: row?.images ?? 0, imageCap }
 }

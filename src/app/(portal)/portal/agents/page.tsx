@@ -33,15 +33,18 @@ export default async function PortalAgentsPage() {
 
       {usage && !("error" in usage) && (
         <AgentUsageCard
-          key={`${usage.cap ?? "none"}-${usage.dataSpend?.capUsd ?? "none"}`}
+          key={`${usage.cap ?? "none"}-${usage.dataSpend?.capUsd ?? "none"}-${usage.imageCap ?? "none"}`}
           agencyId={me.agencyId}
           runs={usage.runs}
           cap={usage.cap}
+          images={usage.images}
+          imageCap={usage.imageCap}
           canEdit={me.viewer === "team" && me.canWrite}
           report={usage.report}
           showCost={me.viewer === "team"}
           dataSpend={usage.dataSpend}
           canEditDataCap={me.viewer === "team" && me.canWrite}
+          canEditImageCap={me.viewer === "team" && me.canWrite}
         />
       )}
 

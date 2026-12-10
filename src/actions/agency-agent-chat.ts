@@ -216,6 +216,9 @@ export async function getAgentUsage(): Promise<
   Result<{
     runs: number;
     cap: number | null;
+    /** Images made this month and the cap (null: no cap). */
+    images: number;
+    imageCap: number | null;
     report: AgencyUsageReport | AgencyUsageView;
     /** Team viewers only: keyword data dollars this month and the cap (null: no cap). */
     dataSpend?: { usd: number; capUsd: number | null };

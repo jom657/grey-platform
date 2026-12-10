@@ -6,6 +6,7 @@ import { registerAgentClientTools } from './client-tools'
 import { registerAgentDataTools } from './data-tools'
 import { registerAgentDriveTools } from './drive-tools'
 import { registerAgentGoogleTools } from './google-tools'
+import { registerAgentImageTools } from './image-tools'
 import { registerAgentKeywordTools } from './keyword-tools'
 import { registerAgentProposeTools } from './propose-tools'
 
@@ -76,6 +77,7 @@ export function buildAgentMcpServer(ctx: RunContext): McpServer {
   registerAgentGoogleTools(logged, ctx)
   registerAgentDriveTools(logged, ctx)
   registerAgentKeywordTools(logged, ctx)
+  registerAgentImageTools(logged, ctx)
   registerAgentProposeTools(logged, ctx)
   return server
 }
