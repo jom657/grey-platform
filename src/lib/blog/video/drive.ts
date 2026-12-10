@@ -209,6 +209,17 @@ export async function trashFile(fileId: string, owner: DriveOwner, opts?: Outbou
   await plain((await drive(owner, fileId, opts)).files.update({ fileId, requestBody: { trashed: true }, fields: "id", supportsAllDrives: true }));
 }
 
+/**
+ * Let anyone with the link view a file (Google fetches post images by URL). `opts.reason` passes on
+ * to the outbound guard. Throws on failure; callers treat it as best effort.
+ */
+export async function shareAnyoneReader(fileId: string, owner: DriveOwner, opts?: OutboundOpts): Promise<void> {
+  assertOutboundAllowed("drive", fileId, opts);
+  await plain(
+    (await drive(owner, fileId, opts)).permissions.create({ fileId, requestBody: { type: "anyone", role: "reader" }, supportsAllDrives: true }),
+  );
+}
+
 export async function downloadFile(fileId: string, owner: DriveOwner): Promise<Buffer> {
   const res = await (await drive(owner, fileId)).files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
   return Buffer.from(res.data as unknown as ArrayBuffer);

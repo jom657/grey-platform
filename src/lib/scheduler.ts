@@ -14,7 +14,7 @@ import { tickCallrailLeads } from "@/lib/callrail/tick";
 import { reconcileFormsForAllLocations } from "@/lib/crm/reconcile-forms";
 import { reconcileCallsForAllLocations } from "@/lib/crm/reconcile-calls";
 import { tickGbpMonitor, tickGbpAutoDraft, tickGbpAutoPost } from "@/lib/gbp/scheduler";
-import { tickGbpPosts } from "@/lib/gbp/post-scheduler";
+import { publishDueGbpPosts, tickGbpPosts } from "@/lib/gbp/post-scheduler";
 import { markSchedulerStarted, recordBeat } from "@/lib/scheduler-heartbeat";
 import { runOverdueJob } from "@/lib/notifications/overdue-job";
 import { heartbeat } from "@/lib/platform/heartbeat";
@@ -188,6 +188,19 @@ export function startScheduler() {
         );
     } catch (err) {
       console.error("[scheduler] gbp posts crashed:", err);
+    }
+  });
+
+  // Scheduled posts — every 5 min. Publishes posts whose scheduled time has come (agent actions
+  // approved with a future time). A failure leaves the post FAILED, never SCHEDULED again.
+  cron.schedule("*/5 * * * *", async () => {
+    try {
+      const gbp = await publishDueGbpPosts();
+      if (gbp.published || gbp.failed) console.log(`[scheduler] scheduled posts: gbp ${gbp.published} published, ${gbp.failed} failed`);
+      recordBeat("scheduled-posts", true, `gbp published=${gbp.published} failed=${gbp.failed}`);
+    } catch (err) {
+      console.error("[scheduler] scheduled posts crashed:", err);
+      recordBeat("scheduled-posts", false, err instanceof Error ? err.message : String(err));
     }
   });
 

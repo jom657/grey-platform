@@ -1,5 +1,8 @@
-import { featureClientWhere } from "@/lib/agencies/features";
+import { featureBlockFor, featureClientWhere } from "@/lib/agencies/features";
+import { locationUsableByClient } from "@/lib/agencies/google";
 import prisma from "@/lib/prisma";
+import { isGbpConfigured } from "./oauth";
+import { publishClaimedGbpPost } from "./post-actions";
 import { getPostProvider } from "./content";
 import { pickPostImage } from "./media";
 import { createLocalPost } from "./api";
@@ -174,4 +177,56 @@ export async function tickGbpPosts(): Promise<{
   }
 
   return { ran, queued, published, failed };
+}
+
+const DUE_BATCH = 50;
+
+/** Why a due post can't go out any more, or null. Same checks as approving it (preflight D8). */
+async function duePostBlock(post: { clientAccountId: string; locationName: string }): Promise<string | null> {
+  if (await featureBlockFor(post.clientAccountId, ["tool:gbp"], "Business Profile")) return "Business Profile is off for this agency.";
+  const client = await prisma.clientAccount.findUnique({ where: { id: post.clientAccountId }, select: { status: true } });
+  if (client?.status !== "ACTIVE") return "This client is cancelled, so nothing can run for it.";
+  if (!(await isGbpConfigured({ clientAccountId: post.clientAccountId }))) return "Connect Business Profile for this agency first.";
+  if (!(await locationUsableByClient(post.clientAccountId, post.locationName))) {
+    return "This location isn't linked to the client's agency any more";
+  }
+  return null;
+}
+
+/**
+ * The scheduled-posts job's Business Profile half: SCHEDULED posts whose time has come, oldest
+ * first, at most 50 per tick. Each is re-checked (feature, client ACTIVE, login, location), claimed
+ * SCHEDULED → PUBLISHED, then published. A failed check or a Google failure leaves it FAILED with the
+ * error, never back to SCHEDULED, so it can't loop. Team scheduler code on raw prisma (like
+ * tickGbpPosts); never import it from portal code.
+ */
+export async function publishDueGbpPosts(now: Date = new Date()): Promise<{ published: number; failed: number }> {
+  const due = await prisma.gbpPost.findMany({
+    where: { status: "SCHEDULED", scheduledFor: { lte: now } },
+    orderBy: { scheduledFor: "asc" },
+    take: DUE_BATCH,
+  });
+  let published = 0;
+  let failed = 0;
+  for (const post of due) {
+    try {
+      const block = await duePostBlock(post);
+      if (block) {
+        const res = await prisma.gbpPost.updateMany({ where: { id: post.id, status: "SCHEDULED" }, data: { status: "FAILED", error: block } });
+        if (res.count === 1) failed++;
+        continue;
+      }
+      const claim = await prisma.gbpPost.updateMany({
+        where: { id: post.id, status: "SCHEDULED" },
+        data: { status: "PUBLISHED", publishedAt: now },
+      });
+      if (claim.count !== 1) continue; // cancelled or taken by another tick
+      const res = await publishClaimedGbpPost(prisma, post, { onFail: "FAILED" });
+      if (res.ok) published++;
+      else failed++;
+    } catch (err) {
+      console.error(`[gbp-posts] scheduled post ${post.id} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+  return { published, failed };
 }

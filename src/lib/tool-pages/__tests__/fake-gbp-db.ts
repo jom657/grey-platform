@@ -86,6 +86,12 @@ export function delegate(all: () => Row[], push: (r: Row) => void, canParent: (d
         const out: Row = {};
         for (const b of args.by) out[b] = rs[0][b];
         if (args._count) out._count = { _all: rs.length };
+        if (args._min) {
+          out._min = {};
+          for (const f of Object.keys(args._min)) {
+            out._min[f] = rs.map((r) => r[f]).filter((x) => x != null).sort(cmp)[0] ?? null;
+          }
+        }
         if (args._max) {
           out._max = {};
           for (const f of Object.keys(args._max)) {

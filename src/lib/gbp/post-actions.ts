@@ -5,6 +5,7 @@ import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { createLocalPost } from "@/lib/gbp/api";
 import { getPostProvider } from "@/lib/gbp/content";
 import { pickPostImage } from "@/lib/gbp/media";
+import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import type { GbpDb } from "@/lib/gbp/config";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -13,6 +14,10 @@ const NOT_FOUND: ActionResult = { ok: false, error: "Not found" };
 const ALREADY: ActionResult = { ok: false, error: "Already handled" };
 /** A post still open for edits: waiting for approval, or failed and not yet replaced. */
 const OPEN_STATES: ("QUEUED" | "FAILED")[] = ["QUEUED", "FAILED"];
+/** What Discard takes out: the open states plus a SCHEDULED post that hasn't gone out yet. */
+const DISCARDABLE_STATES: ("QUEUED" | "FAILED" | "SCHEDULED")[] = [...OPEN_STATES, "SCHEDULED"];
+
+export const NO_GBP_LOCATION = "No Business Profile location is linked to this client.";
 
 /** Load a post through `db` (a tenant db only sees its agency's) and check `tool:gbp`. */
 async function loadPost(db: GbpDb, postId: string) {
@@ -24,8 +29,10 @@ async function loadPost(db: GbpDb, postId: string) {
 }
 
 /**
- * Approve + publish a QUEUED post. Atomic status claim so overlapping approvals
- * (or an auto-tick) can't double-publish; reverts to QUEUED on a Google failure.
+ * Approve a QUEUED post. With a future `scheduledFor` it is claimed QUEUED → SCHEDULED (the
+ * scheduled-posts job publishes it) and Google isn't called. Otherwise it is claimed QUEUED →
+ * PUBLISHED and published now. Both claims are atomic, so overlapping approvals (or an auto-tick)
+ * can't double-publish; a Google failure on approve reverts to QUEUED.
  */
 export async function approveGbpPostWith(db: GbpDb, postId: string, userId: string): Promise<ActionResult> {
   const loaded = await loadPost(db, postId);
@@ -37,28 +44,96 @@ export async function approveGbpPostWith(db: GbpDb, postId: string, userId: stri
     return { ok: false, error: "This location isn't linked to the client's agency any more" };
   }
 
+  const now = new Date();
+  if (post.scheduledFor && new Date(post.scheduledFor).getTime() > now.getTime()) {
+    const claim = await db.gbpPost.updateMany({
+      where: { id: postId, status: "QUEUED" },
+      data: { status: "SCHEDULED", publishedByUserId: userId },
+    });
+    return claim.count === 1 ? { ok: true } : ALREADY;
+  }
+
   const claim = await db.gbpPost.updateMany({
     where: { id: postId, status: "QUEUED" },
-    data: { status: "PUBLISHED", publishedByUserId: userId, publishedAt: new Date() },
+    data: { status: "PUBLISHED", publishedByUserId: userId, publishedAt: now },
   });
-  if (claim.count !== 1) return { ok: false, error: "Already handled" };
+  if (claim.count !== 1) return ALREADY;
+  return publishClaimedGbpPost(db, post, { onFail: "QUEUED" });
+}
 
+/**
+ * Publish a post already claimed PUBLISHED. On a Google failure, `onFail` decides where it goes:
+ * QUEUED (an approval; it can be approved again) or FAILED (a scheduled post; never back to
+ * SCHEDULED, so the scheduled-posts job can't loop on it). Only the Google call can revert the claim:
+ * once Google has the post, a failed bookkeeping write leaves it PUBLISHED, so it is never posted twice.
+ */
+export async function publishClaimedGbpPost(
+  db: GbpDb,
+  post: { id: string; locationName: string; body: string; ctaType: string | null; ctaUrl: string | null; imageUrl: string | null },
+  opts: { onFail: "QUEUED" | "FAILED" },
+): Promise<ActionResult> {
+  let name: string;
   try {
-    const name = await createLocalPost(post.locationName, {
+    name = await createLocalPost(post.locationName, {
       summary: post.body,
       cta: post.ctaUrl ? { actionType: post.ctaType ?? "LEARN_MORE", url: post.ctaUrl } : null,
       mediaSourceUrl: post.imageUrl,
     });
-    await db.gbpPost.update({ where: { id: postId }, data: { googlePostName: name, error: null } });
-    return { ok: true };
   } catch (e) {
     const error = e instanceof Error ? e.message : "Publish failed";
     await db.gbpPost.update({
-      where: { id: postId },
-      data: { status: "QUEUED", publishedByUserId: null, publishedAt: null, error },
+      where: { id: post.id },
+      data:
+        opts.onFail === "QUEUED"
+          ? { status: "QUEUED", publishedByUserId: null, publishedAt: null, error }
+          : { status: "FAILED", publishedAt: null, error },
     });
     return { ok: false, error };
   }
+  await db.gbpPost.update({ where: { id: post.id }, data: { googlePostName: name, error: null } });
+  return { ok: true };
+}
+
+/**
+ * Create a QUEUED post from an approved agent action (or any caller with its own copy). The client is
+ * proven through `db` first (a tenant db can't see another agency's client), then `tool:gbp`, then the
+ * client's first linked location. Approve it with `approveGbpPostWith`.
+ */
+export async function createGbpPostFromPayloadWith(
+  db: GbpDb,
+  clientAccountId: string,
+  input: {
+    body: string;
+    ctaType?: string | null;
+    ctaUrl?: string | null;
+    image?: { driveFileId: string; publicUrl: string } | null;
+    scheduledFor?: Date | null;
+  },
+): Promise<{ ok: true; postId: string } | { ok: false; error: string }> {
+  const visible = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!visible) return { ok: false, error: "Not found" };
+  const blocked = await featureBlockFor(clientAccountId, ["tool:gbp"], "Business Profile");
+  if (blocked) return { ok: false, error: blocked };
+  const [locationName] = await getClientGbpLocationNames(clientAccountId);
+  if (!locationName) return { ok: false, error: NO_GBP_LOCATION };
+  const image = input.image ?? null;
+  const created = await db.gbpPost.create({
+    data: {
+      clientAccountId,
+      locationName,
+      status: "QUEUED",
+      body: input.body,
+      contentStrategy: "AGENT",
+      ctaType: input.ctaType ?? null,
+      ctaUrl: input.ctaUrl ?? null,
+      imageDriveFileId: image?.driveFileId ?? null,
+      imageUrl: image?.publicUrl ?? null,
+      imageSource: image ? "AGENT" : null,
+      scheduledFor: input.scheduledFor ?? null,
+    },
+    select: { id: true },
+  });
+  return { ok: true, postId: created.id };
 }
 
 /** Edit a queued post's copy / CTA before approval. Atomic: a post that left the queue is "Already handled". */
@@ -77,11 +152,14 @@ export async function editGbpPostWith(
   return claim.count === 1 ? { ok: true } : ALREADY;
 }
 
-/** Discard a queued (or failed) post so it leaves the approval queue. A published one is "Already handled". */
+/**
+ * Discard a queued (or failed) post so it leaves the approval queue, or cancel a SCHEDULED one before
+ * it goes out. A published one is "Already handled".
+ */
 export async function discardGbpPostWith(db: GbpDb, postId: string): Promise<ActionResult> {
   const loaded = await loadPost(db, postId);
   if (loaded.error) return loaded.error;
-  const claim = await db.gbpPost.updateMany({ where: { id: postId, status: { in: OPEN_STATES } }, data: { status: "DISCARDED" } });
+  const claim = await db.gbpPost.updateMany({ where: { id: postId, status: { in: DISCARDABLE_STATES } }, data: { status: "DISCARDED" } });
   return claim.count === 1 ? { ok: true } : ALREADY;
 }
 
