@@ -1,0 +1,136 @@
+import { ACTION_KINDS, type ActionKind, type ActionPayloadMap } from './kinds'
+
+/** A client-safe description of a pending action, for the approval card. No vendor names. */
+
+export type ActionPreview = {
+  title: string
+  fields: { label: string; value: string }[]
+  body: string | null
+  imageFile: string | null
+  /** ISO. The UI formats it in the viewer's time zone. */
+  scheduledFor: string | null
+  via: string | null
+  review: { reviewer: string; stars: number; comment: string } | null
+}
+
+export type DescribeExtras = { via?: 'PLATFORM' | 'HIGHLEVEL'; review?: ActionPreview['review'] }
+
+const CHANNEL_LABELS: Record<string, string> = {
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  gbp: 'Business Profile',
+  linkedin: 'LinkedIn',
+  x: 'X',
+  pinterest: 'Pinterest',
+}
+
+const VIA_TEXT = {
+  HIGHLEVEL: 'Through HighLevel Social Planner',
+  PLATFORM: "Through the client's connected channels",
+} as const
+
+const CTA_LABELS: Record<string, string> = {
+  BOOK: 'Book',
+  ORDER: 'Order',
+  SHOP: 'Shop',
+  LEARN_MORE: 'Learn more',
+  SIGN_UP: 'Sign up',
+  CALL: 'Call',
+}
+
+type Field = { label: string; value: string }
+
+function base(title: string): ActionPreview {
+  return { title, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null }
+}
+
+function push(fields: Field[], label: string, value: string | undefined | null) {
+  if (value) fields.push({ label, value })
+}
+
+export function describeAction<K extends ActionKind>(kind: K, data: ActionPayloadMap[K], extras?: DescribeExtras): ActionPreview {
+  switch (kind) {
+    case 'gbp_post': {
+      const d = data as ActionPayloadMap['gbp_post']
+      const p = base('Business Profile post')
+      p.body = d.body
+      p.imageFile = d.imageFile ?? null
+      p.scheduledFor = d.scheduledFor ?? null
+      if (d.ctaType) push(p.fields, 'Button', CTA_LABELS[d.ctaType] ?? d.ctaType)
+      push(p.fields, 'Button link', d.ctaUrl)
+      return p
+    }
+    case 'gbp_review_reply': {
+      const d = data as ActionPayloadMap['gbp_review_reply']
+      const p = base('Reply to a review')
+      p.body = d.text
+      p.review = extras?.review ?? null
+      return p
+    }
+    case 'social_post': {
+      const d = data as ActionPayloadMap['social_post']
+      const p = base('Social post')
+      p.body = d.text
+      p.imageFile = d.imageFile ?? null
+      p.scheduledFor = d.scheduledFor ?? null
+      push(p.fields, 'Channels', d.channels.map((c) => CHANNEL_LABELS[c] ?? c).join(', '))
+      push(p.fields, 'Link', d.link)
+      if (extras?.via) p.via = VIA_TEXT[extras.via]
+      return p
+    }
+    case 'wp_draft': {
+      const d = data as ActionPayloadMap['wp_draft']
+      const p = base(d.type === 'page' ? 'WordPress draft page' : 'WordPress draft post')
+      push(p.fields, 'Title', d.title)
+      p.body = d.markdown
+      return p
+    }
+    case 'wp_update_draft': {
+      const d = data as ActionPayloadMap['wp_update_draft']
+      const p = base('Update a WordPress draft')
+      push(p.fields, 'Draft', `${d.type === 'page' ? 'Page' : 'Post'} ${d.wordpressPostId}`)
+      push(p.fields, 'Title', d.title)
+      p.body = d.markdown ?? null
+      return p
+    }
+    case 'seo_fix': {
+      const d = data as ActionPayloadMap['seo_fix']
+      if (d.type === 'TITLE_META') {
+        const p = base('SEO fix: title and meta')
+        push(p.fields, 'Page', d.pageUrl)
+        push(p.fields, 'Search', d.query)
+        push(p.fields, 'Title', d.title)
+        push(p.fields, 'Description', d.metaDescription)
+        push(p.fields, 'Alternative title', d.altTitle)
+        push(p.fields, 'Alternative description', d.altMetaDescription)
+        p.body = d.why
+        return p
+      }
+      const p = base('SEO fix: schema')
+      push(p.fields, 'Page', d.pageUrl)
+      push(p.fields, 'Notes', d.notes)
+      push(p.fields, 'Missing facts', d.missingFacts.join('; '))
+      p.body = JSON.stringify(d.jsonLd, null, 2)
+      return p
+    }
+    case 'drive_save': {
+      const d = data as ActionPayloadMap['drive_save']
+      const p = base('Save a file to Drive')
+      push(p.fields, 'File', d.fileName)
+      push(p.fields, 'Folder', d.folder)
+      return p
+    }
+    case 'google_doc': {
+      const d = data as ActionPayloadMap['google_doc']
+      const p = base('Google Doc')
+      push(p.fields, 'Title', d.title)
+      push(p.fields, 'Folder', d.folder)
+      p.body = d.markdown
+      return p
+    }
+    default: {
+      const never: never = kind
+      throw new Error(`Unknown action kind: ${String(never)} (expected one of ${ACTION_KINDS.join(', ')})`)
+    }
+  }
+}
