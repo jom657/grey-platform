@@ -9,7 +9,7 @@ import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
 import { signAgentRunToken } from '@/lib/agency-agents/run-token'
 import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
-import { addUsage, parseResultUsage, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
+import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
 import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
@@ -118,7 +118,7 @@ function pickFiles(result: AgentRunResult): { keep: { name: string; data: Buffer
   return { keep, notSaved }
 }
 
-/** The six per-reply usage columns, or nothing when no result frame was seen. */
+/** The six per-reply usage columns, or nothing when no usage was seen. */
 function usageColumns(u: RunUsage | null) {
   if (!u) return {}
   return {
@@ -188,9 +188,12 @@ export async function runChatMessage(
   let flushing: Promise<unknown> = Promise.resolve()
   // Summed over every `result` frame (a resume fallback runs twice). Tokens were spent whether or not
   // the reply could still be saved, so the event is written once, whatever the final update matched.
-  let usage: RunUsage | null = null
+  // A resumed chat's frames carry session-cumulative totals, so only that reply's share is counted.
+  // A run that is stopped or times out has no result frame: the accumulator then estimates tokens.
+  const usageAcc = createUsageAccumulator({ resumed: !!chat.sidecarSessionId })
   let usageRecorded = false
   const recordUsageOnce = async () => {
+    const usage = usageAcc.total()
     if (!usage || usageRecorded) return
     usageRecorded = true
     await recordAiUsage(
@@ -243,8 +246,7 @@ export async function runChatMessage(
       runToken,
       signal: controller.signal,
       onFrame: (frame) => {
-        const frameUsage = parseResultUsage(frame)
-        if (frameUsage) usage = addUsage(usage, frameUsage)
+        usageAcc.add(frame)
         const event = condenseFrame(frame)
         if (!event) return
         send(event)
@@ -284,7 +286,7 @@ export async function runChatMessage(
           finishedAt,
           error: null,
           toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
-          ...usageColumns(usage),
+          ...usageColumns(usageAcc.total()),
         },
       })
       if (done.count === 0) return false
@@ -327,7 +329,7 @@ export async function runChatMessage(
     try {
       const res = await prisma.agentChatMessage.updateMany({
         where: { id: message.id, status: 'RUNNING' },
-        data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now(), ...usageColumns(usage) },
+        data: { status: stopped ? 'STOPPED' : 'FAILED', error, finishedAt: now(), ...usageColumns(usageAcc.total()) },
       })
       ended = res.count > 0
     } catch (e) {

@@ -1,6 +1,7 @@
 'use client'
 
-// The platform team's view of an agency's agent runs this month, on /portal/agents. An ADMIN or
+// An agency's agent runs and token usage this month, on /portal/agents, for every viewer (the dollar
+// figures are removed on the server for agency users; `showCost` is true for the team only). An ADMIN or
 // MANAGER can change the agency's monthly cap (setAgencyAgentRunCap checks the role again) or put
 // it back to the default. No cap (the house agency) has nothing to edit.
 import { useState, useTransition } from 'react'

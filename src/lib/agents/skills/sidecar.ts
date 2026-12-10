@@ -2,7 +2,7 @@ import { fillTemplate } from '@/lib/agents/security/sandbox'
 import { broadcastRunEvent } from './run-broadcaster'
 import { buildClientContextFromBrain, type ContextProfile } from '@/lib/clients/brain-context'
 import type { Prisma } from '@prisma/client'
-import { addUsage, parseResultUsage, recordAiUsage, type RunUsage, type UsageContext } from '@/lib/ai-usage/usage'
+import { createUsageAccumulator, recordAiUsage, type UsageContext } from '@/lib/ai-usage/usage'
 import { sidecarPost, sidecarRefusal } from './sidecar-request'
 
 type SkillRunWithRelations = Prisma.SkillRunGetPayload<{
@@ -75,7 +75,7 @@ export async function runSidecarPrompt(opts: {
   /** Who the call is for. `source` defaults to `skillName`. */
   usage?: Omit<UsageContext, 'source'> & { source?: string }
 }): Promise<string> {
-  const tally: { total: RunUsage | null } = { total: null }
+  const tally = createUsageAccumulator()
   try {
     return await runSidecarPromptInner(opts, tally)
   } catch (err) {
@@ -84,9 +84,10 @@ export async function runSidecarPrompt(opts: {
     throw err
   } finally {
     // After the stream ends or throws; recordAiUsage never throws, the catch is belt and braces.
-    if (tally.total) {
+    const total = tally.total()
+    if (total) {
       try {
-        await recordAiUsage({ ...opts.usage, source: opts.usage?.source ?? opts.skillName }, tally.total)
+        await recordAiUsage({ ...opts.usage, source: opts.usage?.source ?? opts.skillName }, total)
       } catch {
         /* measuring a call never changes its outcome */
       }
@@ -96,7 +97,7 @@ export async function runSidecarPrompt(opts: {
 
 async function runSidecarPromptInner(
   opts: Parameters<typeof runSidecarPrompt>[0],
-  tally: { total: RunUsage | null },
+  tally: ReturnType<typeof createUsageAccumulator>,
 ): Promise<string> {
   // Signed, https-only request (sidecar-request.ts); throws when the sidecar isn't configured.
   const res = await sidecarPost(
@@ -127,8 +128,7 @@ async function runSidecarPromptInner(
     const parsed = parseSseFrames(buffer)
     buffer = parsed.rest
     for (const frame of parsed.frames) {
-      const frameUsage = parseResultUsage(frame)
-      if (frameUsage) tally.total = addUsage(tally.total, frameUsage)
+      tally.add(frame)
       opts.onFrame?.(frame)
       const rec = frame as { type?: string; result?: unknown; message?: unknown }
       if (rec.type === 'done' && typeof rec.result === 'string') result = rec.result

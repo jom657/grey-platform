@@ -461,7 +461,7 @@ describe("listClientDeliverables", () => {
 
 describe("getAgentUsage", () => {
   const row = { calls: 2, tokens: 900, cacheReads: 5, costUsd: 0.4 };
-  const report = { totals: row, byAgent: [{ agentKey: "seo", label: "SEO", ...row }], byClient: [], bySource: [] };
+  const report = { totals: row, byAgent: [{ agentKey: "seo", label: "SEO", ...row }], byClient: [], bySource: [{ source: "internal-skill", ...row }] };
 
   it("gives the team the dollar figures and an agency user the same report without them", async () => {
     agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
@@ -469,6 +469,8 @@ describe("getAgentUsage", () => {
     const agency = (await getAgentUsage()) as unknown as { runs: number; report: typeof report };
     expect(agency.runs).toBe(7);
     expect(JSON.stringify(agency)).not.toContain("costUsd");
+    expect(JSON.stringify(agency)).not.toContain("bySource");
+    expect(JSON.stringify(agency)).not.toContain("internal-skill");
     expect(agency.report.byAgent[0].tokens).toBe(900);
     portalAuth.mockResolvedValue(memberInA);
     const team = (await getAgentUsage()) as unknown as { report: typeof report };

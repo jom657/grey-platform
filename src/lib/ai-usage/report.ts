@@ -30,13 +30,12 @@ export type PlatformUsageReport = {
   >
 }
 
-/** The same report with the dollar figures removed (not zeroed): what an agency user may see. */
+/** The report with the dollar figures removed (not zeroed) and no per-source rows: what an agency user may see. */
 type NoCost<T> = Omit<T, 'costUsd'>
 export type AgencyUsageView = {
   totals: NoCost<UsageTotals> & { costUsd?: number }
   byAgent: Array<{ agentKey: string; label: string } & NoCost<UsageTotals> & { costUsd?: number }>
   byClient: Array<{ clientAccountId: string | null; name: string } & NoCost<UsageTotals> & { costUsd?: number }>
-  bySource: Array<{ source: string } & NoCost<UsageTotals> & { costUsd?: number }>
 }
 
 export const TOP_CLIENTS = 10
@@ -195,7 +194,7 @@ export async function platformUsageReport(month: string, agencyId?: string): Pro
   }
 }
 
-/** Removes every `costUsd` key from an agency report, for an agency viewer. */
+/** Removes every `costUsd` key and the internal `bySource` (skill names) from an agency report, for an agency viewer. */
 export function withoutCost(report: AgencyUsageReport): AgencyUsageView {
   const strip = <T extends UsageTotals>(row: T) => {
     const { costUsd: _cost, ...rest } = row
@@ -206,6 +205,5 @@ export function withoutCost(report: AgencyUsageReport): AgencyUsageView {
     totals: strip(report.totals),
     byAgent: report.byAgent.map(strip),
     byClient: report.byClient.map(strip),
-    bySource: report.bySource.map(strip),
   }
 }

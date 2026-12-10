@@ -8,7 +8,7 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { parseResultUsage, addUsage, newTokens, recordAiUsage, type RunUsage } from '../usage'
+import { parseResultUsage, createUsageAccumulator, addUsage, newTokens, recordAiUsage, type RunUsage } from '../usage'
 
 const full = {
   type: 'result',
@@ -16,7 +16,10 @@ const full = {
   total_cost_usd: 0.4123,
   num_turns: 9,
   duration_ms: 92000,
-  modelUsage: { 'claude-haiku-x': { costUSD: 0.01 }, 'claude-opus-x': { costUSD: 0.4 } },
+  modelUsage: {
+    'claude-haiku-x': { inputTokens: 2, outputTokens: 100, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.01 },
+    'claude-opus-x': { inputTokens: 10, outputTokens: 700, cacheReadInputTokens: 90000, cacheCreationInputTokens: 4000, costUSD: 0.4 },
+  },
 }
 const parsed: RunUsage = {
   inputTokens: 12, outputTokens: 800, cacheReadTokens: 90000, cacheWriteTokens: 4000,
@@ -57,6 +60,78 @@ describe('parseResultUsage edge cases', () => {
     const r = parseResultUsage({ type: 'result', modelUsage: { 'a': {}, 'b': { costUSD: 0.2 } } })
     expect(r?.model).toBe('b')
     expect(parseResultUsage({ type: 'result', modelUsage: { only: {} } })?.model).toBe('only')
+  })
+})
+
+describe('parseResultUsage branches', () => {
+  const m = (i: number, o: number, cr: number, cw: number, c: number) => ({
+    inputTokens: i, outputTokens: o, cacheReadInputTokens: cr, cacheCreationInputTokens: cw, costUSD: c,
+  })
+  it('since-last-result wins on a resumed frame with large cumulative figures', () => {
+    const r = parseResultUsage(
+      {
+        type: 'result',
+        total_cost_usd: 9,
+        usage: { input_tokens: 5000, output_tokens: 5000 },
+        modelUsage: { big: m(100000, 50000, 1, 1, 9) },
+        model_usage_since_last_result: { small: m(3, 40, 10, 20, 0.02), helper: m(1, 2, 0, 0, 0.001) },
+      },
+      { resumed: true },
+    )
+    expect(r).toMatchObject({ inputTokens: 4, outputTokens: 42, cacheReadTokens: 10, cacheWriteTokens: 20, model: 'small' })
+    expect(r?.costUsd).toBeCloseTo(0.021)
+  })
+  it('resumed with no per-result field: main-loop tokens, cost null', () => {
+    const r = parseResultUsage(
+      { type: 'result', total_cost_usd: 3, usage: { input_tokens: 7, output_tokens: 8 }, modelUsage: { x: m(900, 900, 0, 0, 3) } },
+      { resumed: true },
+    )
+    expect(r).toMatchObject({ inputTokens: 7, outputTokens: 8, costUsd: null })
+  })
+  it('counts subagent tokens that only appear in modelUsage', () => {
+    const r = parseResultUsage({
+      type: 'result',
+      total_cost_usd: 0.5,
+      usage: { input_tokens: 1, output_tokens: 1 },
+      modelUsage: { main: m(1, 1, 0, 0, 0.1), sub: m(500, 600, 0, 0, 0.4) },
+    })
+    expect(r).toMatchObject({ inputTokens: 501, outputTokens: 601, costUsd: 0.5, model: 'sub' })
+  })
+  it('costUsd is null when no model has a cost', () => {
+    const r = parseResultUsage({ type: 'result', model_usage_since_last_result: { a: { inputTokens: 1 } } })
+    expect(r?.costUsd).toBeNull()
+  })
+})
+
+describe('createUsageAccumulator', () => {
+  const asst = (id: string, i: number, o: number) => ({
+    type: 'assistant',
+    message: { id, usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 5, cache_creation_input_tokens: 2 } },
+  })
+  it('is null with no frames', () => {
+    expect(createUsageAccumulator().total()).toBeNull()
+  })
+  it('estimates a killed run from assistant frames, deduped by message id, cost null', () => {
+    const acc = createUsageAccumulator()
+    acc.add(asst('m1', 10, 1))
+    acc.add(asst('m1', 10, 50))
+    acc.add(asst('m2', 20, 30))
+    acc.add({ type: 'user' })
+    expect(acc.total()).toMatchObject({
+      inputTokens: 30, outputTokens: 80, cacheReadTokens: 10, cacheWriteTokens: 4, costUsd: null,
+    })
+  })
+  it('a result frame wins over the estimate and results add up', () => {
+    const acc = createUsageAccumulator()
+    acc.add(asst('m1', 999, 999))
+    acc.add(full)
+    acc.add(full)
+    expect(acc.total()).toMatchObject({ inputTokens: 24, outputTokens: 1600 })
+  })
+  it('passes resumed through to the parser', () => {
+    const acc = createUsageAccumulator({ resumed: true })
+    acc.add({ type: 'result', total_cost_usd: 4, usage: { input_tokens: 1, output_tokens: 2 } })
+    expect(acc.total()).toMatchObject({ inputTokens: 1, costUsd: null })
   })
 })
 

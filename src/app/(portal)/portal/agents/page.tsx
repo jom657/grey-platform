@@ -8,8 +8,9 @@ import { AgentUsageCard } from "@/components/agency-agents/AgentUsageCard";
 
 export const dynamic = "force-dynamic";
 
-// The agency's AI agents, not tied to one client: each agent's agency-level chats. The platform
-// team also sees this month's runs against the cap; an ADMIN / MANAGER can change the cap.
+// The agency's AI agents, not tied to one client: each agent's agency-level chats. Every viewer
+// also sees this month's runs and token usage; the dollar figures show for the platform team only,
+// and an ADMIN / MANAGER can change the cap.
 export default async function PortalAgentsPage() {
   const me = await portalAuth();
   if (!me) redirect("/client-login");

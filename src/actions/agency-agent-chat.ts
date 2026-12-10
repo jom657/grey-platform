@@ -209,7 +209,7 @@ export async function listClientDeliverables(clientAccountId: string): Promise<R
 
 /**
  * This month's agent runs, the agency's cap (null: no cap) and the token report. For every portal
- * viewer; an agency user's report has its dollar figures removed here, on the server.
+ * viewer; an agency user's report has its dollar figures and per-source rows removed here, on the server.
  */
 export async function getAgentUsage(): Promise<
   Result<{ runs: number; cap: number | null; report: AgencyUsageReport | AgencyUsageView }>

@@ -27,33 +27,68 @@ function numOrNull(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
-/** Reads the usage out of a Claude Code `result` frame; null for any other frame. */
-export function parseResultUsage(frame: unknown): RunUsage | null {
-  if (!frame || typeof frame !== 'object') return null
-  const f = frame as Record<string, unknown>
-  if (f.type !== 'result') return null
-  const u = (f.usage && typeof f.usage === 'object' ? f.usage : {}) as Record<string, unknown>
+function isObj(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
 
+/** Sums a per-model usage map (`modelUsage` or `model_usage_since_last_result`). */
+function sumModels(map: Record<string, unknown>) {
+  let inputTokens = 0
+  let outputTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  let cost = 0
+  let hasCost = false
   let model: string | null = null
   let best = -Infinity
-  if (f.modelUsage && typeof f.modelUsage === 'object') {
-    for (const [name, v] of Object.entries(f.modelUsage as Record<string, unknown>)) {
-      const cost = numOrNull((v as { costUSD?: unknown } | null)?.costUSD) ?? 0
-      if (cost > best) {
-        best = cost
-        model = name
-      }
+  for (const [name, raw] of Object.entries(map)) {
+    const v = isObj(raw) ? raw : {}
+    inputTokens += count(v.inputTokens)
+    outputTokens += count(v.outputTokens)
+    cacheReadTokens += count(v.cacheReadInputTokens)
+    cacheWriteTokens += count(v.cacheCreationInputTokens)
+    const c = numOrNull(v.costUSD)
+    if (c !== null) {
+      cost += c
+      hasCost = true
+    }
+    if ((c ?? 0) > best) {
+      best = c ?? 0
+      model = name
     }
   }
+  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd: hasCost ? cost : null, model }
+}
 
+/**
+ * Reads the usage out of a Claude Code `result` frame; null for any other frame.
+ * `modelUsage` and `total_cost_usd` are cumulative in a resumed session, so for a resumed run the
+ * per-result `model_usage_since_last_result` is used; without it, tokens come from the main-loop
+ * `usage` and the cost is unknown (null).
+ */
+export function parseResultUsage(frame: unknown, opts: { resumed?: boolean } = {}): RunUsage | null {
+  if (!isObj(frame) || frame.type !== 'result') return null
+  const f = frame
+  const resumed = opts.resumed === true
+  const base = { numTurns: numOrNull(f.num_turns), durationMs: numOrNull(f.duration_ms) }
+
+  if (isObj(f.model_usage_since_last_result)) {
+    return { ...sumModels(f.model_usage_since_last_result), ...base }
+  }
+  if (!resumed && isObj(f.modelUsage)) {
+    const s = sumModels(f.modelUsage)
+    return { ...s, costUsd: numOrNull(f.total_cost_usd) ?? s.costUsd, ...base }
+  }
+  const u = isObj(f.usage) ? f.usage : {}
+  let model: string | null = null
+  if (isObj(f.modelUsage)) model = sumModels(f.modelUsage).model
   return {
     inputTokens: count(u.input_tokens),
     outputTokens: count(u.output_tokens),
     cacheReadTokens: count(u.cache_read_input_tokens),
     cacheWriteTokens: count(u.cache_creation_input_tokens),
-    costUsd: numOrNull(f.total_cost_usd),
-    numTurns: numOrNull(f.num_turns),
-    durationMs: numOrNull(f.duration_ms),
+    costUsd: resumed ? null : numOrNull(f.total_cost_usd),
+    ...base,
     model,
   }
 }
@@ -74,6 +109,45 @@ export function addUsage(a: RunUsage | null, b: RunUsage): RunUsage {
     numTurns: sumOrNull(a.numTurns, b.numTurns),
     durationMs: sumOrNull(a.durationMs, b.durationMs),
     model: b.model ?? a.model,
+  }
+}
+
+/**
+ * Collects the usage of one run from its streamed frames. Sums `result` frames (a resume fallback
+ * runs twice). If the run was killed before any result arrived, falls back to an estimate from the
+ * `assistant` frames' message usage (deduped by message id, last seen wins) with no dollar figure.
+ */
+export function createUsageAccumulator(opts: { resumed?: boolean } = {}) {
+  let fromResults: RunUsage | null = null
+  const messages = new Map<string, Record<string, unknown>>()
+  let anon = 0
+  return {
+    add(frame: unknown): void {
+      if (!isObj(frame)) return
+      const parsed = parseResultUsage(frame, opts)
+      if (parsed) {
+        fromResults = addUsage(fromResults, parsed)
+        return
+      }
+      if (frame.type !== 'assistant' || !isObj(frame.message) || !isObj(frame.message.usage)) return
+      const id = typeof frame.message.id === 'string' && frame.message.id ? frame.message.id : `anon-${anon++}`
+      messages.set(id, frame.message.usage)
+    },
+    total(): RunUsage | null {
+      if (fromResults) return fromResults
+      if (messages.size === 0) return null
+      const est: RunUsage = {
+        inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+        costUsd: null, numTurns: null, durationMs: null, model: null,
+      }
+      for (const u of messages.values()) {
+        est.inputTokens += count(u.input_tokens)
+        est.outputTokens += count(u.output_tokens)
+        est.cacheReadTokens += count(u.cache_read_input_tokens)
+        est.cacheWriteTokens += count(u.cache_creation_input_tokens)
+      }
+      return est
+    },
   }
 }
 

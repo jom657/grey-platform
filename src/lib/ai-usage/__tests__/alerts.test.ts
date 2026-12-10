@@ -43,6 +43,12 @@ const prismaMock = {
           .sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0))
           .slice(0, take),
     ),
+    count: jest.fn(
+      async ({ where }: { where: { createdAt: { gte: Date }; costUsd: { gte: number } } }) =>
+        events.filter(
+          (e) => e.createdAt >= where.createdAt.gte && e.alertedAt === null && (e.costUsd ?? -1) >= where.costUsd.gte,
+        ).length,
+    ),
     updateMany: jest.fn(async ({ where, data }: { where: { id: { in: string[] } }; data: { alertedAt: Date } }) => {
       for (const e of events) if (where.id.in.includes(e.id)) e.alertedAt = data.alertedAt
       return { count: 0 }
@@ -113,6 +119,7 @@ beforeEach(() => {
   settings.aiUsageBudgetAlertedOn = null
   n = 0
   fetchMock.mockClear()
+  prismaMock.aiUsageEvent.aggregate.mockClear()
   global.fetch = fetchMock as unknown as typeof fetch
   process.env = {
     ...origEnv,
@@ -173,6 +180,43 @@ describe('sendAiUsageAlerts', () => {
     expect(r.largeCalls).toBe(10)
     expect(events.filter((e) => e.alertedAt).length).toBe(10)
     expect(body().content.length).toBeLessThanOrEqual(1900)
+    expect(body().content).toContain('…and 2 more')
+    // the two unlisted calls carry over to the next run
+    expect(events.filter((e) => !e.alertedAt).map((e) => e.costUsd)).toEqual([10, 11])
+  })
+
+  it('lists at most 15 near-cap agencies, marks only those and says how many more', async () => {
+    for (let i = 0; i < 18; i++) addUsage(`ag${i}`, 9, 10)
+    const r = await sendAiUsageAlerts(NOW)
+    expect(r.nearCap).toBe(15)
+    const text: string = body().content
+    expect(text.split('\n').filter((l) => l.includes('9 of 10 runs used')).length).toBe(15)
+    expect(text).toContain('…and 3 more')
+    expect(usage.filter((u) => u.capWarnedAt).length).toBe(15)
+    expect(usage.slice(15).every((u) => u.capWarnedAt === null)).toBe(true)
+  })
+
+  it('keeps the message under the limit and marks only rows it lists', async () => {
+    for (let i = 0; i < 15; i++) addUsage(`ag${i}`, 9, 10)
+    for (let i = 0; i < 10; i++) addEvent({ costUsd: 10 + i, source: 'x'.repeat(200) })
+    process.env.AI_USAGE_WEEKLY_BUDGET_USD = '1'
+    const r = await sendAiUsageAlerts(NOW)
+    const text: string = body().content
+    expect(text.length).toBeLessThanOrEqual(1900)
+    expect(text).toContain('**Weekly budget**')
+    const listed = text.split('\n').filter((l) => l.startsWith('- ') && l.includes('tokens')).length
+    expect(r.largeCalls).toBe(listed)
+    expect(events.filter((e) => e.alertedAt).length).toBe(listed)
+  })
+
+  it('falls back to 5 dollars when AI_USAGE_LARGE_CALL_USD is zero or negative', async () => {
+    for (const v of ['0', '-3']) {
+      events.length = 0
+      process.env.AI_USAGE_LARGE_CALL_USD = v
+      addEvent({ costUsd: 0.5 })
+      addEvent({ costUsd: 5.5 })
+      expect((await sendAiUsageAlerts(NOW)).largeCalls).toBe(1)
+    }
   })
 
   it('falls back to 5 dollars when AI_USAGE_LARGE_CALL_USD is invalid', async () => {

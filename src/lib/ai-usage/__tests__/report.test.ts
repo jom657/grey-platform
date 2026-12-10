@@ -99,5 +99,6 @@ describe('withoutCost', () => {
     })
     expect(JSON.stringify(out)).not.toContain('costUsd')
     expect(out.totals.tokens).toBe(2)
+    expect(JSON.stringify(out)).not.toContain('bySource')
   })
 })

@@ -455,10 +455,10 @@ function MessageRow({
 
 function UsageLine({ usage }: { usage: NonNullable<ChatMessageView['usage']> }) {
   const parts = [`${formatTokens(usage.tokens)} tokens`]
-  if (usage.steps !== null) parts.push(`${usage.steps} ${usage.steps === 1 ? 'step' : 'steps'}`)
+  if (usage.steps !== null && usage.steps > 0) parts.push(`${usage.steps} ${usage.steps === 1 ? 'step' : 'steps'}`)
   if (usage.seconds !== null) parts.push(formatDuration(usage.seconds))
   if (usage.costUsd !== undefined) parts.push(formatCost(usage.costUsd))
-  const title = `Input ${usage.inputTokens} · Output ${usage.outputTokens} · Cache writes ${usage.cacheWrites} · Cache reads ${usage.cacheReads}`
+  const title = `Input ${formatTokens(usage.inputTokens)} · Output ${formatTokens(usage.outputTokens)} · Cache writes ${formatTokens(usage.cacheWrites)} · Cache reads ${formatTokens(usage.cacheReads)}`
   return (
     <p className="px-1 text-xs text-muted-foreground" title={title}>
       {parts.join(' · ')}

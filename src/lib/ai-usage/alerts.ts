@@ -12,6 +12,10 @@ const DAY_MS = 24 * 3_600_000
 const NEAR_CAP = 0.8
 const DEFAULT_LARGE_CALL_USD = 5
 const MAX_LARGE_CALLS = 10
+const MAX_NEAR_CAP = 15
+// Discord rejects content over 2000 characters; rows stop at this, leaving room for the tail lines.
+const MESSAGE_LIMIT = 1900
+const TAIL_RESERVE = 200
 
 function numberEnv(name: string): number | null {
   const raw = process.env[name]
@@ -19,6 +23,8 @@ function numberEnv(name: string): number | null {
   const n = Number(raw)
   return Number.isFinite(n) && n >= 0 ? n : null
 }
+
+const short = (t: string, max = 40) => (t.length > max ? `${t.slice(0, max - 1)}…` : t)
 
 export async function sendAiUsageAlerts(
   now: Date = new Date(),
@@ -32,20 +38,23 @@ export async function sendAiUsageAlerts(
     where: { month, capWarnedAt: null, runs: { gt: 0 } },
     select: { id: true, agencyId: true },
   })
-  const near: { rowId: string; agencyId: string; runs: number; cap: number }[] = []
+  const nearAll: { rowId: string; agencyId: string; runs: number; cap: number }[] = []
   for (const row of usageRows) {
     const { runs, cap } = await agentUsageSummary(row.agencyId, now)
     if (cap === null || cap <= 0) continue // house agency has no cap
-    if (runs / cap >= NEAR_CAP) near.push({ rowId: row.id, agencyId: row.agencyId, runs, cap })
+    if (runs / cap >= NEAR_CAP) nearAll.push({ rowId: row.id, agencyId: row.agencyId, runs, cap })
   }
 
   // Single expensive calls in the last 48 hours, not alerted yet.
-  const threshold = numberEnv('AI_USAGE_LARGE_CALL_USD') ?? DEFAULT_LARGE_CALL_USD
-  const large = await prisma.aiUsageEvent.findMany({
-    where: { createdAt: { gte: new Date(now.getTime() - 2 * DAY_MS) }, alertedAt: null, costUsd: { gte: threshold } },
-    orderBy: { costUsd: 'desc' },
-    take: MAX_LARGE_CALLS,
-  })
+  const configured = numberEnv('AI_USAGE_LARGE_CALL_USD')
+  const threshold = configured !== null && configured > 0 ? configured : DEFAULT_LARGE_CALL_USD
+  const largeWhere = {
+    createdAt: { gte: new Date(now.getTime() - 2 * DAY_MS) },
+    alertedAt: null,
+    costUsd: { gte: threshold },
+  }
+  const largeAll = await prisma.aiUsageEvent.findMany({ where: largeWhere, orderBy: { costUsd: 'desc' }, take: MAX_LARGE_CALLS })
+  const largeTotal = await prisma.aiUsageEvent.count({ where: largeWhere })
 
   // The last 7 days against the weekly budget, at most once per UTC day.
   const budget = numberEnv('AI_USAGE_WEEKLY_BUDGET_USD')
@@ -66,10 +75,10 @@ export async function sendAiUsageAlerts(
     }
   }
 
-  if (near.length === 0 && large.length === 0 && !overBudget) return none
+  if (nearAll.length === 0 && largeAll.length === 0 && !overBudget) return none
 
   const agencyIds = [
-    ...new Set([...near.map((n) => n.agencyId), ...large.flatMap((e) => (e.agencyId ? [e.agencyId] : []))]),
+    ...new Set([...nearAll.map((n) => n.agencyId), ...largeAll.flatMap((e) => (e.agencyId ? [e.agencyId] : []))]),
   ]
   const agencies = agencyIds.length
     ? await prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, name: true } })
@@ -77,22 +86,38 @@ export async function sendAiUsageAlerts(
   const nameById = new Map(agencies.map((a) => [a.id, a.name]))
   const nameOf = (id: string | null) => (id && nameById.get(id)) || 'No agency'
 
+  // Only rows that fit in the message are listed, and only those are marked as alerted: the rest
+  // stay due for the next run.
   const lines: string[] = ['**AI usage**']
-  if (near.length > 0) {
+  const size = () => lines.join('\n').length
+  const fits = (row: string) => size() + row.length + 1 + TAIL_RESERVE <= MESSAGE_LIMIT
+  const near: typeof nearAll = []
+  const large: typeof largeAll = []
+  if (nearAll.length > 0) {
     lines.push('', '**Near the monthly run cap**')
-    for (const n of near) lines.push(`- ${nameOf(n.agencyId)}: ${n.runs} of ${n.cap} runs used`)
-  }
-  if (large.length > 0) {
-    lines.push('', '**Large calls**')
-    for (const e of large) {
-      lines.push(`- ${nameOf(e.agencyId)}, ${e.source}: ${formatCost(e.costUsd ?? 0)}, ${formatTokens(newTokens(e))} tokens`)
+    for (const n of nearAll.slice(0, MAX_NEAR_CAP)) {
+      const row = `- ${short(nameOf(n.agencyId))}: ${n.runs} of ${n.cap} runs used`
+      if (!fits(row)) break
+      lines.push(row)
+      near.push(n)
     }
+    if (nearAll.length > near.length) lines.push(`…and ${nearAll.length - near.length} more`)
+  }
+  if (largeAll.length > 0) {
+    lines.push('', '**Large calls**')
+    for (const e of largeAll) {
+      const row = `- ${short(nameOf(e.agencyId))}, ${short(e.source)}: ${formatCost(e.costUsd ?? 0)}, ${formatTokens(newTokens(e))} tokens`
+      if (!fits(row)) break
+      lines.push(row)
+      large.push(e)
+    }
+    if (largeTotal > large.length) lines.push(`…and ${largeTotal - large.length} more`)
   }
   if (overBudget && budget !== null) {
     lines.push('', '**Weekly budget**', `- Last 7 days ${formatCost(weekCost)}, over the ${formatCost(budget)} budget`)
   }
 
-  const sent = await notifyDiscordResult('platform-health', { content: lines.join('\n').slice(0, 1900) })
+  const sent = await notifyDiscordResult('platform-health', { content: lines.join('\n') })
   if (!sent) return { sent: false, nearCap: near.length, largeCalls: large.length, overBudget }
 
   if (near.length > 0) {
