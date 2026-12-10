@@ -81,6 +81,16 @@ describe("uploadStream with the guard open", () => {
     expect(arg.media.body).toBe(body);
     expect(r.url).toBe("https://drive.google.com/file/d/upd1/view");
   });
+
+  it("passes the caller's signal as the request option of create and update, and none without one", async () => {
+    const ctl = new AbortController();
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner, { signal: ctl.signal });
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner, { fileId: "F1", signal: ctl.signal });
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner);
+    expect(files.create.mock.calls[0][1]).toEqual({ signal: ctl.signal });
+    expect(files.update.mock.calls[0][1]).toEqual({ signal: ctl.signal });
+    expect(files.create.mock.calls[1][1]).toEqual({});
+  });
 });
 
 describe("with OUTBOUND_MODE=off", () => {

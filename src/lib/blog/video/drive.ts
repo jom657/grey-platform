@@ -162,7 +162,8 @@ export async function uploadReplace(
 /**
  * Upload a stream as a new file, or with `fileId` replace that file's content and name in place
  * (same id and link; a trashed one is restored). The stream goes to Drive as it is read, never
- * buffered, so large agent files don't sit in memory. `reason` passes on to the outbound guard.
+ * buffered, so large agent files don't sit in memory. `reason` passes on to the outbound guard;
+ * `signal` aborts the Drive request.
  */
 export async function uploadStream(
   parentId: string,
@@ -170,15 +171,18 @@ export async function uploadStream(
   mimeType: string,
   body: Readable,
   owner: DriveOwner,
-  opts: { fileId?: string } & OutboundOpts = {}
+  opts: { fileId?: string; signal?: AbortSignal } & OutboundOpts = {}
 ): Promise<{ id: string; url: string }> {
   const out: OutboundOpts | undefined = opts.reason ? { reason: opts.reason } : undefined;
   assertOutboundAllowed("drive", parentId, out);
   const d = await drive(owner, parentId, out);
   const media = { mimeType, body };
+  // googleapis pipes media.body with .pipe(), which never passes a source error on: the caller's
+  // signal is what ends a request whose stream broke or ran out of time.
+  const req = opts.signal ? { signal: opts.signal } : {};
   const id = opts.fileId
-    ? (await plain(d.files.update({ fileId: opts.fileId, requestBody: { name, trashed: false }, media, fields: "id", supportsAllDrives: true }))).data.id!
-    : (await plain(d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true }))).data.id!;
+    ? (await plain(d.files.update({ fileId: opts.fileId, requestBody: { name, trashed: false }, media, fields: "id", supportsAllDrives: true }, req))).data.id!
+    : (await plain(d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true }, req))).data.id!;
   return { id, url: `https://drive.google.com/file/d/${id}/view` };
 }
 

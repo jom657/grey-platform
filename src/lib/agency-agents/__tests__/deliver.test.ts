@@ -2,7 +2,7 @@
 // and the task helpers are mocked; the outbound guard is the real one, called by the mocks the way
 // the real helpers call it.
 import crypto from "node:crypto";
-import type { Readable } from "node:stream";
+import { PassThrough, type Readable } from "node:stream";
 import { assertOutboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
 
 type Row = Record<string, unknown>;
@@ -87,6 +87,27 @@ const uploadStream = jest.fn(async (parentId: string, name: string, _mime: strin
   for await (const chunk of body) void chunk;
   return { id: `id:${name}`, url: `https://drive.google.com/file/d/id:${name}/view` };
 });
+type UploadOpts = OutboundOpts & { fileId?: string; signal?: AbortSignal };
+/**
+ * Consumes the body the way googleapis does (body.pipe(...).pipe(...)): a source error or destroy is
+ * never seen, so only the request signal ends it. On abort it rejects, or with "commits" resolves
+ * anyway (Drive made a file before the abort landed).
+ */
+function googleLikeUpload(onAbort: "rejects" | "commits") {
+  return async (parentId: string, name: string, _mime: string, body: Readable, _owner: unknown, opts: UploadOpts = {}) => {
+    assertOutboundAllowed("drive", parentId, { reason: opts.reason });
+    const sink = new PassThrough();
+    sink.resume();
+    body.pipe(new PassThrough()).pipe(sink);
+    await new Promise<void>((resolve, reject) => {
+      sink.on("end", () => resolve());
+      const stop = () => (onAbort === "rejects" ? reject(new DOMException("This operation was aborted", "AbortError")) : resolve());
+      if (opts.signal?.aborted) stop();
+      else opts.signal?.addEventListener("abort", stop, { once: true });
+    });
+    return { id: `id:${name}`, url: `https://drive.google.com/file/d/id:${name}/view` };
+  };
+}
 const trashFile = jest.fn(async (fileId: string, _owner: unknown, opts?: OutboundOpts) => {
   assertOutboundAllowed("drive", fileId, opts);
 });
@@ -442,7 +463,13 @@ describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
       [`${DAY_AGO.toISOString().slice(0, 10)} Files`, { reason: "agent-deliverable" }],
     ]);
     const [parent, name, mime, , owner, opts] = uploadStream.mock.calls[0];
-    expect([parent, name, mime, owner, opts]).toEqual([folder, "site.zip", "application/zip", { clientAccountId: "c1" }, { reason: "agent-deliverable" }]);
+    expect([parent, name, mime, owner, opts]).toEqual([
+      folder,
+      "site.zip",
+      "application/zip",
+      { clientAccountId: "c1" },
+      { reason: "agent-deliverable", signal: expect.any(AbortSignal) },
+    ]);
     expect(uploadReplace).not.toHaveBeenCalled();
     expect(trashFile).not.toHaveBeenCalled();
     expect(store.messages[0].largeFiles).toEqual([
@@ -454,7 +481,7 @@ describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
     process.env.AGENTS = "on";
     await saveLargeFileToDrive("A", "m1", "site.zip");
     await saveLargeFileToDrive("A", "m1", "site.zip");
-    expect(uploadStream.mock.calls[1][5]).toEqual({ reason: "agent-deliverable", fileId: "id:site.zip" });
+    expect(uploadStream.mock.calls[1][5]).toEqual({ reason: "agent-deliverable", fileId: "id:site.zip", signal: expect.any(AbortSignal) });
   });
 
   it("off without AGENTS refuses large save", async () => {
@@ -482,9 +509,22 @@ describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
     expect(uploadStream).not.toHaveBeenCalled();
   });
 
+  it("sha mismatch aborts the upload and saves nothing", async () => {
+    process.env.AGENTS = "on";
+    sidecarGet.mockImplementation(async () => fileResponse("zip bytes, cut short"));
+    uploadStream.mockImplementationOnce(googleLikeUpload("rejects"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
+    expect((uploadStream.mock.calls[0][5] as UploadOpts).signal?.aborted).toBe(true);
+    expect(trashFile).not.toHaveBeenCalled();
+    expect((store.messages[0].largeFiles as Row[])[0].driveUrl).toBeUndefined();
+    err.mockRestore();
+  });
+
   it("sha mismatch trashes the upload", async () => {
     process.env.AGENTS = "on";
     sidecarGet.mockImplementation(async () => fileResponse("zip bytes, cut short"));
+    uploadStream.mockImplementationOnce(googleLikeUpload("commits"));
     const err = jest.spyOn(console, "error").mockImplementation(() => {});
     expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
     // Under off + AGENTS=on the trash passes the guard only with the agent-deliverable reason.
@@ -498,20 +538,76 @@ describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
     (store.messages[0].largeFiles as Row[])[0].driveFileId = "F1";
     (store.messages[0].largeFiles as Row[])[0].driveUrl = "https://drive.google.com/file/d/F1/view";
     sidecarGet.mockImplementation(async () => fileResponse("zip bytes, cut short"));
+    uploadStream.mockImplementationOnce(googleLikeUpload("commits"));
     const err = jest.spyOn(console, "error").mockImplementation(() => {});
     expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
-    expect(uploadStream.mock.calls[0][5]).toEqual({ reason: "agent-deliverable", fileId: "F1" });
+    expect(uploadStream.mock.calls[0][5]).toEqual({ reason: "agent-deliverable", fileId: "F1", signal: expect.any(AbortSignal) });
     expect((store.messages[0].largeFiles as Row[])[0]).toMatchObject({ driveFileId: "F1", driveUrl: null });
     err.mockRestore();
   });
 
-  it("a sidecar header that disagrees with the stored sha also trashes the upload", async () => {
+  it("a sidecar header that disagrees with the stored sha is refused before any upload", async () => {
     process.env.AGENTS = "on";
     sidecarGet.mockImplementation(async () => fileResponse(BYTES, "d".repeat(64)));
     const err = jest.spyOn(console, "error").mockImplementation(() => {});
     expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
-    expect(trashFile).toHaveBeenCalledTimes(1);
+    expect(ensureFolder).not.toHaveBeenCalled();
+    expect(uploadStream).not.toHaveBeenCalled();
     err.mockRestore();
+  });
+
+  it("a sidecar stream that breaks mid-file ends the Drive upload promptly", async () => {
+    process.env.AGENTS = "on";
+    const broken = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("zip by"));
+        setImmediate(() => c.error(new Error("socket hang up")));
+      },
+    });
+    sidecarGet.mockImplementation(async () => new Response(broken, { status: 200, headers: { "Content-Length": String(BYTES.length), "X-Sha256": sha(BYTES) } }));
+    uploadStream.mockImplementationOnce(googleLikeUpload("rejects"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    const started = Date.now();
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((uploadStream.mock.calls[0][5] as UploadOpts).signal?.aborted).toBe(true);
+    expect((store.messages[0].largeFiles as Row[])[0].driveUrl).toBeUndefined();
+    err.mockRestore();
+  });
+
+  it("a transfer still going after 10 minutes is aborted, on the sidecar and on Drive", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
+    try {
+      process.env.AGENTS = "on";
+      // One chunk, then the sidecar goes quiet without closing the stream.
+      const stalled = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("zip by"));
+        },
+      });
+      sidecarGet.mockImplementation(async () => new Response(stalled, { status: 200, headers: { "Content-Length": String(BYTES.length), "X-Sha256": sha(BYTES) } }));
+      uploadStream.mockImplementationOnce(googleLikeUpload("rejects"));
+      const err = jest.spyOn(console, "error").mockImplementation(() => {});
+      let settled = false;
+      const saving = saveLargeFileToDrive("A", "m1", "site.zip").finally(() => {
+        settled = true;
+      });
+      for (let i = 0; i < 20 && uploadStream.mock.calls.length === 0; i++) await new Promise((r) => setImmediate(r));
+      expect(uploadStream).toHaveBeenCalledTimes(1);
+      const sidecarSignal = (sidecarGet.mock.calls[0][1] as { signal: AbortSignal }).signal;
+      const driveSignal = (uploadStream.mock.calls[0][5] as UploadOpts).signal!;
+      jest.advanceTimersByTime(10 * 60 * 1000 - 1);
+      await new Promise((r) => setImmediate(r));
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(await saving).toEqual({ ok: false, error: INCOMPLETE });
+      expect(sidecarSignal.aborted).toBe(true);
+      expect(driveSignal.aborted).toBe(true);
+      expect((store.messages[0].largeFiles as Row[])[0].driveUrl).toBeUndefined();
+      err.mockRestore();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("agency-level chat refuses", async () => {

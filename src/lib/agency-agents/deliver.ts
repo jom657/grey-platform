@@ -170,10 +170,15 @@ export async function saveRunFileToDrive(
   }
 
   if (file.expiresAt.getTime() <= Date.now()) return { ok: false, error: FILE_EXPIRED };
-  const signal = AbortSignal.timeout(LARGE_FILE_TRANSFER_MS);
+  // One abort for the whole transfer: the 10-minute timer, a broken sidecar stream or a hash
+  // mismatch ends both the sidecar fetch and the Drive request. googleapis pipes media.body with
+  // .pipe(), which never passes a source error on, so the Drive call needs the signal itself.
+  const transfer = new AbortController();
+  const signal = transfer.signal;
+  const timer = setTimeout(() => transfer.abort(new Error("Large file transfer took over 10 minutes")), LARGE_FILE_TRANSFER_MS);
   let body: ReadableStream<Uint8Array> | null = null;
-  let uploaded = false;
-  let streamFailed = false;
+  let dest: { folderId: string; owner: DriveOwner } | null = null;
+  let up: { id: string; url: string } | null = null;
   try {
     // Checked before the fetch, so a refused save never opens the sidecar stream or makes folders.
     const root = await clientDriveRoot(input.clientAccountId);
@@ -189,40 +194,52 @@ export async function saveRunFileToDrive(
     }
     if (!fetched) return { ok: false, error: FILE_EXPIRED };
     body = fetched.body;
+    if (fetched.sha256 !== file.sha256) {
+      console.error("[agent-deliver] the sidecar's hash differs from the stored one:", file.name);
+      return { ok: false, error: FILE_INCOMPLETE };
+    }
 
-    const dest = await agentDeliveryFolder(input.clientAccountId, input.agentKey, input.folderName);
+    dest = await agentDeliveryFolder(input.clientAccountId, input.agentKey, input.folderName);
     if (!dest) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+    if (signal.aborted) throw signal.reason; // the 10 minutes ran out while folders were made
 
-    // Hash while streaming: every chunk passes through on its way to Drive.
+    // Hash while streaming: every chunk passes through on its way to Drive. The last check runs
+    // before the stream ends, so a file that doesn't match never completes its upload.
     const hash = crypto.createHash("sha256");
     const hasher = new Transform({
       transform(chunk: Buffer, _enc, done) {
         hash.update(chunk);
         done(null, chunk);
       },
+      flush(done) {
+        done(hash.digest("hex") === file.sha256 ? null : new Error("Large file hash mismatch"));
+      },
     });
     const source = Readable.fromWeb(body as unknown as NodeWebReadableStream<Uint8Array>);
     body = null; // the pipeline owns it now
+    signal.addEventListener("abort", () => source.destroy(), { once: true });
     const piped = pipeline(source, hasher, (err) => {
-      if (err) streamFailed = true;
+      if (err) transfer.abort(err);
     });
-    const up = await uploadStream(dest.folderId, file.name, mimeTypeFor(file.name), piped, dest.owner, { ...AGENT_DELIVERABLE, ...inPlace });
-    uploaded = true;
-
-    const digest = hash.digest("hex");
-    if (digest !== fetched.sha256 || digest !== file.sha256) {
-      console.error("[agent-deliver] large file hash mismatch:", file.name);
-      await trashFile(up.id, dest.owner, AGENT_DELIVERABLE).catch((e) => console.error("[agent-deliver] trashing a bad upload failed:", rawMsg(e)));
-      return { ok: false, error: FILE_INCOMPLETE, fileId: up.id };
-    }
+    up = await uploadStream(dest.folderId, file.name, mimeTypeFor(file.name), piped, dest.owner, {
+      ...AGENT_DELIVERABLE,
+      ...inPlace,
+      signal,
+    });
+    if (signal.aborted) throw signal.reason;
     return { ok: true, url: up.url, fileId: up.id };
   } catch (e) {
     if (e instanceof OutboundBlockedError) return { ok: false, error: DRIVE_OFF };
     console.error("[agent-deliver] large file save failed:", rawMsg(e));
-    // The sidecar stream broke or the 10 minutes ran out: the bytes didn't all arrive.
-    if (streamFailed || (signal.aborted && !uploaded)) return { ok: false, error: FILE_INCOMPLETE };
-    return { ok: false, error: plainDriveError(e) };
+    if (!signal.aborted) return { ok: false, error: plainDriveError(e) };
+    // The bytes didn't all arrive (timeout, broken stream, hash mismatch). A Drive file made anyway is trashed.
+    if (up && dest) {
+      await trashFile(up.id, dest.owner, AGENT_DELIVERABLE).catch((err) => console.error("[agent-deliver] trashing a bad upload failed:", rawMsg(err)));
+      return { ok: false, error: FILE_INCOMPLETE, fileId: up.id };
+    }
+    return { ok: false, error: FILE_INCOMPLETE };
   } finally {
+    clearTimeout(timer);
     // A stream that never reached the upload (refused folder, Drive error) is closed, not left open.
     if (body) await body.cancel().catch(() => {});
   }
