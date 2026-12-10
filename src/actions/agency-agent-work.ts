@@ -1,7 +1,7 @@
 "use server";
 
 // What staff do with agency agents' work (Plan 5, Task 6): save a deliverable to Drive, send it to
-// WordPress as a draft, accept or dismiss a proposal. The agency always comes from the portal
+// WordPress as a draft, accept or dismiss a proposal, save a reply's large file to Drive (W3 Task 2). The agency always comes from the portal
 // session; each row is found through tenantDb(agencyId) (another agency's id and a missing one both
 // give "Not found."), the agency's switch for the row's agent is checked server-side, then the work
 // is done in src/lib/agency-agents/deliver.ts. Every action changes data, so each calls
@@ -10,10 +10,12 @@ import prisma from "@/lib/prisma";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from "@/lib/agency-agents/features";
+import { isAgentFileName } from "@/lib/agency-agents/file-name";
 import {
   acceptProposal,
   dismissProposal,
   saveDeliverableToDrive,
+  saveLargeFileToDrive,
   sendDeliverableToWordPress,
   type DecideResult,
   type DeliverResult,
@@ -39,13 +41,17 @@ async function agentBlock(agencyId: string, agentKey: string): Promise<string | 
 type Writer = { agencyId: string; userId: string };
 
 /** The row's id once it is the writer's agency's and its agent is on for that agency. */
-async function ownRow(me: Writer, kind: "deliverable" | "proposal", id: unknown): Promise<{ ok: true; id: string } | Fail> {
+async function ownRow(me: Writer, kind: "deliverable" | "proposal" | "message", id: unknown): Promise<{ ok: true; id: string } | Fail> {
   if (!validId(id)) return { ok: false, error: NOT_FOUND };
   const db = tenantDb(me.agencyId);
   const row =
     kind === "deliverable"
       ? await db.agentDeliverable.findFirst({ where: { id }, select: { id: true, agentKey: true } })
-      : await db.agentProposal.findFirst({ where: { id }, select: { id: true, agentKey: true } });
+      : kind === "proposal"
+        ? await db.agentProposal.findFirst({ where: { id }, select: { id: true, agentKey: true } })
+        : await db.agentChatMessage
+            .findFirst({ where: { id }, select: { id: true, chat: { select: { agentKey: true } } } })
+            .then((m) => (m ? { id: m.id, agentKey: m.chat.agentKey } : null));
   if (!row) return { ok: false, error: NOT_FOUND };
   const blocked = await agentBlock(me.agencyId, row.agentKey);
   if (blocked) return { ok: false, error: blocked };
@@ -68,6 +74,16 @@ export async function sendAgentDeliverableToWordPress(deliverableId: string): Pr
   const row = await ownRow(w.me, "deliverable", deliverableId);
   if (!row.ok) return row;
   return sendDeliverableToWordPress(w.me.agencyId, row.id);
+}
+
+/** Saves one of a reply's large files (kept on the sidecar for 7 days) to the client's Drive. Returns its link. */
+export async function saveAgentLargeFileToDrive(messageId: string, name: string): Promise<DeliverResult> {
+  const w = await requirePortalWrite();
+  if (!w.ok) return { ok: false, error: w.error };
+  const row = await ownRow(w.me, "message", messageId);
+  if (!row.ok) return row;
+  if (typeof name !== "string" || !isAgentFileName(name)) return { ok: false, error: NOT_FOUND };
+  return saveLargeFileToDrive(w.me.agencyId, row.id, name);
 }
 
 /** Accepts a Brain update or task suggestion and applies it. */

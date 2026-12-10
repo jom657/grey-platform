@@ -9,6 +9,7 @@ import type { RunnableAgentKey } from '@/lib/agency-agents/features'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
 import { newTokens } from '@/lib/ai-usage/usage'
+import { largeFileExpiresAt, storedLargeFiles } from '@/lib/agency-agents/run-files'
 
 export type ChatSummary = {
   id: string
@@ -19,6 +20,9 @@ export type ChatSummary = {
 }
 
 export type FileView = { id: string; name: string; size: number }
+
+/** A large run file the sidecar keeps for 7 days; staff can save it to Drive until then. */
+export type LargeFileView = { name: string; size: number; expiresAt: string; expired: boolean; driveUrl: string | null }
 
 export type DeliverableView = {
   id: string
@@ -65,6 +69,7 @@ export type ChatMessageView = {
   statusLines: string[]
   createdAt: string
   files: FileView[]
+  largeFiles: LargeFileView[]
   deliverables: DeliverableView[]
   proposals: ProposalView[]
   usage: ReplyUsageView | null
@@ -230,6 +235,19 @@ async function toDeliverableViews(db: TenantDb, rows: DeliverableRow[]): Promise
   })
 }
 
+/** A reply's stored `largeFiles` for the screen. Nothing before the reply finished. */
+export function toLargeFileViews(raw: unknown, finishedAt: Date | null, now: Date): LargeFileView[] {
+  if (!finishedAt) return []
+  const expiresAt = largeFileExpiresAt(finishedAt)
+  return storedLargeFiles(raw).map((f) => ({
+    name: f.name,
+    size: f.size,
+    expiresAt: expiresAt.toISOString(),
+    expired: expiresAt.getTime() <= now.getTime(),
+    driveUrl: f.driveUrl ?? null,
+  }))
+}
+
 function brainPartLabel(key: string): string {
   return BRAIN_SECTIONS.find((s) => s.key === key)?.label ?? BRAIN_LISTS.find((l) => l.key === key)?.label ?? key
 }
@@ -337,9 +355,11 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
       cacheWriteTokens: true,
       costUsd: true,
       numTurns: true,
+      largeFiles: true,
     },
   })
   rows.reverse()
+  const now = new Date()
   const replyIds = rows.filter((m) => m.role === 'ASSISTANT').map((m) => m.id)
 
   const [files, deliverables, proposals, client] = await Promise.all([
@@ -388,6 +408,7 @@ export async function loadChatView(db: TenantDb, chatId: string, opts: { canWrit
     statusLines: stringList(m.toolEvents),
     createdAt: m.createdAt.toISOString(),
     files: files.filter((f) => f.messageId === m.id).map(({ id, name, size }) => ({ id, name, size })),
+    largeFiles: m.role === 'ASSISTANT' ? toLargeFileViews(m.largeFiles, m.finishedAt, now) : [],
     deliverables: deliverableViews.filter((d) => deliverableMessage.get(d.id) === m.id),
     proposals: (proposals as ProposalRow[]).filter((p) => p.messageId === m.id).map(toProposalView),
     usage: m.role === 'ASSISTANT' ? toUsageView(m, opts.showCost) : null,

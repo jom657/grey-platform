@@ -1,16 +1,19 @@
 // Agent deliverables to Drive and WordPress, and proposal decisions (Plan 5, Task 6). Drive, WordPress
 // and the task helpers are mocked; the outbound guard is the real one, called by the mocks the way
 // the real helpers call it.
+import crypto from "node:crypto";
+import type { Readable } from "node:stream";
 import { assertOutboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
 
 type Row = Record<string, unknown>;
 
 // A tiny tenant store: agency A owns client c1 and its work; agency B owns nothing.
-const store: { deliverables: Row[]; proposals: Row[]; files: Row[]; clients: Row[] } = {
+const store: { deliverables: Row[]; proposals: Row[]; files: Row[]; clients: Row[]; messages: Row[] } = {
   deliverables: [],
   proposals: [],
   files: [],
   clients: [],
+  messages: [],
 };
 const owned = (agencyId: string, clientAccountId: unknown) => agencyId === "A" && clientAccountId === "c1";
 const matches = (r: Row, where: Row) =>
@@ -27,6 +30,19 @@ const tenantDb = jest.fn((agencyId: string) => ({
   },
   agentFile: {
     findMany: jest.fn(async (a: { where: Row }) => (agencyId === "A" ? store.files.filter((r) => matches(r, a.where)) : [])),
+    findFirst: jest.fn(async (a: { where: Row }) => (agencyId === "A" ? (store.files.find((r) => matches(r, a.where)) ?? null) : null)),
+  },
+  // A message's agency is its chat's (agency-level chats have no client).
+  agentChatMessage: {
+    findFirst: jest.fn(async (a: { where: Row }) => {
+      const m = store.messages.find((r) => r.agencyId === agencyId && matches(r, a.where));
+      return m ? { ...m, chat: { clientAccountId: m.clientAccountId, agentKey: m.agentKey } } : null;
+    }),
+    updateMany: jest.fn(async (a: { where: Row; data: Row }) => {
+      const hits = store.messages.filter((r) => r.agencyId === agencyId && matches(r, a.where));
+      hits.forEach((r) => Object.assign(r, a.data));
+      return { count: hits.length };
+    }),
   },
   agentProposal: {
     findFirst: jest.fn(async (a: { where: Row }) => store.proposals.find((r) => owned(agencyId, r.clientAccountId) && matches(r, a.where)) ?? null),
@@ -65,11 +81,28 @@ const uploadReplace = jest.fn(
     return { id: `id:${name}`, url: `https://drive.test/${name}` };
   },
 );
+// Reads the whole stream, as Drive does, before answering.
+const uploadStream = jest.fn(async (parentId: string, name: string, _mime: string, body: Readable, _owner: unknown, opts: OutboundOpts & { fileId?: string } = {}) => {
+  assertOutboundAllowed("drive", parentId, { reason: opts.reason });
+  for await (const chunk of body) void chunk;
+  return { id: `id:${name}`, url: `https://drive.google.com/file/d/id:${name}/view` };
+});
+const trashFile = jest.fn(async (fileId: string, _owner: unknown, opts?: OutboundOpts) => {
+  assertOutboundAllowed("drive", fileId, opts);
+});
 jest.mock("@/lib/blog/video/drive", () => ({
   GOOGLE_DOC: "application/vnd.google-apps.document",
   clientDriveRoot: (...a: unknown[]) => clientDriveRoot(...a),
   ensureFolder: (...a: Parameters<typeof ensureFolder>) => ensureFolder(...a),
   uploadReplace: (...a: Parameters<typeof uploadReplace>) => uploadReplace(...a),
+  uploadStream: (...a: Parameters<typeof uploadStream>) => uploadStream(...a),
+  trashFile: (...a: Parameters<typeof trashFile>) => trashFile(...a),
+}));
+
+const sidecarGet = jest.fn();
+jest.mock("@/lib/agents/skills/sidecar-request", () => ({
+  sidecarGet: (...a: unknown[]) => sidecarGet(...a),
+  sidecarRefusal: (res: Response) => `Sidecar responded ${res.status}`,
 }));
 jest.mock("@/lib/blog/drive-delivery", () => ({
   NO_DRIVE_FOLDER_MESSAGE: "This client has no Drive folder yet. Create it on the client's page first.",
@@ -95,10 +128,25 @@ jest.mock("@/lib/agency-tasks/board", () => ({ AgencyTaskNotFound: class AgencyT
 jest.mock("@/lib/auth", () => ({ agencyUserName: jest.fn(async () => "Sam Staff") }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
-import { acceptProposal, deliverableFolderName, dismissProposal, saveDeliverableToDrive, sendDeliverableToWordPress } from "../deliver";
+import {
+  acceptProposal,
+  deliverableFolderName,
+  dismissProposal,
+  saveDeliverableToDrive,
+  saveLargeFileToDrive,
+  saveRunFileToDrive,
+  sendDeliverableToWordPress,
+} from "../deliver";
 
 const ENV = { ...process.env };
 const created = new Date("2026-12-09T15:00:00Z");
+const DAY_AGO = new Date(Date.now() - 24 * 3600_000);
+const BYTES = "zip bytes of a large file";
+const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+const fileResponse = (body: string, shaHeader = sha(BYTES)) =>
+  new Response(body, { status: 200, headers: { "Content-Length": String(Buffer.byteLength(body)), "X-Sha256": shaHeader } });
+const EXPIRED = "This file has expired. Ask the agent to make it again.";
+const INCOMPLETE = "The file didn't arrive whole. Try again.";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -145,6 +193,20 @@ beforeEach(() => {
       },
     },
   ];
+  store.messages = [
+    {
+      id: "m1",
+      chatId: "chat1",
+      agencyId: "A",
+      clientAccountId: "c1",
+      agentKey: "content",
+      finishedAt: DAY_AGO,
+      createdAt: DAY_AGO,
+      largeFiles: [{ name: "site.zip", size: BYTES.length, sha256: sha(BYTES) }],
+    },
+    { id: "m9", chatId: "chat9", agencyId: "A", clientAccountId: null, agentKey: "content", finishedAt: DAY_AGO, createdAt: DAY_AGO, largeFiles: [] },
+  ];
+  sidecarGet.mockImplementation(async () => fileResponse(BYTES));
   clientDriveRoot.mockResolvedValue("root");
   blogConfig.mockResolvedValue({ wpSiteUrl: "https://client.test", wpUsername: "u", wpAppPasswordEnc: "enc" });
   agencyHasTasks.mockResolvedValue(true);
@@ -362,5 +424,129 @@ describe("acceptProposal / dismissProposal", () => {
     expect(await acceptProposal("B", "p1", "u9")).toEqual({ ok: false, error: "Not found." });
     expect(await dismissProposal("B", "p1", "u9")).toEqual({ ok: false, error: "Not found." });
     expect(store.proposals[0].status).toBe("PENDING");
+  });
+});
+
+describe("saveLargeFileToDrive / saveRunFileToDrive", () => {
+  const folder = `root/AI agents/Content/${DAY_AGO.toISOString().slice(0, 10)} Files`;
+
+  it("large file streams to Drive under off with AGENTS=on", async () => {
+    process.env.AGENTS = "on";
+    const r = await saveLargeFileToDrive("A", "m1", "site.zip");
+    expect(r).toEqual({ ok: true, url: "https://drive.google.com/file/d/id:site.zip/view" });
+    expect(sidecarGet.mock.calls[0][0]).toBe("/agent-files/m1/site.zip");
+    expect((sidecarGet.mock.calls[0][1] as { signal: AbortSignal }).signal).toBeInstanceOf(AbortSignal);
+    expect(ensureFolder.mock.calls.map((c) => [c[1], c[4]])).toEqual([
+      ["AI agents", { reason: "agent-deliverable" }],
+      ["Content", { reason: "agent-deliverable" }],
+      [`${DAY_AGO.toISOString().slice(0, 10)} Files`, { reason: "agent-deliverable" }],
+    ]);
+    const [parent, name, mime, , owner, opts] = uploadStream.mock.calls[0];
+    expect([parent, name, mime, owner, opts]).toEqual([folder, "site.zip", "application/zip", { clientAccountId: "c1" }, { reason: "agent-deliverable" }]);
+    expect(uploadReplace).not.toHaveBeenCalled();
+    expect(trashFile).not.toHaveBeenCalled();
+    expect(store.messages[0].largeFiles).toEqual([
+      { name: "site.zip", size: BYTES.length, sha256: sha(BYTES), driveFileId: "id:site.zip", driveUrl: "https://drive.google.com/file/d/id:site.zip/view" },
+    ]);
+  });
+
+  it("saving again updates the same Drive file in place", async () => {
+    process.env.AGENTS = "on";
+    await saveLargeFileToDrive("A", "m1", "site.zip");
+    await saveLargeFileToDrive("A", "m1", "site.zip");
+    expect(uploadStream.mock.calls[1][5]).toEqual({ reason: "agent-deliverable", fileId: "id:site.zip" });
+  });
+
+  it("off without AGENTS refuses large save", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: "Saving to Drive is off right now." });
+    expect(sidecarGet).not.toHaveBeenCalled();
+    expect(uploadStream).not.toHaveBeenCalled();
+    expect((store.messages[0].largeFiles as Row[])[0].driveUrl).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it("expired large file is refused without a fetch", async () => {
+    process.env.AGENTS = "on";
+    store.messages[0].finishedAt = new Date(Date.now() - 8 * 24 * 3600_000);
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: EXPIRED });
+    expect(sidecarGet).not.toHaveBeenCalled();
+    expect(uploadStream).not.toHaveBeenCalled();
+  });
+
+  it("a sidecar 404 is expired too, with no folder made and nothing uploaded", async () => {
+    process.env.AGENTS = "on";
+    sidecarGet.mockImplementation(async () => new Response("gone", { status: 404 }));
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: EXPIRED });
+    expect(ensureFolder).not.toHaveBeenCalled();
+    expect(uploadStream).not.toHaveBeenCalled();
+  });
+
+  it("sha mismatch trashes the upload", async () => {
+    process.env.AGENTS = "on";
+    sidecarGet.mockImplementation(async () => fileResponse("zip bytes, cut short"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
+    // Under off + AGENTS=on the trash passes the guard only with the agent-deliverable reason.
+    expect(trashFile).toHaveBeenCalledWith("id:site.zip", { clientAccountId: "c1" }, { reason: "agent-deliverable" });
+    expect((store.messages[0].largeFiles as Row[])[0].driveUrl).toBeUndefined();
+    err.mockRestore();
+  });
+
+  it("a mismatch on a save in place stops offering the old link but keeps the id for a retry", async () => {
+    process.env.AGENTS = "on";
+    (store.messages[0].largeFiles as Row[])[0].driveFileId = "F1";
+    (store.messages[0].largeFiles as Row[])[0].driveUrl = "https://drive.google.com/file/d/F1/view";
+    sidecarGet.mockImplementation(async () => fileResponse("zip bytes, cut short"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
+    expect(uploadStream.mock.calls[0][5]).toEqual({ reason: "agent-deliverable", fileId: "F1" });
+    expect((store.messages[0].largeFiles as Row[])[0]).toMatchObject({ driveFileId: "F1", driveUrl: null });
+    err.mockRestore();
+  });
+
+  it("a sidecar header that disagrees with the stored sha also trashes the upload", async () => {
+    process.env.AGENTS = "on";
+    sidecarGet.mockImplementation(async () => fileResponse(BYTES, "d".repeat(64)));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveLargeFileToDrive("A", "m1", "site.zip")).toEqual({ ok: false, error: INCOMPLETE });
+    expect(trashFile).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+
+  it("agency-level chat refuses", async () => {
+    process.env.AGENTS = "on";
+    expect(await saveLargeFileToDrive("A", "m9", "site.zip")).toEqual({ ok: false, error: "Save to Drive needs a client chat." });
+    expect(sidecarGet).not.toHaveBeenCalled();
+  });
+
+  it("agency B can't save agency A's large file", async () => {
+    process.env.AGENTS = "on";
+    expect(await saveLargeFileToDrive("B", "m1", "site.zip")).toEqual({ ok: false, error: "Not found." });
+    expect(sidecarGet).not.toHaveBeenCalled();
+    expect(uploadStream).not.toHaveBeenCalled();
+  });
+
+  it("a name the message doesn't list is not found", async () => {
+    process.env.AGENTS = "on";
+    expect(await saveLargeFileToDrive("A", "m1", "other.zip")).toEqual({ ok: false, error: "That file wasn't saved from the run." });
+    expect(sidecarGet).not.toHaveBeenCalled();
+  });
+
+  it("a stored run file goes through uploadReplace, in place when a fileId is given", async () => {
+    process.env.AGENTS = "on";
+    const r = await saveRunFileToDrive("A", {
+      clientAccountId: "c1",
+      chatId: "chat1",
+      messageId: "m1",
+      agentKey: "content",
+      name: "chart.png",
+      folderName: "Saved",
+      fileId: "F1",
+    });
+    expect(r).toEqual({ ok: true, url: "https://drive.test/chart.png", fileId: "id:chart.png" });
+    const [parent, name, mime, buf, , opts] = uploadReplace.mock.calls[0];
+    expect([parent, name, mime, buf.toString(), opts]).toEqual(["root/AI agents/Content/Saved", "chart.png", "image/png", "png", { reason: "agent-deliverable", fileId: "F1" }]);
+    expect(sidecarGet).not.toHaveBeenCalled();
   });
 });

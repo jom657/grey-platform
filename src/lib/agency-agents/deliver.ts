@@ -7,13 +7,17 @@
 // on getClientDrive, which resolves the client's agency's own Drive login, then the grey account,
 // then refuses (resolveAgencyGoogle). Under OUTBOUND_MODE off/test the writes pass only with the
 // `agent-deliverable` reason and AGENTS=on (outbound.ts). WordPress has no such carve-out.
+import crypto from "node:crypto";
+import { Readable, Transform, pipeline } from "node:stream";
+import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { agencyUserName } from "@/lib/auth";
-import { OutboundBlockedError, type OutboundOpts } from "@/lib/platform/outbound";
-import { GOOGLE_DOC, clientDriveRoot, ensureFolder, uploadReplace } from "@/lib/blog/video/drive";
+import { OutboundBlockedError, outboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
+import type { DriveOwner } from "@/lib/platform/client-drive";
+import { GOOGLE_DOC, clientDriveRoot, ensureFolder, trashFile, uploadReplace, uploadStream } from "@/lib/blog/video/drive";
 import { NO_DRIVE_FOLDER_MESSAGE, plainDriveError } from "@/lib/blog/drive-delivery";
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { sanitizeBlogHtml } from "@/lib/blog/validate";
@@ -25,6 +29,7 @@ import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { AgencyTaskInputError, createAgencyTask, updateAgencyTask } from "@/lib/agency-tasks/tasks";
 import { AgencyTaskNotFound } from "@/lib/agency-tasks/board";
 import { AGENT_LABELS, type AgentKey } from "@/lib/agency-agents/brain-profile";
+import { fetchLargeRunFile, loadRunFile, mimeTypeFor, storedLargeFiles } from "@/lib/agency-agents/run-files";
 
 export type DeliverResult = { ok: true; url: string } | { ok: false; error: string };
 export type DecideResult = { ok: true } | { ok: false; error: string };
@@ -40,6 +45,13 @@ const TASKS_OFF = "Tasks are off for this agency.";
 const CANT_APPLY = "That suggestion couldn't be applied. Try again.";
 const BAD_SUGGESTION = "This suggestion can't be applied.";
 const BRAIN_CORRUPT = "This Brain needs a team fix before it can be edited.";
+const FILE_MISSING = "That file wasn't saved from the run.";
+const FILE_EXPIRED = "This file has expired. Ask the agent to make it again.";
+const FILE_INCOMPLETE = "The file didn't arrive whole. Try again.";
+const NEEDS_CLIENT_CHAT = "Save to Drive needs a client chat.";
+const FILES_FOLDER = "Files";
+/** Decision 3: a large-file transfer (sidecar → Drive) gets 10 minutes. */
+const LARGE_FILE_TRANSFER_MS = 10 * 60 * 1000;
 
 const AGENT_DELIVERABLE: OutboundOpts = { reason: "agent-deliverable" };
 const AGENTS_FOLDER = "AI agents";
@@ -62,6 +74,23 @@ function fileNames(files: unknown): string[] {
 }
 
 /**
+ * <client Drive root>/AI agents/<Agent label>/<folderName>, made where missing (reason
+ * agent-deliverable). Null when the client has no Drive folder.
+ */
+export async function agentDeliveryFolder(
+  clientAccountId: string,
+  agentKey: string,
+  folderName: string,
+): Promise<{ folderId: string; owner: DriveOwner } | null> {
+  const root = await clientDriveRoot(clientAccountId);
+  if (!root) return null;
+  const owner = { clientAccountId };
+  const agents = await ensureFolder(root, AGENTS_FOLDER, owner, false, AGENT_DELIVERABLE);
+  const agentFolder = await ensureFolder(agents, agentLabel(agentKey), owner, false, AGENT_DELIVERABLE);
+  return { folderId: await ensureFolder(agentFolder, folderName, owner, false, AGENT_DELIVERABLE), owner };
+}
+
+/**
  * Saves the deliverable to <client Drive root>/AI agents/<Agent>/<YYYY-MM-DD title>/: the body as a
  * Google Doc named after the title, plus every file the run stored for it (as-is). Saving again
  * reuses the same folder and replaces same-named files, so links keep working.
@@ -75,10 +104,6 @@ export async function saveDeliverableToDrive(agencyId: string, deliverableId: st
   if (!row) return { ok: false, error: NOT_FOUND };
 
   try {
-    const root = await clientDriveRoot(row.clientAccountId);
-    if (!root) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
-    const owner = { clientAccountId: row.clientAccountId };
-
     // The deliverable's files: the ones it names that its run stored (same reply, same chat).
     const names = fileNames(row.files);
     const stored =
@@ -90,9 +115,9 @@ export async function saveDeliverableToDrive(agencyId: string, deliverableId: st
           })
         : [];
 
-    const agents = await ensureFolder(root, AGENTS_FOLDER, owner, false, AGENT_DELIVERABLE);
-    const agentFolder = await ensureFolder(agents, agentLabel(row.agentKey), owner, false, AGENT_DELIVERABLE);
-    const folder = await ensureFolder(agentFolder, deliverableFolderName(row.title, row.createdAt), owner, false, AGENT_DELIVERABLE);
+    const dest = await agentDeliveryFolder(row.clientAccountId, row.agentKey, deliverableFolderName(row.title, row.createdAt));
+    if (!dest) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+    const { folderId: folder, owner } = dest;
 
     const doc = await uploadReplace(folder, row.title, "text/html", Buffer.from(renderMarkdownToHtml(row.body), "utf8"), owner, {
       convertTo: GOOGLE_DOC,
@@ -109,6 +134,148 @@ export async function saveDeliverableToDrive(agencyId: string, deliverableId: st
     console.error("[agent-deliver] Drive save failed:", rawMsg(e));
     return { ok: false, error: plainDriveError(e) };
   }
+}
+
+/** `fileId`: the Drive file the save wrote; on a hash mismatch, the one it trashed (a save in place restores it). */
+type RunFileSave = DeliverResult & { fileId?: string };
+
+/**
+ * Saves one file of a run to <client Drive root>/AI agents/<Agent>/<folderName>/. A stored file goes
+ * up with uploadReplace. A large file is streamed from the sidecar straight into Drive (never into
+ * memory or the database), hashed on the way, within 10 minutes; a hash that doesn't match the
+ * sidecar's and the stored one trashes the upload. An expired file is refused before any fetch, and
+ * a file the sidecar no longer has before any upload. `fileId` replaces that Drive file in place.
+ * The caller has already proven the chat and client are this agency's.
+ */
+export async function saveRunFileToDrive(
+  agencyId: string,
+  input: { clientAccountId: string; chatId: string; messageId: string; agentKey: string; name: string; folderName: string; fileId?: string },
+): Promise<RunFileSave> {
+  const db = tenantDb(agencyId);
+  const file = await loadRunFile(db, { chatId: input.chatId, messageId: input.messageId }, input.name);
+  if (!file) return { ok: false, error: FILE_MISSING };
+  const inPlace = input.fileId ? { fileId: input.fileId } : {};
+
+  if (file.kind === "stored") {
+    try {
+      const dest = await agentDeliveryFolder(input.clientAccountId, input.agentKey, input.folderName);
+      if (!dest) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+      const up = await uploadReplace(dest.folderId, file.name, file.mimeType, file.data, dest.owner, { ...AGENT_DELIVERABLE, ...inPlace });
+      return { ok: true, url: up.url, fileId: up.id };
+    } catch (e) {
+      if (e instanceof OutboundBlockedError) return { ok: false, error: DRIVE_OFF };
+      console.error("[agent-deliver] Drive save failed:", rawMsg(e));
+      return { ok: false, error: plainDriveError(e) };
+    }
+  }
+
+  if (file.expiresAt.getTime() <= Date.now()) return { ok: false, error: FILE_EXPIRED };
+  const signal = AbortSignal.timeout(LARGE_FILE_TRANSFER_MS);
+  let body: ReadableStream<Uint8Array> | null = null;
+  let uploaded = false;
+  let streamFailed = false;
+  try {
+    // Checked before the fetch, so a refused save never opens the sidecar stream or makes folders.
+    const root = await clientDriveRoot(input.clientAccountId);
+    if (!root) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+    if (!outboundAllowed("drive", root, AGENT_DELIVERABLE)) return { ok: false, error: DRIVE_OFF };
+
+    let fetched;
+    try {
+      fetched = await fetchLargeRunFile(input.messageId, file.name, { signal });
+    } catch (e) {
+      console.error("[agent-deliver] large file fetch failed:", rawMsg(e));
+      return { ok: false, error: FILE_INCOMPLETE };
+    }
+    if (!fetched) return { ok: false, error: FILE_EXPIRED };
+    body = fetched.body;
+
+    const dest = await agentDeliveryFolder(input.clientAccountId, input.agentKey, input.folderName);
+    if (!dest) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+
+    // Hash while streaming: every chunk passes through on its way to Drive.
+    const hash = crypto.createHash("sha256");
+    const hasher = new Transform({
+      transform(chunk: Buffer, _enc, done) {
+        hash.update(chunk);
+        done(null, chunk);
+      },
+    });
+    const source = Readable.fromWeb(body as unknown as NodeWebReadableStream<Uint8Array>);
+    body = null; // the pipeline owns it now
+    const piped = pipeline(source, hasher, (err) => {
+      if (err) streamFailed = true;
+    });
+    const up = await uploadStream(dest.folderId, file.name, mimeTypeFor(file.name), piped, dest.owner, { ...AGENT_DELIVERABLE, ...inPlace });
+    uploaded = true;
+
+    const digest = hash.digest("hex");
+    if (digest !== fetched.sha256 || digest !== file.sha256) {
+      console.error("[agent-deliver] large file hash mismatch:", file.name);
+      await trashFile(up.id, dest.owner, AGENT_DELIVERABLE).catch((e) => console.error("[agent-deliver] trashing a bad upload failed:", rawMsg(e)));
+      return { ok: false, error: FILE_INCOMPLETE, fileId: up.id };
+    }
+    return { ok: true, url: up.url, fileId: up.id };
+  } catch (e) {
+    if (e instanceof OutboundBlockedError) return { ok: false, error: DRIVE_OFF };
+    console.error("[agent-deliver] large file save failed:", rawMsg(e));
+    // The sidecar stream broke or the 10 minutes ran out: the bytes didn't all arrive.
+    if (streamFailed || (signal.aborted && !uploaded)) return { ok: false, error: FILE_INCOMPLETE };
+    return { ok: false, error: plainDriveError(e) };
+  } finally {
+    // A stream that never reached the upload (refused folder, Drive error) is closed, not left open.
+    if (body) await body.cancel().catch(() => {});
+  }
+}
+
+/**
+ * Saves one of a reply's large files to <client Drive root>/AI agents/<Agent>/<YYYY-MM-DD Files>/
+ * and records where on the reply's `largeFiles` entry. Saving again replaces the same Drive file.
+ */
+export async function saveLargeFileToDrive(agencyId: string, messageId: string, name: string): Promise<DeliverResult> {
+  const db = tenantDb(agencyId);
+  const message = await db.agentChatMessage.findFirst({
+    where: { id: messageId },
+    select: { id: true, chatId: true, finishedAt: true, createdAt: true, largeFiles: true, chat: { select: { clientAccountId: true, agentKey: true } } },
+  });
+  if (!message) return { ok: false, error: NOT_FOUND };
+  const clientAccountId = message.chat.clientAccountId;
+  if (!clientAccountId) return { ok: false, error: NEEDS_CLIENT_CHAT };
+  const entry = storedLargeFiles(message.largeFiles).find((f) => f.name === name);
+  if (!entry) return { ok: false, error: FILE_MISSING };
+
+  const res = await saveRunFileToDrive(agencyId, {
+    clientAccountId,
+    chatId: message.chatId,
+    messageId: message.id,
+    agentKey: message.chat.agentKey,
+    name,
+    folderName: deliverableFolderName(FILES_FOLDER, message.finishedAt ?? message.createdAt),
+    ...(entry.driveFileId ? { fileId: entry.driveFileId } : {}),
+  });
+  if (!res.ok) {
+    // A bad upload in place was trashed: stop offering its old link (the id stays, so a retry restores it).
+    if (res.fileId && entry.driveUrl) await setLargeFileDrive(db, message.id, name, { driveUrl: null });
+    return { ok: false, error: res.error };
+  }
+  await setLargeFileDrive(db, message.id, name, { driveFileId: res.fileId ?? null, driveUrl: res.url });
+  return { ok: true, url: res.url };
+}
+
+/** Sets Drive fields on one `largeFiles` entry of a reply. */
+async function setLargeFileDrive(
+  db: ReturnType<typeof tenantDb>,
+  messageId: string,
+  name: string,
+  fields: { driveFileId?: string | null; driveUrl: string | null },
+): Promise<void> {
+  // Re-read just before writing, so another file's save on the same reply isn't overwritten.
+  const latest = await db.agentChatMessage.findFirst({ where: { id: messageId }, select: { largeFiles: true } });
+  const raw = Array.isArray(latest?.largeFiles) ? (latest.largeFiles as Prisma.JsonArray) : [];
+  const next = raw.map((e) =>
+    e && typeof e === "object" && !Array.isArray(e) && (e as Prisma.JsonObject).name === name ? { ...(e as Prisma.JsonObject), ...fields } : e,
+  );
+  await db.agentChatMessage.updateMany({ where: { id: messageId }, data: { largeFiles: next as Prisma.InputJsonValue } });
 }
 
 /**
