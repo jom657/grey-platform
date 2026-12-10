@@ -309,6 +309,22 @@ describe('loadClientActions', () => {
     expect(list.some((a) => a.id === 'p1')).toBe(false)
   })
 
+  it("a profile update card carries the client's last DONE profile update, other cards none", async () => {
+    const profile = (over: Row) =>
+      action({ actionKind: 'gbp_profile_update', payload: { reason: 'r', description: 'New', current: { locationTitle: 'Acme', before: { description: 'Old' } } }, ...over })
+    db.agentProposal.push(profile({ id: 'old', status: 'DONE', finishedAt: at(60 * 24 * 40), createdAt: at(60 * 24 * 40) }))
+    db.agentProposal.push(profile({ id: 'last', status: 'DONE', finishedAt: at(60 * 24 * 10), createdAt: at(60 * 24 * 10) }))
+    db.agentProposal.push(profile({ id: 'pend', status: 'PENDING', createdAt: at(2) }))
+    db.agentProposal.push(action({ id: 'post', createdAt: at(1) }))
+    // Agency B's done profile update on its own client never leaks into agency A's cards.
+    db.agentProposal.push(profile({ id: 'bDone', clientAccountId: 'cB', chatId: 'chatB', messageId: 'rB', status: 'DONE', finishedAt: at(1) }))
+    const list = await loadClientActions(tenantDb('A') as never, 'cA', { team: false })
+    const byId = (id: string) => list.find((a) => a.id === id)!
+    expect(byId('pend').lastProfileUpdateAt).toBe(at(60 * 24 * 10).toISOString())
+    expect(byId('pend').preview.profile?.fields).toEqual(['description'])
+    expect(byId('post').lastProfileUpdateAt).toBeNull()
+  })
+
   it('fails stale RUNNING actions first', async () => {
     db.agentProposal.push(action({ id: 'a1', status: 'RUNNING', startedAt: at(16) }))
     const [a] = await loadClientActions(tenantDb('A') as never, 'cA', { team: false })

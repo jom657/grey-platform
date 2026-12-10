@@ -37,16 +37,17 @@ const raw = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : St
  * The Business Profile checks every GBP kind runs before anything is made (preflight D4): a working
  * login for the client (its own → its agency's → grey; a BROKEN one fails), a location, and
  * OUTBOUND_MODE for that location. `locationName` may be a loader, so the location is looked up only
- * once the login check has passed.
+ * once the login check has passed; no location gives `noLocationText`.
  */
 export async function gbpPreflight(
   clientAccountId: string,
   locationName: string | null | (() => Promise<string | null>),
   offText: string,
+  noLocationText: string = GBP_NO_LOCATION,
 ): Promise<PreflightResult> {
   if (!(await isGbpConfigured({ clientAccountId }))) return { error: GBP_CONNECT }
   const location = typeof locationName === 'function' ? await locationName() : locationName
-  if (!location) return { error: GBP_NO_LOCATION }
+  if (!location) return { error: noLocationText }
   if (!outboundAllowed('gbp', location)) return { error: offText }
   return null
 }

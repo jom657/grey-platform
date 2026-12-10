@@ -9,6 +9,7 @@ import {
   actionFileNames,
   parseActionPayload,
   parseWithSchemas,
+  profileApprovalSchema,
 } from '../kinds'
 import { nextImageName } from '../../images'
 
@@ -179,5 +180,134 @@ describe('action kinds', () => {
     walk(path.resolve(__dirname, '../kinds.ts'))
     walk(path.resolve(__dirname, '../preview.ts'))
     expect(seen.size).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('gbp_profile_update', () => {
+  const ok = (payload: unknown, opts?: { stored?: boolean }) => parseActionPayload('gbp_profile_update', payload, NOW, opts)
+  const base = { reason: 'The description is thin and misses the main services.' }
+  const CURRENT = {
+    locationName: 'accounts/9/locations/123',
+    locationTitle: 'Acme Roofing',
+    regionCode: 'US',
+    languageCode: 'en',
+    before: { description: 'Old text' },
+    categoryNames: {},
+    serviceTypeNames: {},
+  }
+
+  it('gbp_profile_update needs tool:gbp', () => {
+    expect(ACTION_KINDS).toContain('gbp_profile_update')
+    expect(ACTION_FEATURE.gbp_profile_update).toBe('tool:gbp')
+    expect(ACTION_FEATURE_LABEL.gbp_profile_update).toBe('Business Profile')
+    expect(ACTION_EDIT_FIELDS.gbp_profile_update.map((f) => [f.key, f.input])).toEqual([
+      ['description', 'textarea'],
+      ['reason', 'textarea'],
+    ])
+  })
+
+  it('description over 750 or with a link or phone number is refused', () => {
+    expect(ok({ ...base, description: 'a'.repeat(750) }).ok).toBe(true)
+    expect(err('gbp_profile_update', { ...base, description: 'a'.repeat(751) })).toBe('description: Description is over 750 characters.')
+    const noLinks = 'description: Leave links and phone numbers out. Google shows them elsewhere on the profile.'
+    expect(err('gbp_profile_update', { ...base, description: 'See https://acme.example for more.' })).toBe(noLinks)
+    expect(err('gbp_profile_update', { ...base, description: 'Visit www.acme.example today.' })).toBe(noLinks)
+    expect(err('gbp_profile_update', { ...base, description: 'Call (555) 010-0199 now.' })).toBe(noLinks)
+    expect(err('gbp_profile_update', { ...base, description: 'Call 555.010.0199 now.' })).toBe(noLinks)
+    expect(err('gbp_profile_update', { ...base, description: 'We fix <b>roofs</b>.' })).toBe(noLinks)
+    // Years, counts and "24/7" are not phone numbers.
+    expect(ok({ ...base, description: 'Serving Springfield since 1998, 24/7, over 2,500 roofs.' }).ok).toBe(true)
+  })
+
+  it('more than 9 additional categories refused', () => {
+    const additional = Array.from({ length: 9 }, (_, i) => `categories/gcid:cat_${i}`)
+    expect(ok({ ...base, categories: { primary: 'Roofing contractor', additional } }).ok).toBe(true)
+    expect(err('gbp_profile_update', { ...base, categories: { primary: 'Roofing contractor', additional: [...additional, 'Gutter service'] } })).toBe(
+      'categories.additional: List at most 9 additional categories.',
+    )
+    expect(err('gbp_profile_update', { ...base, categories: { primary: 'Roofer', additional: ['roofer'] } })).toBe(
+      'categories: Each category can appear once.',
+    )
+    expect(err('gbp_profile_update', { ...base, categories: { primary: 'x'.repeat(101), additional: [] } })).toContain('categories.primary:')
+  })
+
+  it('special hours more than a year ahead refused', () => {
+    expect(ok({ ...base, specialHours: [{ date: '2027-12-10', closed: true }] }).ok).toBe(true)
+    expect(err('gbp_profile_update', { ...base, specialHours: [{ date: '2027-12-11', closed: true }] })).toBe(
+      'specialHours: Special hours can be from today to a year ahead.',
+    )
+    expect(err('gbp_profile_update', { ...base, specialHours: [{ date: '2026-12-09', closed: true }] })).toBe(
+      'specialHours: Special hours can be from today to a year ahead.',
+    )
+    expect(err('gbp_profile_update', { ...base, specialHours: [{ date: '2026-12-24', closed: false }] })).toContain('Add open and close times')
+    expect(err('gbp_profile_update', { ...base, specialHours: [{ date: '2026-12-24', closed: true, endDate: '2026-12-27' }] })).toContain(
+      'endDate',
+    )
+  })
+
+  it('regular hours: close after open, 24:00 only as a close, overnight with closeDay', () => {
+    const hours = (periods: unknown[]) => ({ ...base, regularHours: { periods } })
+    expect(ok(hours([{ day: 'MONDAY', open: '08:00', close: '24:00' }])).ok).toBe(true)
+    expect(ok(hours([{ day: 'FRIDAY', open: '18:00', close: '02:00', closeDay: 'SATURDAY' }])).ok).toBe(true)
+    expect(ok(hours([{ day: 'SUNDAY', open: '18:00', close: '02:00', closeDay: 'MONDAY' }])).ok).toBe(true)
+    expect(err('gbp_profile_update', hours([{ day: 'MONDAY', open: '17:00', close: '08:00' }]))).toContain('after the opening time')
+    expect(err('gbp_profile_update', hours([{ day: 'MONDAY', open: '24:00', close: '24:00' }]))).toContain('24:00')
+    expect(err('gbp_profile_update', hours([{ day: 'MONDAY', open: '08:00', close: '02:00', closeDay: 'WEDNESDAY' }]))).toContain('next day')
+    expect(err('gbp_profile_update', hours([{ day: 'MONDAY', open: '8:00', close: '17:00' }]))).toContain('HH:MM')
+    // No periods = closed every day, which is a change.
+    expect(ok(hours([])).ok).toBe(true)
+  })
+
+  it('a free-form service name over 140 refused', () => {
+    const svc = (s: unknown) => ({ ...base, services: [s] })
+    expect(ok(svc({ kind: 'freeform', categoryId: 'categories/gcid:roofing_contractor', name: 'a'.repeat(140) })).ok).toBe(true)
+    expect(err('gbp_profile_update', svc({ kind: 'freeform', categoryId: 'categories/gcid:roofing_contractor', name: 'a'.repeat(141) }))).toBe(
+      'services.0.name: Service name is over 140 characters.',
+    )
+    expect(ok(svc({ kind: 'structured', serviceTypeId: 'job_type_id:roof_repair', price: { currencyCode: 'USD', amount: 49.5 } })).ok).toBe(true)
+    expect(err('gbp_profile_update', svc({ kind: 'structured', serviceTypeId: 'x', price: { currencyCode: 'usd', amount: 1 } }))).toContain(
+      'currencyCode',
+    )
+    expect(
+      err('gbp_profile_update', {
+        ...base,
+        services: [
+          { kind: 'freeform', categoryId: 'categories/gcid:a', name: 'Skylights' },
+          { kind: 'freeform', categoryId: 'categories/gcid:a', name: 'skylights ' },
+        ],
+      }),
+    ).toBe('services: Each service can appear once.')
+  })
+
+  it('needs at least one change', () => {
+    expect(err('gbp_profile_update', { ...base, manualSteps: ['Add the products by hand.'] })).toBe('Propose at least one change.')
+    expect(err('gbp_profile_update', { description: 'x' })).toBe('reason: Reason is required.')
+    expect(err('gbp_profile_update', { ...base, description: 'x', locationId: 'abc' })).toContain('locationId')
+    expect(err('gbp_profile_update', { ...base, description: 'x', manualSteps: Array(11).fill('step') })).toContain('manualSteps')
+  })
+
+  it('current is not accepted from the agent', () => {
+    const r = ok({ ...base, description: 'New text', current: CURRENT })
+    expect(r.ok && r.data).toEqual({ ...base, description: 'New text' })
+    // Stored: required, kept, and each change needs its before.
+    expect(ok({ ...base, description: 'New text', current: CURRENT }, { stored: true })).toEqual({
+      ok: true,
+      kind: 'gbp_profile_update',
+      data: { ...base, description: 'New text', current: CURRENT },
+    })
+    expect(ok({ ...base, description: 'New text' }, { stored: true }).ok).toBe(false)
+    expect(err('gbp_profile_update', { ...base, description: 'x', services: [], current: CURRENT }, { stored: true })).toBe(
+      "services: This change wasn't part of the proposal. Ask the agent to propose it.",
+    )
+    // A stored special-hours date that has since passed still parses (the window is checked on the way in).
+    const passed = { ...base, specialHours: [{ date: '2026-12-01', closed: true }], current: { ...CURRENT, before: { specialHours: [] } } }
+    expect(ok(passed, { stored: true }).ok).toBe(true)
+  })
+
+  it('approval options: ticked fields and the category confirmation', () => {
+    expect(profileApprovalSchema.safeParse({ fields: ['description'] }).success).toBe(true)
+    expect(profileApprovalSchema.safeParse({ fields: ['categories'], confirmCategoryChange: true }).success).toBe(true)
+    expect(profileApprovalSchema.safeParse({ fields: [] }).success).toBe(false)
+    expect(profileApprovalSchema.safeParse({ fields: ['products'] }).success).toBe(false)
   })
 })

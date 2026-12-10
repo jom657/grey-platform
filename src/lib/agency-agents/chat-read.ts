@@ -78,6 +78,8 @@ export type ActionView = {
   resultNote: string | null
   /** A DONE action whose scheduled target can still be cancelled (through its executor). */
   canCancel: boolean
+  /** Business Profile updates only: when the client's newest DONE profile update finished (ISO), else null. */
+  lastProfileUpdateAt: string | null
   createdAt: string
 }
 
@@ -394,7 +396,7 @@ function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: D
   try {
     return describeAction(kind, payload as ActionPayloadMap[ActionKind], extras)
   } catch {
-    return { title: UNKNOWN_ACTION_TITLE, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null }
+    return { title: UNKNOWN_ACTION_TITLE, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null, profile: null }
   }
 }
 
@@ -435,10 +437,24 @@ async function cancellableActions(db: TenantDb, rows: { id: string; kind: Action
   return new Set(ids.filter((id): id is string => id !== null))
 }
 
+/** The newest DONE Business Profile update's finish time per client (one read). */
+async function lastProfileUpdates(db: TenantDb, clientIds: string[]): Promise<Map<string, string>> {
+  const rows = (await db.agentProposal.findMany({
+    where: { clientAccountId: { in: clientIds }, kind: 'ACTION', actionKind: 'gbp_profile_update', status: 'DONE' },
+    orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
+    distinct: ['clientAccountId'],
+    select: { clientAccountId: true, finishedAt: true },
+  })) as { clientAccountId: string; finishedAt: Date | null }[]
+  const out = new Map<string, string>()
+  for (const r of rows) if (r.finishedAt && !out.has(r.clientAccountId)) out.set(r.clientAccountId, r.finishedAt.toISOString())
+  return out
+}
+
 /**
  * ACTION rows as cards, in the order given. Batched: one read for the reviews being answered
- * (`gbp_review_reply`), one for the image files the payloads name (same reply, same name), and the
- * executors for `canCancel`. Rows of a kind or status this build doesn't know are left out.
+ * (`gbp_review_reply`), one for the image files the payloads name (same reply, same name), one for the
+ * last DONE profile update of each client with a profile update on screen, and the executors for
+ * `canCancel`. Rows of a kind or status this build doesn't know are left out.
  * `errorDetail` is set only for the team. `now` is the read's clock.
  */
 export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { team: boolean; now: Date }): Promise<ActionView[]> {
@@ -452,8 +468,9 @@ export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { tea
   const reviewRows = known.filter((r) => r.kind === 'gbp_review_reply' && payloadString(r.data, 'reviewId'))
   const imageRows = known.filter((r) => r.messageId && payloadString(r.data, 'imageFile'))
   const socialClients = unique(known.filter((r) => r.kind === 'social_post').map((r) => r.clientAccountId))
+  const profileClients = unique(known.filter((r) => r.kind === 'gbp_profile_update').map((r) => r.clientAccountId))
 
-  const [reviews, images, vias, cancellable] = await Promise.all([
+  const [reviews, images, vias, cancellable, profileUpdates] = await Promise.all([
     reviewRows.length
       ? db.gbpReviewRecord.findMany({
           where: {
@@ -475,6 +492,7 @@ export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { tea
       : Promise.resolve([] as { id: string; name: string; messageId: string }[]),
     socialClients.length ? socialVias(db, socialClients) : Promise.resolve(new Map<string, Via>()),
     cancellableActions(db, known),
+    profileClients.length ? lastProfileUpdates(db, profileClients) : Promise.resolve(new Map<string, string>()),
   ])
 
   return known.map((r) => {
@@ -501,6 +519,7 @@ export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { tea
       resultUrl: r.resultUrl,
       resultNote: r.resultNote,
       canCancel: cancellable.has(r.id),
+      lastProfileUpdateAt: r.kind === 'gbp_profile_update' ? (profileUpdates.get(r.clientAccountId) ?? null) : null,
       createdAt: r.createdAt.toISOString(),
     }
     if (opts.team && r.errorDetail) view.errorDetail = r.errorDetail

@@ -66,4 +66,42 @@ describe('describeAction', () => {
     const all = JSON.stringify(previews)
     for (const word of ['OpenAI', 'DataForSEO', 'Magnet', 'Sonic']) expect(all).not.toContain(word)
   })
+
+  it('profile preview lists the changed fields and carries the diff', () => {
+    const ROOFING = 'categories/gcid:roofing_contractor'
+    const SIDING = 'categories/gcid:siding_contractor'
+    const data: ActionPayloadMap['gbp_profile_update'] = {
+      reason: 'The description misses the main services.',
+      description: 'New text',
+      categories: { primary: SIDING, additional: [] },
+      services: [{ kind: 'freeform', categoryId: ROOFING, name: 'Skylights' }],
+      manualSteps: ['Add the roofing products by hand.'],
+      current: {
+        locationName: 'accounts/9/locations/123',
+        locationTitle: 'Acme Roofing',
+        regionCode: 'US',
+        languageCode: 'en',
+        before: {
+          description: 'Old text',
+          categories: { primary: ROOFING, additional: [] },
+          services: [{ kind: 'structured', serviceTypeId: 'job_type_id:roof_repair' }],
+        },
+        categoryNames: { [ROOFING]: 'Roofing contractor', [SIDING]: 'Siding contractor' },
+        serviceTypeNames: { 'job_type_id:roof_repair': 'Roof repair' },
+      },
+    }
+    const p = describeAction('gbp_profile_update', data)
+    expect(p.title).toBe('Business Profile update')
+    expect(p.fields).toEqual([
+      { label: 'Location', value: 'Acme Roofing' },
+      { label: 'Changes', value: 'Description, Categories, Services' },
+    ])
+    expect(p.body).toBe('The description misses the main services.')
+    expect(p.profile?.fields).toEqual(['description', 'categories', 'services'])
+    expect(p.profile?.manualSteps).toEqual(['Add the roofing products by hand.'])
+    expect(p.profile?.diff.description).toEqual({ before: 'Old text', after: 'New text' })
+    expect(p.profile?.diff.categories).toMatchObject({ primaryBefore: 'Roofing contractor', primaryAfter: 'Siding contractor' })
+    expect(p.profile?.diff.services).toMatchObject({ added: ['Skylights'], removed: ['Roof repair'] })
+    expect(describeAction('gbp_post', { body: 'x' }).profile).toBeNull()
+  })
 })

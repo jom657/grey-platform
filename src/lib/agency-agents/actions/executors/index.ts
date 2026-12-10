@@ -1,6 +1,7 @@
 import type { ActionKind } from '../kinds'
 import type { ActionExecutor } from './types'
 import { gbpPostExecutor, gbpReviewReplyExecutor } from './gbp'
+import { gbpProfileExecutor } from './gbp-profile'
 import { socialPostExecutor } from './social'
 import { driveSaveExecutor, googleDocExecutor } from './drive'
 import { seoFixExecutor } from './seo'
@@ -20,4 +21,5 @@ export const ACTION_EXECUTORS: Partial<Record<ActionKind, ActionExecutor<any>>> 
   seo_fix: seoFixExecutor,
   drive_save: driveSaveExecutor,
   google_doc: googleDocExecutor,
+  gbp_profile_update: gbpProfileExecutor,
 }

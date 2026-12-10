@@ -1,9 +1,11 @@
 /**
  * Demo data for the agent action cards (W3 Task 7) and the large-file row (W3 Task 2): one Content
- * agent chat for a client whose reply carries a stored image, two large files, and four actions:
+ * agent chat for a client whose reply carries a stored image, two large files, and five actions:
  * a PENDING Business Profile post (with the image and a schedule), a FAILED social post (with a raw
- * detail only the team sees), a DONE Google Doc and a DISMISSED WordPress draft. Nothing runs and
- * nothing is sent: the rows are written directly, no executor is called.
+ * detail only the team sees), a DONE Google Doc, a DISMISSED WordPress draft and a PENDING Business
+ * Profile update (W3 Task 13: a description change, a removed service, a category change, a manual
+ * step and a filled `current`). Nothing runs and nothing is sent: the rows are written directly, no
+ * executor is called, and Google is never read (the location and `before` values are made up).
  *
  * Usage:
  *   npx tsx scripts/seed-agent-actions-demo.ts <clientAccountId>
@@ -147,7 +149,46 @@ async function main(): Promise<void> {
         createdAt: new Date(sentAt.getTime() + 40_000),
       },
     });
-    console.log(`  chat ${chatId}: 1 reply with an image, 2 large files and 4 actions (PENDING, FAILED, DONE, DISMISSED)`);
+    const ROOFING = "categories/gcid:roofing_contractor";
+    const GUTTER = "categories/gcid:gutter_cleaning_service";
+    const SIDING = "categories/gcid:siding_contractor";
+    await prisma.agentProposal.create({
+      data: {
+        ...base,
+        agentKey: "seo",
+        actionKind: "gbp_profile_update",
+        status: "PENDING",
+        payload: {
+          reason: "The description is thin and doesn't name the main services; siding is most of the work now, and one listed service isn't offered anymore.",
+          description:
+            "Family-owned roofing and siding team serving the county since 1998. We repair storm damage, replace worn roofs and install new siding, with free written estimates and a clean site at the end of every job.",
+          categories: { primary: SIDING, additional: [ROOFING, GUTTER] },
+          services: [
+            { kind: "structured", serviceTypeId: "job_type_id:roof_repair", description: "Leaks and storm damage fixed fast." },
+            { kind: "freeform", categoryId: SIDING, name: "Vinyl siding installation", price: { currencyCode: "USD", amount: 4500 } },
+          ],
+          manualSteps: ["Add the three shingle lines as products in Business Profile (Products can't be sent through Google's API)."],
+          current: {
+            locationName: "accounts/000000000000000000000/locations/0000000000000000000",
+            locationTitle: client.businessName ?? "Demo location",
+            regionCode: "US",
+            languageCode: "en",
+            before: {
+              description: "Roofing company.",
+              categories: { primary: ROOFING, additional: [GUTTER] },
+              services: [
+                { kind: "structured", serviceTypeId: "job_type_id:roof_repair" },
+                { kind: "structured", serviceTypeId: "job_type_id:gutter_cleaning", description: "Seasonal gutter cleaning." },
+              ],
+            },
+            categoryNames: { [ROOFING]: "Roofing contractor", [GUTTER]: "Gutter cleaning service", [SIDING]: "Siding contractor" },
+            serviceTypeNames: { "job_type_id:roof_repair": "Roof repair", "job_type_id:gutter_cleaning": "Gutter cleaning" },
+          },
+        },
+        createdAt: new Date(sentAt.getTime() + 50_000),
+      },
+    });
+    console.log(`  chat ${chatId}: 1 reply with an image, 2 large files and 5 actions (2 PENDING, FAILED, DONE, DISMISSED)`);
     console.log(`  open /portal/clients/${client.id}?tab=this-month (Agent actions) or ?agents=1 (Content agent chat)`);
   } finally {
     await prisma.$disconnect();

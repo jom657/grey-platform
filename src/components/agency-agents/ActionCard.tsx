@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { ACTION_BODY_PREVIEW_CHARS, ACTION_KIND_LABELS, ACTION_POLL_MS, actionButtons, actionChip, type ChipTone } from './action-state'
 import { ActionEditDialog } from './ActionEditDialog'
 import { CHIP } from './DeliverableCard'
+import { ProfileResultList, ProfileUpdateBody } from './ProfileUpdateBody'
 
 const FAILED = 'Something went wrong. Please try again.'
 
@@ -44,7 +45,9 @@ export type ApproveBodyProps = {
  * Business Profile update one: the ticked fields and the category confirmation). The card sends the
  * body's `approval` to approveAgentAction and keeps Approve disabled until the body is `ready`.
  */
-const APPROVE_BODIES: Partial<Record<ActionKind, ComponentType<ApproveBodyProps>>> = {}
+const APPROVE_BODIES: Partial<Record<ActionKind, ComponentType<ApproveBodyProps>>> = {
+  gbp_profile_update: ProfileUpdateBody,
+}
 
 type Result<T> = T | { error: string }
 
@@ -218,7 +221,12 @@ export function ActionCard({ action, canWrite }: { action: ActionView; canWrite:
 
       {v.status === 'DONE' && (v.resultNote || resultLink) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {v.resultNote && <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs text-foreground">{v.resultNote}</p>}
+          {v.resultNote &&
+            (v.actionKind === 'gbp_profile_update' ? (
+              <ProfileResultList note={v.resultNote} />
+            ) : (
+              <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs text-foreground">{v.resultNote}</p>
+            ))}
           {resultLink && (
             <Button asChild size="sm" variant="outline">
               <a href={resultLink} target="_blank" rel="noopener noreferrer">

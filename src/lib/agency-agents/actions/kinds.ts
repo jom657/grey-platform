@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isAgentFileName } from '../file-name'
+import { PROFILE_FIELDS, WEEK_DAYS, proposedFields, type ProfileValues } from '../../gbp/profile-patch'
 
 /**
  * Approved agent actions: kinds, payload rules and edit fields. Client-safe: zod and the dependency-free
@@ -15,6 +16,7 @@ export const ACTION_KINDS = [
   'seo_fix',
   'drive_save',
   'google_doc',
+  'gbp_profile_update',
 ] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
 
@@ -28,6 +30,7 @@ export const ACTION_FEATURE: Record<ActionKind, string> = {
   seo_fix: 'tool:seo-fixes',
   drive_save: 'tool:agents',
   google_doc: 'tool:agents',
+  gbp_profile_update: 'tool:gbp',
 }
 
 /** The feature name an agency reads in a refusal. */
@@ -40,6 +43,7 @@ export const ACTION_FEATURE_LABEL: Record<ActionKind, string> = {
   seo_fix: 'SEO Fixes',
   drive_save: 'AI agents',
   google_doc: 'AI agents',
+  gbp_profile_update: 'Business Profile',
 }
 
 export const AGENT_SOCIAL_CHANNELS = {
@@ -208,6 +212,176 @@ const googleDoc = z.object({
   folder: folder.optional(),
 })
 
+// ---- Business Profile content update (W3 Task 13) --------------------------------------------------
+
+const DAY_MS = 86_400_000
+const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const CATEGORY_ID_RE = /^categories\/gcid:[a-z0-9_]+$/
+const NO_LINKS = 'Leave links and phone numbers out. Google shows them elsewhere on the profile.'
+const LINK_RE = /https?:\/\/|www\./i
+const HTML_RE = /<\/?[a-z][^>]*>/i
+/** Seven or more digits joined only by spaces, dots, dashes or brackets. */
+const PHONE_RE = /\+?\(?\d(?:[\s.\-()]*\d){6,}/
+export const SPECIAL_HOURS_WINDOW = 'Special hours can be from today to a year ahead.'
+export const PROPOSE_ONE_CHANGE = 'Propose at least one change.'
+const NOT_PROPOSED = "This change wasn't part of the proposal. Ask the agent to propose it."
+
+const validDate = (d: string) => DATE_RE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d
+const dayOffset = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS
+
+const hhmm = z.string({ error: 'Use HH:MM, like 08:00.' }).regex(TIME_RE, { error: 'Use HH:MM, like 08:00.' })
+const ymd = z.string({ error: 'Use a date like 2026-12-24.' }).refine(validDate, { error: 'Use a date like 2026-12-24.' })
+const weekDay = z.enum(WEEK_DAYS, { error: `Day must be one of: ${WEEK_DAYS.join(', ')}.` })
+
+const profileDescription = text(1, 750, 'Description').refine((v) => !LINK_RE.test(v) && !HTML_RE.test(v) && !PHONE_RE.test(v), {
+  error: NO_LINKS,
+})
+
+const categoryRef = z
+  .string({ error: 'Category is required.' })
+  .trim()
+  .min(1, { error: 'Category is required.' })
+  .refine((v) => (v.startsWith('categories/') ? CATEGORY_ID_RE.test(v) : v.length <= 100), {
+    error: 'Use a Google category id (categories/gcid:...) or a category name of up to 100 characters.',
+  })
+
+const profileCategories = z
+  .object({
+    primary: categoryRef,
+    additional: z.array(categoryRef).max(9, { error: 'List at most 9 additional categories.' }),
+  })
+  .superRefine((v, ctx) => {
+    const all = [v.primary, ...v.additional].map((c) => c.toLowerCase())
+    if (new Set(all).size !== all.length) ctx.addIssue({ code: 'custom', message: 'Each category can appear once.' })
+  })
+
+const period = z
+  .object({ day: weekDay, open: hhmm, close: hhmm, closeDay: weekDay.optional() })
+  .superRefine((p, ctx) => {
+    if (p.open === '24:00') {
+      ctx.addIssue({ code: 'custom', path: ['open'], message: 'Use 24:00 only as a closing time.' })
+      return
+    }
+    const next = WEEK_DAYS[(WEEK_DAYS.indexOf(p.day) + 1) % 7]
+    if (p.closeDay && p.closeDay !== p.day && p.closeDay !== next) {
+      ctx.addIssue({ code: 'custom', path: ['closeDay'], message: 'closeDay must be the same day or the next day.' })
+    } else if ((!p.closeDay || p.closeDay === p.day) && p.close <= p.open) {
+      ctx.addIssue({ code: 'custom', path: ['close'], message: 'Closing time must be after the opening time.' })
+    }
+  })
+
+const specialDay = z
+  .object({ date: ymd, closed: z.boolean({ error: 'closed must be true or false.' }), open: hhmm.optional(), close: hhmm.optional(), endDate: ymd.optional() })
+  .superRefine((s, ctx) => {
+    if (s.endDate !== undefined) {
+      const span = dayOffset(s.date, s.endDate)
+      if (span < 0 || span > 1) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'endDate can be at most one day after date.' })
+    }
+    if (s.closed) return
+    if (!s.open || !s.close) {
+      ctx.addIssue({ code: 'custom', message: 'Add open and close times, or set closed.' })
+      return
+    }
+    if (s.open === '24:00') ctx.addIssue({ code: 'custom', path: ['open'], message: 'Use 24:00 only as a closing time.' })
+    else if ((!s.endDate || s.endDate === s.date) && s.close <= s.open) {
+      ctx.addIssue({ code: 'custom', path: ['close'], message: 'Closing time must be after the opening time.' })
+    }
+  })
+
+const price = z.object({
+  currencyCode: z.string({ error: 'Use a 3-letter currency code, like USD.' }).regex(/^[A-Z]{3}$/, { error: 'Use a 3-letter currency code, like USD.' }),
+  amount: z
+    .number({ error: 'Price must be a number.' })
+    .min(0, { error: 'Price cannot be negative.' })
+    .max(1_000_000, { error: 'Price is over 1,000,000.' }),
+})
+
+const service = z.discriminatedUnion(
+  'kind',
+  [
+    z.object({
+      kind: z.literal('structured'),
+      serviceTypeId: text(1, 100, 'Service type'),
+      description: z.string().max(300, { error: 'Service description is over 300 characters.' }).optional(),
+      price: price.optional(),
+    }),
+    z.object({
+      kind: z.literal('freeform'),
+      categoryId: z
+        .string({ error: 'Category is required.' })
+        .regex(CATEGORY_ID_RE, { error: 'Use a Google category id, like categories/gcid:roofing_contractor.' }),
+      name: text(1, 140, 'Service name'),
+      description: z.string().max(250, { error: 'Service description is over 250 characters.' }).optional(),
+      price: price.optional(),
+    }),
+  ],
+  { error: 'Service kind must be structured or freeform.' },
+)
+
+const services = z
+  .array(service)
+  .max(100, { error: 'List at most 100 services.' })
+  .superRefine((list, ctx) => {
+    const keys = list.map((s) => (s.kind === 'structured' ? `s:${s.serviceTypeId}` : `f:${s.name.trim().toLowerCase()}`))
+    if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Each service can appear once.' })
+  })
+
+const profileBase = z.object({
+  locationId: z.string().regex(/^[0-9]{1,30}$/, { error: 'Business Profile id must be 1 to 30 digits.' }).optional(),
+  reason: text(1, 1000, 'Reason'),
+  description: profileDescription.optional(),
+  categories: profileCategories.optional(),
+  regularHours: z.object({ periods: z.array(period).max(28, { error: 'List at most 28 periods.' }) }).optional(),
+  specialHours: z.array(specialDay).max(50, { error: 'List at most 50 special hours.' }).optional(),
+  services: services.optional(),
+  manualSteps: z.array(text(1, 300, 'Manual step')).max(10, { error: 'List at most 10 manual steps.' }).optional(),
+})
+
+const profileCurrent = z.object({
+  locationName: z.string().min(1),
+  locationTitle: z.string(),
+  regionCode: z.string().min(1),
+  languageCode: z.string().min(1),
+  /** The live value of each proposed field at propose time (it may not meet the payload rules). */
+  before: z.custom<Partial<ProfileValues>>((v) => !!v && typeof v === 'object' && !Array.isArray(v)),
+  categoryNames: z.record(z.string(), z.string()),
+  serviceTypeNames: z.record(z.string(), z.string()),
+})
+
+const oneChange = (v: z.infer<typeof profileBase>, ctx: z.RefinementCtx) => {
+  if (proposedFields(v).length === 0) ctx.addIssue({ code: 'custom', message: PROPOSE_ONE_CHANGE })
+}
+
+const gbpProfileUpdate = profileBase.superRefine(oneChange)
+
+/** Stored: `current` is required, and every change carries its live `before` (an edit can't add a field). */
+const gbpProfileUpdateStored = profileBase
+  .extend({ current: profileCurrent })
+  .superRefine(oneChange)
+  .superRefine((v, ctx) => {
+    for (const f of proposedFields(v)) {
+      if (v.current.before[f] === undefined) ctx.addIssue({ code: 'custom', path: [f], message: NOT_PROPOSED })
+    }
+  })
+
+/** Special-hours dates on the way in (agent input): today (UTC) to a year ahead. */
+function specialHoursWindowError(data: { specialHours?: { date: string }[] }, now: Date): string | null {
+  const today = now.toISOString().slice(0, 10)
+  const off = (data.specialHours ?? []).some((s) => {
+    const d = dayOffset(today, s.date)
+    return d < 0 || d > 365
+  })
+  return off ? `specialHours: ${SPECIAL_HOURS_WINDOW}` : null
+}
+
+/** What staff send on Approve of a profile update: the ticked fields, and the category confirmation. */
+export const profileApprovalSchema = z.object({
+  fields: z.array(z.enum(PROFILE_FIELDS)).min(1),
+  confirmCategoryChange: z.boolean().optional(),
+})
+export type ProfileApproval = z.infer<typeof profileApprovalSchema>
+
 // ---- registry: agent-input schema, optional stored schema ------------------------------------------
 
 /**
@@ -226,6 +400,7 @@ const SCHEMAS: Record<ActionKind, SchemaPair> = {
   seo_fix: { input: seoFix },
   drive_save: { input: driveSave },
   google_doc: { input: googleDoc },
+  gbp_profile_update: { input: gbpProfileUpdate, stored: gbpProfileUpdateStored },
 }
 
 export type ActionPayloadMap = {
@@ -237,10 +412,12 @@ export type ActionPayloadMap = {
   seo_fix: z.infer<typeof seoFix>
   drive_save: z.infer<typeof driveSave>
   google_doc: z.infer<typeof googleDoc>
+  /** The stored shape (with `current`); agent input is the same without it. */
+  gbp_profile_update: z.infer<typeof gbpProfileUpdateStored>
 }
 
 /** Pinned refusal texts reach staff verbatim, with no field prefix. */
-const PINNED_REFUSALS = new Set(['Instagram posts need an image.'])
+const PINNED_REFUSALS = new Set(['Instagram posts need an image.', PROPOSE_ONE_CHANGE])
 
 function describeIssue(issue: z.core.$ZodIssue): string {
   if (PINNED_REFUSALS.has(issue.message)) return issue.message
@@ -288,6 +465,10 @@ export function parseActionPayload(
   const parsed = parseWithSchemas(SCHEMAS[kind], payload, opts?.stored === true)
   if (!parsed.ok) return parsed
   const data = parsed.data as ActionPayloadMap[ActionKind]
+  if (kind === 'gbp_profile_update' && opts?.stored !== true) {
+    const windowError = specialHoursWindowError(data as { specialHours?: { date: string }[] }, now)
+    if (windowError) return { ok: false, error: windowError }
+  }
   const at = (data as { scheduledFor?: string }).scheduledFor
   if (at !== undefined) {
     const t = Date.parse(at)
@@ -342,5 +523,10 @@ export const ACTION_EDIT_FIELDS: Record<ActionKind, EditField[]> = {
     { key: 'title', label: 'Title', input: 'text' },
     { key: 'markdown', label: 'Text', input: 'textarea' },
     { key: 'folder', label: 'Folder', input: 'text' },
+  ],
+  // Categories, hours and services aren't edited on the card: staff leave them unticked, or dismiss and ask again.
+  gbp_profile_update: [
+    { key: 'description', label: 'Description', input: 'textarea' },
+    { key: 'reason', label: 'Reason', input: 'textarea' },
   ],
 }

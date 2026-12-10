@@ -6,8 +6,11 @@ import {
   editGuard,
   editValues,
   fromLocalInput,
+  initialProfileTicks,
+  profileApproveOptions,
   timeInputState,
   toLocalInput,
+  wordDiff,
 } from '../action-state'
 
 const view = (over: Partial<Parameters<typeof actionButtons>[0]> = {}) => ({
@@ -150,5 +153,33 @@ describe('time field: empty against invalid (ruling: a half-typed time never bec
     const g = editGuard('gbp_post', stored, { ...editValues('gbp_post', stored), scheduledFor: past }, {}, NOW)
     expect(g.canSave).toBe(false)
     expect(g.error).toBe('The scheduled time has passed. Edit the time or clear it.')
+  })
+})
+
+describe('Business Profile update approve body', () => {
+  it('profile update approve needs a ticked field', () => {
+    expect(profileApproveOptions([])).toEqual({ approval: { fields: [] }, ready: false })
+    expect(profileApproveOptions(['services', 'description'])).toEqual({ approval: { fields: ['description', 'services'] }, ready: true })
+    // Ticking categories is the confirmation.
+    expect(profileApproveOptions(['categories'])).toEqual({ approval: { fields: ['categories'], confirmCategoryChange: true }, ready: true })
+  })
+
+  it('categories start unticked', () => {
+    expect(initialProfileTicks(['description', 'categories', 'services'])).toEqual(['description', 'services'])
+    expect(initialProfileTicks(['categories'])).toEqual([])
+  })
+
+  it('profile update has Edit (description and reason)', () => {
+    expect(actionButtons({ status: 'PENDING', actionKind: 'gbp_profile_update', canCancel: false }, true)).toMatchObject({ approve: true, edit: true })
+  })
+
+  it('wordDiff marks the words that changed on each side', () => {
+    const d = wordDiff('We fix roofs fast', 'We repair roofs fast and well')
+    expect(d.before.filter((p) => p.changed).map((p) => p.text.trim())).toEqual(['fix'])
+    expect(d.after.filter((p) => p.changed).map((p) => p.text.trim())).toEqual(['repair', 'and', 'well'])
+    // The parts put back together are the texts as written.
+    expect(d.before.map((p) => p.text).join('')).toBe('We fix roofs fast')
+    expect(d.after.map((p) => p.text).join('')).toBe('We repair roofs fast and well')
+    expect(wordDiff('', 'New').after).toEqual([{ text: 'New', changed: true }])
   })
 })

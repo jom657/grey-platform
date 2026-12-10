@@ -1,4 +1,12 @@
 import { ACTION_KINDS, type ActionKind, type ActionPayloadMap } from './kinds'
+import {
+  PROFILE_FIELD_LABEL,
+  profileDiff,
+  proposedFields,
+  withDefaults,
+  type ProfileDiffView,
+  type ProfileField,
+} from '../../gbp/profile-patch'
 
 /** A client-safe description of a pending action, for the approval card. No vendor names. */
 
@@ -11,6 +19,8 @@ export type ActionPreview = {
   scheduledFor: string | null
   via: string | null
   review: { reviewer: string; stars: number; comment: string } | null
+  /** A Business Profile update's before → after view, its changed fields and the by-hand steps; null for other kinds. */
+  profile: { diff: ProfileDiffView; fields: ProfileField[]; manualSteps: string[] } | null
 }
 
 export type DescribeExtras = { via?: 'PLATFORM' | 'HIGHLEVEL'; review?: ActionPreview['review'] }
@@ -41,7 +51,7 @@ export const CTA_LABELS: Record<string, string> = {
 type Field = { label: string; value: string }
 
 function base(title: string): ActionPreview {
-  return { title, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null }
+  return { title, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null, profile: null }
 }
 
 function push(fields: Field[], label: string, value: string | undefined | null) {
@@ -126,6 +136,20 @@ export function describeAction<K extends ActionKind>(kind: K, data: ActionPayloa
       push(p.fields, 'Title', d.title)
       push(p.fields, 'Folder', d.folder)
       p.body = d.markdown
+      return p
+    }
+    case 'gbp_profile_update': {
+      const d = data as ActionPayloadMap['gbp_profile_update']
+      const p = base('Business Profile update')
+      const fields = proposedFields(d)
+      push(p.fields, 'Location', d.current?.locationTitle)
+      push(p.fields, 'Changes', fields.map((f) => PROFILE_FIELD_LABEL[f]).join(', '))
+      p.body = d.reason
+      p.profile = {
+        diff: profileDiff(withDefaults(d.current?.before ?? {}), withDefaults(d), fields, d.current ?? {}),
+        fields,
+        manualSteps: d.manualSteps ?? [],
+      }
       return p
     }
     default: {

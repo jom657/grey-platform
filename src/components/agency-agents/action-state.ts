@@ -2,6 +2,7 @@
 // chip, its kind label, and the Edit dialog's form values. No React, no server code (kinds.ts is
 // client-safe), so Jest tests them directly.
 import { ACTION_EDIT_FIELDS, parseActionPayload, type ActionKind } from '@/lib/agency-agents/actions/kinds'
+import { PROFILE_FIELDS, type ProfileField } from '@/lib/gbp/profile-patch'
 import type { ActionStatus, ActionView } from '@/lib/agency-agents/chat-read'
 
 /** How often a RUNNING card re-reads its action. */
@@ -20,6 +21,7 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   seo_fix: 'SEO fix',
   drive_save: 'Save to Drive',
   google_doc: 'Google Doc',
+  gbp_profile_update: 'Business Profile update',
 }
 
 export type ActionButtons = {
@@ -174,4 +176,52 @@ export function editGuard(
   // While a time is half typed its field error says what to do; the rules' text would repeat it.
   const error = parsed.ok || blocked ? null : parsed.error
   return { payload, fieldErrors, error, canSave: !blocked && parsed.ok, postsOnApproval: postsOnApproval && !blocked }
+}
+
+// ---- Business Profile update ------------------------------------------------------------------
+
+/** The fields ticked when the card opens: every changed field but Categories (ticking it is the confirmation). */
+export function initialProfileTicks(fields: ProfileField[]): ProfileField[] {
+  return fields.filter((f) => f !== 'categories')
+}
+
+/** What Approve sends for the ticked fields; it may be pressed once one field is ticked. */
+export function profileApproveOptions(ticked: ProfileField[]): {
+  approval: { fields: ProfileField[]; confirmCategoryChange?: true }
+  ready: boolean
+} {
+  const fields = PROFILE_FIELDS.filter((f) => ticked.includes(f))
+  return { approval: { fields, ...(fields.includes('categories') ? { confirmCategoryChange: true as const } : {}) }, ready: fields.length > 0 }
+}
+
+export type WordPart = { text: string; changed: boolean }
+
+/** Words (with the spaces after them) marked where they differ between two texts (a word-level LCS). */
+export function wordDiff(before: string, after: string): { before: WordPart[]; after: WordPart[] } {
+  const words = (s: string) => s.match(/\S+\s*|\s+/g) ?? []
+  const a = words(before)
+  const b = words(after)
+  const key = (w: string) => w.trim()
+  // lcs[i][j] = longest common run of a[i..] and b[j..]
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = key(a[i]) === key(b[j]) ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
+    }
+  }
+  const outA: WordPart[] = []
+  const outB: WordPart[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && key(a[i]) === key(b[j])) {
+      outA.push({ text: a[i++], changed: false })
+      outB.push({ text: b[j++], changed: false })
+    } else if (j < b.length && (i >= a.length || lcs[i][j + 1] >= lcs[i + 1][j])) {
+      outB.push({ text: b[j++], changed: true })
+    } else {
+      outA.push({ text: a[i++], changed: true })
+    }
+  }
+  return { before: outA, after: outB }
 }
