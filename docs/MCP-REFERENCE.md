@@ -171,6 +171,25 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
 | `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
 | `propose_action` | Proposes one typed action (GBP post or review reply, Business Profile content update, social post, WordPress draft, SEO fix, Drive save, Google Doc) for staff to approve; saved as PENDING, nothing runs until approved; needs the kind's feature key; at most 25 per reply. A Business Profile update (`gbp_profile_update`) is checked against the live profile (category names to ids, services against the categories' service types, unchanged fields dropped), one open per client; products stay a manual step |
+| `generate_image` | Makes one image from a prompt (aspect ratio and file name optional) and returns it as a file the runner saves to `./in/`; name it in `propose_action` or `propose_deliverable`. Counted per agency per UTC month against the image cap (default 100; the house agency has none); at the cap it answers "Your agency has used this month's images." |
+
+### `propose_action` kinds
+
+`{ clientAccountId, kind, payload }`. Payloads are checked on the way in; a bad one returns the field and the rule. `imageFile` and `fileName` are files of the run (`out/`) or from `generate_image`. `scheduledFor` is an ISO date and time with a time zone, 5 minutes to 90 days ahead; leave it out to run on approval. Everything is a PENDING proposal until staff approve it; staff can edit the payload first.
+
+| Kind (feature key) | Payload | On approval |
+|---|---|---|
+| `gbp_post` (`tool:gbp`) | `body` (1500), `ctaType?` (BOOK, ORDER, SHOP, LEARN_MORE, SIGN_UP, CALL; a link for all but CALL), `ctaUrl?`, `imageFile?`, `scheduledFor?` | Business Profile post, now or scheduled |
+| `gbp_review_reply` (`tool:gbp`) | `reviewId` (a synced review), `text` (4096) | Reply on the review |
+| `social_post` (`tool:content`) | `text` (2200), `channels[]` (facebook, instagram, gbp, linkedin, x, pinterest), `link?`, `imageFile?` (needed for instagram), `scheduledFor?`; X is 280 characters | Posts through HighLevel Social Planner when the client has HighLevel connected, else the client's own channels |
+| `wp_draft` (`tool:agents`) | `type` post or page, `title`, `markdown` | New WordPress draft, never published |
+| `wp_update_draft` (`tool:agents`) | `wordpressPostId`, `type`, `title?`, `markdown?` (at least one) | Updates a draft that is still a draft |
+| `seo_fix` (`tool:seo-fixes`) | `type` TITLE_META (`pageUrl`, `title`, `metaDescription`, `altTitle`, `altMetaDescription`, `why`, `query?`) or SCHEMA (`pageUrl`, `jsonLd`, `notes`, `missingFacts[]`); the page must be on the client's site | Adds an OPEN fix to the SEO Fixes queue; nothing is applied to the site |
+| `drive_save` (`tool:agents`) | `fileName`, `folder?` | Saves a run file to the client's Drive folder |
+| `google_doc` (`tool:agents`) | `title`, `markdown`, `folder?` | Creates a Google Doc in the client's Drive folder |
+| `gbp_profile_update` (`tool:gbp`) | `reason`, `locationId?` (needed with more than one profile), and at least one of `description` (750; no links or phone numbers), `categories { primary, additional[] }` (Google category ids from `gbp_read`, or exact names), `regularHours { periods[{ day, open, close, closeDay? }] }`, `specialHours[{ date, closed, open?, close?, endDate? }]` (today to a year ahead; needs regular hours), `services[]` (the full list: structured `{ serviceTypeId, description?, price? }` or freeform `{ categoryId, name, description?, price? }`); `manualSteps[]` | Staff tick each field; categories need a confirmation; each field is sent to Google and reported as applied, waiting for Google's review, or changed by Google |
+
+`gbp_profile_update` is checked against the live profile when proposed (names turned into ids, services against the profile's categories' service types, fields that already match dropped, "Nothing would change" if none are left) and only one can be open per client. The result lists the fields that would change. Products can't be changed through Google's API: put them in `manualSteps` and tell staff in the answer to add them in Business Profile by hand.
 
 Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
 

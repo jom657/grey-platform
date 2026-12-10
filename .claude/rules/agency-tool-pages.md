@@ -25,7 +25,7 @@ Each client row has: **status** (`on`, `off`, `setup`, `problem`), **last**, **n
 |---|---|---|---|---|
 | GBP | ACTIVE clients, enabled or not (Add clients enables) | last post or reply, next post (the cadence date or the earliest SCHEDULED post, whichever is first), the reply mode ("Replies by hand", "Drafts replies", "Posts replies ≥ N★") plus " · posts need approval" when posts are on without auto-publish | drafted posts and replies | published, failed and scheduled posts (`Scheduled for <date> UTC`) and posted replies |
 | LSA | one row per linked Google Ads id | last sync, "Every 10 min", "Auto-reply" (+ "rates leads") | open proposals | submitted ratings and auto/follow-up/manual replies |
-| Content | clients enrolled in `blog-social` | last run, next post, cadence + auto-publish or "you approve" | posts waiting for approval or with changes requested, research waiting for approval | published, partial and failed posts with their link |
+| Content | clients enrolled in `blog-social` | last run, next post, cadence + auto-publish or "you approve" | posts waiting for approval or with changes requested, research waiting for approval | published, partial and failed posts with their link, plus social posts (agent actions) with their channels and any SCHEDULED ones |
 | SEO Fixes | every ACTIVE client (enabled = `SeoFixConfig.enabled`) | last scan, next weekly run, "Up to N fixes a week" | OPEN fixes by expected gain | DONE and SKIPPED fixes |
 | Map grids | clients with grids | newest scan, earliest next run, "N grids" | none (null) | PLATFORM scan runs |
 
@@ -102,6 +102,7 @@ The server decides: `host = me.viewer === "team" && me.canWrite ? "team" : "port
 - Map grids has no team page.
 - Access is unchanged: `requireAdminOrManager()` (admits MEMBER, reads only) and the `scopeAllowsFeature` gate on each page.
 
+- **GBP profile helpers** (`src/lib/gbp/api.ts`, W3 Task 13; all run on the client's resolved login): `updateLocationProfile(locationName, body, mask, { clientAccountId })` is the one Business Information write (`assertOutboundAllowed` first; refusals throw `GbpHttpError` with Google's body); reads: `getLocationGoogleUpdated` (pending and diff masks), `getVoiceOfMerchantState` (needs the My Business Verifications API enabled in the Google Cloud project), `findCategories` (display name search), plus `getLocationProfile`, `categoryServiceTypes`, `fullLocationName`. Mask building and per-field status are in `src/lib/gbp/profile-patch.ts`. Used by the `gbp_profile_update` action (`agency-agents.md`).
 ## Known limitations
 
 - SEO Fixes reads Search Console from the analytics store (`src/lib/seo-autopilot/gsc-store.ts`), so portal Run now and Mark done baselines work. `no-magnet.test.ts` fails if SEO Fixes or Content topics files import `@/lib/magnet/` or use `magnetClientId`.
