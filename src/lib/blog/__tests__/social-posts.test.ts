@@ -8,7 +8,14 @@ import { fakeToolDb } from '@/lib/tool-pages/__tests__/fake-content-db'
 import type { TenantDb } from '@/lib/tenant/db'
 
 type Row = Record<string, unknown>
-type Tables = { agency: Row[]; clientAccount: Row[]; clientSocialPost: Row[] }
+type Tables = {
+  agency: Row[]
+  clientAccount: Row[]
+  clientSocialPost: Row[]
+  clientDataSource: Row[]
+  clientDataSourceId: Row[]
+  ghlLocation: Row[]
+}
 let db: ReturnType<typeof fakeToolDb<Tables>>
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
@@ -23,6 +30,18 @@ jest.mock('@/lib/blog/channels', () => ({
     publish[channel] ? { channel, isConnected: async () => true, publish: (...a: unknown[]) => publish[channel](...a) } : null,
 }))
 
+const listSocialAccounts = jest.fn()
+const uploadSocialMedia = jest.fn()
+const createSocialPlannerPost = jest.fn()
+jest.mock('@/lib/crm/social-planner', () => ({
+  ...jest.requireActual('@/lib/crm/social-planner'),
+  listSocialAccounts: (...a: unknown[]) => listSocialAccounts(...a),
+  uploadSocialMedia: (...a: unknown[]) => uploadSocialMedia(...a),
+  createSocialPlannerPost: (...a: unknown[]) => createSocialPlannerPost(...a),
+}))
+const fetchFullImage = jest.fn()
+jest.mock('@/lib/photos/drive', () => ({ fetchFullImage: (...a: unknown[]) => fetchFullImage(...a) }))
+
 import {
   cancelClientSocialPostWith,
   createClientSocialPostWith,
@@ -36,6 +55,7 @@ import { verifyMediaToken } from '@/lib/meta/public-media'
 
 const A = 'agHouse'
 const B = 'agCanary'
+const PLANNER_SCOPES = 'socialplanner/post.write socialplanner/account.readonly medias.write users.readonly'
 const NOW = new Date('2026-12-10T12:00:00Z')
 const LATER = new Date('2026-12-20T09:00:00Z')
 
@@ -56,6 +76,10 @@ function tables(): Tables {
       { id: 'cGone', agencyId: B, businessName: 'Gone Client', status: 'CANCELLED' },
     ],
     clientSocialPost: [],
+    // Canary client cB has HighLevel location locB (planner scopes granted); cA has none.
+    clientDataSource: [{ id: 'dsB', clientAccountId: 'cB', service: 'GHL' }],
+    clientDataSourceId: [{ id: 'idB', dataSourceId: 'dsB', service: 'GHL', externalId: 'locB', active: true, releasedAt: null }],
+    ghlLocation: [{ locationId: 'locB', scopes: `contacts.readonly ${PLANNER_SCOPES}` }],
   }
 }
 
@@ -238,10 +262,93 @@ describe('publishClientSocialPost', () => {
     expect(publish.FACEBOOK).not.toHaveBeenCalled()
   })
 
-  it('a HighLevel post is refused until Task 10', async () => {
+})
+
+describe('HighLevel route', () => {
+  beforeEach(() => {
+    listSocialAccounts.mockResolvedValue([
+      { id: 'acc-fb', platform: 'facebook', name: 'Page', expired: false },
+      { id: 'acc-ig', platform: 'instagram', name: 'IG', expired: false },
+    ])
+    uploadSocialMedia.mockResolvedValue('https://cdn.test/post.jpg')
+    createSocialPlannerPost.mockResolvedValue({ postId: 'hl1' })
+    fetchFullImage.mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff]))
+  })
+
+  it('HIGHLEVEL route sends once and records externalId', async () => {
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL', channels: ['FACEBOOK', 'INSTAGRAM'], link: 'https://example.com', imageDriveFileId: 'f1' })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+    expect(fetchFullImage).toHaveBeenCalledWith('f1', { clientAccountId: 'cB' })
+    expect(uploadSocialMedia).toHaveBeenCalledWith('locB', { name: 'post.jpg', mimeType: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff]) })
+    expect(createSocialPlannerPost).toHaveBeenCalledWith(
+      'locB',
+      { accountIds: ['acc-fb', 'acc-ig'], summary: 'Winter tune-ups are 20% off.\n\nhttps://example.com', mediaUrls: ['https://cdn.test/post.jpg'], scheduleDate: null },
+      NOW,
+    )
+    expect(post('p1')).toMatchObject({ status: 'PUBLISHED', publishedAt: NOW })
+    expect(post('p1').results).toEqual([
+      { channel: 'FACEBOOK', status: 'PUBLISHED', externalId: 'hl1' },
+      { channel: 'INSTAGRAM', status: 'PUBLISHED', externalId: 'hl1' },
+    ])
+    // Approving again makes no second HighLevel post.
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+  })
+
+  it('a future time is HighLevel schedule: SCHEDULED, sent once, the tick skips it', async () => {
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL', scheduledFor: LATER })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'SCHEDULED' })
+    expect(createSocialPlannerPost.mock.calls[0][1]).toMatchObject({ scheduleDate: LATER })
+    expect(post('p1').status).toBe('SCHEDULED')
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'SCHEDULED' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    expect(await cancelClientSocialPostWith(scoped(B), 'p1')).toEqual({ ok: false, error: 'Already handled' })
+  })
+
+  it('a channel with no HighLevel account fails with its name and sends nothing', async () => {
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL', channels: ['FACEBOOK', 'LINKEDIN'] })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({
+      ok: false,
+      status: 'FAILED',
+      error: "LinkedIn isn't connected in HighLevel for this client.",
+    })
+    expect(createSocialPlannerPost).not.toHaveBeenCalled()
+    expect(post('p1').status).toBe('FAILED')
+  })
+
+  it('without the planner scopes it fails with Reconnect and never uses the channels', async () => {
+    t.ghlLocation[0].scopes = 'contacts.readonly'
     seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
-    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: false, status: 'FAILED', error: "HighLevel posting isn't available yet." })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({
+      ok: false,
+      status: 'FAILED',
+      error: 'Reconnect HighLevel for this client to allow social posts.',
+    })
+    expect(createSocialPlannerPost).not.toHaveBeenCalled()
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+  })
+
+  it('a provider error is a fixed text for staff, raw text in detail, and a retry may post', async () => {
+    createSocialPlannerPost.mockRejectedValueOnce(new Error('HighLevel POST /posts -> 422: bad'))
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({
+      ok: false,
+      status: 'FAILED',
+      error: 'Posting through HighLevel failed. Try again.',
+      detail: 'HighLevel POST /posts -> 422: bad',
+    })
+    expect(await publishClientSocialPost(scoped(B), 'p1', NOW)).toEqual({ ok: true, status: 'PUBLISHED' })
+  })
+
+  it('OUTBOUND_MODE=off refuses before claiming or sending', async () => {
+    process.env.OUTBOUND_MODE = 'off'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    seed({ id: 'p1', clientAccountId: 'cB', via: 'HIGHLEVEL' })
+    await expect(publishClientSocialPost(scoped(B), 'p1', NOW)).rejects.toThrow(/Outbound crm blocked/)
+    warn.mockRestore()
     expect(post('p1').status).toBe('QUEUED')
+    expect(listSocialAccounts).not.toHaveBeenCalled()
   })
 })
 
@@ -326,7 +433,14 @@ describe('helpers', () => {
     expect(socialImageUrl({ id: 'p1', imageDriveFileId: 'f1' })).toBe('https://drive.google.com/uc?export=view&id=f1')
   })
 
-  it('resolveSocialRoute is the platform route until HighLevel lands', async () => {
-    expect(await resolveSocialRoute(scoped(B), 'cB')).toEqual({ via: 'PLATFORM' })
+  it("resolveSocialRoute: HighLevel for a linked client, the platform's channels otherwise", async () => {
+    expect(await resolveSocialRoute(scoped(B), 'cB')).toEqual({ via: 'HIGHLEVEL', locationId: 'locB', canPost: true })
+    expect(await resolveSocialRoute(scoped(A), 'cA')).toEqual({ via: 'PLATFORM' })
+    t.ghlLocation[0].scopes = 'contacts.readonly'
+    expect(await resolveSocialRoute(scoped(B), 'cB')).toEqual({ via: 'HIGHLEVEL', locationId: 'locB', canPost: false })
+  })
+
+  it("agency A's db can't resolve agency B's HighLevel client", async () => {
+    expect(await resolveSocialRoute(scoped(A), 'cB')).toEqual({ via: 'PLATFORM' })
   })
 })

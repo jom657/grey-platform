@@ -84,7 +84,8 @@ export async function crmFetch(
   // Required on every v2 endpoint — without it, responses fall back to
   // an inconsistent v1 shape.
   headers.set("Version", "2021-07-28");
-  if (init.body && !headers.has("Content-Type")) {
+  // A FormData body sets its own multipart Content-Type (with the boundary) when fetch sends it.
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 

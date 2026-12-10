@@ -10,7 +10,14 @@ import type { TenantDb } from '@/lib/tenant/db'
 import type { ActionCtx } from '../executors/types'
 
 type Row = Record<string, unknown>
-type Tables = { agency: Row[]; clientAccount: Row[]; clientSocialPost: Row[] }
+type Tables = {
+  agency: Row[]
+  clientAccount: Row[]
+  clientSocialPost: Row[]
+  clientDataSource: Row[]
+  clientDataSourceId: Row[]
+  ghlLocation: Row[]
+}
 let db: ReturnType<typeof fakeToolDb<Tables>>
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
@@ -33,6 +40,17 @@ jest.mock('@/lib/blog/channels', () => ({
         }
       : null,
 }))
+const listSocialAccounts = jest.fn()
+const uploadSocialMedia = jest.fn()
+const createSocialPlannerPost = jest.fn()
+jest.mock('@/lib/crm/social-planner', () => ({
+  ...jest.requireActual('@/lib/crm/social-planner'),
+  listSocialAccounts: (...a: unknown[]) => listSocialAccounts(...a),
+  uploadSocialMedia: (...a: unknown[]) => uploadSocialMedia(...a),
+  createSocialPlannerPost: (...a: unknown[]) => createSocialPlannerPost(...a),
+}))
+const fetchFullImage = jest.fn()
+jest.mock('@/lib/photos/drive', () => ({ fetchFullImage: (...a: unknown[]) => fetchFullImage(...a) }))
 const savePostImage = jest.fn()
 jest.mock('@/lib/platform/post-images', () => {
   class PostImageError extends Error {
@@ -57,6 +75,7 @@ import { ACTION_EXECUTORS } from '../executors'
 const HOUSE = 'agency_magnet'
 const CANARY = 'agCanary'
 const NOW = new Date('2026-12-10T12:00:00Z')
+const PLANNER_SCOPES = 'users.readonly socialplanner/post.write socialplanner/account.readonly medias.write'
 const IMG = 'image-20261210-ab12.png'
 
 let t: Tables
@@ -70,8 +89,13 @@ function tables(): Tables {
     clientAccount: [
       { id: 'cH', agencyId: HOUSE, businessName: 'House Client', status: 'ACTIVE' },
       { id: 'cC', agencyId: CANARY, businessName: 'Canary Client', status: 'ACTIVE' },
+      { id: 'cL', agencyId: CANARY, businessName: 'Linked Client', status: 'ACTIVE' },
     ],
     clientSocialPost: [],
+    // The canary's client cL is linked to HighLevel location locL; cC and the house client cH are not.
+    clientDataSource: [{ id: 'dsC', clientAccountId: 'cL', service: 'GHL' }],
+    clientDataSourceId: [{ id: 'idC', dataSourceId: 'dsC', service: 'GHL', externalId: 'locL', active: true, releasedAt: null }],
+    ghlLocation: [{ locationId: 'locL', scopes: PLANNER_SCOPES }],
   }
 }
 
@@ -110,6 +134,13 @@ beforeEach(() => {
   publish.INSTAGRAM.mockResolvedValue({ externalId: 'ig1' })
   publish.LINKEDIN.mockResolvedValue({ externalId: 'li1' })
   loadRunFile.mockResolvedValue({ kind: 'stored', name: IMG, mimeType: 'image/png', data: Buffer.from('png') })
+  listSocialAccounts.mockResolvedValue([
+    { id: 'acc-fb', platform: 'facebook', name: 'Page', expired: false },
+    { id: 'acc-ig', platform: 'instagram', name: 'IG', expired: false },
+  ])
+  uploadSocialMedia.mockResolvedValue('https://cdn.test/post.jpg')
+  createSocialPlannerPost.mockResolvedValue({ postId: 'hl1' })
+  fetchFullImage.mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff]))
   savePostImage.mockResolvedValue({ driveFileId: 'drive1', publicUrl: 'https://drive.google.com/uc?export=view&id=drive1' })
 })
 
@@ -322,5 +353,93 @@ describe('cancel and discard', () => {
     const postId = posts()[0].id as string
     await expect(socialPostExecutor.discardTarget!({ ...ctx, targetId: postId })).rejects.toThrow()
     expect(posts()[0].status).toBe('PUBLISHED')
+  })
+})
+
+describe('HighLevel route', () => {
+  const payload = { text: 'Hello', channels: ['facebook', 'instagram'], link: 'https://example.com', scheduledFor: undefined as string | undefined }
+
+  it('preflight passes for a connected client and checks the HighLevel accounts', async () => {
+    expect(await socialPostExecutor.preflight(ctxFor(CANARY, 'cL', payload))).toBeNull()
+    expect(listSocialAccounts).toHaveBeenCalledWith('locL')
+    expect(isConnected).not.toHaveBeenCalled()
+  })
+
+  it('a channel with no HighLevel account is refused with its name', async () => {
+    const ctx = ctxFor(CANARY, 'cL', { text: 'Hi', channels: ['facebook', 'linkedin'] })
+    expect(await socialPostExecutor.preflight(ctx)).toEqual({
+      error: "LinkedIn isn't connected in HighLevel for this client. Edit the channels or connect it.",
+    })
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('HighLevel linked without scopes fails with Reconnect, no fallback to channels', async () => {
+    t.ghlLocation[0].scopes = 'users.readonly contacts.readonly'
+    connected.cL = ['FACEBOOK', 'INSTAGRAM'] // the platform's own channels are connected, and must not be used
+    const ctx = ctxFor(CANARY, 'cL', payload)
+    expect(await socialPostExecutor.preflight(ctx)).toEqual({ error: 'Reconnect HighLevel for this client to allow social posts.' })
+    expect(posts()).toHaveLength(0)
+    expect(isConnected).not.toHaveBeenCalled()
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(publish.INSTAGRAM).not.toHaveBeenCalled()
+    expect(listSocialAccounts).not.toHaveBeenCalled()
+    expect(createSocialPlannerPost).not.toHaveBeenCalled()
+  })
+
+  it('HighLevel route under off refuses', async () => {
+    process.env.OUTBOUND_MODE = 'off'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const ctx = ctxFor(CANARY, 'cL', payload)
+    expect(await socialPostExecutor.preflight(ctx)).toEqual({ error: SOCIAL_OFF })
+    warn.mockRestore()
+    expect(listSocialAccounts).not.toHaveBeenCalled()
+    expect(createSocialPlannerPost).not.toHaveBeenCalled()
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('posts now through HighLevel once, even when approved twice', async () => {
+    const ctx = ctxFor(CANARY, 'cL', payload)
+    expect(await socialPostExecutor.execute(ctx)).toEqual({ ok: true, note: 'Sent to HighLevel Social Planner.' })
+    expect(posts()[0]).toMatchObject({ via: 'HIGHLEVEL', status: 'PUBLISHED', channels: ['FACEBOOK', 'INSTAGRAM'] })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    expect(publish.FACEBOOK).not.toHaveBeenCalled()
+    expect(await socialPostExecutor.hasPublishedParts!(ctx.db, posts()[0].id as string)).toBe(true)
+    // Approve again (the engine kept the target): preflight and execute make no second post, even if the scopes lapsed.
+    t.ghlLocation[0].scopes = 'users.readonly'
+    const again = ctxFor(CANARY, 'cL', payload, posts()[0].id as string)
+    expect(await socialPostExecutor.preflight(again)).toBeNull()
+    expect(await socialPostExecutor.execute(again)).toEqual({ ok: true, note: 'Sent to HighLevel Social Planner.' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('a schedule is HighLevel schedule, and the card can not cancel it', async () => {
+    const ctx = ctxFor(CANARY, 'cL', { ...payload, scheduledFor: '2026-12-20T09:00:00Z' })
+    expect(await socialPostExecutor.execute(ctx)).toEqual({ ok: true, note: 'Scheduled in HighLevel Social Planner for 2026-12-20T09:00:00.000Z.' })
+    expect(posts()[0]).toMatchObject({ via: 'HIGHLEVEL', status: 'SCHEDULED' })
+    expect(createSocialPlannerPost.mock.calls[0][1]).toMatchObject({ scheduleDate: new Date('2026-12-20T09:00:00Z') })
+    expect(await socialPostExecutor.isCancellable!(ctx.db, posts()[0].id as string)).toBe(false)
+  })
+
+  it('two agencies: a HighLevel client goes HIGHLEVEL, a client without goes PLATFORM', async () => {
+    const linked = ctxFor(CANARY, 'cL', { text: 'Linked news', channels: ['facebook'] }, null, 'aL')
+    const plain = ctxFor(HOUSE, 'cH', { text: 'House news', channels: ['facebook'] }, null, 'aH')
+    expect(await socialPostExecutor.preflight(linked)).toBeNull()
+    expect(await socialPostExecutor.preflight(plain)).toBeNull()
+    expect((await socialPostExecutor.execute(linked)).ok).toBe(true)
+    expect((await socialPostExecutor.execute(plain)).ok).toBe(true)
+    expect(posts().find((p) => p.clientAccountId === 'cL')).toMatchObject({ via: 'HIGHLEVEL' })
+    expect(posts().find((p) => p.clientAccountId === 'cH')).toMatchObject({ via: 'PLATFORM' })
+    expect(createSocialPlannerPost).toHaveBeenCalledTimes(1)
+    expect(publish.FACEBOOK).toHaveBeenCalledTimes(1)
+    expect(publish.FACEBOOK).toHaveBeenCalledWith(expect.objectContaining({ clientAccountId: 'cH' }))
+  })
+
+  it("agency B can't resolve agency A's HighLevel client", async () => {
+    // The house agency posting for the canary's linked client sees no client and no HighLevel link.
+    const ctx = ctxFor(HOUSE, 'cL', { text: 'x', channels: ['facebook'] })
+    connected.cL = []
+    expect(await socialPostExecutor.preflight(ctx)).toEqual({ error: "Facebook isn't connected for this client. Edit the channels or connect it." })
+    expect(listSocialAccounts).not.toHaveBeenCalled()
   })
 })

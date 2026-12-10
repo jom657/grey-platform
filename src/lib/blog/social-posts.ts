@@ -1,7 +1,10 @@
 // The one write path for ClientSocialPost (W3 Task 9): a social post made for a client by an approved
 // agent action (or, later, the portal), published through the client's own connected channels
 // (`getConnector`), now or at a scheduled time, optionally with an image saved to the client's Drive.
-// Task 10 adds the HighLevel Social Planner route.
+// A client with a linked HighLevel location posts through HighLevel's Social Planner instead
+// (`via: "HIGHLEVEL"`, W3 Task 10): one HighLevel post covers every channel, HighLevel holds any
+// schedule (the due tick skips it), and a location without the planner scopes fails with "Reconnect
+// HighLevel...", never falling back to the platform's channels.
 //
 // Whose accounts (grey-label rule 1): each channel posts on the client's own connection (the
 // connectors read it by clientAccountId); never an env login.
@@ -21,6 +24,15 @@ import { assertOutboundAllowed } from "@/lib/platform/outbound";
 import { getConnector } from "@/lib/blog/channels";
 import { publicMediaUrl } from "@/lib/meta/public-media";
 import { driveDirectUrl } from "@/lib/gbp/media";
+import { fetchFullImage } from "@/lib/photos/drive";
+import {
+  SocialPlannerError,
+  clientHighLevelLocation,
+  createSocialPlannerPost,
+  listSocialAccounts,
+  pickAccounts,
+  uploadSocialMedia,
+} from "@/lib/crm/social-planner";
 
 export type SocialRoute = { via: "PLATFORM" } | { via: "HIGHLEVEL"; locationId: string; canPost: boolean };
 
@@ -37,7 +49,9 @@ export type PublishSocialResult =
   | { ok: false; status: "PARTIAL" | "FAILED"; error: string; detail?: string };
 
 export const ALREADY_HANDLED = "Already handled";
-export const HIGHLEVEL_NOT_YET = "HighLevel posting isn't available yet.";
+export const HIGHLEVEL_RECONNECT = "Reconnect HighLevel for this client to allow social posts.";
+export const HIGHLEVEL_NOT_LINKED = "HighLevel isn't connected for this client.";
+export const HIGHLEVEL_FAILED = "Posting through HighLevel failed. Try again.";
 const NOT_FOUND = "Not found";
 const NO_CHANNELS = "Pick at least one channel.";
 const NO_CONNECTOR = "This channel can't be posted to from here.";
@@ -125,14 +139,10 @@ export function socialImageUrl(post: { id: string; imageDriveFileId: string | nu
   }
 }
 
-/**
- * How this client's social posts go out. Only the platform's own channels for now; Task 10 adds the
- * client's linked HighLevel location.
- */
+/** How this client's social posts go out: through its linked HighLevel location, else the platform's channels. */
 export async function resolveSocialRoute(db: TenantDb, clientAccountId: string): Promise<SocialRoute> {
-  void db;
-  void clientAccountId;
-  return { via: "PLATFORM" };
+  const location = await clientHighLevelLocation(db, clientAccountId);
+  return location ? { via: "HIGHLEVEL", locationId: location.locationId, canPost: location.canPost } : { via: "PLATFORM" };
 }
 
 /**
@@ -194,7 +204,7 @@ export async function publishClientSocialPost(db: TenantDb, postId: string, now:
   if (!post) return { ok: false, status: "FAILED", error: NOT_FOUND };
   const blocked = await featureBlockFor(post.clientAccountId, ["tool:content"], "Content");
   if (blocked) return { ok: false, status: "FAILED", error: blocked };
-  if (post.via === "HIGHLEVEL") return { ok: false, status: "FAILED", error: HIGHLEVEL_NOT_YET };
+  if (post.via === "HIGHLEVEL") return publishViaHighLevel(db, post, now);
 
   assertOutboundAllowed("social", post.clientAccountId);
 
@@ -209,6 +219,63 @@ export async function publishClientSocialPost(db: TenantDb, postId: string, now:
   });
   if (claim.count !== 1) return settled(db, postId);
   return publishClaimedSocialPost(db, post, now);
+}
+
+/** Post, as HighLevel's planner takes it: the link goes at the end of the caption. */
+const plannerSummary = (post: { text: string; link: string | null }) => (post.link ? `${post.text}
+
+${post.link}` : post.text);
+
+/**
+ * The HighLevel route. Claims QUEUED|FAILED|PARTIAL → PUBLISHING, then makes ONE HighLevel post for
+ * all channels (a future `scheduledFor` is HighLevel's schedule: the post is SCHEDULED, and the due tick
+ * never touches it). Every channel is recorded with the HighLevel post id as `externalId`. A post
+ * already sent or scheduled never claims again, so approving twice makes no second HighLevel post.
+ */
+async function publishViaHighLevel(
+  db: TenantDb,
+  post: ClaimedSocialPost & { scheduledFor: Date | string | null; status: string },
+  now: Date,
+): Promise<PublishSocialResult> {
+  // Already sent to (or scheduled in) HighLevel: done, whatever the install's scopes say now.
+  if (post.status === "PUBLISHED" || post.status === "SCHEDULED") return settled(db, post.id);
+  const location = await clientHighLevelLocation(db, post.clientAccountId);
+  if (!location) return { ok: false, status: "FAILED", error: HIGHLEVEL_NOT_LINKED };
+  if (!location.canPost) return { ok: false, status: "FAILED", error: HIGHLEVEL_RECONNECT };
+  assertOutboundAllowed("crm", location.locationId);
+
+  const claim = await db.clientSocialPost.updateMany({
+    where: { id: post.id, status: { in: ["QUEUED", "FAILED", "PARTIAL"] } },
+    data: { status: "PUBLISHING", error: null },
+  });
+  if (claim.count !== 1) return settled(db, post.id);
+
+  const fail = async (error: string, detail?: string): Promise<PublishSocialResult> => {
+    await db.clientSocialPost.update({ where: { id: post.id }, data: { status: "FAILED", error: detail ?? error } });
+    return { ok: false, status: "FAILED", error, ...(detail ? { detail } : {}) };
+  };
+  try {
+    const { accountIds, missing } = pickAccounts(await listSocialAccounts(location.locationId), post.channels);
+    if (missing.length > 0) return fail(`${channelList(missing)} isn't connected in HighLevel for this client.`);
+    const mediaUrls: string[] = [];
+    if (post.imageDriveFileId) {
+      const data = await fetchFullImage(post.imageDriveFileId, { clientAccountId: post.clientAccountId });
+      const png = data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      mediaUrls.push(await uploadSocialMedia(location.locationId, { name: png ? "post.png" : "post.jpg", mimeType: png ? "image/png" : "image/jpeg", data }));
+    }
+    const scheduleDate = post.scheduledFor && new Date(post.scheduledFor).getTime() > now.getTime() ? new Date(post.scheduledFor) : null;
+    const { postId } = await createSocialPlannerPost(location.locationId, { accountIds, summary: plannerSummary(post), mediaUrls, scheduleDate }, now);
+    const status = scheduleDate ? "SCHEDULED" : "PUBLISHED";
+    const results: SocialResult[] = post.channels.map((channel) => ({ channel, status: "PUBLISHED", externalId: postId }));
+    await db.clientSocialPost.update({
+      where: { id: post.id },
+      data: { status, results, error: null, ...(status === "PUBLISHED" ? { publishedAt: now } : {}) },
+    });
+    return { ok: true, status };
+  } catch (e) {
+    if (e instanceof SocialPlannerError) return fail(e.message);
+    return fail(HIGHLEVEL_FAILED, raw(e).slice(0, 500));
+  }
 }
 
 /**

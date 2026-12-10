@@ -4,13 +4,18 @@
 // publishClientSocialPost (src/lib/blog/social-posts.ts), the one write path the portal shares, and
 // every channel send keeps its own OUTBOUND_MODE guard. Preflight refuses first, so a refused send
 // makes no row. Approving again after FAILED or PARTIAL reuses the post and posts only the channels
-// that haven't gone out; an edit is refused once any channel posted (D11). Task 10 adds HighLevel.
+// that haven't gone out; an edit is refused once any channel posted (D11). A client with a linked
+// HighLevel location posts through HighLevel's Social Planner instead (Task 10): one HighLevel post is
+// made at most, it can't be cancelled from the card, and a location without the planner scopes fails
+// with "Reconnect HighLevel..." and never falls back to the platform's channels.
 import type { SocialChannel } from '@prisma/client'
 import type { TenantDb } from '@/lib/tenant/db'
 import { outboundAllowed } from '@/lib/platform/outbound'
 import { getConnector } from '@/lib/blog/channels'
+import { listSocialAccounts, pickAccounts } from '@/lib/crm/social-planner'
 import {
   ALREADY_HANDLED,
+  HIGHLEVEL_RECONNECT,
   SOCIAL_CHANNEL_LABELS,
   cancelClientSocialPostWith,
   channelList,
@@ -31,6 +36,8 @@ export const SOCIAL_IMAGE_TOO_LARGE = POST_IMAGE_TOO_LARGE_MESSAGE
 const NOT_CANCELLABLE = "There's no schedule to cancel."
 
 const notConnected = (channel: SocialChannel) => `${SOCIAL_CHANNEL_LABELS[channel]} isn't connected for this client. Edit the channels or connect it.`
+const notConnectedInHighLevel = (channels: SocialChannel[]) =>
+  `${channelList(channels)} isn't connected in HighLevel for this client. Edit the channels or connect it.`
 const imageMissing = (name: string) => `The image ${name} wasn't saved from the run.`
 const raw = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e))
 
@@ -77,10 +84,25 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
   async preflight(ctx) {
     const clientId = ctx.proposal.clientAccountId
     // Scheduled posts too: nothing queues up to fire at switch-over.
-    if (!outboundAllowed('social', clientId)) return { error: SOCIAL_OFF }
     const route = await resolveSocialRoute(ctx.db, clientId)
-    if (route.via !== 'PLATFORM') return null // Task 10: the HighLevel route's checks.
     const done = await publishedChannels(ctx.db, ctx.proposal.targetId)
+    if (route.via === 'HIGHLEVEL') {
+      // A client with HighLevel never falls back to the platform's channels.
+      if (done.size > 0 && ctx.proposal.targetId) {
+        const post = await readPost(ctx.db, ctx.proposal.targetId)
+        if (post?.via === 'HIGHLEVEL') return null // already sent to HighLevel: approving again makes no second post
+      }
+      if (!route.canPost) return { error: HIGHLEVEL_RECONNECT }
+      if (!outboundAllowed('crm', route.locationId)) return { error: SOCIAL_OFF }
+      try {
+        const { missing } = pickAccounts(await listSocialAccounts(route.locationId), payloadChannels(ctx))
+        if (missing.length > 0) return { error: notConnectedInHighLevel(missing) }
+      } catch (e) {
+        return { error: SOCIAL_POST_FAILED, detail: raw(e) }
+      }
+      return null
+    }
+    if (!outboundAllowed('social', clientId)) return { error: SOCIAL_OFF }
     for (const channel of payloadChannels(ctx)) {
       if (done.has(channel)) continue
       const connector = getConnector(channel)
@@ -116,6 +138,13 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
     }
 
     const res = await publishClientSocialPost(ctx.db, postId, ctx.now)
+    const via = (await readPost(ctx.db, postId))?.via
+    if (res.ok && via === 'HIGHLEVEL') {
+      if (res.status === 'PUBLISHED') return { ok: true, note: 'Sent to HighLevel Social Planner.' }
+      const post = await ctx.db.clientSocialPost.findFirst({ where: { id: postId }, select: { scheduledFor: true } })
+      const at = post?.scheduledFor ?? (ctx.payload.scheduledFor ? new Date(ctx.payload.scheduledFor) : null)
+      return { ok: true, note: at ? `Scheduled in HighLevel Social Planner for ${new Date(at).toISOString()}.` : 'Scheduled in HighLevel Social Planner.' }
+    }
     if (res.ok && res.status === 'SCHEDULED') {
       const post = await ctx.db.clientSocialPost.findFirst({ where: { id: postId }, select: { scheduledFor: true } })
       const at = post?.scheduledFor ?? (ctx.payload.scheduledFor ? new Date(ctx.payload.scheduledFor) : null)

@@ -45,6 +45,11 @@ export const REQUESTED_SCOPES = [
   "opportunities.readonly",
   // Users (so we can map appointments to assigned GHL users)
   "users.readonly",
+  // Social Planner (agent social posts through HighLevel, W3 Task 10). The Marketplace app must list
+  // these scopes too, and existing installs must re-authorize to be granted them.
+  "socialplanner/post.write",
+  "socialplanner/account.readonly",
+  "medias.write",
 ];
 
 /** True when all three env vars needed for an install round-trip are set.
