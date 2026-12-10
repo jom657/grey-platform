@@ -55,4 +55,9 @@ describe("tenant model coverage", () => {
     }
     expect(TENANT_MODELS.BlogPost).toMatchObject({ carrier: "ClientAccount", path: ["clientAccount"] });
   });
+
+  it("ClientSocialPost is a client tenant model", () => {
+    expect(TENANT_MODELS.ClientSocialPost.carrier).toBe("ClientAccount");
+    expect(TENANT_MODELS.ClientSocialPost.path).toEqual(["clientAccount"]);
+  });
 });
