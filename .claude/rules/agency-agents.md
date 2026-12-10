@@ -9,6 +9,9 @@ paths:
   - "src/app/api/agent-mcp/**"
   - "scripts/agent-run-token.ts"
   - "scripts/agent-try.ts"
+  - "src/lib/ai-usage/**"
+  - "src/app/(dashboard)/admin/ai-usage/**"
+  - "src/components/ai-usage/**"
 ---
 
 # Agency agents (agent MCP)
@@ -129,3 +132,15 @@ Plan: `docs/superpowers/plans/2026-12-09-agency-agents-5-chat.md`. Built on bran
 **Local runner** (`npm run agent:dev-runner`, `scripts/dev-agent-runner.ts`, pure helpers in `dev-runner-frames.ts`): a stand-in for `POST /platform/agent` because the sidecar doesn't run on Windows. Never for production: refuses `NODE_ENV=production`, binds `127.0.0.1`, refuses non-loopback callers, a non-local `Host` header and non-JSON bodies, and doesn't check the signature. Env: `DEV_AGENT_SIDECAR_DIR` (a claude-sidecar checkout holding `platform-agents/`), `DEV_AGENT_CLAUDE_TOKEN`, optional `DEV_AGENT_RUNNER_PORT` (8790), `DEV_AGENT_MAX_TURNS` (40); the platform side sets `CLAUDE_SIDECAR_URL=http://127.0.0.1:8790`, `AGENT_MCP_URL`, `AGENTS=on`. The token goes to the child only as `CLAUDE_CODE_OAUTH_TOKEN` and is redacted from frames and files; `ANTHROPIC_API_KEY` is removed. It loads `sharedSkills` from `platform-agents/shared/<name>` like the sidecar and refuses run tokens under 32 characters.
 
 **Still open:** `generate_image` and its image cap; moving Brain fills onto the queue; a read action so the "Missing from Brain" hint shows before a chat exists.
+
+## Token usage (`src/lib/ai-usage/`)
+
+Every Claude call through the sidecar writes one `AiUsageEvent` (platform-only, no relations, kept 400 days by the nightly retention rule in `src/lib/retention/rules.ts`). Agent chat runs record in `chat-run.ts`; every other call goes through `runSidecarPrompt` (`src/lib/agents/skills/sidecar.ts`), which tallies the `result` frames of the run (a resume fallback that ran twice is added up) and records after the stream ends or throws.
+- **What counts as tokens:** input + cache writes + output (`newTokens`). Cache reads are stored and shown separately, never added in.
+- **Source:** `agent-chat`, `brain-fill`, or the automation's `skillName`. The call carries `clientAccountId` where the caller knows it (agency is looked up from the client); LSA, monthly highlights, email reply drafts and team-only tools log without a client. Attributing LSA calls to their client needs an `lsaCustomerId` to client lookup (not built).
+- **`recordAiUsage` never throws:** measuring a call must not break it. A run with no `result` frame records nothing.
+- **Dollar estimate is team-only.** `costUsd` is Claude Code's API-equivalent figure, not what the Max subscription is billed. It is removed on the server (`withoutCost` in `report.ts`; `toUsageView` in `chat-read.ts` takes `showCost`), never hidden in the UI. Anything new that shows usage to an agency viewer must go through those.
+- **Portal:** `AgentUsageCard` on `/portal/agents` shows this month's calls and tokens by agent and client for every viewer (`agencyUsageReport(agencyId, month)`, agency id from `portalAuth` in `actions/agency-agent-chat.ts`); each agent reply shows its tokens. The team viewer also sees the cost.
+- **Team page:** `/admin/ai-usage` (ADMIN / MANAGER), `platformUsageReport(month, agencyId?)`: totals, by agency, by source, heaviest calls. Rows with no agency show as `Platform`, with no client as `Agency-wide`.
+- **Alerts** (`alerts.ts`, scheduler job `ai-usage-alerts`, daily 14:00 UTC): one message on the platform-health Discord webhook through `notifyDiscordResult`, so `OUTBOUND_MODE=off` sends nothing and leaves everything due. It lists agencies at 80% or more of the monthly run cap (`AgentUsage.capWarnedAt`), single calls of at least `AI_USAGE_LARGE_CALL_USD` (default 5; `AiUsageEvent.alertedAt`, last 48 hours, at most 10) and the last 7 days against `AI_USAGE_WEEKLY_BUDGET_USD` (unset = off; at most once per UTC day, `SystemSettings.aiUsageBudgetAlertedOn`).
+- **Roadmap follow-ups:** a per-agency token budget (today only the run cap limits an agency); LSA calls attributed to their client.

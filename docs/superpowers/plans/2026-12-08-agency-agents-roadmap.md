@@ -19,6 +19,7 @@ Carried from Plan 1's final review (branch `feat/agency-agents-brain-v2`):
   - Take the session id and result only from the runner's `done` frame (a resume fallback forwards the failed attempt's frames first).
   - "Fill from website" (single and bulk) runs one `claude -p` call inside a server action. Move it onto the agent job queue with polling (**moved to a follow-up**; Plan 5 gates and counts it instead). While a fill runs, the tab's other server actions wait behind it.
   - Gate the portal fills behind a feature key and per-agency caps (`tool:agents` / the caps in spec §5.11). They spend the shared Max subscription. **Done**: Brain fills count as runs.
+- **Token usage: built** (branch `feat/ai-token-usage`, not merged or deployed): `AiUsageEvent` per sidecar call, portal usage card, team page `/admin/ai-usage`, daily Discord alerts. Follow-ups: a per-agency token budget; attribute LSA calls to their client (needs an `lsaCustomerId` to client lookup).
 - **Small follow-ups:**
   - Service-area lines over 80 characters still fail the save with a generic error; reuse `checkPairListLines`.
   - An MCP `append` dedupes by keyword, so changing a URL needs `replace`. Say so in the tool text.
