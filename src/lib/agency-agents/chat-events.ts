@@ -28,6 +28,8 @@ export const TOOL_STATUS: Record<string, string> = {
   ga4_report: 'Checking Google Analytics…',
   drive_list: 'Looking in Drive…',
   drive_read: 'Reading a Drive file…',
+  keyword_data: 'Looking up keyword data…',
+  serp_check: 'Checking live search results…',
   propose_deliverable: 'Saving a draft…',
   propose_brain_update: 'Suggesting a Brain update…',
   propose_task: 'Suggesting a task…',
