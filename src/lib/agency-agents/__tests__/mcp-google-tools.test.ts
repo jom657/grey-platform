@@ -11,6 +11,7 @@ const CLIENTS: Row[] = [
   { id: 'cB3', agencyId: 'agB' },
 ]
 const SOURCES: Record<string, string[]> = { cB1: ['123'], cB3: ['123', '456'] }
+const GA_SOURCES: Record<string, string[]> = { cB1: ['777'], cB3: ['777', '888'] }
 const GSC_SOURCES: Record<string, string[]> = { cB1: ['https://a.test/'], cB3: ['https://a.test/', 'sc-domain:b.test'] }
 const sourceQueries: { agencyId: string; args: unknown }[] = []
 jest.mock('@/lib/tenant/db', () => ({
@@ -21,7 +22,7 @@ jest.mock('@/lib/tenant/db', () => ({
     clientDataSourceId: {
       findMany: (args: { where: { service: string; dataSource: { clientAccountId: string } } }) => {
         sourceQueries.push({ agencyId, args })
-        const table = args.where.service === 'GOOGLE_GSC' ? GSC_SOURCES : SOURCES
+        const table = args.where.service === 'GOOGLE_GSC' ? GSC_SOURCES : args.where.service === 'GOOGLE_GA' ? GA_SOURCES : SOURCES
         return Promise.resolve(
           (table[args.where.dataSource.clientAccountId] ?? []).map((externalId) => ({
             analyticsKey: `k${externalId}`, service: args.where.service, externalId, timeZone: null, currency: null, active: true, linkStatus: null,
@@ -57,9 +58,17 @@ jest.mock('@/lib/analytics-store/fetch/gsc', () => ({
   gscLiveQuery: (...a: unknown[]) => gscLiveQuery(...a),
 }))
 
+const ga4LiveReport = jest.fn()
+jest.mock('@/lib/analytics-store/fetch/ga4', () => ({
+  ...jest.requireActual('@/lib/analytics-store/fetch/ga4'),
+  ga4LiveReport: (...a: unknown[]) => ga4LiveReport(...a),
+}))
+
 import { registerAgentGoogleTools } from '../mcp/google-tools'
 import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 import { ClientLoginError } from '@/lib/platform/client-login'
+import { FetchHttpError } from '@/lib/analytics-store/fetch/types'
+import { Ga4QuotaExhaustedError } from '@/lib/analytics-store/fetch/rate-limit'
 import { MAX_INLINE_CHARS } from '../mcp/tool-kit'
 
 type Result = { content: { text: string }[]; isError?: boolean }
@@ -261,5 +270,101 @@ describe('gsc_query', () => {
     const res = r.content.at(-1) as unknown as { type: string; resource: { uri: string; mimeType: string; blob: string } }
     expect(res.resource).toMatchObject({ uri: 'agent-file:///search-console-2026-11-01-to-2026-11-30.csv', mimeType: 'text/csv' })
     expect(Buffer.from(res.resource.blob, 'base64').toString().split('\n')[0]).toBe('query,clicks,impressions,ctr,position')
+  })
+})
+
+describe('ga4_report', () => {
+  const R = { startDate: '2026-11-01', endDate: '2026-11-30', metrics: ['sessions'] }
+  const rows = (n: number, extra: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => ({ sessionSource: `s${i}`, sessions: 5, ...extra }))
+  const report = (n: number, rowCount = n, extra: Record<string, unknown> = {}) => ({ rows: rows(n, extra), rowCount, sampled: false, thresholded: false })
+  const call = (args: Record<string, unknown> = {}) => setup('agB', null).ga4_report({ clientAccountId: 'cB1', ...R, dimensions: ['sessionSource'], limit: 100, offset: 0, ...args })
+
+  beforeEach(() => {
+    resolveFetchLogin.mockReset().mockResolvedValue({ kind: 'GREY' })
+    ga4LiveReport.mockReset().mockResolvedValue(report(2))
+  })
+
+  it('agency B token is refused agency A client by id, with no login resolved', async () => {
+    const r = await call({ clientAccountId: 'cM1' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe(`Error: ${CLIENT_SCOPE_REFUSAL}`)
+    expect(resolveFetchLogin).not.toHaveBeenCalled()
+    expect(ga4LiveReport).not.toHaveBeenCalled()
+    expect(sourceQueries).toEqual([])
+  })
+  it("client-level token can't name another client of its own agency", async () => {
+    expect(text(await setup('agB', 'cB1').ga4_report({ clientAccountId: 'cB2', ...R }))).toBe(`Error: ${CLIENT_SCOPE_REFUSAL}`)
+  })
+  it("refuses a property that isn't the client's", async () => {
+    expect(text(await call({ propertyId: '999' }))).toBe("Error: That Google Analytics property isn't one of this client's.")
+    expect(ga4LiveReport).not.toHaveBeenCalled()
+  })
+  it("refuses an orderBy on a field that wasn't requested, before any call", async () => {
+    expect(text(await call({ orderBy: { field: 'totalUsers', desc: true } }))).toBe('Error: orderBy must name one of the requested metrics or dimensions.')
+    expect(resolveFetchLogin).not.toHaveBeenCalled()
+    expect(ga4LiveReport).not.toHaveBeenCalled()
+  })
+  it('accepts an orderBy on a requested dimension', async () => {
+    await call({ orderBy: { field: 'sessionSource', desc: false } })
+    expect(ga4LiveReport.mock.calls[0][2]).toMatchObject({ orderBy: { field: 'sessionSource', desc: false } })
+  })
+  it('bad range is refused before any call', async () => {
+    expect(text(await call({ startDate: '2026-11-30', endDate: '2026-11-01' }))).toBe('Error: The start date must be on or before the end date.')
+    expect(resolveFetchLogin).not.toHaveBeenCalled()
+  })
+  it("a 400 shows Google's reason only, never the raw body", async () => {
+    const e = new FetchHttpError(400, 'GA4', '{"error":{"message":"Field fooBar is not a valid metric."}}')
+    e.reason = 'Field fooBar is not a valid metric.'
+    ga4LiveReport.mockRejectedValue(e)
+    const t = text(await call({ metrics: ['fooBar'] }))
+    expect(t).toBe('Error: Google Analytics rejected the report: Field fooBar is not a valid metric.')
+    expect(t).not.toMatch(/\{"error"/)
+  })
+  it('a 400 with no reason gives the generic hint', async () => {
+    ga4LiveReport.mockRejectedValue(new FetchHttpError(400, 'GA4', 'raw'))
+    expect(text(await call())).toBe('Error: Google Analytics rejected the report. Check the metric and dimension names.')
+  })
+  it('feature off reads as a tool error', async () => {
+    resolveFetchLogin.mockRejectedValue(new ClientLoginError('feature_off', 'GOOGLE_GA'))
+    expect(text(await call())).toBe('Error: Analytics is off for this agency.')
+  })
+  it('quota spent reads as busy', async () => {
+    ga4LiveReport.mockRejectedValue(new Ga4QuotaExhaustedError('777', new Date(), 'hourly'))
+    expect(text(await call())).toBe('Error: Google Analytics is busy right now. Try again later.')
+  })
+  it('nextOffset while rows remain, null at the end', async () => {
+    ga4LiveReport.mockResolvedValue(report(100, 340))
+    expect(body(await call({ limit: 100, offset: 0 })).nextOffset).toBe(100)
+    ga4LiveReport.mockResolvedValue(report(40, 340))
+    expect(body(await call({ limit: 100, offset: 300 })).nextOffset).toBeNull()
+  })
+  it('passes defaults and picks the named property', async () => {
+    await setup('agB', null).ga4_report({ clientAccountId: 'cB3', propertyId: '888', ...R })
+    expect(ga4LiveReport.mock.calls[0][0]).toMatchObject({ externalId: '888' })
+    expect(ga4LiveReport.mock.calls[0][2]).toMatchObject({ metrics: ['sessions'], dimensions: [], limit: 100, offset: 0 })
+  })
+  it('long rows are cut under the inline limit with nextOffset and a marker', async () => {
+    ga4LiveReport.mockResolvedValue(report(250, 900, { landingPage: '/' + 'x'.repeat(400) }))
+    const r = await call({ limit: 250, offset: 50 })
+    expect(r.content[0].text.length).toBeLessThanOrEqual(MAX_INLINE_CHARS)
+    expect(body(r).rows.length).toBeLessThan(250)
+    expect(body(r).nextOffset).toBe(50 + body(r).rows.length)
+    expect(body(r).truncated).toEqual(expect.any(String))
+  })
+  it('exportCsv returns summary first and a CSV block named for the range, dimensions then metrics', async () => {
+    ga4LiveReport.mockResolvedValue(report(3))
+    const r = await call({ exportCsv: true })
+    expect(ga4LiveReport.mock.calls[0][2]).toMatchObject({ limit: 10000 })
+    expect(r.content[0].text).toMatch(/^Google Analytics: 3 rows for property 777, .* Saved as CSV in \.\/in\/\.$/)
+    const res = r.content.at(-1) as unknown as { resource: { uri: string; mimeType: string; blob: string } }
+    expect(res.resource).toMatchObject({ uri: 'agent-file:///google-analytics-2026-11-01-to-2026-11-30.csv', mimeType: 'text/csv' })
+    expect(Buffer.from(res.resource.blob, 'base64').toString().split('\n').slice(0, 2)).toEqual(['sessionSource,sessions', 's0,5'])
+  })
+  it('an export capped at its row limit says more rows exist', async () => {
+    ga4LiveReport.mockResolvedValue(report(3, 25000))
+    const r = await call({ exportCsv: true, offset: 0 })
+    expect(r.content[0].text).toContain('More rows exist (25000 in total)')
+    expect(r.content[0].text).toContain('offset 3')
+    expect(JSON.parse(r.content[1].text).nextOffset).toBe(3)
   })
 })

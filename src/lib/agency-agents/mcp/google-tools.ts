@@ -11,6 +11,7 @@ import {
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { FetchHttpError } from '@/lib/analytics-store/fetch/types'
 import { GSC_LIVE_DIMENSIONS, gscLiveQuery, type GscDimension, type GscLiveRow } from '@/lib/analytics-store/fetch/gsc'
+import { ga4LiveReport, type Ga4LiveResult } from '@/lib/analytics-store/fetch/ga4'
 import { resolveFetchLogin } from '@/lib/analytics-store/fetch/login'
 import { err, fileResult, fitRows, ok, toCsv, type AgentToolServer } from './tool-kit'
 import { clientSources, loginRefusal, parseDateRange, pickSource } from './live-kit'
@@ -25,6 +26,11 @@ const GSC_MAX_DAYS = 486
 const GSC_EXPORT_ROWS = 25_000
 const GSC_CUT_NOTE = 'More rows exist than fit in this result. Ask again from nextStartRow to see them.'
 const GSC_FILTER_DIMENSIONS = GSC_LIVE_DIMENSIONS.filter((d): d is Exclude<GscDimension, 'date'> => d !== 'date')
+
+const GA4_MAX_DAYS = 548
+const GA4_EXPORT_ROWS = 10_000
+const GA4_CUT_NOTE = 'More rows exist than fit in this result. Ask again from nextOffset to see them.'
+const ga4Name = z.string().regex(/^[A-Za-z][A-Za-z0-9_:]{0,99}$/)
 
 const cut = (s: string) => (s.length > COMMENT_MAX ? s.slice(0, COMMENT_MAX) : s)
 
@@ -223,6 +229,106 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
       const { kept, cut: wasCut } = fitRows(rows, (k) => build(k, startRow + k.length, true))
       const next = wasCut || rows.length >= rowLimit ? startRow + kept.length : null
       return ok(build(kept, next, wasCut))
+    },
+  )
+
+  server.tool(
+    'ga4_report',
+    'Live Google Analytics 4 report for a client: any GA4 metrics and dimensions over a date range, with one optional filter. Up to 250 rows inline (page with offset), or exportCsv for up to 10,000 rows saved to ./in/ as CSV.',
+    {
+      clientAccountId: clientId,
+      propertyId: z.string().min(1).max(64).optional(),
+      startDate: z.string(),
+      endDate: z.string(),
+      metrics: z.array(ga4Name).min(1).max(10),
+      dimensions: z.array(ga4Name).max(9).default([]),
+      filter: z
+        .object({
+          dimension: ga4Name,
+          matchType: z.enum(['EXACT', 'CONTAINS', 'BEGINS_WITH', 'ENDS_WITH', 'FULL_REGEXP']),
+          value: z.string().min(1).max(500),
+        })
+        .optional(),
+      orderBy: z.object({ field: ga4Name, desc: z.boolean() }).optional(),
+      limit: z.number().int().min(1).max(250).default(100),
+      offset: z.number().int().min(0).max(100_000).default(0),
+      exportCsv: z.boolean().optional(),
+    },
+    async (args) => {
+      const scope = await assertClientInScope(ctx, args.clientAccountId)
+      if ('error' in scope) return err(CLIENT_SCOPE_REFUSAL)
+      const clientId = scope.id
+
+      const dimensions = args.dimensions ?? []
+      const metrics = args.metrics
+      if (args.orderBy && ![...metrics, ...dimensions].includes(args.orderBy.field)) {
+        return err('orderBy must name one of the requested metrics or dimensions.')
+      }
+      const range = parseDateRange(args.startDate, args.endDate, { maxDays: GA4_MAX_DAYS })
+      if ('error' in range) return err(range.error)
+
+      const sources = await clientSources(agencyId, clientId, 'GOOGLE_GA')
+      const picked = pickSource(sources, 'GOOGLE_GA', args.propertyId)
+      if ('error' in picked) return err(picked.error)
+
+      const limit = args.limit ?? 100
+      const offset = args.offset ?? 0
+      const exporting = args.exportCsv === true
+
+      let report: Ga4LiveResult
+      try {
+        const login = await resolveFetchLogin(picked)
+        report = await ga4LiveReport(picked, login, {
+          ...range,
+          metrics,
+          dimensions,
+          filter: args.filter,
+          orderBy: args.orderBy,
+          limit: exporting ? GA4_EXPORT_ROWS : limit,
+          offset,
+        })
+      } catch (e) {
+        const text = loginRefusal('GOOGLE_GA', e)
+        if (text) return err(text)
+        if (e instanceof FetchHttpError && e.status === 400) {
+          return err(e.reason ? `Google Analytics rejected the report: ${e.reason.slice(0, 200)}` : 'Google Analytics rejected the report. Check the metric and dimension names.')
+        }
+        throw e
+      }
+
+      const property = picked.externalId
+      const { rows, rowCount } = report
+      const flags = { sampled: report.sampled, thresholded: report.thresholded }
+      if (exporting) {
+        const name = `google-analytics-${range.startDate}-to-${range.endDate}.csv`
+        const columns = [...dimensions, ...metrics]
+        const csv = toCsv(columns, rows.map((r) => columns.map((c) => r[c] ?? '')))
+        const more = offset + rows.length < rowCount
+        return fileResult(
+          `Google Analytics: ${rows.length} rows for property ${property}, ${range.startDate} to ${range.endDate}. Saved as CSV in ./in/.` +
+            (more ? ` More rows exist (${rowCount} in total); ask again with offset ${offset + rows.length} for the rest.` : ''),
+          [{ name, mimeType: 'text/csv', bytes: Buffer.from(csv, 'utf8') }],
+          { property, rows: rows.length, rowCount, nextOffset: more ? offset + rows.length : null, file: name, ...flags, preview: rows.slice(0, 10) },
+        )
+      }
+
+      const build = (kept: Ga4LiveResult['rows'], marker: boolean) => {
+        const end = offset + kept.length
+        return {
+          property,
+          startDate: range.startDate,
+          endDate: range.endDate,
+          dimensions,
+          metrics,
+          rows: kept,
+          rowCount,
+          nextOffset: end < rowCount ? end : null,
+          ...flags,
+          ...(marker ? { truncated: GA4_CUT_NOTE } : {}),
+        }
+      }
+      const { kept, cut: wasCut } = fitRows(rows, (k) => build(k, true))
+      return ok(build(kept, wasCut))
     },
   )
 }
