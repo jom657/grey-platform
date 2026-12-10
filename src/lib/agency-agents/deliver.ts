@@ -14,7 +14,6 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
-import { agencyUserName } from "@/lib/auth";
 import { OutboundBlockedError, outboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
 import type { DriveOwner } from "@/lib/platform/client-drive";
 import { GOOGLE_DOC, clientDriveRoot, ensureFolder, trashFile, uploadReplace, uploadStream } from "@/lib/blog/video/drive";
@@ -22,7 +21,7 @@ import { NO_DRIVE_FOLDER_MESSAGE, plainDriveError } from "@/lib/blog/drive-deliv
 import { getBlogWpCreds } from "@/lib/blog/config";
 import { sanitizeBlogHtml } from "@/lib/blog/validate";
 import { renderMarkdownToHtml } from "@/lib/markdown";
-import { wpCreateDraft, type WpCreds } from "@/lib/wordpress/client";
+import { WpNotDraftError, wpCreateDraft, wpEditUrl, wpUpdateDraft, type WpCreds } from "@/lib/wordpress/client";
 import { BRAIN_LISTS, BRAIN_SECTIONS, clientBrainSchema, migrateAiContextToBrain, renderBrainToMarkdown, stampBrainChanges, type ClientBrain } from "@/lib/clients/brain";
 import { BrainApiError, applyBrainEdits } from "@/lib/clients/brain-api";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
@@ -35,11 +34,12 @@ export type DeliverResult = { ok: true; url: string } | { ok: false; error: stri
 export type DecideResult = { ok: true } | { ok: false; error: string };
 
 const NOT_FOUND = "Not found.";
-const DRIVE_OFF = "Saving to Drive is off right now.";
-const WP_OFF = "Sending to WordPress is off right now.";
-const WP_NO_LOGIN = "Add the WordPress login in Blog settings.";
+export const DRIVE_OFF = "Saving to Drive is off right now.";
+export const WP_OFF = "Sending to WordPress is off right now.";
+export const WP_NO_LOGIN = "Add the WordPress login in Blog settings.";
+const WP_NOT_DRAFT = "Only drafts can be changed. This one isn't a draft any more.";
 const WP_KIND = "Only blog posts and pages can go to WordPress.";
-const WP_FAILED = "Sending to WordPress failed. Check the WordPress login in Blog settings and try again.";
+export const WP_FAILED = "Sending to WordPress failed. Check the WordPress login in Blog settings and try again.";
 const ALREADY_DECIDED = "Already decided.";
 const USE_APPROVE = "Use Approve on the action card.";
 const TASKS_OFF = "Tasks are off for this agency.";
@@ -297,6 +297,99 @@ async function setLargeFileDrive(
 }
 
 /**
+ * The client's own WordPress login (Blog settings), or null when it has none or can't be read. The
+ * caller has already proven the client is its agency's; the login is an encrypted column tenantDb
+ * never returns, so it is read here.
+ */
+export async function clientWpCreds(clientAccountId: string): Promise<WpCreds | null> {
+  try {
+    const config = await prisma.blogAutomationConfig.findUnique({
+      where: { clientAccountId },
+      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
+    });
+    return config ? getBlogWpCreds(config) : null;
+  } catch (e) {
+    console.error("[agent-deliver] WordPress login unreadable:", rawMsg(e));
+    return null;
+  }
+}
+
+export { wpEditUrl };
+
+const wpHtml = (markdown: string) => sanitizeBlogHtml(renderMarkdownToHtml(markdown));
+
+/**
+ * Makes a WordPress draft (never published) with the client's Blog-settings login. The caller has
+ * proven the client is its agency's. Errors are the fixed public texts.
+ */
+export async function createWordPressDraftFor(
+  clientAccountId: string,
+  input: { type: "post" | "page"; title: string; markdown: string },
+): Promise<{ ok: true; url: string; id: string } | { ok: false; error: string }> {
+  const creds = await clientWpCreds(clientAccountId);
+  if (!creds) return { ok: false, error: WP_NO_LOGIN };
+  try {
+    const draft = await wpCreateDraft(creds, { type: input.type, title: input.title, html: wpHtml(input.markdown) });
+    // Never store "undefined": no numeric id means the draft can't be found again.
+    if (!Number.isInteger(draft.id)) throw new Error("WordPress returned no post id");
+    return { ok: true, url: draft.editUrl, id: String(draft.id) };
+  } catch (e) {
+    if (e instanceof OutboundBlockedError) return { ok: false, error: WP_OFF };
+    console.error("[agent-deliver] WordPress draft failed:", rawMsg(e));
+    return { ok: false, error: WP_FAILED };
+  }
+}
+
+/** Changes the title and/or text of a WordPress post or page that is still a draft; anything else is refused. */
+export async function updateWordPressDraftFor(
+  clientAccountId: string,
+  input: { id: string; type: "post" | "page"; title?: string; markdown?: string },
+): Promise<DeliverResult> {
+  const creds = await clientWpCreds(clientAccountId);
+  if (!creds) return { ok: false, error: WP_NO_LOGIN };
+  try {
+    const draft = await wpUpdateDraft(creds, {
+      type: input.type,
+      id: input.id,
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.markdown !== undefined ? { html: wpHtml(input.markdown) } : {}),
+    });
+    return { ok: true, url: draft.editUrl };
+  } catch (e) {
+    if (e instanceof OutboundBlockedError) return { ok: false, error: WP_OFF };
+    if (e instanceof WpNotDraftError) return { ok: false, error: WP_NOT_DRAFT };
+    console.error("[agent-deliver] WordPress draft update failed:", rawMsg(e));
+    return { ok: false, error: WP_FAILED };
+  }
+}
+
+/**
+ * Saves a Google Doc to <client Drive root>/AI agents/<Agent>/<folder or "YYYY-MM-DD title">/. With
+ * `fileId` it replaces that doc in place (same link). The caller has proven the client is its agency's.
+ */
+export async function saveGoogleDocFor(
+  clientAccountId: string,
+  agentKey: string,
+  input: { title: string; markdown: string; folder?: string; fileId?: string },
+  now: Date,
+): Promise<DeliverResult & { fileId?: string }> {
+  try {
+    const dest = await agentDeliveryFolder(clientAccountId, agentKey, input.folder ?? deliverableFolderName(input.title, now));
+    if (!dest) return { ok: false, error: NO_DRIVE_FOLDER_MESSAGE };
+    const doc = await uploadReplace(dest.folderId, input.title, "text/html", Buffer.from(renderMarkdownToHtml(input.markdown), "utf8"), dest.owner, {
+      convertTo: GOOGLE_DOC,
+      ...AGENT_DELIVERABLE,
+      ...(input.fileId ? { fileId: input.fileId } : {}),
+    });
+    return { ok: true, url: doc.url, fileId: doc.id };
+  } catch (e) {
+    if (e instanceof OutboundBlockedError) return { ok: false, error: DRIVE_OFF };
+    console.error("[agent-deliver] Google Doc save failed:", rawMsg(e));
+    return { ok: false, error: plainDriveError(e) };
+  }
+}
+
+/**
  * Sends a BLOG_POST or PAGE deliverable to the client's WordPress as a draft (never published),
  * with the Blog settings login. Sending again returns the draft already made instead of a second one.
  */
@@ -308,38 +401,20 @@ export async function sendDeliverableToWordPress(agencyId: string, deliverableId
   if (!row) return { ok: false, error: NOT_FOUND };
   if (row.kind !== "BLOG_POST" && row.kind !== "PAGE") return { ok: false, error: WP_KIND };
 
-  let creds: WpCreds | null = null;
-  try {
-    // The tenant check above owns the client; the login is an encrypted column tenantDb never returns.
-    const config = await prisma.blogAutomationConfig.findUnique({
-      where: { clientAccountId: row.clientAccountId },
-      select: { wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
-    });
-    creds = config ? getBlogWpCreds(config) : null;
-  } catch (e) {
-    console.error("[agent-deliver] WordPress login unreadable:", rawMsg(e));
+  if (row.wordpressPostId) {
+    const creds = await clientWpCreds(row.clientAccountId);
+    if (!creds) return { ok: false, error: WP_NO_LOGIN };
+    return { ok: true, url: wpEditUrl(creds.siteUrl, row.wordpressPostId) };
   }
-  if (!creds) return { ok: false, error: WP_NO_LOGIN };
-  const siteUrl = creds.siteUrl;
 
-  const editUrl = (id: string) => `${siteUrl.replace(/\/+$/, "")}/wp-admin/post.php?post=${encodeURIComponent(id)}&action=edit`;
-  if (row.wordpressPostId) return { ok: true, url: editUrl(row.wordpressPostId) };
-
-  try {
-    const draft = await wpCreateDraft(creds, {
-      type: row.kind === "PAGE" ? "page" : "post",
-      title: row.title,
-      html: sanitizeBlogHtml(renderMarkdownToHtml(row.body)),
-    });
-    // Never store "undefined": no numeric id means the draft can't be found again.
-    if (!Number.isInteger(draft.id)) throw new Error("WordPress returned no post id");
-    await tenantDb(agencyId).agentDeliverable.updateMany({ where: { id: row.id }, data: { wordpressPostId: String(draft.id) } });
-    return { ok: true, url: draft.editUrl };
-  } catch (e) {
-    if (e instanceof OutboundBlockedError) return { ok: false, error: WP_OFF };
-    console.error("[agent-deliver] WordPress draft failed:", rawMsg(e));
-    return { ok: false, error: WP_FAILED };
-  }
+  const res = await createWordPressDraftFor(row.clientAccountId, {
+    type: row.kind === "PAGE" ? "page" : "post",
+    title: row.title,
+    markdown: row.body,
+  });
+  if (!res.ok) return res;
+  await tenantDb(agencyId).agentDeliverable.updateMany({ where: { id: row.id }, data: { wordpressPostId: res.id } });
+  return { ok: true, url: res.url };
 }
 
 const BRAIN_KEYS = new Set<string>([...BRAIN_SECTIONS.map((s) => s.key), ...BRAIN_LISTS.map((l) => l.key)]);
@@ -391,6 +466,8 @@ async function applyBrainUpdate(agencyId: string, clientAccountId: string, paylo
   }
   const parsed = clientBrainSchema.safeParse(next);
   if (!parsed.success) return BAD_SUGGESTION;
+  // Loaded here, not at the top: the action executors import this file, and next-auth must not load with them.
+  const { agencyUserName } = await import("@/lib/auth");
   const by = (await agencyUserName(userId).catch(() => null)) || "Agency staff";
   const stamped = stampBrainChanges(prev, parsed.data, by, new Date().toISOString(), "agent");
   await db.clientAccount.updateMany({
