@@ -21,12 +21,11 @@ const reconcileAfterFix = jest.fn();
 jest.mock("@/lib/platform-health/after-fix", () => ({ reconcileAfterFix: (...a: unknown[]) => reconcileAfterFix(...a) }));
 const seoFixBaseline = jest.fn();
 const loadGscScope = jest.fn();
-jest.mock("@/lib/seo-autopilot/gsc-store", () => ({
-  seoFixBaseline: (...a: unknown[]) => seoFixBaseline(...a),
-  loadGscScope: (...a: unknown[]) => loadGscScope(...a),
-}));
+jest.mock("@/lib/seo-autopilot/baseline", () => ({ seoFixBaseline: (...a: unknown[]) => seoFixBaseline(...a) }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: (...a: unknown[]) => loadGscScope(...a) }));
 
 import * as portalSeo from "../portal-tools/seo-fixes";
+import { SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
 import { seoFixesCounts } from "@/lib/tool-pages/seo-fixes";
 import {
   getPortalSeoFix,
@@ -335,6 +334,14 @@ describe("Run now", () => {
     t.seoScan.push({ id: "s2", clientAccountId: "cA", kind: "SCAN", status: "RUNNING", startedAt: new Date() });
     expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "A scan is already running." });
     none();
+  });
+
+  it("a stale RUNNING scan (dead after a restart) or a running regenerate doesn't block Run now", async () => {
+    features(A, GO);
+    t.seoScan.push({ id: "s3", clientAccountId: "cA", kind: "SCAN", status: "RUNNING", startedAt: new Date(Date.now() - SCAN_STALE_MS - 60_000) });
+    t.seoScan.push({ id: "s4", clientAccountId: "cA", kind: "REGENERATE", status: "RUNNING", startedAt: new Date() });
+    expect((await runPortalSeoScanNow("cA")).ok).toBe(true);
+    expect(startSeoScan).toHaveBeenCalledTimes(1);
   });
 
   it("a refused start shows agency users plain text, the team the raw text", async () => {

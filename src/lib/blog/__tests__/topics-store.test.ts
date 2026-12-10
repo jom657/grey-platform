@@ -4,7 +4,7 @@ import { gscQuery } from "@/lib/seo-autopilot/gsc-store";
 import { fetchStrikingQueries, fetchAreaQueries, fetchQueryPositions, suggestTopics } from "@/lib/blog/topics";
 
 const q = gscQuery as jest.Mock;
-const scope = { clientKey: 7, sourceIds: [3, 4] };
+const scope = { agencyKey: 3, clientKey: 7, sourceIds: [3, 4] };
 
 beforeEach(() => q.mockReset());
 

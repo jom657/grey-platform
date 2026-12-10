@@ -10,7 +10,7 @@ import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { startRegenerate } from "@/lib/seo-autopilot/regenerate";
-import { seoFixBaseline } from "@/lib/seo-autopilot/gsc-store";
+import { seoFixBaseline } from "@/lib/seo-autopilot/baseline";
 import {
   fixRowOf,
   loadSeoFixDetailWith,

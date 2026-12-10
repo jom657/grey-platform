@@ -94,7 +94,7 @@ beforeEach(() => {
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
   db.blogPost.findMany.mockResolvedValue([{ title: "Old", wpUrl: "https://acme.com/old/", keyword: "old kw" }]);
   (wpListPosts as jest.Mock).mockResolvedValue([{ title: "Hello", url: "https://acme.com/hello/", slug: "hello", id: 1 }]);
-  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [3] });
+  (loadGscScope as jest.Mock).mockResolvedValue({ agencyKey: 3, clientKey: 7, sourceIds: [3] });
   (fetchStrikingQueries as jest.Mock).mockResolvedValue([{ query: "ac repair tampa", impressions: 120, position: 8.2 }]);
   db.photoAutomationConfig.findUnique.mockResolvedValue({ optimizedFolderId: "opt" });
   (listImagesRecursive as jest.Mock).mockImplementation(async (root: string) =>

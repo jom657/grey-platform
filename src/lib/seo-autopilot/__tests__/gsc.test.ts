@@ -11,7 +11,7 @@ import {
 } from "@/lib/seo-autopilot/gsc";
 
 const mq = gscQuery as jest.Mock;
-const scope = { clientKey: 7, sourceIds: [11, 12] };
+const scope = { agencyKey: 3, clientKey: 7, sourceIds: [11, 12] };
 beforeEach(() => mq.mockReset());
 
 const expectStoreSql = (sql: string) => {
@@ -87,7 +87,8 @@ describe("fetchDecayPages", () => {
       .mockResolvedValueOnce([{ page: "https://a.com/x", clicks_now: 50, clicks_prior: 100 }])
       .mockResolvedValueOnce([]); // lost queries
     const out = await fetchDecayPages(scope, now);
-    expect(out[0].noYearAgoData).toBe(false);
+    expect(out.shortHistory).toBe(false);
+    expect(out.pages[0].noYearAgoData).toBe(false);
     const params = mq.mock.calls[1][2];
     expect(params[2]).toBe("2025-07-27"); // prior start = a year before the current start
     for (const c of mq.mock.calls) expectStoreSql(c[1]);
@@ -98,12 +99,26 @@ describe("fetchDecayPages", () => {
       .mockResolvedValueOnce([{ page: "https://a.com/x", clicks_now: 50, clicks_prior: 100 }])
       .mockResolvedValueOnce([]);
     const out = await fetchDecayPages(scope, now);
-    expect(out[0].noYearAgoData).toBe(true);
+    expect(out.pages[0].noYearAgoData).toBe(true);
     expect(mq.mock.calls[1][2][2]).toBe("2026-04-27");
+  });
+  test("history exactly at the earlier window's start still runs", async () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    mq.mockResolvedValueOnce([{ first: "2026-04-27" }]).mockResolvedValueOnce([]);
+    const out = await fetchDecayPages(scope, now);
+    expect(out).toEqual({ pages: [], shortHistory: false });
+    expect(mq).toHaveBeenCalledTimes(2);
+  });
+  test("history that doesn't cover the earlier window → skipped, no window query", async () => {
+    const now = new Date("2026-10-27T00:00:00Z");
+    mq.mockResolvedValueOnce([{ first: "2026-08-28" }]); // 60-day backfill
+    expect(await fetchDecayPages(scope, now)).toEqual({ pages: [], shortHistory: true });
+    expect(mq).toHaveBeenCalledTimes(1);
+    expect(mq.mock.calls[0][1]).toContain("MIN(day)::text");
   });
   test("no GSC rows → empty", async () => {
     mq.mockResolvedValueOnce([{ first: null }]);
-    expect(await fetchDecayPages(scope)).toEqual([]);
+    expect(await fetchDecayPages(scope)).toEqual({ pages: [], shortHistory: false });
   });
 });
 

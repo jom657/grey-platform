@@ -15,7 +15,7 @@ import { fetchAreaQueries } from "@/lib/blog/topics";
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const base = {
   clientAccountId: "cla",
-  gsc: { clientKey: 7, sourceIds: [3] },
+  gsc: { agencyKey: 3, clientKey: 7, sourceIds: [3] },
   services: ["Drain Cleaning", "Water Heater"],
   areas: ["Hyde Park", "Ybor City"],
   photos: [{ driveFileId: "p1", name: "IMG_1.jpg", source: "client" as const, folder: "Jobs/Ybor City" }],
@@ -63,7 +63,7 @@ it("a hand-picked area that has facts keeps the data-fact rule", async () => {
 
 it("fetchAreaQueries asks the store for queries containing any area name", async () => {
   (gscQuery as jest.Mock).mockResolvedValueOnce([{ query: "plumber hyde park", impressions: "12", position: "8.04" }]);
-  const scope = { clientKey: 7, sourceIds: [3] };
+  const scope = { agencyKey: 3, clientKey: 7, sourceIds: [3] };
   const rows = await fetchAreaQueries(scope, ["Hyde Park", "Ybor City"]);
   expect(rows).toEqual([{ query: "plumber hyde park", impressions: 12, position: 8 }]);
   const call = (gscQuery as jest.Mock).mock.calls[0];

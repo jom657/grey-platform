@@ -13,7 +13,8 @@
 // Agency users never see raw scan messages or the team's regenerate notes.
 import { revalidatePath } from "next/cache";
 import type { Prisma, SeoSkipReason } from "@prisma/client";
-import { loadGscScope, seoFixBaseline, type GscScopeDb } from "@/lib/seo-autopilot/gsc-store";
+import { loadGscScope, type GscScopeDb } from "@/lib/seo-autopilot/gsc-store";
+import { seoFixBaseline } from "@/lib/seo-autopilot/baseline";
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
@@ -21,7 +22,7 @@ import { takeAgencyRunNow } from "@/lib/tool-pages/run-now";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";
 import { agencyFeatures, portalMayRunNow } from "@/lib/agencies/features";
 import { RUN_NOW_REFUSED, automationFeature } from "@/lib/agencies/constants";
-import { SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
+import { SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
 import {
   ONLY_OPEN_DONE,
   ONLY_OPEN_SKIP,
@@ -225,7 +226,11 @@ export async function runPortalSeoScanNow(clientAccountId: string): Promise<SeoF
   if (!(await loadGscScope(clientAccountId, g.db as unknown as GscScopeDb))) return { ok: false, message: NO_SEARCH_CONSOLE };
   const config = await g.db.seoFixConfig.findFirst({ where: { clientAccountId }, select: { enabled: true } });
   if (config?.enabled === false) return { ok: false, message: TURN_ON_FIRST };
-  const running = await g.db.seoScan.findFirst({ where: { clientAccountId, status: "RUNNING" }, select: { id: true } });
+  // Same filter as startSeoScan: a stale RUNNING row (dead scan) or a running regenerate doesn't block.
+  const running = await g.db.seoScan.findFirst({
+    where: { clientAccountId, kind: "SCAN", status: "RUNNING", startedAt: { gte: new Date(Date.now() - SCAN_STALE_MS) } },
+    select: { id: true },
+  });
   if (running) return { ok: false, message: SCAN_RUNNING };
   const limited = await takeAgencyRunNow(g.me, g.db, clientAccountId, "seo-fixes");
   if (limited) return { ok: false, message: limited };

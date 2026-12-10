@@ -20,6 +20,7 @@ const FILES = [
     "src/lib/blog/topics.ts",
     "src/lib/blog/context.ts",
     "src/lib/blog/local-context.ts",
+    "src/lib/blog/research/submit.ts",
     "src/actions/seo-fixes.ts",
     "src/actions/blog.ts",
     "src/actions/portal-tools/seo-fixes.ts",

@@ -26,11 +26,11 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/seo-autopilot/scan", () => ({ startSeoScan: jest.fn().mockResolvedValue({ ok: true, message: "Scan started." }) }));
 jest.mock("@/lib/seo-autopilot/regenerate", () => ({ startRegenerate: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/followups", () => ({ verifyDoneFix: jest.fn().mockResolvedValue(undefined) }));
-jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ seoFixBaseline: jest.fn() }));
+jest.mock("@/lib/seo-autopilot/baseline", () => ({ seoFixBaseline: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/limits", () => ({ checkAutopilotRunAllowed: jest.fn() }));
 jest.mock("@/lib/seo-autopilot/fanout", () => ({ autopilotClients: jest.fn() }));
 
-import { seoFixBaseline } from "@/lib/seo-autopilot/gsc-store";
+import { seoFixBaseline } from "@/lib/seo-autopilot/baseline";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
 import { startSeoScan } from "@/lib/seo-autopilot/scan";

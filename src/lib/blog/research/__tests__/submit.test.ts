@@ -60,7 +60,7 @@ beforeEach(() => {
   dfsConfigured.mockReturnValue(true);
   db.automation.findUnique.mockResolvedValue({ createdById: "owner1" });
   (buildBlogContext as jest.Mock).mockResolvedValue(ctx);
-  (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [3] });
+  (loadGscScope as jest.Mock).mockResolvedValue({ agencyKey: 3, clientKey: 7, sourceIds: [3] });
   db.blogKeywordResearch.findFirst.mockResolvedValue(null);
   db.blogKeywordResearch.create.mockResolvedValue({ id: "r1" });
   (fetchOrganicTop10 as jest.Mock).mockResolvedValue({ location: "Tampa,Florida,United States", rows: weakSerp });

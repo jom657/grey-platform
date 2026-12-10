@@ -3,7 +3,7 @@ jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ gscQuery: jest.fn() }));
 import { gscQuery } from "@/lib/seo-autopilot/gsc-store";
 import { isCovered, serviceCityIdeas, suggestTopics, fetchQueryPositions } from "@/lib/blog/topics";
 
-const scope = { clientKey: 7, sourceIds: [3] };
+const scope = { agencyKey: 3, clientKey: 7, sourceIds: [3] };
 
 it("returns 90-day GSC average positions for exact queries", async () => {
   (gscQuery as jest.Mock).mockResolvedValueOnce([{ query: "roof leak mesa", position: "7.46" }]);

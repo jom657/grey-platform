@@ -15,7 +15,7 @@ import { selectCandidates, isSuppressed, type Candidate, type ExistingFix } from
 import { classifyPage, normalizePageUrl } from "./urls";
 import { checkAutopilotRunAllowed } from "./limits";
 import { gainLabelFor } from "./instructions";
-import { DEFAULT_CAP, MAX_PAGE_READS, NO_SERVICES_MESSAGE, OPEN_LIMIT, SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "./constants";
+import { DECAY_RAMP_UP_NOTE, DEFAULT_CAP, MAX_PAGE_READS, NO_SERVICES_MESSAGE, OPEN_LIMIT, SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "./constants";
 
 export const ALL_FIX_TYPES: SeoFixType[] = ["TITLE_META", "SCHEMA", "REFRESH"];
 
@@ -89,6 +89,10 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
     return end({ ok: true, status: "paused", message: `Paused: ${open} open`, added: 0 });
   }
 
+  // Decay skipped for too little Search Console history: every DONE result says so.
+  let decayShortHistory = false;
+  const withNote = (m: string) => (decayShortHistory ? `${m} ${DECAY_RAMP_UP_NOTE}` : m);
+
   try {
     const topPages = await fetchTopPages(scope, undefined, now);
     if (topPages.length === 0) return end({ ok: true, status: "no-gsc", message: "No Search Console data yet", added: 0 });
@@ -140,7 +144,9 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
 
     if (types.includes("REFRESH")) {
       let n = 0;
-      for (const page of await fetchDecayPages(scope, now)) {
+      const decay = await fetchDecayPages(scope, now);
+      decayShortHistory = decay.shortHistory;
+      for (const page of decay.pages) {
         if (n >= perType) break;
         const lost = page.clicksPrior - page.clicksNow;
         const evidence = {
@@ -252,8 +258,9 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
       update: { lastScanAt: now, unreadablePages: unreadable },
     });
     if (selected.length === 0) {
-      await finish("DONE", "No new fixes");
-      return { ok: true, status: "nothing-new", message: "No new fixes", added: 0 };
+      const message = withNote("No new fixes");
+      await finish("DONE", message);
+      return { ok: true, status: "nothing-new", message, added: 0 };
     }
 
     const indexingFixes = selected.filter((c) => c.type === "CHECK_INDEXING");
@@ -278,8 +285,9 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
     }
     const toDraft = selected.filter((c) => c.type !== "CHECK_INDEXING");
     if (toDraft.length === 0) {
-      await finish("DONE", `${indexingFixes.length} fixes`);
-      return { ok: true, status: "drafted", message: `${indexingFixes.length} fixes`, added: indexingFixes.length };
+      const message = withNote(`${indexingFixes.length} fixes`);
+      await finish("DONE", message);
+      return { ok: true, status: "drafted", message, added: indexingFixes.length };
     }
 
     if (services.length === 0) {
@@ -302,13 +310,17 @@ export async function runSeoScan(p: ScanParams): Promise<ScanOutcome> {
       clientName: client.businessName,
       automationId: p.automationId,
     });
-    const after = await prisma.seoScan.findUnique({ where: { id: scan.id }, select: { status: true } });
+    const after = await prisma.seoScan.findUnique({ where: { id: scan.id }, select: { status: true, message: true } });
     if (after?.status !== "DONE") {
       await finish("FAILED", run.summary || "The draft run didn't submit any fixes");
       return { ok: false, status: "failed", message: run.summary, added: indexingFixes.length };
     }
     const added = await prisma.seoFix.count({ where: { scanId: scan.id } });
-    return { ok: true, status: "drafted", message: `${added} fixes`, added };
+    // seo_fix_submit wrote the row's message; add the ramp-up note to it.
+    if (decayShortHistory) {
+      await prisma.seoScan.update({ where: { id: scan.id }, data: { message: withNote(after.message ?? `${added} fixes`) } });
+    }
+    return { ok: true, status: "drafted", message: withNote(`${added} fixes`), added };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     try {

@@ -2,7 +2,7 @@
 // read-only, scoped to one client's active GSC sources). SQL pulls
 // per-page / per-query sums; grouping, URL-variant merging and thresholds run
 // in TypeScript (pure helpers, unit-tested).
-import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
+import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "@/lib/analytics/ctr-curve";
 import { gscQuery, type GscScope } from "./gsc-store";
 import { normalizePageUrl } from "./urls";
 import {
@@ -142,19 +142,28 @@ export function pickDecayPages(
   return out.sort((a, b) => b.clicksPrior - b.clicksNow - (a.clicksPrior - a.clicksNow));
 }
 
-export async function fetchDecayPages(scope: GscScope, now = new Date()): Promise<DecayPage[]> {
+/**
+ * shortHistory: the store's history for this scope doesn't reach back to the start of the earlier
+ * comparison window (the store backfills 60 days on link, so roughly the first 6 months of a new
+ * client). Decay is skipped then rather than compared against an empty window.
+ */
+export type DecayResult = { pages: DecayPage[]; shortHistory: boolean };
+
+export async function fetchDecayPages(scope: GscScope, now = new Date()): Promise<DecayResult> {
   const [hist] = await gscQuery<{ first: string | Date | null }>(
     scope,
-    `SELECT MIN(day) AS first ${FROM} WHERE ${SCOPE}`,
+    `SELECT MIN(day)::text AS first ${FROM} WHERE ${SCOPE}`,
     []
   );
-  if (!hist?.first) return [];
+  if (!hist?.first) return { pages: [], shortHistory: false };
+  const first = typeof hist.first === "string" ? hist.first.slice(0, 10) : ymd(hist.first);
   const curEnd = startOfDay(now);
   const curStart = addMonths(curEnd, -3);
-  const months = (curEnd.getTime() - new Date(hist.first).getTime()) / (30.44 * DAY);
+  const months = (curEnd.getTime() - new Date(first).getTime()) / (30.44 * DAY);
   const noYearAgoData = months < DECAY_MIN_MONTHS_FOR_YOY;
   const priorStart = noYearAgoData ? addMonths(curStart, -3) : addMonths(curStart, -12);
   const priorEnd = noYearAgoData ? curStart : addMonths(curEnd, -12);
+  if (first > ymd(priorStart)) return { pages: [], shortHistory: true };
 
   const rows = await gscQuery<{ page: string; clicks_now: unknown; clicks_prior: unknown }>(
     scope,
@@ -171,7 +180,7 @@ export async function fetchDecayPages(scope: GscScope, now = new Date()): Promis
     rows.map((r) => ({ page: r.page, clicksNow: num(r.clicks_now), clicksPrior: num(r.clicks_prior) })),
     noYearAgoData
   ).slice(0, 10);
-  if (picked.length === 0) return [];
+  if (picked.length === 0) return { pages: [], shortHistory: false };
 
   const lost = await gscQuery<{
     page: string;
@@ -211,7 +220,7 @@ export async function fetchDecayPages(scope: GscScope, now = new Date()): Promis
     });
     byPage.set(key, list);
   }
-  return picked.map((p) => ({
+  const pages = picked.map((p) => ({
     pageUrl: p.pageUrl,
     pageUrlRaw: p.pageUrlRaw,
     clicksNow: p.clicksNow,
@@ -222,6 +231,7 @@ export async function fetchDecayPages(scope: GscScope, now = new Date()): Promis
       .sort((a, b) => b.clicksPrior - b.clicksNow - (a.clicksPrior - a.clicksNow))
       .slice(0, DECAY_LOST_QUERIES),
   }));
+  return { pages, shortHistory: false };
 }
 
 // ─── Page metrics (baseline / result) + top pages (schema audit) ─────────────

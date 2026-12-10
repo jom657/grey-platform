@@ -91,7 +91,7 @@ describe("measureFix", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     db.seoFix.findUnique.mockResolvedValue(fix);
-    (loadGscScope as jest.Mock).mockResolvedValue({ clientKey: 7, sourceIds: [11] });
+    (loadGscScope as jest.Mock).mockResolvedValue({ agencyKey: 3, clientKey: 7, sourceIds: [11] });
     (fetchPageMetrics as M)
       .mockResolvedValueOnce({ clicks: 10, impressions: 1000, ctr: 0.01, position: 3.2 })
       .mockResolvedValueOnce({ clicks: 40, impressions: 1000, ctr: 0.04, position: 3.0 });
@@ -99,7 +99,7 @@ describe("measureFix", () => {
 
   test("stores before/after from the store scope", async () => {
     await measureFix("f1", new Date(doneAt.getTime() + 34 * DAY));
-    expect((fetchPageMetrics as M).mock.calls[0][0]).toEqual({ clientKey: 7, sourceIds: [11] });
+    expect((fetchPageMetrics as M).mock.calls[0][0]).toEqual({ agencyKey: 3, clientKey: 7, sourceIds: [11] });
     expect(db.seoFix.update).toHaveBeenCalled();
   });
 
