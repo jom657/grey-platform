@@ -6,7 +6,6 @@ import { revalidatePath } from "next/cache";
 import type { SocialChannel } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireAdminOrManager } from "@/lib/agents/auth";
-import { magnetQuery, isMagnetConfigured } from "@/lib/magnet/db";
 import {
   getOrCreateBlogConfig,
   updateBlogConfigWith,
@@ -239,40 +238,26 @@ export async function rejectBlogPost(id: string, note: string): Promise<ActionRe
 }
 
 /**
- * Tools → Content client list: every ACTIVE client (magnet `client_status IS
- * DISTINCT FROM false`, hub-active fallback when magnet is unconfigured — same
- * rule as GBP / LSA), plus clients that already have blog posts. `scheduled`
+ * Tools → Content client list: every ACTIVE client with the feature, in the
+ * caller's agency scope. `scheduled`
  * = enrolled + enabled in the Blog & Social automation (gets posts on its own).
  */
 export async function listBlogClients(feature: string = "tool:content"): Promise<{ id: string; businessName: string; scheduled: boolean }[]> {
   await requireAdminOrManager();
   const agencyScope = await getAgencyScope();
-  const [clients, enrolled, withPosts] = await Promise.all([
+  const [clients, enrolled] = await Promise.all([
     prisma.clientAccount.findMany({
       where: { status: "ACTIVE", ...clientScopeWhere(agencyScope), ...featureClientWhere(feature) },
-      select: { id: true, businessName: true, magnetClientId: true },
+      select: { id: true, businessName: true },
       orderBy: { businessName: "asc" },
     }),
     prisma.automationClient.findMany({
       where: { automation: { key: BLOG_AUTOMATION_KEY }, enabled: true },
       select: { clientAccountId: true },
     }),
-    prisma.blogPost.findMany({ distinct: ["clientAccountId"], select: { clientAccountId: true } }),
   ]);
-  let activeMagnet: Set<number> | null = null;
-  if (isMagnetConfigured()) {
-    const rows = await magnetQuery<{ id: number }>("SELECT id FROM clients WHERE client_status IS DISTINCT FROM false");
-    activeMagnet = new Set(rows.map((r) => r.id));
-  }
   const scheduled = new Set(enrolled.map((e) => e.clientAccountId));
-  const hasPosts = new Set(withPosts.map((p) => p.clientAccountId));
   return clients
-    .filter(
-      (c) =>
-        hasPosts.has(c.id) ||
-        activeMagnet == null ||
-        (c.magnetClientId != null && activeMagnet.has(c.magnetClientId))
-    )
     .map((c) => ({ id: c.id, businessName: c.businessName, scheduled: scheduled.has(c.id) }));
 }
 

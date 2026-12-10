@@ -8,7 +8,7 @@ import {
 } from "../bing/api";
 import { emptyGbpSection, gbpSection } from "./gbp-queries";
 import { buildRankCompareRows } from "./rank-compare";
-import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "./ctr-curve";
+import { CTR_OUTLIER_RATIO, expectedCtrForPosition } from "@/lib/analytics/ctr-curve";
 import type { MagnetClient, WindowRange } from "./types";
 import type {
   BingSection,

@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { isMagnetConfigured } from "@/lib/magnet/db";
+import type { GscScope } from "@/lib/seo-autopilot/gsc-store";
 import { fetchAreaQueries } from "@/lib/blog/topics";
 import {
   areaName,
@@ -40,7 +40,7 @@ function serviceOf(topic: string, services: string[]): string | null {
  */
 export async function planLocalPost(args: {
   clientAccountId: string;
-  magnetClientId: number | null;
+  gsc: GscScope | null;
   services: string[];
   areas: string[];
   photos: { driveFileId: string; name: string; folder: string }[];
@@ -56,8 +56,8 @@ export async function planLocalPost(args: {
         select: { reviewId: true, reviewer: true, comment: true },
       })
       .catch(() => []),
-    args.magnetClientId && isMagnetConfigured()
-      ? fetchAreaQueries(args.magnetClientId, areas.map(areaName)).catch(() => [])
+    args.gsc
+      ? fetchAreaQueries(args.gsc, areas.map(areaName)).catch(() => [])
       : Promise.resolve([]),
     prisma.blogPost.findMany({
       where: { clientAccountId: args.clientAccountId, kind: "LOCAL", status: { not: "REJECTED" } },

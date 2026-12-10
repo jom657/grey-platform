@@ -5,21 +5,24 @@
 //   1. requirePortalWrite()
 //   2. ownership through tenantDb(me.agencyId), ACTIVE clients only: another agency's id, a
 //      cancelled client's and a missing one are all "Not found"
-//   3. the feature: tool:seo-fixes; Run now (a scan) also needs automation:seo-autopilot, and is
-//      then refused for everyone until scans read analytics_* (ruling R13)
+//   3. the feature: tool:seo-fixes; Run now (a scan) also needs automation:seo-autopilot
 //   4. the shared SEO Fixes helper (src/lib/seo-autopilot/fix-actions.ts), with the same tenant db.
 // The agency may switch a client's weekly scan on or off; the cap and the daily run limit stay team only.
-// Mark done here stores no baseline: the team path's baseline reads page metrics from a database the
-// platform doesn't use (moves to analytics_* later), so agency calls never trigger that read.
+// Mark done stores the same 28-day baseline as the team path, read from the analytics store with the
+// scope resolved through the tenant db (after step 2 proved the fix is the agency's).
 // Agency users never see raw scan messages or the team's regenerate notes.
 import { revalidatePath } from "next/cache";
-import type { SeoSkipReason } from "@prisma/client";
+import type { Prisma, SeoSkipReason } from "@prisma/client";
+import { loadGscScope, type GscScopeDb } from "@/lib/seo-autopilot/gsc-store";
+import { seoFixBaseline } from "@/lib/seo-autopilot/baseline";
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
-import { agencyFeatures } from "@/lib/agencies/features";
-import { automationFeature } from "@/lib/agencies/constants";
-import { SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
+import { takeAgencyRunNow } from "@/lib/tool-pages/run-now";
+import { startSeoScan } from "@/lib/seo-autopilot/scan";
+import { agencyFeatures, portalMayRunNow } from "@/lib/agencies/features";
+import { RUN_NOW_REFUSED, automationFeature } from "@/lib/agencies/constants";
+import { SCAN_STALE_MS, SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
 import {
   ONLY_OPEN_DONE,
   ONLY_OPEN_SKIP,
@@ -46,8 +49,9 @@ type Db = ReturnType<typeof tenantDb>;
 const PATH = "/portal/tools/seo-fixes";
 const FEATURE_OFF = "SEO Fixes isn't turned on for your agency.";
 const AUTOMATION_OFF = "Automatic runs are off for your plan.";
-/** Run now's refusal until scans read analytics_* (ruling R13). */
-const SCANS_NOT_YET = "Scans start once Search Console data is in your reports.";
+const NO_SEARCH_CONSOLE = "Search Console isn't linked for this client yet.";
+const TURN_ON_FIRST = "Turn SEO Fixes on for this client first.";
+const SCAN_RUNNING = "A scan is already running.";
 const TABS: readonly ToolTab[] = ["review", "clients", "history"];
 const SKIP_REASONS: readonly SeoSkipReason[] = ["WRONG_SERVICE", "CLIENT_SAID_NO", "ALREADY_HANDLED", "BAD_SUGGESTION", "OTHER"];
 /** Helper texts that mean the fix was already decided (by someone else, or in another tab). */
@@ -60,6 +64,7 @@ const PLAIN = new Set([
   "Pick a reason.",
   "Add a short note for Other.",
   "Keep the note under 300 characters.",
+  "Scan started. It can take a few minutes; this page updates when it's done.",
 ]);
 
 async function featuresOf(agencyId: string): Promise<{ tool: boolean; automation: boolean }> {
@@ -70,6 +75,7 @@ async function featuresOf(agencyId: string): Promise<{ tool: boolean; automation
 /** What the viewer is shown for a helper's failure: the team gets it raw, agency users a plain text. */
 function shown(me: PortalContext, r: SeoFixResult): SeoFixResult {
   if (r.ok) return r;
+  if (r.message === "A scan is already running for this client.") return { ok: false, message: SCAN_RUNNING };
   if (LOST_CLAIM.has(r.message)) return { ok: false, message: SEO_ALREADY_HANDLED };
   if (me.viewer === "team" || PLAIN.has(r.message)) return r;
   return { ok: false, message: portalErrorText("other") };
@@ -148,8 +154,7 @@ export async function getPortalSeoFixesPage(rawTab?: string, rawPage?: string): 
     featureOn: true,
     tab,
     automationOff: !f.automation,
-    // Ruling R13: no Run now in the portal until scans read analytics_* (see runPortalSeoScanNow).
-    canRunNow: false,
+    canRunNow: f.automation && me.canWrite && (await portalMayRunNow(me, "seo-fixes")),
     canWrite: me.canWrite,
     host: teamWriter ? "team" : "portal",
     data,
@@ -171,8 +176,10 @@ export async function getPortalSeoFix(fixId: string): Promise<FixDetail | null> 
 export async function markPortalSeoFixDone(fixId: string): Promise<SeoFixResult> {
   const g = await gate(await requirePortalWrite(), ownedFix(fixId));
   if (!g.ok) return g;
-  // No baseline loader: see the note at the top of this file.
-  const r = await markSeoFixDoneWith(seoDb(g.db), fixId, g.me.userId);
+  // The scope is resolved through the tenant db, after the fix is proven visible through it.
+  const r = await markSeoFixDoneWith(seoDb(g.db), fixId, g.me.userId, {
+    baseline: (fix) => seoFixBaseline(fix, g.db as unknown as GscScopeDb) as Promise<Prisma.InputJsonValue | undefined>,
+  });
   if (r.ok) revalidate();
   return shown(g.me, r);
 }
@@ -207,17 +214,27 @@ export async function setPortalSeoFixEnabled(clientAccountId: string, enabled: b
 }
 
 /**
- * Run now: refused for every portal viewer (ruling R13). Scan detection still reads Search Console data
- * from a database the platform doesn't use (`magnetClientId` + `src/lib/magnet/*` in scan.ts), so a
- * scan here would always find nothing while using the day's run, and no agency-reachable path may lead
- * into that code. Lift this when detection reads `analytics_*`: then check Search Console, the weekly
- * switch and a running scan, take the day's run with `takeAgencyRunNow(me, db, id, "seo-fixes")` and
- * call `startSeoScan({ clientAccountId, trigger: "MANUAL", userId })`. Team viewers scan from Tools →
- * SEO Fixes meanwhile.
+ * Run now: a manual scan. Every refusal comes before `takeAgencyRunNow`, so a client that can't scan
+ * doesn't use up the day's run: gate, automation, `run:seo-fixes`, Search Console linked (through the
+ * tenant db), weekly switch on, no scan already running, then the day's run, then the scan.
  */
 export async function runPortalSeoScanNow(clientAccountId: string): Promise<SeoFixResult> {
   const g = await gate(await requirePortalWrite(), ownedClient(clientAccountId));
   if (!g.ok) return g;
   if (!g.automation) return { ok: false, message: AUTOMATION_OFF };
-  return { ok: false, message: SCANS_NOT_YET };
+  if (!(await portalMayRunNow(g.me, "seo-fixes"))) return { ok: false, message: RUN_NOW_REFUSED };
+  if (!(await loadGscScope(clientAccountId, g.db as unknown as GscScopeDb))) return { ok: false, message: NO_SEARCH_CONSOLE };
+  const config = await g.db.seoFixConfig.findFirst({ where: { clientAccountId }, select: { enabled: true } });
+  if (config?.enabled === false) return { ok: false, message: TURN_ON_FIRST };
+  // Same filter as startSeoScan: a stale RUNNING row (dead scan) or a running regenerate doesn't block.
+  const running = await g.db.seoScan.findFirst({
+    where: { clientAccountId, kind: "SCAN", status: "RUNNING", startedAt: { gte: new Date(Date.now() - SCAN_STALE_MS) } },
+    select: { id: true },
+  });
+  if (running) return { ok: false, message: SCAN_RUNNING };
+  const limited = await takeAgencyRunNow(g.me, g.db, clientAccountId, "seo-fixes");
+  if (limited) return { ok: false, message: limited };
+  const r = await startSeoScan({ clientAccountId, trigger: "MANUAL", userId: g.me.userId });
+  if (r.ok) revalidate();
+  return shown(g.me, r.ok ? { ok: true, message: r.message } : { ok: false, message: r.message });
 }

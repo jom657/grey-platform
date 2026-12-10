@@ -5,17 +5,17 @@ jest.mock("@/lib/prisma", () => ({
     blogPost: { findMany: jest.fn() },
   },
 }));
-jest.mock("@/lib/magnet/db", () => ({ isMagnetConfigured: () => true, magnetQuery: jest.fn() }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ gscQuery: jest.fn() }));
 
 import prisma from "@/lib/prisma";
-import { magnetQuery } from "@/lib/magnet/db";
+import { gscQuery } from "@/lib/seo-autopilot/gsc-store";
 import { planLocalPost } from "@/lib/blog/local-context";
 import { fetchAreaQueries } from "@/lib/blog/topics";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const base = {
   clientAccountId: "cla",
-  magnetClientId: 7,
+  gsc: { agencyKey: 3, clientKey: 7, sourceIds: [3] },
   services: ["Drain Cleaning", "Water Heater"],
   areas: ["Hyde Park", "Ybor City"],
   photos: [{ driveFileId: "p1", name: "IMG_1.jpg", source: "client" as const, folder: "Jobs/Ybor City" }],
@@ -28,7 +28,7 @@ beforeEach(() => {
     { reviewId: "r1", reviewer: "Ann Baker", comment: "Fixed our water heater in Hyde Park the same day." },
   ]);
   db.blogPost.findMany.mockResolvedValue([]);
-  (magnetQuery as jest.Mock).mockResolvedValue([]);
+  (gscQuery as jest.Mock).mockResolvedValue([]);
 });
 
 it("picks an area with facts and the service those facts mention", async () => {
@@ -61,9 +61,12 @@ it("a hand-picked area that has facts keeps the data-fact rule", async () => {
   expect(plan?.requireDataFact).toBe(true);
 });
 
-it("fetchAreaQueries asks the magnet DB for queries containing any area name", async () => {
-  (magnetQuery as jest.Mock).mockResolvedValueOnce([{ query: "plumber hyde park", impressions: "12", position: "8.04" }]);
-  const rows = await fetchAreaQueries(7, ["Hyde Park", "Ybor City"]);
+it("fetchAreaQueries asks the store for queries containing any area name", async () => {
+  (gscQuery as jest.Mock).mockResolvedValueOnce([{ query: "plumber hyde park", impressions: "12", position: "8.04" }]);
+  const scope = { agencyKey: 3, clientKey: 7, sourceIds: [3] };
+  const rows = await fetchAreaQueries(scope, ["Hyde Park", "Ybor City"]);
   expect(rows).toEqual([{ query: "plumber hyde park", impressions: 12, position: 8 }]);
-  expect((magnetQuery as jest.Mock).mock.calls[0][1]).toEqual([7, ["%hyde park%", "%ybor city%"]]);
+  const call = (gscQuery as jest.Mock).mock.calls[0];
+  expect(call[0]).toBe(scope);
+  expect(call[2]).toEqual([["%hyde park%", "%ybor city%"]]);
 });

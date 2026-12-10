@@ -19,10 +19,13 @@ const verifyDoneFix = jest.fn();
 jest.mock("@/lib/seo-autopilot/followups", () => ({ verifyDoneFix: (...a: unknown[]) => verifyDoneFix(...a) }));
 const reconcileAfterFix = jest.fn();
 jest.mock("@/lib/platform-health/after-fix", () => ({ reconcileAfterFix: (...a: unknown[]) => reconcileAfterFix(...a) }));
-const fetchPageMetrics = jest.fn();
-jest.mock("@/lib/seo-autopilot/gsc", () => ({ fetchPageMetrics: (...a: unknown[]) => fetchPageMetrics(...a) }));
+const seoFixBaseline = jest.fn();
+const loadGscScope = jest.fn();
+jest.mock("@/lib/seo-autopilot/baseline", () => ({ seoFixBaseline: (...a: unknown[]) => seoFixBaseline(...a) }));
+jest.mock("@/lib/seo-autopilot/gsc-store", () => ({ loadGscScope: (...a: unknown[]) => loadGscScope(...a) }));
 
 import * as portalSeo from "../portal-tools/seo-fixes";
+import { SCAN_STALE_MS } from "@/lib/seo-autopilot/constants";
 import { seoFixesCounts } from "@/lib/tool-pages/seo-fixes";
 import {
   getPortalSeoFix,
@@ -133,7 +136,8 @@ beforeEach(() => {
   startSeoScan.mockResolvedValue({ ok: true, message: "Scan started. It can take a few minutes; this page updates when it's done." });
   verifyDoneFix.mockResolvedValue(undefined);
   reconcileAfterFix.mockResolvedValue(undefined);
-  fetchPageMetrics.mockResolvedValue({ clicks: 1 });
+  seoFixBaseline.mockResolvedValue({ clicks: 1 });
+  loadGscScope.mockResolvedValue({ siteUrl: "sc-domain:a.example" });
 });
 
 const writes: [string, () => Promise<unknown>][] = [
@@ -158,6 +162,7 @@ describe.each(writes)("%s", (_name, fn) => {
     asAgency(B);
     await expect(fn()).resolves.toEqual(NOT_FOUND);
     untouched();
+    expect(seoFixBaseline).not.toHaveBeenCalled();
   });
 
   it("MEMBER is refused", async () => {
@@ -202,11 +207,13 @@ describe("fixes", () => {
     expect(await getPortalSeoFix("fA")).toBeNull();
   });
 
-  it("mark done, skip and reopen go through the agency's own db; Mark done reads no page metrics", async () => {
+  it("mark done, skip and reopen go through the agency's own db; Mark done stores a baseline from the store, resolved through the tenant db", async () => {
     expect(await markPortalSeoFixDone("fA")).toEqual({ ok: true, message: "Marked done. We'll check the page and report the results in about 5 weeks." });
     expect(theFix("fA")).toMatchObject({ status: "DONE", doneById: `u-${A}`, liveCheck: "PENDING" });
-    expect(theFix("fA").baseline).toBeNull();
-    expect(fetchPageMetrics).not.toHaveBeenCalled();
+    expect(theFix("fA").baseline).toEqual({ clicks: 1 });
+    expect(seoFixBaseline).toHaveBeenCalledTimes(1);
+    expect(seoFixBaseline.mock.calls[0][0]).toMatchObject({ id: "fA", clientAccountId: "cA" });
+    expect(seoFixBaseline.mock.calls[0][1]).toBe(fake.scoped(A));
     expect(verifyDoneFix).toHaveBeenCalledWith("fA");
     expect(await reopenPortalSeoFix("fAs")).toEqual({ ok: true, message: "Reopened." });
     expect(theFix("fAs").status).toBe("OPEN");
@@ -260,25 +267,47 @@ describe("weekly scan switch", () => {
   });
 });
 
-describe("Run now (ruling R13: refused until scans read analytics_*)", () => {
-  const NOT_YET = { ok: false, message: "Scans start once Search Console data is in your reports." };
-
-  it("is refused for agency users with run:seo-fixes and for team viewers; no scan starts and no run is taken", async () => {
-    features(A, [...ON, "run:seo-fixes"]);
-    expect(await runPortalSeoScanNow("cA")).toEqual(NOT_YET);
-    expect(await runPortalSeoScanNow("cA")).toEqual(NOT_YET);
-    asTeam("ADMIN");
-    expect(await runPortalSeoScanNow("cA")).toEqual(NOT_YET);
-    asTeam("MANAGER");
-    expect(await runPortalSeoScanNow("cA2")).toEqual(NOT_YET);
+describe("Run now", () => {
+  const GO = [...ON, "run:seo-fixes"];
+  const none = () => {
     expect(startSeoScan).not.toHaveBeenCalled();
     expect(t.portalRunNow).toEqual([]);
+  };
+
+  it("starts a MANUAL scan for an agency with run:seo-fixes, takes the day's run, shows the plain message", async () => {
+    features(A, GO);
+    t.seoFixConfig[0].enabled = true;
+    expect(await runPortalSeoScanNow("cA")).toEqual({
+      ok: true,
+      message: "Scan started. It can take a few minutes; this page updates when it's done.",
+    });
+    expect(startSeoScan).toHaveBeenCalledWith({ clientAccountId: "cA", trigger: "MANUAL", userId: `u-${A}` });
+    expect(t.portalRunNow).toHaveLength(1);
+    expect(loadGscScope).toHaveBeenCalledWith("cA", fake.scoped(A));
+  });
+
+  it("a second agency run within 24 h says run again; team viewers are unlimited", async () => {
+    features(A, GO);
+    await runPortalSeoScanNow("cA");
+    const again = (await runPortalSeoScanNow("cA")) as { ok: boolean; message: string };
+    expect(again.ok).toBe(false);
+    expect(again.message).toMatch(/again/i);
+    expect(startSeoScan).toHaveBeenCalledTimes(1);
+    asTeam("ADMIN");
+    expect((await runPortalSeoScanNow("cA")).ok).toBe(true);
+    expect((await runPortalSeoScanNow("cA")).ok).toBe(true);
+    expect(t.portalRunNow).toHaveLength(1);
+  });
+
+  it("an agency without run:seo-fixes is refused", async () => {
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "Ask your account manager to run this." });
+    none();
   });
 
   it("refused when automation:seo-autopilot is off; fixes still work", async () => {
     features(A, ["tool:seo-fixes", "run:seo-fixes"]);
     expect(await runPortalSeoScanNow("cA")).toEqual(AUTOMATION_OFF);
-    expect(startSeoScan).not.toHaveBeenCalled();
+    none();
     const page = (await getPortalSeoFixesPage()) as any;
     expect(page).toMatchObject({ featureOn: true, automationOff: true, canRunNow: false, tab: "review" });
     expect((await markPortalSeoFixDone("fA")).ok).toBe(true);
@@ -286,11 +315,48 @@ describe("Run now (ruling R13: refused until scans read analytics_*)", () => {
     expect(clients.data.clients.items.every((r: Row) => r.next === null)).toBe(true);
   });
 
+  it("no Search Console: plain refusal, no run taken", async () => {
+    features(A, GO);
+    loadGscScope.mockResolvedValue(null);
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "Search Console isn't linked for this client yet." });
+    none();
+  });
+
+  it("weekly switch off: refused, no run taken", async () => {
+    features(A, GO);
+    t.seoFixConfig[0].enabled = false;
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "Turn SEO Fixes on for this client first." });
+    none();
+  });
+
+  it("a scan already RUNNING: refused, no run taken", async () => {
+    features(A, GO);
+    t.seoScan.push({ id: "s2", clientAccountId: "cA", kind: "SCAN", status: "RUNNING", startedAt: new Date() });
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "A scan is already running." });
+    none();
+  });
+
+  it("a stale RUNNING scan (dead after a restart) or a running regenerate doesn't block Run now", async () => {
+    features(A, GO);
+    t.seoScan.push({ id: "s3", clientAccountId: "cA", kind: "SCAN", status: "RUNNING", startedAt: new Date(Date.now() - SCAN_STALE_MS - 60_000) });
+    t.seoScan.push({ id: "s4", clientAccountId: "cA", kind: "REGENERATE", status: "RUNNING", startedAt: new Date() });
+    expect((await runPortalSeoScanNow("cA")).ok).toBe(true);
+    expect(startSeoScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused start shows agency users plain text, the team the raw text", async () => {
+    features(A, GO);
+    startSeoScan.mockResolvedValue({ ok: false, message: `Sidecar refused: ${GREY} invalid_grant` });
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: "Something went wrong. Ask your account manager." });
+    asTeam("ADMIN");
+    expect(await runPortalSeoScanNow("cA")).toEqual({ ok: false, message: `Sidecar refused: ${GREY} invalid_grant` });
+  });
+
   it("agency B's run:seo-fixes doesn't let B scan A's client", async () => {
     asAgency(B);
     expect(await runPortalSeoScanNow("cA")).toEqual(NOT_FOUND);
-    expect(t.portalRunNow).toEqual([]);
-    expect(startSeoScan).not.toHaveBeenCalled();
+    none();
+    expect(loadGscScope).not.toHaveBeenCalled();
   });
 });
 
@@ -363,19 +429,18 @@ describe("page", () => {
     ]);
   });
 
-  it("flags: nobody gets Run now (R13), a team MEMBER reads only, a team ADMIN is host team", async () => {
+  it("flags: canRunNow follows portalMayRunNow, a team MEMBER reads only, a team ADMIN is host team", async () => {
     let page = (await getPortalSeoFixesPage()) as any;
     expect(page).toMatchObject({ canWrite: true, canRunNow: false, host: "portal" });
     features(A, [...ON, "run:seo-fixes"]);
     page = (await getPortalSeoFixesPage()) as any;
-    // R13: the Run now button stays hidden for everyone until scans read analytics_*.
-    expect(page.canRunNow).toBe(false);
+    expect(page.canRunNow).toBe(true);
     asTeam("MEMBER");
     page = (await getPortalSeoFixesPage()) as any;
     expect(page).toMatchObject({ canWrite: false, canRunNow: false, host: "portal" });
     asTeam("ADMIN");
     page = (await getPortalSeoFixesPage()) as any;
-    expect(page).toMatchObject({ canWrite: true, canRunNow: false, host: "team" });
+    expect(page).toMatchObject({ canWrite: true, canRunNow: true, host: "team" });
   });
 
   it("reads are batched: one config, one scan and one data-source query for the Clients tab", async () => {

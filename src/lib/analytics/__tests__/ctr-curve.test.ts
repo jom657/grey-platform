@@ -1,4 +1,4 @@
-import { expectedCtrForPosition, CTR_OUTLIER_RATIO } from "@/lib/magnet/ctr-curve";
+import { expectedCtrForPosition, CTR_OUTLIER_RATIO } from "@/lib/analytics/ctr-curve";
 
 test("curve values match the GSC tab's benchmark", () => {
   expect(expectedCtrForPosition(1)).toBe(0.3);
