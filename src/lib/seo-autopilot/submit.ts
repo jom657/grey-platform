@@ -114,14 +114,19 @@ export async function buildSeoRunContext(clientAccountId: string, scanId: string
 
 const KIND: Record<string, "titleMeta" | "schema" | "refresh"> = { TITLE_META: "titleMeta", SCHEMA: "schema", REFRESH: "refresh" };
 
+/** The feature's own checks for one draft of a fix type. Shared by the scan submit and the agent action. */
+export function validateDraft(type: string, draft: Record<string, unknown>, query: string | null, facts: Facts): string[] {
+  if (type === "TITLE_META") return validateTitleMeta(draft as TitleMetaDraft, { query });
+  if (type === "SCHEMA") return validateSchemaDraft(draft as SchemaDraft, facts);
+  return validateRefreshDraft(draft as RefreshDraft);
+}
+
 /** Validate one draft against its candidate. Returns [draft, errors]. */
 export function checkItem(item: SubmitItem, cand: Candidate, facts: Facts): [Record<string, unknown> | null, string[]] {
   const want = KIND[cand.type];
   const draft = (item as Record<string, unknown>)[want] as Record<string, unknown> | undefined;
   if (!want || !draft) return [null, [`${cand.type} expects a ${want ?? "different"} draft`]];
-  if (want === "titleMeta") return [draft, validateTitleMeta(draft as TitleMetaDraft, { query: cand.query })];
-  if (want === "schema") return [draft, validateSchemaDraft(draft as SchemaDraft, facts)];
-  return [draft, validateRefreshDraft(draft as RefreshDraft)];
+  return [draft, validateDraft(cand.type, draft, cand.query, facts)];
 }
 
 export async function submitSeoFixes(

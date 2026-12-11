@@ -6,6 +6,8 @@ import { AnimatedNumber } from "@/components/analytics/AnimatedNumber";
 import { MapGridSummary } from "@/components/map-grids/MapGridSummary";
 import { gridsWithScans } from "@/lib/map-grids/scans";
 import type { MapGridView } from "@/lib/map-grids/types";
+import type { ReportAiVisibility } from "@/lib/ai-visibility/report-shape";
+import { ENGINE_LABELS } from "@/lib/ai-visibility/types";
 import type { Channel, ReportQuestions } from "@/lib/reports/questions";
 import { changeText, fmtDay, fmtMoney, fmtNumber } from "./format";
 
@@ -167,12 +169,65 @@ function trafficPart(n: { value: number; prev: number | null }, unit: string) {
   );
 }
 
-export function FoundSection({ q, words, grids, mapHref }: { q: ReportQuestions["found"] | undefined; words: QuestionWords; grids?: MapGridView[]; mapHref?: string }) {
+/** "In AI answers": how many search-backed AI answers named or linked the business at the last check. */
+export function AiAnswers({ ai, className = "" }: { ai: ReportAiVisibility; className?: string }) {
+  const score = ai.answers > 0 ? ai.found / ai.answers : 0;
+  const pts = ai.prevScore === null ? null : Math.round((score - ai.prevScore) * 100);
+  const checked = new Date(`${ai.checkedOn}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return (
+    <div className={className} data-question="ai-visibility">
+      <h3 className="mb-2 text-[15px] font-semibold text-foreground">In AI answers</h3>
+      <div className={TILE}>
+        <Big value={fmtNumber(ai.found)} unit={`of ${fmtNumber(ai.answers)} AI answers recommend you`} />
+        {pts !== null && (
+          <p className={`mt-2 text-sm tabular-nums ${pts > 0 ? GOOD : "text-muted-foreground"}`}>
+            {pts === 0 ? "No change since last month" : `${pts > 0 ? "+" : "−"}${Math.abs(pts)} pts since last month`}
+          </p>
+        )}
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {ai.engines
+            .filter((e) => e.answers > 0)
+            .map((e) => (
+              <span key={e.engine} className="tabular-nums">
+                {ENGINE_LABELS[e.engine]} <span className="font-medium text-foreground">{e.found}/{e.answers}</span>
+              </span>
+            ))}
+        </p>
+        {ai.foundFor.length > 0 && (
+          <div className="mt-3 text-sm">
+            <p className="text-muted-foreground">Found for:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground">
+              {ai.foundFor.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="mt-3 text-xs text-muted-foreground">Checked {checked}</p>
+      </div>
+    </div>
+  );
+}
+
+export function FoundSection({
+  q,
+  words,
+  grids,
+  mapHref,
+  ai,
+}: {
+  q: ReportQuestions["found"] | undefined;
+  words: QuestionWords;
+  grids?: MapGridView[];
+  mapHref?: string;
+  ai?: ReportAiVisibility | null;
+}) {
   const hasMap = gridsWithScans(grids).length > 0;
+  const hasAi = !!ai && ai.shown && ai.answers > 0;
   const pageOne = q?.pageOne ?? null;
   const rating = q?.rating ?? null;
   const traffic = q?.traffic ?? null;
-  if (!pageOne && !rating && !traffic && !hasMap) return null;
+  if (!pageOne && !rating && !traffic && !hasMap && !hasAi) return null;
   const count = (pageOne ? 1 : 0) + (rating ? 1 : 0);
   return (
     <section className={SECTION} data-question="found">
@@ -209,6 +264,7 @@ export function FoundSection({ q, words, grids, mapHref }: { q: ReportQuestions[
         </p>
       )}
       {hasMap && <MapGridSummary grids={grids} more={mapHref ? { href: mapHref } : undefined} className="mt-6" />}
+      {hasAi && <AiAnswers ai={ai} className={count > 0 || traffic || hasMap ? "mt-6" : ""} />}
     </section>
   );
 }

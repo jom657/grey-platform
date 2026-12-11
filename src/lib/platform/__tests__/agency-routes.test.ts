@@ -19,11 +19,14 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     "/_next/image",
     "/favicon-32.png",
     "/favicon.ico",
+    "/guide",
+    "/guide/index.html",
+    "/guide/img/team-health.jpg",
   ])("allows %s", (p) => {
     expect(agencyRouteDecision(p)).toBe("allow");
   });
 
-  it.each(["/r", "/rx/abc", "/dashboard", "/projects/x", "/admin/agencies", "/", "/portalx", "/my-tasks"])("redirects page %s to the portal", (p) => {
+  it.each(["/r", "/rx/abc", "/dashboard", "/projects/x", "/admin/agencies", "/", "/portalx", "/my-tasks", "/guidex"])("redirects page %s to the portal", (p) => {
     expect(agencyRouteDecision(p)).toBe("redirect");
   });
 

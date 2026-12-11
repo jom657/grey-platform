@@ -1,5 +1,5 @@
 import type { ImageProviderClient, ImageGenRequest, ImageGenResult } from '../types'
-import { aspectToDimensions } from '../types'
+import { aspectToDimensions, ImageProviderError } from '../types'
 
 // OpenAI image generation via /v1/images/generations.
 // Supported models: gpt-image-1 (newest, best), dall-e-3 (legacy).
@@ -60,7 +60,7 @@ export const openaiImageClient: ImageProviderClient = {
 
     if (!res.ok) {
       const msg = json.error?.message ?? `OpenAI image gen failed (HTTP ${res.status})`
-      throw new Error(msg)
+      throw new ImageProviderError(msg, res.status, json.error?.code ?? json.error?.type ?? null)
     }
 
     const first = json.data?.[0]

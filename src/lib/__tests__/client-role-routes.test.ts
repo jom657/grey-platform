@@ -86,7 +86,7 @@ describe("proxy routing for CLIENT sessions", () => {
     },
   );
 
-  it.each(["/my-report", "/client-login", "/api/auth/signout", "/api/projects/x", "/r/tok", "/_next/static/a.js", "/favicon-32.png", "/images/x.png", "/fonts/a.woff2"])(
+  it.each(["/my-report", "/client-login", "/api/auth/signout", "/api/projects/x", "/r/tok", "/_next/static/a.js", "/favicon-32.png", "/images/x.png", "/fonts/a.woff2", "/guide", "/guide/index.html"])(
     "keeps %s reachable",
     async (path) => {
       const res = await run(path, "CLIENT");

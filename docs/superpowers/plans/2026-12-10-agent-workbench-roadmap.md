@@ -7,7 +7,7 @@ Success bar (Jom): results match the Discord agents.
 |---|---|---|---|
 | W1 `2026-12-10-agent-workbench-w1-sidecar.md` | claude-sidecar | — | `agent-workbench` container, jailed Bash for agent runs, egress rules, MCP proxy that writes tool files into `./in/`, large-file retention and fetch |
 | W2 `2026-12-10-agent-workbench-w2-read-tools.md` | grey-platform | contract C1 (not W1's code) | Live read tools: `gbp_read` (incl. category ids, services and service types for profile edits, Task 10), `gsc_query`, `ga4_report`, `drive_list`, `drive_read`, `keyword_data`, `serp_check` (+ per-agency $ cap) |
-| W3 `2026-12-10-agent-workbench-w3-actions.md` | grey-platform | W2 merged; contracts C1, C2 | `propose_action` + approval and cards (GBP post, review reply, Business Profile content update, social post via HighLevel Social Planner or platform channels, WordPress draft, SEO fix, Drive save, Google Doc), `generate_image` + cap, Save to Drive for large files, parity script |
+| W3 `2026-12-10-agent-workbench-w3-actions.md` | grey-platform | W2 merged; contracts C1, C2 | `propose_action` + approval and cards (GBP post, review reply, Business Profile content update, social post via HighLevel Social Planner or platform channels, WordPress draft, SEO fix, Drive save, Google Doc), `generate_image` + cap, Save to Drive for large files, parity script. **Status: built on `feat/agent-actions` (Tasks 1 to 15), not merged.** |
 
 Execution order: W1 and W2 can be built at the same time (different repos). W3 after W2 (both touch `src/lib/agency-agents/mcp/`). Sidecar deploy and the host firewall rules on 31.220.63.80 need Jom's go-ahead.
 

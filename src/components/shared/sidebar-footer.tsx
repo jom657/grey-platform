@@ -39,6 +39,7 @@ import { ChatNotificationCenter } from "@/components/chat/chat-notification-cent
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "./user-avatar";
 import { TourHelpButton } from "@/components/tour/TourHelpButton";
+import { GuideHelpButton } from "./GuideHelpButton";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -105,6 +106,8 @@ export function SidebarFooter({ collapsed }: Props) {
     CLIENT: "Client",
   };
   const subtitle = (userRole && roleLabelMap[userRole]) ?? userEmail;
+  // The help guide is linked for the team only (ADMIN / MANAGER / MEMBER).
+  const isTeam = userRole === "ADMIN" || userRole === "MANAGER" || userRole === "MEMBER";
 
   // ── User dropdown trigger ───────────────────────────────────
   // Collapsed: avatar-only icon button (tooltip surfaces name).
@@ -228,6 +231,7 @@ export function SidebarFooter({ collapsed }: Props) {
             />
             <ChatNotificationCenter />
             {userRole === "CLIENT" && <TourHelpButton />}
+            {isTeam && <GuideHelpButton />}
           </div>
         ) : (
           <div className="flex items-center gap-0.5">
@@ -243,6 +247,7 @@ export function SidebarFooter({ collapsed }: Props) {
               />
               <ChatNotificationCenter />
               {userRole === "CLIENT" && <TourHelpButton />}
+              {isTeam && <GuideHelpButton />}
             </div>
           </div>
         )}

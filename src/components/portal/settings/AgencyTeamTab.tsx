@@ -1,7 +1,7 @@
 "use client";
 
 // Settings → Team: the agency's people. Invite shows the link once (Copy, Email invite); Resend,
-// Cancel and Remove (with a confirm) per row. A read-only team MEMBER sees the list and no buttons.
+// Cancel, Make owner and Remove (with a confirm) per row. The first person invited becomes the owner. A read-only team MEMBER sees the list and no buttons.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ import {
   cancelPortalAgencyInvite,
   emailPortalAgencyInvite,
   invitePortalAgencyUser,
+  makePortalAgencyOwner,
   removePortalAgencyUser,
   resendPortalAgencyInvite,
 } from "@/actions/portal-agency-users";
@@ -113,7 +114,12 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
     <div className="space-y-6">
       {!readOnly && (
         <form onSubmit={invite} className="rounded-xl border border-border bg-card p-4">
-          <h2 className="mb-3 text-sm font-semibold text-foreground">Invite someone</h2>
+          <h2 className="mb-1 text-sm font-semibold text-foreground">Invite someone</h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            {rows.some((r) => r.owner && r.status !== "REMOVED")
+              ? "They join as staff. Owner and staff can do the same things."
+              : "This agency has no owner yet, so the person you invite becomes the owner."}
+          </p>
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <div className="space-y-1.5">
               <Label htmlFor="team-name">Name</Label>
@@ -159,6 +165,7 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="px-4 py-2.5 font-medium">Name</th>
               <th className="px-4 py-2.5 font-medium">Email</th>
+              <th className="px-4 py-2.5 font-medium">Role</th>
               <th className="px-4 py-2.5 font-medium">Status</th>
               <th className="px-4 py-2.5 font-medium">Last sign-in</th>
               {!readOnly && <th className="px-4 py-2.5" />}
@@ -171,6 +178,7 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
                 <tr key={row.id} className="border-b border-border last:border-0">
                   <td className="px-4 py-3 text-foreground">{row.name || "-"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{row.email}</td>
+                  <td className="px-4 py-3 text-foreground">{row.owner ? "Owner" : "Staff"}</td>
                   <td className="px-4 py-3">
                     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", TONE[status.tone])}>{status.label}</span>
                   </td>
@@ -193,6 +201,21 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
                             Cancel
                           </Button>
                         )}
+                        {!row.owner && row.status !== "REMOVED" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              run(
+                                () => makePortalAgencyOwner(row.id),
+                                (r) => r.ok && toast.success(`${row.name || row.email} is now the owner.`),
+                              )
+                            }
+                          >
+                            Make owner
+                          </Button>
+                        )}
                         {row.status === "ACTIVE" && (
                           <Button size="sm" variant="outline" disabled={pending} onClick={() => setRemoving(row)}>
                             Remove
@@ -206,7 +229,7 @@ export function AgencyTeamTab({ rows, readOnly }: { rows: AgencyUserRow[]; readO
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
                   No one yet.
                 </td>
               </tr>

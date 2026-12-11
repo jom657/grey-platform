@@ -3,7 +3,7 @@
 // One agent's chat for one client (or the whole agency, clientAccountId null): past chats, the
 // messages with the work each reply made, and the composer. A run's progress comes from the chat's
 // event stream (/api/agency-agents/chats/<id>/events); when the run ends the chat is reloaded, so
-// the saved reply and its files, deliverables and proposals replace the live text. While a run is
+// the saved reply and its files, large files, deliverables, proposals and action cards replace the live text. While a run is
 // live the chat is also re-read every RUN_POLL_MS, so a missed event never leaves a spinner.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import Link from 'next/link'
@@ -21,7 +21,9 @@ import { formatCost, formatDuration, formatTokens } from '@/lib/ai-usage/format'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
 import { RUN_POLL_MS, activeReply, applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
+import { ActionCard } from './ActionCard'
 import { DeliverableCard, FileLinks } from './DeliverableCard'
+import { LargeFileList } from './LargeFileRow'
 import { Markdown } from './Markdown'
 import { ProposalCard } from './ProposalCard'
 
@@ -367,7 +369,9 @@ export function AgentChatPanel({
             </p>
           </div>
         ) : (
-          messages.map((m) => <MessageRow key={m.id} m={m} live={live} canWrite={canWrite} stopping={stopping} onStop={stop} />)
+          messages.map((m) => (
+            <MessageRow key={m.id} m={m} live={live} canWrite={canWrite} clientChat={!!clientAccountId} stopping={stopping} onStop={stop} />
+          ))
         )}
       </div>
 
@@ -398,12 +402,14 @@ function MessageRow({
   m,
   live,
   canWrite,
+  clientChat,
   stopping,
   onStop,
 }: {
   m: ChatMessageView
   live: LiveRun | null
   canWrite: boolean
+  clientChat: boolean
   stopping: boolean
   onStop: () => void
 }) {
@@ -442,12 +448,16 @@ function MessageRow({
         {failed && <p className={cn('text-xs text-bad', text && 'mt-2')}>{m.error || 'The agent stopped before finishing. Please try again.'}</p>}
         {m.files.length > 0 && <FileLinks files={m.files} />}
       </div>
+      {m.largeFiles.length > 0 && <LargeFileList messageId={m.id} files={m.largeFiles} canWrite={canWrite} clientChat={clientChat} />}
       {m.usage && m.status !== null && ['DONE', 'STOPPED', 'FAILED'].includes(m.status) && <UsageLine usage={m.usage} />}
       {m.deliverables.map((d) => (
         <DeliverableCard key={d.id} d={d} canWrite={canWrite} />
       ))}
       {m.proposals.map((p) => (
         <ProposalCard key={p.id} p={p} canWrite={canWrite} />
+      ))}
+      {m.actions.map((a) => (
+        <ActionCard key={`${a.id}:${a.version}:${a.status}`} action={a} canWrite={canWrite} />
       ))}
     </div>
   )

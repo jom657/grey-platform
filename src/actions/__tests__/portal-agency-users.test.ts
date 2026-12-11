@@ -21,6 +21,7 @@ const lib = {
   listAgencyUsers: jest.fn(),
   removeAgencyUser: jest.fn(),
   resendAgencyInvite: jest.fn(),
+  setAgencyOwner: jest.fn(),
 };
 jest.mock("@/lib/agencies/invites", () => lib);
 
@@ -28,6 +29,7 @@ import {
   cancelPortalAgencyInvite,
   emailPortalAgencyInvite,
   invitePortalAgencyUser,
+  makePortalAgencyOwner,
   removePortalAgencyUser,
   resendPortalAgencyInvite,
 } from "../portal-agency-users";
@@ -140,5 +142,21 @@ describe("emailPortalAgencyInvite", () => {
   it("a failed send still returns the new link (the old one is gone)", async () => {
     sendEmail.mockResolvedValue({ success: false, error: "x" });
     await expect(emailPortalAgencyInvite("u1")).resolves.toMatchObject({ ok: false, url: "https://app.test/join/tok" });
+  });
+});
+
+describe("makePortalAgencyOwner", () => {
+  it("refuses another agency's person and a read-only team MEMBER", async () => {
+    lib.findAgencyUser.mockResolvedValue(null);
+    await expect(makePortalAgencyOwner("agA-user")).resolves.toEqual({ ok: false, error: "Forbidden" });
+    portalAuth.mockResolvedValue(member);
+    await expect(makePortalAgencyOwner("u1")).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
+    expect(lib.setAgencyOwner).not.toHaveBeenCalled();
+  });
+
+  it("hands ownership over in the session's agency", async () => {
+    lib.setAgencyOwner.mockResolvedValue({ ok: true });
+    await expect(makePortalAgencyOwner("u1")).resolves.toEqual({ ok: true });
+    expect(lib.setAgencyOwner).toHaveBeenCalledWith("agB", "u1");
   });
 });

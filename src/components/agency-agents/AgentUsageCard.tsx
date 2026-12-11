@@ -10,7 +10,7 @@ import { Gauge, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { setAgencyAgentDataCap, setAgencyAgentRunCap } from '@/actions/agency-agents-admin'
+import { setAgencyAgentDataCap, setAgencyAgentImageCap, setAgencyAgentRunCap } from '@/actions/agency-agents-admin'
 import { UsageTable } from '@/components/ai-usage/UsageTables'
 import { formatCost, formatTokens } from '@/lib/ai-usage/format'
 import type { AgencyUsageView } from '@/lib/ai-usage/report'
@@ -22,15 +22,21 @@ export function AgentUsageCard({
   agencyId,
   runs,
   cap,
+  images,
+  imageCap,
   canEdit,
   report,
   showCost,
   dataSpend,
   canEditDataCap,
+  canEditImageCap,
 }: {
   agencyId: string
   runs: number
   cap: number | null
+  /** Images made this month and the cap (null: no cap). */
+  images: number
+  imageCap: number | null
   canEdit: boolean
   /** This month's tokens. An agency viewer's report has no costUsd keys at all. */
   report: AgencyUsageView
@@ -39,6 +45,7 @@ export function AgentUsageCard({
   /** The team only: keyword data dollars this month and the cap (null: no cap). Absent for agency users. */
   dataSpend?: { usd: number; capUsd: number | null }
   canEditDataCap: boolean
+  canEditImageCap: boolean
 }) {
   const router = useRouter()
   const [draft, setDraft] = useState(cap === null ? '' : String(cap))
@@ -46,6 +53,35 @@ export function AgentUsageCard({
   const editable = canEdit && cap !== null
   const [dataDraft, setDataDraft] = useState(dataSpend?.capUsd == null ? '' : String(dataSpend.capUsd))
   const dataEditable = canEditDataCap && dataSpend !== undefined && dataSpend.capUsd !== null
+
+  const [imageDraft, setImageDraft] = useState(imageCap === null ? '' : String(imageCap))
+  const imageEditable = canEditImageCap && imageCap !== null
+
+  function saveImage(next: number | null) {
+    start(async () => {
+      try {
+        const res = await setAgencyAgentImageCap(agencyId, next)
+        if ('error' in res) {
+          toast.error(res.error)
+          return
+        }
+        toast.success(next === null ? 'The image cap is back to the default.' : 'Image cap saved.')
+        router.refresh()
+      } catch {
+        toast.error(FAILED)
+      }
+    })
+  }
+
+  function submitImage(e: React.FormEvent) {
+    e.preventDefault()
+    const n = Number(imageDraft.trim())
+    if (!imageDraft.trim() || !Number.isInteger(n) || n < 0 || n > 100000) {
+      toast.error('The cap must be a whole number from 0 to 100000')
+      return
+    }
+    saveImage(n)
+  }
 
   function save(next: number | null) {
     start(async () => {
@@ -174,6 +210,38 @@ export function AgentUsageCard({
           )}
         </div>
       )}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm tabular-nums text-muted-foreground">
+          Images: <span className="font-medium text-foreground">{images}</span>
+          {imageCap === null ? ', no cap' : ` of ${imageCap}`}
+        </p>
+        {imageEditable && (
+          <form onSubmit={submitImage} className="flex flex-wrap items-center gap-2">
+            <label htmlFor="agent-image-cap" className="text-sm text-muted-foreground">
+              Monthly image cap
+            </label>
+            <Input
+              id="agent-image-cap"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={100000}
+              step={1}
+              value={imageDraft}
+              onChange={(e) => setImageDraft(e.target.value)}
+              className="h-9 w-28 tabular-nums"
+              disabled={pending}
+            />
+            <Button type="submit" size="sm" disabled={pending}>
+              {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Save
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => saveImage(null)}>
+              Use default
+            </Button>
+          </form>
+        )}
+      </div>
       <p className="mt-3 text-sm tabular-nums text-muted-foreground">
         Tokens this month: <span className="font-medium text-foreground">{formatTokens(report.totals.tokens)}</span>
         {showCost && report.totals.costUsd !== undefined && <> · {formatCost(report.totals.costUsd)}</>}

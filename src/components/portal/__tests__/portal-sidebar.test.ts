@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const setAgencyScope = jest.fn(async (...args: [string | null]) => void args);
 jest.mock("@/actions/agencies", () => ({ setAgencyScope: (id: string | null) => setAgencyScope(id) }));
+const toastError = jest.fn();
+jest.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }));
 jest.mock("next/navigation", () => ({ usePathname: () => "/portal", useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/components/shared/AgencySwitcher", () => ({ AgencySwitcher: function AgencySwitcher() { return createElement("i", null, "SWITCHER"); } }));
 jest.mock("../PortalSignOut", () => ({ PortalSignOut: function PortalSignOut() { return createElement("i", null, "SIGNOUT"); } }));
@@ -181,5 +183,13 @@ describe("PortalSidebar", () => {
     expect(setAgencyScope).toHaveBeenCalledWith(null);
     expect(push).toHaveBeenCalledWith("/admin/agencies");
     expect(setAgencyScope.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
+  });
+
+  it("a failed All agencies shows a toast and stays put instead of throwing to the error screen", async () => {
+    const push = jest.fn();
+    setAgencyScope.mockRejectedValueOnce(new Error("Forbidden"));
+    await goToAllAgencies(push);
+    expect(toastError).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 });

@@ -53,6 +53,7 @@ jest.mock("@/lib/analytics-store/read", () => ({
 const readSnapshot: jest.Mock = jest.fn(async () => ({ payload: { ok: true }, fetchedAt: new Date("2026-12-01T00:00:00Z") }));
 jest.mock("@/lib/analytics-snapshots", () => ({ readSnapshot: (...a: unknown[]) => readSnapshot(...a), writeSnapshot: jest.fn() }));
 jest.mock("@/lib/dataforseo/client", () => ({ isDataForSeoConfigured: () => true }));
+jest.mock("@/lib/ai-visibility/feature", () => ({ agencyHasAiVisibility: async () => false }));
 
 import {
   getAgencySummary,
@@ -60,7 +61,7 @@ import {
   getBacklinks,
   getClientHealth,
   getDetailedOverview,
-  getLlmVisibility,
+  getAiVisibility,
   getOverallAnalysis,
   getRankTracker,
   getSiteHealth,
@@ -135,14 +136,14 @@ it("getAgencySummary is refused", async () => {
 });
 
 it("the on-demand panels (Site Health, AI visibility, Rank tracker, Backlinks) open for the agency's own client", async () => {
-  await expect(getLlmVisibility("b1")).resolves.toMatchObject({ configured: true });
+  await expect(getAiVisibility("b1")).resolves.toMatchObject({ state: "off" });
   await expect(getBacklinks("b1")).resolves.toBeDefined();
   expect(mockLoadPortal).toHaveBeenCalledWith("B", { clientId: "b1" });
 });
 
 it("the on-demand panels refuse another agency's client", async () => {
   await expect(getSiteHealth("a1")).rejects.toThrow("Forbidden");
-  await expect(getLlmVisibility("a1")).rejects.toThrow("Forbidden");
+  await expect(getAiVisibility("a1")).rejects.toThrow("Forbidden");
   await expect(getRankTracker("a1")).rejects.toThrow("Forbidden");
   await expect(getBacklinks("a1")).rejects.toThrow("Forbidden");
   expect(readSnapshot).not.toHaveBeenCalled();

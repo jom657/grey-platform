@@ -3,7 +3,10 @@
  * print the frames as they arrive. Nothing in the product calls the runner yet (Plan 5).
  *
  * Usage:
- *   npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> --prompt "<text>" [--chat <id>] [--resume <sessionId>]
+ *   npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]
+ *
+ * --parity writes ./agent-parity/<date>-<slug>/ (prompt, platform result and files, the work it saved,
+ * the Discord output, a review checklist) so the team can compare it with the Discord agent.
  *
  * Needs CLAUDE_SIDECAR_URL/TOKEN, AGENT_MCP_URL (a URL the sidecar can reach) and AUTH_SECRET.
  * Prints one short line per frame, never the run token or the database URL. Files the run
@@ -12,11 +15,13 @@
  */
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 
-type Args = { agency?: string; client?: string; agent?: string; prompt?: string; chat?: string; resume?: string; help: boolean };
+type Args = { agency?: string; client?: string; agent?: string; prompt?: string; promptFile?: string; parity?: string; discord?: string; chat?: string; resume?: string; help: boolean };
 
 function parseArgs(argv: string[]): Args {
   const out: Args = { help: false };
@@ -27,6 +32,9 @@ function parseArgs(argv: string[]): Args {
     else if (a === "--client") out.client = argv[++i];
     else if (a === "--agent") out.agent = argv[++i];
     else if (a === "--prompt") out.prompt = argv[++i];
+    else if (a === "--prompt-file") out.promptFile = argv[++i];
+    else if (a === "--parity") out.parity = argv[++i];
+    else if (a === "--discord") out.discord = argv[++i];
     else if (a === "--chat") out.chat = argv[++i];
     else if (a === "--resume") out.resume = argv[++i];
   }
@@ -34,7 +42,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 const USAGE =
-  'Usage: npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> --prompt "<text>" [--chat <id>] [--resume <sessionId>]';
+  'Usage: npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]';
 
 const KNOWN_ERRORS = new Set([
   "Agent MCP URL not configured",
@@ -89,8 +97,30 @@ async function main(): Promise<number> {
   const { signAgentRunToken } = await import("../src/lib/agency-agents/run-token");
   const { runAgencyAgent, agentChannelFor } = await import("../src/lib/agency-agents/sidecar-run");
 
-  if (!args.agency || !args.prompt) {
-    console.error(`--agency and --prompt are required.\n${USAGE}`);
+  if (args.prompt && args.promptFile) {
+    console.error(`Use --prompt or --prompt-file, not both.\n${USAGE}`);
+    return 1;
+  }
+  let prompt = args.prompt;
+  if (args.promptFile) {
+    try {
+      prompt = readFileSync(args.promptFile, "utf8");
+    } catch {
+      console.error("Can't read the --prompt-file.");
+      return 1;
+    }
+  }
+  if (!args.agency || !prompt) {
+    console.error(`--agency and a prompt (--prompt or --prompt-file) are required.\n${USAGE}`);
+    return 1;
+  }
+  const { paritySlugOk, parityFolderName, parityChecklist } = await import("../src/lib/agency-agents/parity");
+  if (args.parity !== undefined && !paritySlugOk(args.parity)) {
+    console.error(`--parity must be a short slug (lowercase letters, digits, dashes).\n${USAGE}`);
+    return 1;
+  }
+  if (args.discord && !args.parity) {
+    console.error(`--discord needs --parity.\n${USAGE}`);
     return 1;
   }
   const agentKey = (["seo", "content", "ads"] as const).find((k) => k === args.agent);
@@ -120,14 +150,15 @@ async function main(): Promise<number> {
     const channel = agentChannelFor(agency);
     console.log(`Agency: ${agency.name} (${agency.id})   Agent: ${agentKey}   Channel: ${channel}   Chat: ${chatId}`);
 
+    const runId = randomUUID();
     const r = await runAgencyAgent({
-      runId: randomUUID(),
+      runId,
       agencyId: agency.id,
       chatId,
       agentKey,
       channel,
-      prompt: args.prompt,
-      ...(args.resume ? { resume: { sessionId: args.resume, prompt: args.prompt } } : {}),
+      prompt,
+      ...(args.resume ? { resume: { sessionId: args.resume, prompt } } : {}),
       runToken,
       onFrame: (frame) => {
         const type = (frame as { type?: string }).type ?? "?";
@@ -151,6 +182,67 @@ async function main(): Promise<number> {
       console.log("files: (none)");
     }
     console.log(`skipped: ${r.skipped.length ? r.skipped.map((s) => `${s.name} (${short(s.reason)})`).join(", ") : "(none)"}`);
+
+    if (args.parity) {
+      const now = new Date();
+      const folder = path.resolve("agent-parity", parityFolderName(now, args.parity));
+      const filesDir = path.join(folder, "platform-files");
+      mkdirSync(filesDir, { recursive: true });
+      writeFileSync(path.join(folder, "prompt.txt"), prompt, "utf8");
+      writeFileSync(path.join(folder, "platform.md"), r.result, "utf8");
+      for (const f of r.files) writeFileSync(path.join(filesDir, path.basename(f.name)), Buffer.from(f.base64, "base64"));
+      const { fetchLargeRunFile } = await import("../src/lib/agency-agents/run-files");
+      for (const lf of r.largeFiles) {
+        const got = await fetchLargeRunFile(runId, lf.name);
+        if (!got) {
+          console.log(`large file not available: ${lf.name}`);
+          continue;
+        }
+        await pipeline(Readable.fromWeb(got.body as import("node:stream/web").ReadableStream), createWriteStream(path.join(filesDir, path.basename(lf.name))));
+        console.log(`large file: ${lf.name} (${lf.size} bytes)`);
+      }
+      // The work this run saved, read through the agency's tenant client (chat ids are unique per run).
+      const { tenantDb } = await import("../src/lib/tenant/db");
+      const db = tenantDb(agency.id);
+      const deliverables = await db.agentDeliverable.findMany({
+        where: { chatId },
+        select: { kind: true, title: true },
+        orderBy: { createdAt: "asc" },
+      });
+      const proposals = await db.agentProposal.findMany({
+        where: { chatId },
+        select: { kind: true, actionKind: true, payload: true },
+        orderBy: { createdAt: "asc" },
+      });
+      writeFileSync(
+        path.join(folder, "platform-work.json"),
+        JSON.stringify(
+          {
+            deliverables: deliverables.map((d) => ({ kind: d.kind, title: d.title })),
+            proposals: proposals.map((p) => ({ kind: p.kind, actionKind: p.actionKind, payload: p.payload })),
+          },
+          null,
+          2,
+        ),
+        "utf8",
+      );
+      if (args.discord) copyFileSync(args.discord, path.join(folder, "discord.md"));
+      else writeFileSync(path.join(folder, "discord.md"), "Paste the Discord agent's output here.\n", "utf8");
+      writeFileSync(
+        path.join(folder, "checklist.md"),
+        parityChecklist({
+          job: args.parity,
+          agencyName: agency.name,
+          clientAccountId: args.client ?? null,
+          agentKey,
+          channel,
+          date: now.toISOString().slice(0, 10),
+          prompt,
+        }),
+        "utf8",
+      );
+      console.log(`Parity folder: ${folder}`);
+    }
     return 0;
   } catch (e) {
     console.error(knownError(e));

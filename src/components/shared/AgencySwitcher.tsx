@@ -10,10 +10,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 import { setAgencyScope } from "@/actions/agencies";
 import { cn } from "@/lib/utils";
 
 export type SwitcherAgency = { id: string; name: string };
+
+/**
+ * Where the browser goes after the switcher sets the scope: an agency opens its portal, "All
+ * agencies" from a portal page goes to the agency list, and null means stay and refresh (a team
+ * page, which only filters by the scope).
+ */
+export function agencySwitchTarget(id: string | null, pathname: string | null): string | null {
+  if (id) return "/portal";
+  if (pathname === "/portal" || pathname?.startsWith("/portal/")) return "/admin/agencies";
+  return null;
+}
 
 /** Sidebar tokens: the switcher sits in the team sidebar and the portal sidebar. */
 const SWITCHER_CLASSES = {
@@ -44,11 +56,21 @@ export function AgencySwitcher({
 
   // An agency opens that agency's own portal. "All agencies" leaves the portal
   // for the agency list, and elsewhere just refreshes the team page.
+  //
+  // Entering or leaving the portal is a full page load (agencySwitchTarget): nothing from the
+  // previous agency (client state, router cache, an in-flight render) can reach the next
+  // one, and the new page renders once. A failed switch shows a toast instead of the app's
+  // error screen (an action that throws inside a transition goes to the error boundary).
   function choose(id: string | null) {
     start(async () => {
-      await setAgencyScope(id);
-      if (id) router.push("/portal");
-      else if (pathname === "/portal" || pathname?.startsWith("/portal/")) router.push("/admin/agencies");
+      try {
+        await setAgencyScope(id);
+      } catch {
+        toast.error("Couldn't switch agency. Reload the page and try again.");
+        return;
+      }
+      const target = agencySwitchTarget(id, pathname);
+      if (target) window.location.assign(target);
       else router.refresh();
     });
   }

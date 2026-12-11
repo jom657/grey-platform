@@ -37,7 +37,10 @@ import { buildOverallAnalysis, computeClientHeadline, emptyOverallAnalysis } fro
 import { buildAgencySummary, type AgencySummaryRow } from "@/lib/analytics/agency-summary";
 import { isPageSpeedConfigured, fetchSiteHealth } from "@/lib/pagespeed/api";
 import type { PsiStrategy, SiteHealthResult, SiteHealthData } from "@/lib/pagespeed/types";
-import { buildVisibility, type LlmVisibilityResult, type LlmVisibilityData } from "@/lib/agents/llm-visibility";
+import { agencyHasAiVisibility } from "@/lib/ai-visibility/feature";
+import { buildQuestions } from "@/lib/ai-visibility/questions";
+import { executeAiVisibilityRun, startAiVisibilityRun } from "@/lib/ai-visibility/runner";
+import { buildAiVisibilityView, emptyView, RUN_SELECT, type AiVisibilityLevel, type AiVisibilityState, type AiVisibilityView } from "@/lib/ai-visibility/view";
 import { isDataForSeoConfigured } from "@/lib/dataforseo/client";
 import { buildRankTracker, type RankTrackerResult, type RankTrackerData } from "@/lib/dataforseo/rank-tracker";
 import { buildBacklinks, type BacklinksResult, type BacklinksData } from "@/lib/dataforseo/backlinks";
@@ -648,25 +651,52 @@ export async function getSiteHealth(
   return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
 }
 
-/** AI Visibility for one client (LLM discovery questions). */
-export async function getLlmVisibility(clientId: string, opts?: { refresh?: boolean }): Promise<LlmVisibilityResult> {
+/** Who sees what on AI visibility: the team (also inside an agency), agency staff, or the client. */
+function aiLevel(access: AnalyticsAccess): AiVisibilityLevel {
+  if (access.kind === "admin" || access.kind === "teamAgency") return "team";
+  return access.kind === "agency" ? "staff" : "client";
+}
+
+const AI_HISTORY_MS = 400 * 86_400_000;
+
+/**
+ * AI visibility for one client: stored checks only, never a paid call. Agencies read through tenantDb.
+ * `state: "off"` when the agency doesn't have tool:ai-visibility (the tab is then hidden for agencies and clients).
+ */
+export async function getAiVisibility(clientId: string): Promise<AiVisibilityView> {
   const { client, access } = await requireOneClientWithAccess(clientId);
-  if (!opts?.refresh) {
-    const snap = await readSnapshot<LlmVisibilityData>(client.clientKey, "llm-visibility");
-    if (snap) return { configured: true, ...snap.payload, fetchedAt: snap.fetchedAt.toISOString() };
+  if (!(await agencyHasAiVisibility(client.agencyId))) return emptyView("off");
+  const level = aiLevel(access);
+  const runsArgs = {
+    where: { clientAccountId: client.id, startedAt: { gte: new Date(Date.now() - AI_HISTORY_MS) } },
+    orderBy: { startedAt: "desc" as const },
+    take: 60,
+    select: RUN_SELECT,
+  };
+  const scoped = agencyScoped(access) ? tenantDb(access.agencyId) : null;
+  const runs = scoped ? await scoped.aiVisibilityRun.findMany(runsArgs) : await prisma.aiVisibilityRun.findMany(runsArgs);
+  let state: AiVisibilityState = "none";
+  if (level !== "client") {
+    const rowArgs = { where: { id: client.id }, select: { brain: true, serviceArea: true, address: true } };
+    const row = scoped ? await scoped.clientAccount.findUnique(rowArgs) : await prisma.clientAccount.findUnique(rowArgs);
+    if (!isDataForSeoConfigured()) state = "not-configured";
+    else if (!row || buildQuestions({ brain: row.brain, serviceArea: row.serviceArea, address: row.address }).length === 0) state = "no-services";
   }
-  if (!client.businessName && !client.website) return { configured: false, reason: "no-website" };
+  const view = buildAiVisibilityView(runs, level, { now: new Date(), state });
+  view.canRefresh = level !== "client" && (access.kind !== "teamAgency" || access.canWrite);
+  return view;
+}
+
+/** Start an AI visibility check now (once a day per client). Team ADMIN/MANAGER and agency staff; never CLIENT users. */
+export async function refreshAiVisibility(clientId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { client, access } = await requireOneClientWithAccess(clientId);
+  if (access.kind === "client") throw new Error("Forbidden: clients can't refresh AI visibility.");
   assertMayRunLive(access);
-  try {
-    const data = await buildVisibility(
-      { id: client.clientKey, businessName: client.businessName, website: client.website, services: null },
-      { bypassCache: true, nowIso: new Date().toISOString() }
-    );
-    const fetchedAt = await writeSnapshot(client.clientKey, "llm-visibility", "", data);
-    return { configured: true, ...data, fetchedAt: fetchedAt.toISOString() };
-  } catch {
-    return { configured: false, reason: "no-llm" };
-  }
+  const userId = access.kind === "agency" ? ((await portalAuth())?.userId ?? null) : ((await auth())?.user?.id ?? null);
+  const started = await startAiVisibilityRun(client.id, userId);
+  if (!started.ok) return started;
+  void executeAiVisibilityRun(started.runId);
+  return { ok: true };
 }
 
 /** Rank Tracker: live SERP positions for the client's top Search Console queries (from the store). */

@@ -78,6 +78,14 @@ export function ClientsAdminView({
   const [, startTransition] = useTransition();
 
   const [clients, setClients] = useState(initialClients);
+  // New rows from the server (router.refresh, an agency switch) replace the local copy; the copy
+  // only exists so a saved edit shows before the refresh lands. Without this the table kept the
+  // first list it got: after switching agency it listed the previous agency's clients.
+  const [rowsFrom, setRowsFrom] = useState(initialClients);
+  if (rowsFrom !== initialClients) {
+    setRowsFrom(initialClients);
+    setClients(initialClients);
+  }
   const [filter, setFilter] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [connected, setConnected] = useState<"all" | "has">("all");

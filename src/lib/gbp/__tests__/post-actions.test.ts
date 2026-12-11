@@ -8,8 +8,10 @@ jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn().mockResolvedVal
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn() }));
 jest.mock("@/lib/gbp/content", () => ({ getPostProvider: jest.fn() }));
 jest.mock("@/lib/gbp/media", () => ({ pickPostImage: jest.fn() }));
+jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }));
 
-import { approveGbpPostWith, editGbpPostWith, discardGbpPostWith } from "@/lib/gbp/post-actions";
+import { approveGbpPostWith, editGbpPostWith, discardGbpPostWith, createGbpPostFromPayloadWith } from "@/lib/gbp/post-actions";
+import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { featureBlockFor } from "@/lib/agencies/features";
 import { createLocalPost } from "@/lib/gbp/api";
 import type { GbpDb } from "@/lib/gbp/config";
@@ -20,7 +22,12 @@ function makeDb(found: unknown = post, claims: number[] = [1, 0]) {
   const updateMany = jest.fn();
   for (const c of claims) updateMany.mockResolvedValueOnce({ count: c });
   return {
-    gbpPost: { findFirst: jest.fn().mockResolvedValue(found), updateMany, update: jest.fn().mockResolvedValue({}) },
+    gbpPost: {
+      findFirst: jest.fn().mockResolvedValue(found),
+      updateMany,
+      update: jest.fn().mockResolvedValue({}),
+      create: jest.fn().mockResolvedValue({ id: "new1" }),
+    },
     gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     clientAccount: { findFirst: jest.fn() },
     gbpAutomationConfig: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
@@ -105,7 +112,7 @@ describe("a post that has left the queue is Already handled", () => {
     expect(db.gbpPost.update).not.toHaveBeenCalled();
     const db2 = makeDb({ ...post, status: "FAILED" }, [1]);
     expect(await discardGbpPostWith(db2, "p1")).toEqual({ ok: true });
-    expect(db2.gbpPost.updateMany).toHaveBeenCalledWith({ where: { id: "p1", status: { in: ["QUEUED", "FAILED"] } }, data: { status: "DISCARDED" } });
+    expect(db2.gbpPost.updateMany).toHaveBeenCalledWith({ where: { id: "p1", status: { in: ["QUEUED", "FAILED", "SCHEDULED"] } }, data: { status: "DISCARDED" } });
   });
 
   it("regenerating a PUBLISHED post is refused before the LLM call", async () => {
@@ -127,5 +134,135 @@ describe("a post that has left the queue is Already handled", () => {
     const db = withConfig(makeDb({ ...post, status: "FAILED", imageUrl: "https://x/img.jpg" }, [1]));
     expect(await regenerateGbpPostWith(db, "p1")).toEqual({ ok: true });
     expect(db.gbpPost.updateMany.mock.calls[0][0].data).toMatchObject({ body: "Fresh copy", status: "QUEUED", error: null });
+  });
+});
+
+describe("agent posts (W3 Task 8)", () => {
+  const LOC = "accounts/1/locations/2";
+  beforeEach(() => {
+    (getClientGbpLocationNames as jest.Mock).mockResolvedValue([LOC, "accounts/1/locations/9"]);
+  });
+
+  it("createGbpPostFromPayloadWith creates a QUEUED AGENT post through db", async () => {
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue({ id: "c1" });
+    const at = new Date("2026-12-20T09:00:00Z");
+    const res = await createGbpPostFromPayloadWith(db, "c1", {
+      body: "Winter special",
+      ctaType: "BOOK",
+      ctaUrl: "https://example.com/book",
+      image: { driveFileId: "f1", publicUrl: "https://drive.google.com/uc?export=view&id=f1" },
+      scheduledFor: at,
+    });
+    expect(res).toEqual({ ok: true, postId: "new1" });
+    expect(db.clientAccount.findFirst).toHaveBeenCalledWith({ where: { id: "c1" }, select: { id: true } });
+    expect(featureBlockFor).toHaveBeenCalledWith("c1", ["tool:gbp"], "Business Profile");
+    expect(db.gbpPost.create).toHaveBeenCalledWith({
+      data: {
+        clientAccountId: "c1",
+        locationName: LOC,
+        status: "QUEUED",
+        body: "Winter special",
+        contentStrategy: "AGENT",
+        ctaType: "BOOK",
+        ctaUrl: "https://example.com/book",
+        imageDriveFileId: "f1",
+        imageUrl: "https://drive.google.com/uc?export=view&id=f1",
+        imageSource: "AGENT",
+        scheduledFor: at,
+      },
+      select: { id: true },
+    });
+  });
+
+  it("a text-only post has no image source and no schedule", async () => {
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue({ id: "c1" });
+    await createGbpPostFromPayloadWith(db, "c1", { body: "Hello" });
+    expect(db.gbpPost.create.mock.calls[0][0].data).toMatchObject({
+      imageDriveFileId: null,
+      imageUrl: null,
+      imageSource: null,
+      scheduledFor: null,
+      ctaType: null,
+      ctaUrl: null,
+    });
+  });
+
+  it("foreign client is Not found", async () => {
+    // A tenant db for another agency can't see the client.
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue(null);
+    expect(await createGbpPostFromPayloadWith(db, "c1", { body: "Hi" })).toEqual({ ok: false, error: "Not found" });
+    expect(getClientGbpLocationNames).not.toHaveBeenCalled();
+    expect(db.gbpPost.create).not.toHaveBeenCalled();
+  });
+
+  it("tool:gbp off or no location refuses before creating", async () => {
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue({ id: "c1" });
+    (featureBlockFor as jest.Mock).mockResolvedValueOnce("Business Profile is off");
+    expect(await createGbpPostFromPayloadWith(db, "c1", { body: "Hi" })).toEqual({ ok: false, error: "Business Profile is off" });
+    (getClientGbpLocationNames as jest.Mock).mockResolvedValueOnce([]);
+    expect(await createGbpPostFromPayloadWith(db, "c1", { body: "Hi" })).toEqual({
+      ok: false,
+      error: "No Business Profile location is linked to this client.",
+    });
+    expect(db.gbpPost.create).not.toHaveBeenCalled();
+  });
+
+  it("approve with a future schedule claims SCHEDULED and doesn't call Google", async () => {
+    const at = new Date(Date.now() + 3_600_000);
+    const db = makeDb({ ...post, scheduledFor: at }, [1]);
+    expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: true });
+    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
+      where: { id: "p1", status: "QUEUED" },
+      data: { status: "SCHEDULED", publishedByUserId: "u1" },
+    });
+    expect(createLocalPost).not.toHaveBeenCalled();
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+  });
+
+  it("a scheduled claim lost to another approval is Already handled", async () => {
+    const db = makeDb({ ...post, scheduledFor: new Date(Date.now() + 3_600_000) }, [0]);
+    expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: false, error: "Already handled" });
+    expect(createLocalPost).not.toHaveBeenCalled();
+  });
+
+  it("a schedule that has already passed publishes now", async () => {
+    (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/7");
+    const db = makeDb({ ...post, scheduledFor: new Date(Date.now() - 60_000) }, [1]);
+    expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: true });
+    expect(db.gbpPost.updateMany.mock.calls[0][0].data).toMatchObject({ status: "PUBLISHED", publishedByUserId: "u1" });
+    expect(createLocalPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Google failure on approve still goes back to QUEUED", async () => {
+    (createLocalPost as jest.Mock).mockRejectedValueOnce(new Error("GBP POST 500: boom"));
+    const db = makeDb(post, [1]);
+    expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: false, error: "GBP POST 500: boom" });
+    expect(db.gbpPost.update).toHaveBeenCalledWith({
+      where: { id: "p1" },
+      data: { status: "QUEUED", publishedByUserId: null, publishedAt: null, error: "GBP POST 500: boom" },
+    });
+  });
+
+  it("a database error after Google accepted the post never puts it back in the queue", async () => {
+    (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/8");
+    const db = makeDb(post, [1]);
+    db.gbpPost.update.mockRejectedValueOnce(new Error("db down"));
+    await expect(approveGbpPostWith(db, "p1", "u1")).rejects.toThrow("db down");
+    expect(db.gbpPost.update).toHaveBeenCalledTimes(1);
+    expect(db.gbpPost.update.mock.calls[0][0].data).toEqual({ googlePostName: "accounts/1/locations/2/localPosts/8", error: null });
+  });
+
+  it("discard cancels a SCHEDULED post", async () => {
+    const db = makeDb({ ...post, status: "SCHEDULED", scheduledFor: new Date(Date.now() + 3_600_000) }, [1]);
+    expect(await discardGbpPostWith(db, "p1")).toEqual({ ok: true });
+    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
+      where: { id: "p1", status: { in: ["QUEUED", "FAILED", "SCHEDULED"] } },
+      data: { status: "DISCARDED" },
+    });
+    expect(createLocalPost).not.toHaveBeenCalled();
   });
 });

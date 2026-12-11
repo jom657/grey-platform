@@ -1,4 +1,4 @@
-import { agentChannelFor, agentMcpUrl, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
+import { agentChannelFor, agentMcpUrl, parseLargeFiles, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
 
 jest.mock("@/lib/agents/skills/sidecar-request", () => ({
   sidecarPost: jest.fn(),
@@ -51,6 +51,36 @@ describe("agentMcpUrl", () => {
   });
 });
 
+describe("parseLargeFiles", () => {
+  const ok = { name: "video.mp4", size: 1, sha256: "0123456789abcdef".repeat(4) };
+  it("keeps only entries with an allowed name, a size from 1 to 500 MB and a hex sha256", () => {
+    expect(
+      parseLargeFiles([
+        ok,
+        { ...ok, size: 524_288_000 },
+        { ...ok, size: 524_288_001 },
+        { ...ok, size: 0 },
+        { ...ok, size: 1.5 },
+        { ...ok, size: "5" },
+        { ...ok, sha256: "A".repeat(64) },
+        { ...ok, sha256: "a".repeat(63) },
+        { ...ok, name: ".hidden" },
+        { ...ok, name: "a..b" },
+        { ...ok, name: 7 },
+        null,
+        "x",
+      ]),
+    ).toEqual([ok, { ...ok, size: 524_288_000 }]);
+  });
+
+  it("drops extra keys, keeps at most 100 and gives [] for a non-array", () => {
+    expect(parseLargeFiles([{ ...ok, driveUrl: "https://x" }])).toEqual([ok]);
+    expect(parseLargeFiles(Array.from({ length: 150 }, (_, i) => ({ ...ok, name: `f${i}.zip` })))).toHaveLength(100);
+    expect(parseLargeFiles(undefined)).toEqual([]);
+    expect(parseLargeFiles({ name: "a" })).toEqual([]);
+  });
+});
+
 describe("runAgencyAgent", () => {
   it("posts /agent with the body shape and the default timeout", async () => {
     post.mockResolvedValue(streamRes(sse([{ type: "done", runId: "r1", result: "ok", sessionId: "s", files: [], skipped: [] }])));
@@ -86,8 +116,19 @@ describe("runAgencyAgent", () => {
       sessionId: "s1",
       files: [{ name: "a.md", size: 1, base64: "eA==" }],
       skipped: [{ name: "b", reason: "big" }],
+      largeFiles: [],
     });
     expect(seen).toHaveLength(3);
+  });
+
+  it("done frame largeFiles are parsed", async () => {
+    const good = { name: "site-audit.zip", size: 12_000_000, sha256: "a".repeat(64) };
+    post.mockResolvedValue(
+      streamRes(sse([{ type: "done", runId: "r1", result: "ok", sessionId: "s", files: [], skipped: [], largeFiles: [good, { ...good, name: "../x" }] }])),
+    );
+    expect((await runAgencyAgent(base)).largeFiles).toEqual([good]);
+    post.mockResolvedValue(streamRes(sse([{ type: "done", runId: "r1", result: "ok", sessionId: "s", files: [], skipped: [] }])));
+    expect((await runAgencyAgent(base)).largeFiles).toEqual([]);
   });
 
   it("takes the result from done, not from an earlier error result frame (resume fallback)", async () => {

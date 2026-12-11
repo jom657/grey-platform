@@ -7,6 +7,7 @@ import { chatChannel, condenseFrame, RUN_STOPPED, WAITING_STATUS, type ChatEvent
 import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from '@/lib/agency-agents/features'
 import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
+import { mimeTypeFor } from '@/lib/agency-agents/run-files'
 import { signAgentRunToken } from '@/lib/agency-agents/run-token'
 import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
 import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
@@ -73,29 +74,19 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_RUN_BYTES = 10 * 1024 * 1024
 const MAX_FILES = 20
 
-const MIME_TYPES: Record<string, string> = {
-  md: 'text/markdown',
-  html: 'text/html',
-  txt: 'text/plain',
-  csv: 'text/csv',
-  json: 'application/json',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-}
-
-function mimeTypeFor(name: string): string {
-  const dot = name.lastIndexOf('.')
-  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-  return MIME_TYPES[ext] ?? 'application/octet-stream'
-}
-
-/** The files to store (name rule, 5 MB each, 10 MB per run, 20 files) and lines for the rest. */
-function pickFiles(result: AgentRunResult): { keep: { name: string; data: Buffer }[]; notSaved: string[] } {
+/**
+ * The files to store (name rule, 5 MB each, 10 MB per run, 20 files) and lines for the rest. Files
+ * the reply already has (images stored at tool time) count toward the limits, and an `./out` file
+ * with an already-stored name is not stored twice.
+ */
+function pickFiles(
+  result: AgentRunResult,
+  existing: { name: string; size: number }[],
+): { keep: { name: string; data: Buffer }[]; notSaved: string[] } {
   const keep: { name: string; data: Buffer }[] = []
   const notSaved = result.skipped.map((s) => `File not saved: ${String(s.name).slice(0, 120)}`)
-  let total = 0
+  const taken = new Set(existing.map((f) => f.name))
+  let total = existing.reduce((sum, f) => sum + f.size, 0)
   for (const f of result.files) {
     const name = String(f.name)
     const shown = name.slice(0, 120)
@@ -103,15 +94,17 @@ function pickFiles(result: AgentRunResult): { keep: { name: string; data: Buffer
       notSaved.push(`File not saved: ${shown} (name not allowed)`)
       continue
     }
+    if (taken.has(name)) continue
     const data = Buffer.from(String(f.base64), 'base64')
     if (data.length > MAX_FILE_BYTES) {
       notSaved.push(`File not saved: ${shown} (over 5 MB)`)
     } else if (total + data.length > MAX_RUN_BYTES) {
       notSaved.push(`File not saved: ${shown} (over 10 MB in total)`)
-    } else if (keep.length >= MAX_FILES) {
+    } else if (existing.length + keep.length >= MAX_FILES) {
       notSaved.push(`File not saved: ${shown} (over 20 files)`)
     } else {
       keep.push({ name, data })
+      taken.add(name)
       total += data.length
     }
   }
@@ -269,7 +262,6 @@ export async function runChatMessage(
     await flushing
 
     const content = result.result.length > MAX_REPLY ? result.result.slice(0, MAX_REPLY) + SHORTENED : result.result
-    const { keep, notSaved } = pickFiles(result)
     const finishedAt = now()
     const link = {
       where: { chatId: chat.id, messageId: null, createdAt: { gte: startedAt } },
@@ -278,6 +270,11 @@ export async function runChatMessage(
     // DONE only while still RUNNING: a Stop or the 30-minute stale check may have ended the reply
     // meanwhile. Then nothing else is saved (session, files, links) and no `done` goes out.
     const finished = await prisma.$transaction(async (tx) => {
+      const existing = await tx.agentFile.findMany({
+        where: { chatId: chat.id, messageId: message.id },
+        select: { name: true, size: true },
+      })
+      const { keep, notSaved } = pickFiles(result, existing)
       const done = await tx.agentChatMessage.updateMany({
         where: { id: message.id, status: 'RUNNING' },
         data: {
@@ -286,6 +283,8 @@ export async function runChatMessage(
           finishedAt,
           error: null,
           toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
+          // Large files stay on the sidecar for 7 days; only their names, sizes and hashes are kept here.
+          largeFiles: result.largeFiles,
           ...usageColumns(usageAcc.total()),
         },
       })

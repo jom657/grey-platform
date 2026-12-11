@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth, portalAuth } from "@/lib/auth";
@@ -54,7 +55,10 @@ export default async function PortalLayout({ children }: { children: React.React
             <ClientEmailNotice state={clientEmail} />
           </div>
         )}
-        {children}
+        {/* Keyed by agency: a team viewer who switches agency gets a fresh page subtree, so no
+            client state (a table's rows, a picked client, an open sheet) carries agency A's data
+            into agency B's portal. */}
+        <Fragment key={me.agencyId}>{children}</Fragment>
         </main>
       </div>
     </div>

@@ -95,10 +95,15 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
 const enabledAgents = jest.fn<Promise<string[]>, [string]>(async () => []);
 jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => enabledAgents(id) }));
 const listDeliverables = jest.fn<Promise<unknown>, [string]>(async () => []);
-jest.mock("@/actions/agency-agent-chat", () => ({ listClientDeliverables: (id: string) => listDeliverables(id) }));
+const listActions = jest.fn<Promise<unknown>, [string]>(async () => []);
+jest.mock("@/actions/agency-agent-chat", () => ({
+  listClientDeliverables: (id: string) => listDeliverables(id),
+  listClientActions: (id: string) => listActions(id),
+}));
 // Named stubs: the real cards pull in react-markdown (ESM), and the tree only needs their props.
 jest.mock("@/components/agency-agents/ClientAgentsButton", () => ({ ClientAgentsButton: function ClientAgentsButton() { return null; } }));
 jest.mock("@/components/agency-agents/ClientDeliverablesCard", () => ({ ClientDeliverablesCard: function ClientDeliverablesCard() { return null; } }));
+jest.mock("@/components/agency-agents/ClientActionsCard", () => ({ ClientActionsCard: function ClientActionsCard() { return null; } }));
 
 import PortalClientPage from "@/app/(portal)/portal/clients/[clientId]/page";
 
@@ -153,6 +158,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   enabledAgents.mockResolvedValue([]);
   listDeliverables.mockResolvedValue([]);
+  listActions.mockResolvedValue([]);
   tasksOn.mockResolvedValue(false);
   currentLink.mockResolvedValue(null);
   linkedIds.mockResolvedValue(0);
@@ -453,5 +459,33 @@ describe("AI agents", () => {
     const tree = await renderTree({ tab: "this-month" });
     expect(propsOf(tree, "ClientAgentsButton")[0].canWrite).toBe(false);
     expect(propsOf(tree, "ClientDeliverablesCard")[0].canWrite).toBe(false);
+  });
+
+  it("ClientActionsCard renders when agents are on", async () => {
+    enabledAgents.mockResolvedValue(["content"]);
+    const A = [{ id: "a1" }];
+    listActions.mockResolvedValue(A);
+    const tree = await renderTree({ tab: "this-month" });
+    expect(propsOf(tree, "ClientActionsCard")[0]).toMatchObject({ actions: A, canWrite: true });
+    expect(listActions).toHaveBeenCalledWith("a1");
+    // Above the saved work.
+    const names = componentNames(tree);
+    expect(names.indexOf("ClientActionsCard")).toBeGreaterThan(-1);
+    expect(names.indexOf("ClientActionsCard")).toBeLessThan(names.indexOf("ClientDeliverablesCard"));
+    // A refused read shows the card's unavailable state; a MEMBER gets it read-only.
+    listActions.mockResolvedValue({ error: "Not found." });
+    portalAuth.mockResolvedValue({ viewer: "team", userId: "mb1", agencyId: "agA", teamRole: "MEMBER", canWrite: false });
+    const member = propsOf(await renderTree({ tab: "this-month" }), "ClientActionsCard")[0];
+    expect(member).toMatchObject({ actions: null, canWrite: false });
+  });
+
+  it("hidden when off", async () => {
+    allDone();
+    const names = await render({ tab: "this-month" });
+    expect(names).not.toContain("ClientActionsCard");
+    expect(listActions).not.toHaveBeenCalled();
+    enabledAgents.mockResolvedValue(["seo"]);
+    await render({ tab: "setup" });
+    expect(listActions).not.toHaveBeenCalled();
   });
 });

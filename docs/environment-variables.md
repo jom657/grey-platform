@@ -139,6 +139,13 @@ BING_WEBMASTER_API_KEY="..."
 # (site, strategy: mobile/desktop).
 PAGESPEED_API_KEY="AIza..."
 
+# DataForSEO (map rank grids, AI visibility, keyword research). One API login
+# for the platform; agencies never see the name. Unset: Map grids and AI
+# visibility say "not set up on this server" (team) and nothing is spent.
+# AI visibility: up to 10 questions x 3 engines x $0.004 per monthly check.
+DATAFORSEO_LOGIN=""
+DATAFORSEO_PASSWORD=""
+
 # HighLevel (GHL) integration — OAuth Marketplace app credentials.
 # When CLIENT_ID / CLIENT_SECRET are unset, /admin/integrations/crm renders
 # a setup checklist instead of an install button. Create the app at
