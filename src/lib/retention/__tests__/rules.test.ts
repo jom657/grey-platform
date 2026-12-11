@@ -29,6 +29,13 @@ describe("retention rules cover every model", () => {
     for (const reason of Object.values(KEPT_FOR_GOOD)) expect(reason.length).toBeGreaterThan(10);
   });
 
+  it("decided AgentProposal rule keeps open actions", () => {
+    const rule = RETENTION_RULES.find((r) => r.name === "AgentProposal.decided");
+    expect(rule?.extraWhere).toContain("'PENDING'");
+    expect(rule?.extraWhere).toContain("'RUNNING'");
+    expect(rule?.extraWhere).toContain("'FAILED'");
+  });
+
   it("AgentMessage really cascades from its conversation", () => {
     const block = schema.match(/model AgentMessage \{[\s\S]*?\n\}/)![0];
     expect(block).toMatch(/conversation\s+AgentConversation\s+@relation\([^)]*onDelete: Cascade/);

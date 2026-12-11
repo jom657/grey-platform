@@ -133,6 +133,38 @@ describe("loadGbpPage", () => {
     expect(d.history!.items[2]).toMatchObject({ text: "Thank you Lee", error: null, businessName: "Alpha" });
   });
 
+  it("scheduled post shows in History and next", async () => {
+    const t = tables();
+    const soon = new Date(now + 2 * 3_600_000);
+    const later = new Date(now + 5 * 86_400_000);
+    t.gbpPost.push(
+      { id: "pSch", clientAccountId: "cA3", status: "SCHEDULED", body: "Holiday hours", imageUrl: null, createdAt: daysAgo(0.1), updatedAt: daysAgo(0.1), publishedAt: null, googlePostName: null, error: null, scheduledFor: soon },
+      { id: "pSch2", clientAccountId: "cA3", status: "SCHEDULED", body: "New year", imageUrl: null, createdAt: daysAgo(0.2), updatedAt: daysAgo(0.2), publishedAt: null, googlePostName: null, error: null, scheduledFor: later },
+    );
+    db = fakeGbpDb(t);
+    const h = await loadGbpPage(A, "history", 1, { rawErrors: false });
+    expect(h.counts.history).toBe(5);
+    expect(h.counts.review).toBe(2); // a scheduled post isn't waiting for review
+    const sch = h.history!.items.find((i) => i.id === "pSch")!;
+    expect(sch).toMatchObject({ kind: "post", text: "Holiday hours", at: soon.toISOString(), error: null, url: null });
+    expect(sch.note).toBe(`Scheduled for ${soon.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })} UTC`);
+    expect(h.history!.items.find((i) => i.id === "pPub")!.note).toBeNull();
+    // Charlie has posts off, but its earliest scheduled post is still its next run.
+    const c = await loadGbpPage(A, "clients", 1, { rawErrors: false });
+    expect(c.clients!.items.find((r) => r.clientAccountId === "cA3")!.next).toBe(soon.toISOString());
+    // Alpha (posts on, nothing scheduled) keeps its cadence date.
+    expect(c.clients!.items.find((r) => r.clientAccountId === "cA1")!.next).toBe(daysAgo(-2).toISOString());
+  });
+
+  it("an earlier scheduled post wins over the cadence date", async () => {
+    const t = tables();
+    const soon = new Date(now + 3_600_000);
+    t.gbpPost.push({ id: "pSchA", clientAccountId: "cA1", status: "SCHEDULED", body: "x", imageUrl: null, createdAt: daysAgo(0.1), updatedAt: daysAgo(0.1), publishedAt: null, googlePostName: null, error: null, scheduledFor: soon });
+    db = fakeGbpDb(t);
+    const c = await loadGbpPage(A, "clients", 1, { rawErrors: false });
+    expect(c.clients!.items.find((r) => r.clientAccountId === "cA1")!.next).toBe(soon.toISOString());
+  });
+
   it("only loads the tab asked for, and lists add-clients candidates", async () => {
     const d = await loadGbpPage(A, "review", 1, { rawErrors: false });
     expect(d.clients).toBeUndefined();

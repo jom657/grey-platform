@@ -7,6 +7,7 @@ import {
   type RefreshDraft,
   type Facts,
 } from "@/lib/seo-autopilot/validate";
+import { siteHost } from "@/lib/seo-autopilot/urls";
 
 const meta = (n: number, prefix = "Water heater repair in Tampa. ") => (prefix + "x".repeat(200)).slice(0, n);
 const okTM: TitleMetaDraft = {
@@ -90,6 +91,10 @@ describe("validateSchemaDraft", () => {
   });
   test("a url on another site is rejected", () =>
     expect(validateSchemaDraft(lb({ url: "https://othersite.com/" }), facts).join()).toMatch(/url/));
+  test("a client website stored without a scheme still matches its own urls", () => {
+    expect(validateSchemaDraft(lb(), { ...facts, website: "acme.com" })).toEqual([]);
+    expect(validateSchemaDraft(lb({ url: "https://othersite.com/" }), { ...facts, website: "www.acme.com" }).join()).toMatch(/isn't on the client's site/);
+  });
   test("a nested provider with the wrong name is rejected", () => {
     const svc: SchemaDraft = {
       jsonLd: { "@context": "https://schema.org", "@type": "Service", serviceType: "Drains", provider: { "@type": "Plumber", name: "Best Plumber Tampa" } },
@@ -125,4 +130,15 @@ describe("validateRefreshDraft", () => {
     expect(validateRefreshDraft({ ...okRefresh, sections: [], rewriteInstead: true })).toEqual([]));
   test("text rules apply to sections", () =>
     expect(validateRefreshDraft({ ...okRefresh, sections: [{ heading: "Costs", html: "<p>We leverage tools — fast.</p>" }] }).length).toBe(2));
+});
+
+describe("siteHost", () => {
+  test("reads a scheme-less site as https, drops www and case; junk is empty", () => {
+    expect(siteHost("Example.com/path")).toBe("example.com");
+    expect(siteHost("https://www.example.com/")).toBe("example.com");
+    expect(siteHost("  www.example.com ")).toBe("example.com");
+    expect(siteHost("")).toBe("");
+    expect(siteHost(null)).toBe("");
+    expect(siteHost("http://")).toBe("");
+  });
 });

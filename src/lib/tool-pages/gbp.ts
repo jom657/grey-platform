@@ -41,6 +41,8 @@ export type GbpHistoryItem = {
   at: string;
   url: string | null;
   error: string | null;
+  /** `Scheduled for <date>` on a post waiting for its time; null otherwise. */
+  note: string | null;
 };
 
 export type GbpPageData = {
@@ -71,6 +73,13 @@ const REPLY_MODE: Record<string, (minStars: number) => string> = {
 
 const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
 const later = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : a > b ? a : b);
+const earlier = (a: string | null, b: string | null): string | null => (!a ? b : !b ? a : a < b ? a : b);
+
+/** "Scheduled for Dec 20, 2026, 9:00 AM UTC" (fixed zone, so server and browser agree). */
+function scheduledText(d: Date | string): string {
+  const at = new Date(d).toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return `Scheduled for ${at} UTC`;
+}
 
 /** Only a real web link is shown; Google's resource name (accounts/…/localPosts/…) isn't one. */
 function publicPostUrl(googlePostName: string | null): string | null {
@@ -82,7 +91,7 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
   if (clients.length === 0) return [];
   const ids = clients.map((c) => c.id);
   const inIds = { clientAccountId: { in: ids } };
-  const [withIds, configs, failed, lastPosts, lastReplies] = await Promise.all([
+  const [withIds, configs, failed, lastPosts, lastReplies, scheduled] = await Promise.all([
     externalIdsByClient("GOOGLE_GBP", { id: { in: ids } }),
     db.gbpAutomationConfig.findMany({ where: inIds }),
     db.gbpPost.findMany({
@@ -91,6 +100,7 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
     }),
     db.gbpPost.groupBy({ by: ["clientAccountId"], where: { ...inIds, publishedAt: { not: null } }, _max: { publishedAt: true } }),
     db.gbpReviewRecord.groupBy({ by: ["clientAccountId"], where: { ...inIds, postedAt: { not: null } }, _max: { postedAt: true } }),
+    db.gbpPost.groupBy({ by: ["clientAccountId"], where: { ...inIds, status: "SCHEDULED" }, _min: { scheduledFor: true } }),
   ]);
   const hasId = new Set(withIds.filter((c) => c.ids.length > 0).map((c) => c.clientAccountId));
   // isGbpConfigured per client, batched: GBP sign-in set up on this server, and the client's login works.
@@ -111,6 +121,10 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
   );
   const lastReply = new Map<string, string | null>(
     (lastReplies as { clientAccountId: string; _max: { postedAt: Date | null } }[]).map((g) => [g.clientAccountId, iso(g._max.postedAt)]),
+  );
+
+  const nextScheduled = new Map<string, string | null>(
+    (scheduled as { clientAccountId: string; _min: { scheduledFor: Date | null } }[]).map((g) => [g.clientAccountId, iso(g._min.scheduledFor)]),
   );
 
   const rows = clients.map((c): ToolClientRow => {
@@ -139,7 +153,8 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
       problem,
       fixHref,
       last: later(lastPost.get(c.id) ?? null, lastReply.get(c.id) ?? null),
-      next: cfg?.postsEnabled ? iso(cfg.nextPostAt) : null,
+      // The next automatic post or the earliest scheduled one, whichever comes first.
+      next: earlier(cfg?.postsEnabled ? iso(cfg.nextPostAt) : null, nextScheduled.get(c.id) ?? null),
       mode,
     };
   });
@@ -164,7 +179,7 @@ export async function loadGbpPage(
   const inIds = { clientAccountId: { in: ids } };
   const reviewPosts = { ...inIds, status: "QUEUED" as const };
   const reviewReplies = { ...inIds, replyState: "DRAFTED" as const };
-  const historyPosts = { ...inIds, status: { in: ["PUBLISHED", "FAILED"] as ("PUBLISHED" | "FAILED")[] } };
+  const historyPosts = { ...inIds, status: { in: ["PUBLISHED", "FAILED", "SCHEDULED"] as ("PUBLISHED" | "FAILED" | "SCHEDULED")[] } };
   const historyReplies = { ...inIds, replyState: "POSTED" as const };
 
   const [qPosts, qReplies, hPosts, hReplies, enabled] = await Promise.all([
@@ -240,16 +255,17 @@ export async function loadGbpPage(
             id: p.id,
             businessName: nameOf.get(p.clientAccountId) ?? "",
             text: p.body,
-            at: iso(p.publishedAt ?? p.updatedAt)!,
+            at: iso(p.status === "SCHEDULED" && p.scheduledFor ? p.scheduledFor : (p.publishedAt ?? p.updatedAt))!,
             url: publicPostUrl(p.googlePostName ?? null),
             error: p.error ? (opts.rawErrors ? p.error : portalErrorText("publish")) : null,
+            note: p.status === "SCHEDULED" && p.scheduledFor ? scheduledText(p.scheduledFor) : null,
           },
           sortAt: iso(p.updatedAt)!,
         })),
         ...replies.map((r) => {
           const at = iso(r.postedAt ?? r.updatedAt ?? r.createdAt)!;
           return {
-            item: { kind: "reply" as const, id: r.reviewId, businessName: nameOf.get(r.clientAccountId) ?? "", text: r.ownerReplyComment ?? "", at, url: null, error: null },
+            item: { kind: "reply" as const, id: r.reviewId, businessName: nameOf.get(r.clientAccountId) ?? "", text: r.ownerReplyComment ?? "", at, url: null, error: null, note: null },
             sortAt: at,
           };
         }),

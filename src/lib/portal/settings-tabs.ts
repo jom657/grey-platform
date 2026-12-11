@@ -8,7 +8,7 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   team: "Team",
   playbook: "Playbook",
   intake: "Intake form",
-  features: "Plan & features",
+  features: "Features",
 };
 
 export function pickSettingsTab(raw: string | undefined): SettingsTab {

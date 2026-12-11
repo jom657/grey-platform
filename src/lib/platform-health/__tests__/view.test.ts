@@ -1,4 +1,21 @@
-import { agencySetup, categoryCounts, categoryOf, fixTarget, nextStep, parseCategory, problemsByAgency, type OnboardingRow } from "../view";
+import {
+  MAX_DETAIL_CLIENTS,
+  agencySetup,
+  agencyStepChip,
+  agencyStepState,
+  categoryCounts,
+  categoryOf,
+  clientMix,
+  fixTarget,
+  nextStep,
+  parseCategory,
+  problemsByAgency,
+  setupDetails,
+  unlinkedText,
+  type AgencyStep,
+  type OnboardingRow,
+  type SetupCellState,
+} from "../view";
 import type { AgencyHealthRow, NeedsAttentionGroup } from "../read";
 
 const item = (id: string, subjectKey = `login:AgencyConnection:${id}`, fixHref: string | null = null) => ({
@@ -78,12 +95,20 @@ describe("health view: Setup to finish", () => {
   const row = (id: string, name: string, o: Partial<AgencyHealthRow> = {}): AgencyHealthRow => ({
     id, name, clients: 2, logins: 0, analytics: 0, automations: 0, clientEmail: "ON", clientEmailReason: null, noticeEndsAt: null, setUp: true, ...o,
   });
-  const ob = (agencyId: string, total: number, ok: Partial<OnboardingRow["ok"]> = {}): OnboardingRow => ({
+  const ob = (agencyId: string, total: number, ok: Partial<OnboardingRow["ok"]> = {}, none = 0): OnboardingRow => ({
     agencyId,
     agencyName: agencyId,
     complete: 0,
     total,
+    none,
     ok: { GOOGLE_GBP: total, GOOGLE_GSC: total, GOOGLE_GA: total, WEBSITE: total, DRIVE: total, ...ok },
+  });
+
+  it("carries how many clients have nothing linked", () => {
+    const { todo } = agencySetup([row("a", "Alpha", { clients: 4 })], [ob("a", 4, { GOOGLE_GSC: 0, DRIVE: 0 }, 2)]);
+    expect(todo[0].unlinked).toBe(2);
+    const empty = agencySetup([row("b", "Beta", { clients: 0 })], []);
+    expect(empty.empty[0].unlinked).toBe(0);
   });
 
   it("counts accounts, not whole clients, so progress moves as each one is linked", () => {
@@ -132,5 +157,153 @@ describe("health view: Setup to finish", () => {
   it("an agency whose client email is starting soon has nothing to do for email", () => {
     const { done } = agencySetup([row("a", "Alpha", { clientEmail: "NOTICE", noticeEndsAt: new Date("2026-12-12T00:00:00Z") })], [ob("a", 2)]);
     expect(done.map((a) => a.id)).toEqual(["a"]);
+  });
+});
+
+describe("health view: the agency's own setup steps", () => {
+  const base = { gbp: null, reporting: null, gmail: null, drive: null, replyTo: false, owner: false, greyOk: true } as const;
+  const state = (o: Partial<Parameters<typeof agencyStepState>[0]> = {}) =>
+    Object.fromEntries(agencyStepState({ ...base, ...o }).map((s) => [s.key, s.state]));
+
+  it("is done only on the agency's own working login; the platform account is not done", () => {
+    const steps = agencyStepState({ ...base, gbp: "OK", reporting: "OK", gmail: "OK", drive: "OK", replyTo: true, owner: true });
+    expect(steps.map((s) => s.key)).toEqual(["gbp", "reporting", "email", "drive", "owner"]);
+    expect(steps.every((s) => s.done)).toBe(true);
+    const grey = agencyStepState(base);
+    expect(grey.filter((s) => s.done)).toHaveLength(0);
+    expect(state()).toEqual({ gbp: "PLATFORM", reporting: "PLATFORM", email: "PLATFORM", drive: "PLATFORM", owner: "NOT_YET" });
+  });
+
+  it("a broken own login is broken, never the platform account, and not done", () => {
+    const s = agencyStepState({ ...base, gbp: "BROKEN", gmail: "BROKEN", replyTo: true });
+    expect(s.find((x) => x.key === "gbp")).toMatchObject({ state: "BROKEN", done: false });
+    expect(s.find((x) => x.key === "email")).toMatchObject({ state: "BROKEN", done: false });
+  });
+
+  it("with the platform account down, a step with no own login is Not yet", () => {
+    expect(state({ greyOk: false })).toMatchObject({ gbp: "NOT_YET", reporting: "NOT_YET", drive: "NOT_YET" });
+  });
+
+  it("client email needs the agency's own Gmail and a reply-to", () => {
+    expect(state({ gmail: "OK" }).email).toBe("NO_REPLY_TO");
+    expect(state({ gmail: "OK", replyTo: true }).email).toBe("OWN");
+    expect(state({ gmail: null, replyTo: true }).email).toBe("PLATFORM");
+  });
+
+  it("chips say Own login / Platform account / Broken / No reply-to / Not yet (owner: Invited)", () => {
+    const chip = (key: AgencyStep["key"], state: AgencyStep["state"]) => agencyStepChip({ key, state });
+    expect(chip("gbp", "OWN")).toBe("Own login");
+    expect(chip("drive", "PLATFORM")).toBe("Platform account");
+    expect(chip("gbp", "BROKEN")).toBe("Broken");
+    expect(chip("email", "NO_REPLY_TO")).toBe("No reply-to");
+    expect(chip("reporting", "NOT_YET")).toBe("Not yet");
+    expect(chip("owner", "OWN")).toBe("Invited");
+    expect(chip("owner", "NOT_YET")).toBe("Not yet");
+  });
+});
+
+describe("health view: clients with nothing linked", () => {
+  it("says how many have nothing linked, in words", () => {
+    expect(unlinkedText(2, 4)).toEqual({ text: "2 of 4 have nothing linked", bad: true });
+    expect(unlinkedText(1, 4)).toEqual({ text: "1 of 4 has nothing linked", bad: true });
+    expect(unlinkedText(2, 2)).toEqual({ text: "Both have nothing linked", bad: true });
+    expect(unlinkedText(5, 5)).toEqual({ text: "None of the 5 have anything linked", bad: true });
+    expect(unlinkedText(1, 1)).toEqual({ text: "The client has nothing linked", bad: true });
+    expect(unlinkedText(0, 4)).toEqual({ text: "All 4 have something linked", bad: false });
+    expect(unlinkedText(0, 2)).toEqual({ text: "Both have something linked", bad: false });
+  });
+
+  it("splits clients into nothing / some / all five linked", () => {
+    expect(clientMix({ total: 4, none: 2, complete: 1 })).toEqual({ none: 2, some: 1, all: 1 });
+    expect(clientMix({ total: 3, none: 0, complete: 3 })).toEqual({ none: 0, some: 0, all: 3 });
+    expect(clientMix(undefined)).toEqual({ none: 0, some: 0, all: 0 });
+  });
+});
+
+describe("health view: Setup to finish with agency steps", () => {
+  const row = (id: string, name: string, o: Partial<AgencyHealthRow> = {}): AgencyHealthRow => ({
+    id, name, clients: 2, logins: 0, analytics: 0, automations: 0, clientEmail: "ON", clientEmailReason: null, noticeEndsAt: null, setUp: true, ...o,
+  });
+  const ob = (agencyId: string, total: number, ok: Partial<OnboardingRow["ok"]> = {}): OnboardingRow => ({
+    agencyId, agencyName: agencyId, complete: total, total, none: 0,
+    ok: { GOOGLE_GBP: total, GOOGLE_GSC: total, GOOGLE_GA: total, WEBSITE: total, DRIVE: total, ...ok },
+  });
+  const allOwn = agencyStepState({ gbp: "OK", reporting: "OK", gmail: "OK", drive: "OK", replyTo: true, owner: true, greyOk: true });
+
+  it("puts agency steps first (broken first), then client email, then the client gap, at most three", () => {
+    const steps = new Map([["a", agencyStepState({ gbp: null, reporting: "OK", gmail: "OK", drive: "BROKEN", replyTo: true, owner: true, greyOk: true })]]);
+    const { todo } = agencySetup(
+      [row("a", "Alpha", { clientEmail: "OFF", clientEmailReason: "notice not started" })],
+      [ob("a", 2, { DRIVE: 0 })],
+      steps,
+    );
+    expect(todo[0].agencyDone).toBe(3);
+    expect(todo[0].steps.map((s) => s.text)).toEqual([
+      "Reconnect the agency's Drive",
+      "Connect the agency's own Business Profile login",
+      "Open the agency page to start the 7-day client email notice",
+    ]);
+    expect(todo[0].steps[0].href).toBe("/admin/agencies/a?view=accounts#connected-accounts");
+  });
+
+  it("doesn't repeat client email when the agency's own email step already says it", () => {
+    const steps = new Map([["a", agencyStepState({ gbp: "OK", reporting: "OK", gmail: "OK", drive: "OK", replyTo: false, owner: true, greyOk: true })]]);
+    const { todo } = agencySetup(
+      [row("a", "Alpha", { clientEmail: "OFF", clientEmailReason: "Agency has no reply-to address for client email" })],
+      [ob("a", 2, { GOOGLE_GSC: 1 })],
+      steps,
+    );
+    expect(todo[0].steps.map((s) => s.text)).toEqual(["Add a client reply-to email", "1 client needs Search Console"]);
+  });
+
+  it("an agency on the platform account still has setup to finish, even with every client linked", () => {
+    const { todo, done } = agencySetup(
+      [row("a", "Alpha"), row("b", "Beta")],
+      [ob("a", 2), ob("b", 2)],
+      new Map([["a", agencyStepState({ gbp: null, reporting: null, gmail: null, drive: null, replyTo: true, owner: true, greyOk: true })], ["b", allOwn]]),
+    );
+    expect(todo.map((r) => r.id)).toEqual(["a"]);
+    expect(done.map((r) => r.id)).toEqual(["b"]);
+  });
+
+  it("orders least set up first, weighing agency steps and client accounts", () => {
+    const { todo } = agencySetup(
+      [row("a", "Alpha"), row("b", "Beta")],
+      [ob("a", 2, { DRIVE: 1 }), ob("b", 2, { DRIVE: 1 })],
+      new Map([["a", allOwn], ["b", agencyStepState({ gbp: null, reporting: null, gmail: null, drive: null, replyTo: false, owner: false, greyOk: true })]]),
+    );
+    expect(todo.map((r) => r.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("health view: setup details (expanded row)", () => {
+  const cells = (linked: number, extra: Partial<Record<string, SetupCellState>> = {}) => {
+    const keys = ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "WEBSITE", "DRIVE"] as const;
+    const out = Object.fromEntries(keys.map((k, i) => [k, i < linked ? "CONNECTED" : "MISSING"])) as Record<string, SetupCellState>;
+    return { ...out, GOOGLE_ADS: "MISSING", LSA: "NOT_APPLICABLE", ...extra } as Record<
+      "GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "WEBSITE" | "DRIVE" | "GOOGLE_ADS" | "LSA",
+      SetupCellState
+    >;
+  };
+  const client = (id: string, linked: number, extra = {}) => ({ id, name: `Client ${id}`, cells: cells(linked, extra), complete: linked === 5 });
+
+  it("puts clients with nothing linked first, then those missing the most, and caps the rows at 10", () => {
+    const clients = [client("e", 5), client("b", 3), client("a", 0), client("d", 1), client("c", 0)];
+    for (let i = 0; i < 10; i++) clients.push(client(`z${i}`, 4));
+    const d = setupDetails({ agencyId: "a1", clients });
+    expect(d.clients).toHaveLength(MAX_DETAIL_CLIENTS);
+    expect(d.clients.slice(0, 4).map((c) => c.id)).toEqual(["a", "c", "d", "b"]);
+    expect(d.more).toBe(5);
+    expect(d.total).toBe(15);
+    expect(d.clients.map((c) => c.id)).not.toContain("e");
+  });
+
+  it("shows Ads and LSA only when a client uses them; a broken cell stays broken", () => {
+    const plain = setupDetails({ agencyId: "a1", clients: [client("a", 2)] });
+    expect(plain.columns).toEqual(["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "WEBSITE", "DRIVE"]);
+    const ads = setupDetails({ agencyId: "a1", clients: [client("a", 2, { GOOGLE_ADS: "CONNECTED", GOOGLE_GBP: "BROKEN" })] });
+    expect(ads.columns).toEqual(["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA", "WEBSITE", "DRIVE", "GOOGLE_ADS"]);
+    expect(ads.clients[0].cells.GOOGLE_GBP).toBe("BROKEN");
+    expect(ads.clients[0].cells.LSA).toBeUndefined();
   });
 });

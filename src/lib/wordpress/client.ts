@@ -261,5 +261,48 @@ export async function wpCreateDraft(
   const j = (await res.json()) as { id?: unknown };
   // Without a numeric id the caller would store "undefined" as the post id.
   if (typeof j.id !== "number" || !Number.isInteger(j.id)) throw new Error("WordPress returned no post id");
-  return { id: j.id, editUrl: `${creds.siteUrl.replace(/\/+$/, "")}/wp-admin/post.php?post=${j.id}&action=edit` };
+  return { id: j.id, editUrl: wpEditUrl(creds.siteUrl, j.id) };
+}
+
+/** The wp-admin edit screen of a post or page. */
+export function wpEditUrl(siteUrl: string, id: number | string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/wp-admin/post.php?post=${encodeURIComponent(String(id))}&action=edit`;
+}
+
+/** The post or page is not a draft any more (published, scheduled, private or trashed): it is left alone. */
+export class WpNotDraftError extends Error {
+  constructor(public readonly status: string) {
+    super(`WordPress post is ${status}, not a draft`);
+    this.name = "WpNotDraftError";
+  }
+}
+
+const DRAFT_STATUSES = new Set(["draft", "pending", "auto-draft"]);
+
+/**
+ * Change the title and/or body of a post or page that is still a draft. Reads the current status
+ * first and refuses (WpNotDraftError) anything else, then writes with `status: "draft"`, so the
+ * update can never publish. The guard is checked on the first line, before the read.
+ */
+export async function wpUpdateDraft(
+  creds: WpCreds,
+  input: { type: "post" | "page"; id: string; title?: string; html?: string }
+): Promise<{ id: number; editUrl: string }> {
+  assertOutboundAllowed("wordpress", creds.siteUrl);
+  const path = `/${input.type === "page" ? "pages" : "posts"}/${encodeURIComponent(input.id)}`;
+  const current = (await (await wpFetch(creds, `${path}?context=edit`)).json()) as { status?: unknown };
+  const status = typeof current.status === "string" ? current.status : "unknown";
+  if (!DRAFT_STATUSES.has(status)) throw new WpNotDraftError(status);
+  const res = await wpFetch(creds, path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: "draft",
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.html !== undefined ? { content: input.html } : {}),
+    }),
+  });
+  const j = (await res.json()) as { id?: unknown };
+  if (typeof j.id !== "number" || !Number.isInteger(j.id)) throw new Error("WordPress returned no post id");
+  return { id: j.id, editUrl: wpEditUrl(creds.siteUrl, j.id) };
 }

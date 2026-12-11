@@ -2,6 +2,8 @@ const agencyFindUnique = jest.fn()
 const settingsUpsert = jest.fn()
 const usageFindUnique = jest.fn()
 const usageUpsert = jest.fn()
+const usageUpdate = jest.fn()
+const usageUpdateMany = jest.fn()
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
   default: {
@@ -10,18 +12,20 @@ jest.mock('@/lib/prisma', () => ({
     agentUsage: {
       findUnique: (...a: unknown[]) => usageFindUnique(...a),
       upsert: (...a: unknown[]) => usageUpsert(...a),
+      update: (...a: unknown[]) => usageUpdate(...a),
+      updateMany: (...a: unknown[]) => usageUpdateMany(...a),
     },
   },
 }))
 
-import { addAgentRunSeconds, agentRunCapBlock, agentUsageSummary, recordAgentRun, usageMonth } from '../usage'
+import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, reserveAgentImage, usageMonth } from '../usage'
 
 const MSG = "Your agency has used this month's agent runs."
 const NOW = new Date('2026-12-09T10:00:00Z')
 
 beforeEach(() => {
   jest.resetAllMocks()
-  settingsUpsert.mockResolvedValue({ agentDefaultMonthlyRunCap: 200 })
+  settingsUpsert.mockResolvedValue({ agentDefaultMonthlyRunCap: 200, agentDefaultMonthlyImageCap: 100 })
 })
 
 describe('usageMonth', () => {
@@ -91,9 +95,72 @@ describe('recordAgentRun / addAgentRunSeconds', () => {
 describe('agentUsageSummary', () => {
   it('returns runs and the cap, null cap for the house', async () => {
     agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyRunCap: null })
-    usageFindUnique.mockResolvedValue({ runs: 7 })
-    expect(await agentUsageSummary('a', NOW)).toEqual({ runs: 7, cap: 200 })
+    usageFindUnique.mockResolvedValue({ runs: 7, images: 3 })
+    expect(await agentUsageSummary('a', NOW)).toEqual({ runs: 7, cap: 200, images: 3, imageCap: 100 })
     agencyFindUnique.mockResolvedValue({ kind: 'HOUSE', agentMonthlyRunCap: null })
-    expect(await agentUsageSummary('h', NOW)).toEqual({ runs: 7, cap: null })
+    expect(await agentUsageSummary('h', NOW)).toEqual({ runs: 7, cap: null, images: 3, imageCap: null })
+  })
+})
+
+describe('image cap', () => {
+  it('house agency has no image cap', async () => {
+    agencyFindUnique.mockResolvedValue({ kind: 'HOUSE', agentMonthlyImageCap: 1 })
+    expect(await agentImageCap('h')).toBeNull()
+  })
+
+  it('default image cap is 100, an override wins, an unknown agency gets the default', async () => {
+    agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: null })
+    expect(await agentImageCap('a')).toBe(100)
+    agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: 7 })
+    expect(await agentImageCap('a')).toBe(7)
+    agencyFindUnique.mockResolvedValue(null)
+    expect(await agentImageCap('ghost')).toBe(100)
+  })
+
+  it('reserve refuses at the cap', async () => {
+    agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: null })
+    usageUpdateMany.mockResolvedValue({ count: 0 })
+    expect(await reserveAgentImage('a', NOW)).toBe(false)
+    expect(usageUpdateMany).toHaveBeenCalledWith({
+      where: { agencyId: 'a', month: '2026-12', images: { lt: 100 } },
+      data: { images: { increment: 1 } },
+    })
+    usageUpdateMany.mockResolvedValue({ count: 1 })
+    expect(await reserveAgentImage('a', NOW)).toBe(true)
+  })
+
+  it('the house agency increments without a condition', async () => {
+    agencyFindUnique.mockResolvedValue({ kind: 'HOUSE', agentMonthlyImageCap: null })
+    expect(await reserveAgentImage('h', NOW)).toBe(true)
+    expect(usageUpdateMany).not.toHaveBeenCalled()
+    expect(usageUpdate).toHaveBeenCalledWith({
+      where: { agencyId_month: { agencyId: 'h', month: '2026-12' } },
+      data: { images: { increment: 1 } },
+    })
+  })
+
+  it('two concurrent reserves for the last slot let only one through', async () => {
+    agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: 5 })
+    // A fake row: the conditional update is atomic, like the database's single UPDATE.
+    let images = 4
+    usageUpdateMany.mockImplementation(async (a: { where: { images: { lt: number } } }) => {
+      await Promise.resolve()
+      if (images < a.where.images.lt) {
+        images++
+        return { count: 1 }
+      }
+      return { count: 0 }
+    })
+    const results = await Promise.all([reserveAgentImage('a', NOW), reserveAgentImage('a', NOW)])
+    expect(results.filter(Boolean)).toHaveLength(1)
+    expect(images).toBe(5)
+  })
+
+  it('release never goes below zero', async () => {
+    await releaseAgentImage('a', NOW)
+    expect(usageUpdateMany).toHaveBeenCalledWith({
+      where: { agencyId: 'a', month: '2026-12', images: { gt: 0 } },
+      data: { images: { decrement: 1 } },
+    })
   })
 })

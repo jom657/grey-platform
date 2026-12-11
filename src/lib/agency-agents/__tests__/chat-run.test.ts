@@ -4,6 +4,7 @@ const msgUpdate = jest.fn()
 const msgUpdateMany = jest.fn()
 const chatUpdate = jest.fn()
 const fileCreateMany = jest.fn()
+const fileFindMany = jest.fn()
 const deliverableUpdateMany = jest.fn()
 const proposalUpdateMany = jest.fn()
 jest.mock('@/lib/prisma', () => {
@@ -15,7 +16,10 @@ jest.mock('@/lib/prisma', () => {
       updateMany: (...a: unknown[]) => msgUpdateMany(...a),
     },
     agentChat: { update: (...a: unknown[]) => chatUpdate(...a) },
-    agentFile: { createMany: (...a: unknown[]) => fileCreateMany(...a) },
+    agentFile: {
+      createMany: (...a: unknown[]) => fileCreateMany(...a),
+      findMany: (...a: unknown[]) => fileFindMany(...a),
+    },
     agentDeliverable: { updateMany: (...a: unknown[]) => deliverableUpdateMany(...a) },
     agentProposal: { updateMany: (...a: unknown[]) => proposalUpdateMany(...a) },
     // Interactive transactions get the same client; array ones run their operations.
@@ -97,6 +101,7 @@ function result(over: Partial<AgentRunResult> = {}): AgentRunResult {
       { name: '../x.md', size: 1, base64: Buffer.from('x').toString('base64') },
     ],
     skipped: [],
+    largeFiles: [],
     ...over,
   }
 }
@@ -135,6 +140,7 @@ beforeEach(() => {
   msgUpdateMany.mockResolvedValue({ count: 1 })
   chatUpdate.mockResolvedValue({})
   fileCreateMany.mockResolvedValue({ count: 2 })
+  fileFindMany.mockResolvedValue([])
   deliverableUpdateMany.mockResolvedValue({ count: 1 })
   proposalUpdateMany.mockResolvedValue({ count: 0 })
   agentRunCapBlock.mockResolvedValue(null)
@@ -393,6 +399,64 @@ describe('runChatMessage', () => {
     expect(events).toContain('big.bin')
     expect(events).toContain('c.webp')
     expect(events).toContain('key.txt')
+  })
+})
+
+describe('run files on DONE', () => {
+  it('largeFiles stored on DONE', async () => {
+    const large = [{ name: 'site-audit.zip', size: 40_000_000, sha256: 'c'.repeat(64) }]
+    const run = jest.fn(async () => result({ files: [], largeFiles: large }))
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    const done = finalUpdate()
+    expect(done.data.status).toBe('DONE')
+    expect(done.data.largeFiles).toEqual(large)
+  })
+
+  it('out file already stored is not stored twice', async () => {
+    // generate_image stored image-1.png on the running message at tool time.
+    fileFindMany.mockResolvedValue([{ name: 'image-1.png', size: 3 }])
+    const run = jest.fn(async () =>
+      result({
+        files: [
+          { name: 'image-1.png', size: 3, base64: Buffer.from('png').toString('base64') },
+          { name: 'plan.md', size: 6, base64: Buffer.from('# Plan').toString('base64') },
+        ],
+      }),
+    )
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(fileFindMany).toHaveBeenCalledWith({ where: { chatId: 'c1', messageId: 'm2' }, select: { name: true, size: true } })
+    const stored = (fileCreateMany.mock.calls[0][0] as { data: { name: string }[] }).data
+    expect(stored.map((f) => f.name)).toEqual(['plan.md'])
+    expect(JSON.stringify(finalUpdate().data.toolEvents)).not.toContain('image-1.png')
+  })
+
+  it('files stored at tool time count toward the 20-file and 10 MB limits', async () => {
+    fileFindMany.mockResolvedValue([
+      ...Array.from({ length: 19 }, (_, i) => ({ name: `image-${i}.png`, size: 10 })),
+    ])
+    const run = jest.fn(async () =>
+      result({
+        files: [
+          { name: 'a.md', size: 1, base64: 'eA==' },
+          { name: 'b.md', size: 1, base64: 'eA==' },
+        ],
+      }),
+    )
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect((fileCreateMany.mock.calls[0][0] as { data: { name: string }[] }).data.map((f) => f.name)).toEqual(['a.md'])
+    expect(JSON.stringify(finalUpdate().data.toolEvents)).toContain('b.md (over 20 files)')
+
+    jest.clearAllMocks()
+    msgFindUnique.mockResolvedValue(message())
+    msgFindMany.mockResolvedValue([...HISTORY].reverse())
+    msgUpdateMany.mockResolvedValue({ count: 1 })
+    fileFindMany.mockResolvedValue([{ name: 'big.png', size: 8 * 1024 * 1024 }])
+    const run2 = jest.fn(async () =>
+      result({ files: [{ name: 'c.csv', size: 3 * 1024 * 1024, base64: Buffer.alloc(3 * 1024 * 1024, 1).toString('base64') }] }),
+    )
+    await runChatMessage('m2', { run: run2 as unknown as RunFn, now: clock() })
+    expect(fileCreateMany).not.toHaveBeenCalled()
+    expect(JSON.stringify(finalUpdate().data.toolEvents)).toContain('c.csv (over 10 MB in total)')
   })
 })
 

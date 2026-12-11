@@ -1,13 +1,31 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, SlidersHorizontal } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  Clapperboard,
+  FolderKanban,
+  Images,
+  KeyRound,
+  MapPin,
+  Megaphone,
+  Newspaper,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Workflow,
+  Wrench,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { setAgencyFeatures, type AgencyDetail } from "@/actions/agencies";
 import { settingsTabHref } from "@/lib/portal/settings-tabs";
 import {
@@ -70,75 +88,205 @@ export function toggleFeature(prev: ReadonlySet<string>, feature: string, on: bo
   return next;
 }
 
-function FeatureRow({
+type IconType = ComponentType<{ className?: string }>;
+
+const TOOL_ICONS: Record<ToolFeature, IconType> = {
+  "tool:lsa": Megaphone,
+  "tool:gbp": Star,
+  "tool:content": Newspaper,
+  "tool:seo-fixes": Wrench,
+  "tool:photos": Images,
+  "tool:video": Clapperboard,
+  "tool:vault": KeyRound,
+  "tool:analytics": BarChart3,
+  "tool:tasks": FolderKanban,
+  "tool:map-grids": MapPin,
+};
+
+/** On / Off as a status pill, for the read-only view. */
+function StatePill({ id, on }: { id: string; on: boolean }) {
+  return (
+    <span
+      id={id}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium leading-none ring-1 ring-inset",
+        on ? "bg-[var(--good-soft)] text-good ring-current/25" : "bg-muted text-muted-foreground ring-border",
+      )}
+    >
+      <span className={cn("h-1.5 w-1.5 rounded-full", on ? "bg-current" : "bg-muted-foreground/50")} />
+      {on ? "On" : "Off"}
+    </span>
+  );
+}
+
+function Control({
   id,
+  checked,
+  onChange,
+  readOnly,
+  size = "default",
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  readOnly?: boolean;
+  size?: "sm" | "default";
+}) {
+  if (readOnly) return <StatePill id={id} on={checked} />;
+  return <Switch id={id} size={size} checked={checked} onCheckedChange={onChange} />;
+}
+
+/** One feature: a tile icon whose colour says on or off, its name and what it does, and its switch. */
+function FeatureItem({
+  id,
+  icon: Icon,
   label,
   description,
   warning,
   note,
   checked,
   onChange,
-  nested,
   readOnly,
   connectHref,
+  children,
 }: {
   id: string;
+  icon: IconType;
   label: string;
   description?: string;
   warning?: string | null;
   note?: string | null;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  nested?: boolean;
   /** The agency's own view: no switch, just whether it is on. */
   readOnly?: boolean;
   /** With `warning`, a Connect link to the Connected accounts tab. */
   connectHref?: string | null;
+  /** Sub-permissions, shown under the description. */
+  children?: ReactNode;
 }) {
   return (
-    <div
-      className={`-mx-2 flex items-center gap-4 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40 ${
-        nested ? "ml-4 min-h-[44px] border-l border-border/60 pl-4" : "min-h-[56px]"
-      }`}
-    >
-      <Label htmlFor={id} className={`block min-w-0 flex-1 font-normal ${readOnly ? "" : "cursor-pointer"}`}>
-        <span className="block text-[13.5px] font-semibold leading-tight">{label}</span>
-        {description && (
-          <span className="mt-1 block text-xs leading-snug text-muted-foreground">{description}</span>
-        )}
-        {note && <span className="mt-1 block text-xs tabular-nums leading-snug text-foreground/80">{note}</span>}
-        {warning && (
-          <span className="mt-1 flex items-start gap-1.5 text-xs leading-snug text-amber-700 dark:text-amber-300">
-            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
-            {warning}
-            {connectHref && (
-              <Link href={connectHref} className="ml-1 font-semibold underline underline-offset-2">
-                Connect
-              </Link>
-            )}
-          </span>
-        )}
-        {readOnly && !checked && (
-          <span className="mt-1 block text-xs leading-snug text-muted-foreground">{CONTACT_MANAGER}</span>
-        )}
-      </Label>
-      {readOnly ? (
-        <span className="shrink-0 text-xs font-medium text-muted-foreground">{checked ? "On" : "Off"}</span>
-      ) : (
-        <Switch id={id} checked={checked} onCheckedChange={onChange} />
-      )}
-    </div>
+    <li className="border-t border-border/60 py-4">
+      <div className="flex items-start gap-3.5">
+        <span
+          aria-hidden
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition-colors duration-200",
+            checked ? "bg-primary/10 text-primary ring-primary/20" : "bg-muted text-muted-foreground/70 ring-border/70",
+          )}
+        >
+          <Icon className="h-[17px] w-[17px]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-4">
+            <Label
+              htmlFor={readOnly ? undefined : id}
+              className={cn("block min-w-0 flex-1 pt-px font-normal", !readOnly && "cursor-pointer")}
+            >
+              <span
+                className={cn(
+                  "block text-[13.5px] font-semibold leading-tight transition-colors duration-200",
+                  checked ? "text-foreground" : "text-foreground/60",
+                )}
+              >
+                {label}
+              </span>
+              {description && (
+                <span className="mt-1 block text-xs leading-snug text-muted-foreground">{description}</span>
+              )}
+            </Label>
+            <Control id={id} checked={checked} onChange={onChange} readOnly={readOnly} />
+          </div>
+          {note && <p className="mt-1.5 text-xs leading-snug text-foreground/80">{note}</p>}
+          {warning && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-snug text-warn">
+              <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+              <span>
+                {warning}
+                {connectHref && (
+                  <Link href={connectHref} className="ml-1.5 font-semibold underline underline-offset-2">
+                    Connect
+                  </Link>
+                )}
+              </span>
+            </p>
+          )}
+          {readOnly && !checked && (
+            <p className="mt-1.5 text-xs leading-snug text-muted-foreground">{CONTACT_MANAGER}</p>
+          )}
+          {children && (
+            <ul className="mt-3 divide-y divide-border/60 rounded-xl bg-muted/50 ring-1 ring-inset ring-border/60">
+              {children}
+            </ul>
+          )}
+        </div>
+      </div>
+    </li>
   );
 }
 
-function GroupHeading({ title, on, total }: { title: string; on: number; total: number }) {
+/** A permission that belongs to the feature above it (Run now, one agent). */
+function SubPermission({
+  id,
+  icon: Icon,
+  label,
+  description,
+  checked,
+  onChange,
+  readOnly,
+  muted,
+}: {
+  id: string;
+  icon: IconType;
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  readOnly?: boolean;
+  /** The parent feature is off, so this has no effect yet. */
+  muted?: boolean;
+}) {
   return (
-    <div className="mb-1 flex items-baseline justify-between gap-3">
-      <h3 className="text-[13px] font-semibold tracking-tight">{title}</h3>
-      <span className="text-xs tabular-nums text-muted-foreground">
-        {on} of {total} on
-      </span>
-    </div>
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <Icon
+        aria-hidden
+        className={cn("h-3.5 w-3.5 shrink-0", checked && !muted ? "text-primary" : "text-muted-foreground/70")}
+      />
+      <Label
+        htmlFor={readOnly ? undefined : id}
+        className={cn("block min-w-0 flex-1 font-normal", !readOnly && "cursor-pointer")}
+      >
+        <span
+          className={cn(
+            "block text-[12.5px] font-medium leading-tight",
+            checked && !muted ? "text-foreground" : "text-foreground/60",
+          )}
+        >
+          {label}
+        </span>
+        {description && (
+          <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">{description}</span>
+        )}
+        {readOnly && !checked && (
+          <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">{CONTACT_MANAGER}</span>
+        )}
+      </Label>
+      <Control id={id} size="sm" checked={checked} onChange={onChange} readOnly={readOnly} />
+    </li>
+  );
+}
+
+function Group({ title, on, total, children }: { title: string; on: number; total: number; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <div className="mb-2 flex items-baseline gap-2.5">
+        <h3 className="text-[13.5px] font-semibold tracking-tight">{title}</h3>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {on} of {total} on
+        </span>
+      </div>
+      <ul className="grid gap-x-10 lg:grid-cols-2">{children}</ul>
+    </section>
   );
 }
 
@@ -151,6 +299,7 @@ export type AgencyFeaturesData = Pick<AgencyDetail, "id" | "features" | "onPlatf
  * `host: "portal"` is the read-only view (an agency viewer, or a team MEMBER): no switches, no
  * spend, no Save, and no tools on modules hidden platform-wide (`enabledModules`, from the server).
  * An agency viewer doesn't see the "Agency can press Run now" rows (spec §6.4); team viewers do.
+ * A group with nothing in it (no automations yet) isn't shown.
  */
 export function AgencyFeatures({
   agency,
@@ -178,6 +327,7 @@ export function AgencyFeatures({
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
   const agentsOn = RUNNABLE_AGENT_KEYS.filter((k) => features.has(agentFeatureKey(k))).length;
+  const agentsEnabled = features.has(AGENTS_FEATURE);
   const spend = agency.mapGridSpend;
   // Our costs are never shown to the agency.
   const spendNote = !portal && spend ? `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})` : null;
@@ -209,79 +359,86 @@ export function AgencyFeatures({
             : "What this agency's clients can use. Turning something off also stops its scheduled runs."
         }
       />
-      <div className="grid gap-x-10 gap-y-6 p-5 lg:grid-cols-2">
-        <div>
-          <GroupHeading title="Tools" on={toolsOn} total={tools.length} />
+      <div className="space-y-7 px-5 pb-3 pt-5">
+        <Group title="Tools" on={toolsOn} total={tools.length}>
           {tools.map((f) => {
-            const login = features.has(f) ? missingLoginFor(f, working) : null;
+            const on = features.has(f);
+            const login = on ? missingLoginFor(f, working) : null;
             const loginService = login ? missingLoginServiceFor(f) : null;
             const runTool = RUN_NOW_BY_FEATURE.get(f);
             return (
-              <div key={f}>
-                <FeatureRow
-                  id={`feature-${f}`}
-                  label={TOOL_FEATURE_LABELS[f]}
-                  description={TOOL_DESCRIPTIONS[f]}
-                  note={f === MAP_GRID_FEATURE ? spendNote : null}
-                  warning={login && `Won't run until the ${login} is connected.`}
-                  checked={features.has(f)}
-                  onChange={(on) => toggle(f, on)}
-                  readOnly={portal}
-                  connectHref={portal && loginService ? settingsTabHref("accounts", loginService) : null}
-                />
-                {showRunNow && runTool && features.has(f) && (
-                  <FeatureRow
-                    nested
+              <FeatureItem
+                key={f}
+                id={`feature-${f}`}
+                icon={TOOL_ICONS[f]}
+                label={TOOL_FEATURE_LABELS[f]}
+                description={TOOL_DESCRIPTIONS[f]}
+                note={f === MAP_GRID_FEATURE ? spendNote : null}
+                warning={login && `Won't run until the ${login} is connected.`}
+                checked={on}
+                onChange={(next) => toggle(f, next)}
+                readOnly={portal}
+                connectHref={portal && loginService ? settingsTabHref("accounts", loginService) : null}
+              >
+                {showRunNow && runTool && on && (
+                  <SubPermission
                     id={`run-${runTool}`}
+                    icon={Play}
                     label="Agency can press Run now"
                     checked={features.has(runNowPermission(runTool))}
-                    onChange={(on) => toggle(runNowPermission(runTool), on)}
+                    onChange={(next) => toggle(runNowPermission(runTool), next)}
                     readOnly={portal}
                   />
                 )}
-              </div>
+              </FeatureItem>
             );
           })}
-        </div>
-        <div>
-          <GroupHeading title="Automations" on={automationsOn} total={agency.automations.length} />
-          {agency.automations.map((a) => (
-            <FeatureRow
-              key={a.key}
-              id={`feature-${a.key}`}
-              label={a.name}
-              checked={features.has(automationFeature(a.key))}
-              onChange={(on) => toggle(automationFeature(a.key), on)}
-              readOnly={portal}
-            />
-          ))}
-          <div className="mt-6">
-            <GroupHeading title="AI agents" on={agentsOn} total={RUNNABLE_AGENT_KEYS.length} />
-            <FeatureRow
-              id={`feature-${AGENTS_FEATURE}`}
-              label="AI agents"
-              description="Chat with agents that work on this agency's clients"
-              checked={features.has(AGENTS_FEATURE)}
-              onChange={(on) => toggle(AGENTS_FEATURE, on)}
-              readOnly={portal}
-            />
+        </Group>
+
+        {agency.automations.length > 0 && (
+          <Group title="Automations" on={automationsOn} total={agency.automations.length}>
+            {agency.automations.map((a) => (
+              <FeatureItem
+                key={a.key}
+                id={`feature-${a.key}`}
+                icon={Workflow}
+                label={a.name}
+                checked={features.has(automationFeature(a.key))}
+                onChange={(on) => toggle(automationFeature(a.key), on)}
+                readOnly={portal}
+              />
+            ))}
+          </Group>
+        )}
+
+        <Group title="AI agents" on={agentsOn} total={RUNNABLE_AGENT_KEYS.length}>
+          <FeatureItem
+            id={`feature-${AGENTS_FEATURE}`}
+            icon={Sparkles}
+            label="AI agents"
+            description="Chat with agents that work on this agency's clients"
+            checked={agentsEnabled}
+            onChange={(on) => toggle(AGENTS_FEATURE, on)}
+            readOnly={portal}
+          >
             {RUNNABLE_AGENT_KEYS.map((k) => (
-              <FeatureRow
+              <SubPermission
                 key={k}
-                nested
                 id={`feature-${agentFeatureKey(k)}`}
+                icon={Bot}
                 label={AGENT_LABELS[k]}
                 description={AGENT_DESCRIPTIONS[k]}
                 checked={features.has(agentFeatureKey(k))}
                 onChange={(on) => toggle(agentFeatureKey(k), on)}
                 readOnly={portal}
+                muted={!agentsEnabled}
               />
             ))}
-          </div>
-        </div>
+          </FeatureItem>
+        </Group>
       </div>
       {!portal && (
-        <div className="flex items-center justify-end gap-3 border-t border-border/50 px-5 py-3">
+        <div className="flex items-center justify-end gap-3 border-t border-border/60 px-5 py-3">
           {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes</p>}
           <Button type="button" size="sm" disabled={pending || !dirty} onClick={save}>
             {pending ? "Saving..." : "Save features"}

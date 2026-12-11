@@ -76,6 +76,34 @@ describe("AgencyFeatures on the house agency", () => {
   });
 });
 
+describe("AgencyFeatures groups", () => {
+  it("hides the Automations group when the agency has no automations", () => {
+    const html = renderToStaticMarkup(React.createElement(AgencyFeatures, { agency: agencyWith(["tool:gbp"]) }));
+    expect(html).not.toContain("Automations");
+    expect(html).toContain('aria-label="Tools"');
+    expect(html).toContain('aria-label="AI agents"');
+  });
+
+  it("shows On / Off pills instead of switches in the read-only view", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(["tool:gbp"]), host: "portal", viewer: "agency", enabledModules: [] }),
+    );
+    expect(html).not.toContain('role="switch"');
+    expect(html).toMatch(/id="feature-tool:gbp"[^>]*>.*?On</);
+    expect(html).toMatch(/id="feature-tool:lsa"[^>]*>.*?Off</);
+  });
+
+  it("an agent that is off says to contact the account manager in the read-only view", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AgencyFeatures, { agency: agencyWith(["tool:agents"]), host: "portal", viewer: "agency", enabledModules: [] }),
+    );
+    // Three agents off, plus every tool and the agents feature itself is on.
+    const off = html.split("Contact your account manager to add this").length - 1;
+    expect(off).toBeGreaterThanOrEqual(3);
+    expect(html).toMatch(/SEO<\/span>.*?Contact your account manager to add this/);
+  });
+});
+
 describe("toggleFeature", () => {
   it("adds and removes run keys, leaving the rest", () => {
     const start = new Set(["tool:map-grids"]);

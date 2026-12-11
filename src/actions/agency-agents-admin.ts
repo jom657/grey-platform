@@ -56,3 +56,19 @@ export async function setAgencyAgentRunCap(agencyId: string, cap: number | null)
   revalidatePath(`/admin/agencies/${agencyId}`)
   return { ok: true }
 }
+
+/** ADMIN or MANAGER. `cap` is a whole number from 0 to 100000, or null for the default. */
+export async function setAgencyAgentImageCap(agencyId: string, cap: number | null): Promise<Result> {
+  const role = await teamRole()
+  if (role !== 'ADMIN' && role !== 'MANAGER') return { error: 'Forbidden' }
+  if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 100000)) {
+    return { error: 'The cap must be a whole number from 0 to 100000' }
+  }
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } })
+  if (!agency) return { error: 'Agency not found' }
+  await prisma.agency.update({ where: { id: agencyId }, data: { agentMonthlyImageCap: cap } })
+  revalidatePath('/portal/agents')
+  revalidatePath('/admin/agencies')
+  revalidatePath(`/admin/agencies/${agencyId}`)
+  return { ok: true }
+}

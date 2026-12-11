@@ -2,17 +2,23 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     gbpAutomationConfig: { findMany: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-    gbpPost: { create: jest.fn(), update: jest.fn() },
+    gbpPost: { create: jest.fn(), update: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
     clientAccount: { findUnique: jest.fn() },
   },
 }));
+jest.mock("@/lib/agencies/features", () => ({ featureClientWhere: jest.fn(() => ({})), featureBlockFor: jest.fn() }));
+jest.mock("@/lib/agencies/google", () => ({ locationUsableByClient: jest.fn() }));
+jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: jest.fn() }));
 jest.mock("@/lib/gbp/content", () => ({ getPostProvider: jest.fn() }));
 jest.mock("@/lib/gbp/media", () => ({ pickPostImage: jest.fn() }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn() }));
 jest.mock("@/lib/gbp/notify", () => ({ notifyGbpPost: jest.fn() }));
 jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }));
 
-import { tickGbpPosts, advanceCadence } from "@/lib/gbp/post-scheduler";
+import { tickGbpPosts, advanceCadence, publishDueGbpPosts } from "@/lib/gbp/post-scheduler";
+import { featureBlockFor } from "@/lib/agencies/features";
+import { locationUsableByClient } from "@/lib/agencies/google";
+import { isGbpConfigured } from "@/lib/gbp/oauth";
 import prisma from "@/lib/prisma";
 import { getPostProvider } from "@/lib/gbp/content";
 import { pickPostImage } from "@/lib/gbp/media";
@@ -22,7 +28,7 @@ import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 
 const db = prisma as unknown as {
   gbpAutomationConfig: { findMany: jest.Mock; update: jest.Mock };
-  gbpPost: { create: jest.Mock; update: jest.Mock };
+  gbpPost: { create: jest.Mock; update: jest.Mock; findMany: jest.Mock; updateMany: jest.Mock };
   clientAccount: { findUnique: jest.Mock };
 };
 
@@ -116,4 +122,105 @@ it("skips a client whose nextPostAt is in the future", async () => {
   const r = await tickGbpPosts();
   expect(db.gbpPost.create).not.toHaveBeenCalled();
   expect(r.ran).toBe(0);
+});
+
+describe("publishDueGbpPosts (W3 Task 8)", () => {
+  const NOW = new Date("2026-12-20T09:05:00Z");
+  const due = (over: Record<string, unknown> = {}) => ({
+    id: "s1",
+    clientAccountId: "c1",
+    status: "SCHEDULED",
+    locationName: "accounts/1/locations/2",
+    body: "Holiday hours",
+    ctaType: "LEARN_MORE",
+    ctaUrl: "https://site.com",
+    imageUrl: "https://drive.google.com/uc?export=view&id=f1",
+    scheduledFor: new Date("2026-12-20T09:00:00Z"),
+    ...over,
+  });
+
+  beforeEach(() => {
+    (featureBlockFor as jest.Mock).mockResolvedValue(null);
+    (locationUsableByClient as jest.Mock).mockResolvedValue(true);
+    (isGbpConfigured as jest.Mock).mockResolvedValue(true);
+    db.clientAccount.findUnique.mockResolvedValue({ status: "ACTIVE" });
+    db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
+    db.gbpPost.update.mockResolvedValue({});
+  });
+
+  it("publishDueGbpPosts publishes due SCHEDULED posts", async () => {
+    db.gbpPost.findMany.mockResolvedValue([due(), due({ id: "s2", ctaUrl: null, imageUrl: null })]);
+    (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/1").mockResolvedValueOnce("accounts/1/locations/2/localPosts/2");
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 2, failed: 0 });
+    expect(db.gbpPost.findMany).toHaveBeenCalledWith({
+      where: { status: "SCHEDULED", scheduledFor: { lte: NOW } },
+      orderBy: { scheduledFor: "asc" },
+      take: 50,
+    });
+    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1", status: "SCHEDULED" },
+      data: { status: "PUBLISHED", publishedAt: NOW },
+    });
+    expect(createLocalPost).toHaveBeenNthCalledWith(1, "accounts/1/locations/2", {
+      summary: "Holiday hours",
+      cta: { actionType: "LEARN_MORE", url: "https://site.com" },
+      mediaSourceUrl: "https://drive.google.com/uc?export=view&id=f1",
+    });
+    expect(createLocalPost).toHaveBeenNthCalledWith(2, "accounts/1/locations/2", { summary: "Holiday hours", cta: null, mediaSourceUrl: null });
+    expect(db.gbpPost.update).toHaveBeenCalledWith({ where: { id: "s1" }, data: { googlePostName: "accounts/1/locations/2/localPosts/1", error: null } });
+  });
+
+  it("a failed scheduled publish goes FAILED, not back to SCHEDULED", async () => {
+    db.gbpPost.findMany.mockResolvedValue([due()]);
+    (createLocalPost as jest.Mock).mockRejectedValueOnce(new Error("GBP POST 400: bad media"));
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 0, failed: 1 });
+    expect(db.gbpPost.update).toHaveBeenCalledWith({
+      where: { id: "s1" },
+      data: { status: "FAILED", publishedAt: null, error: "GBP POST 400: bad media" },
+    });
+    const statuses = db.gbpPost.update.mock.calls.map((c) => c[0].data.status);
+    expect(statuses).not.toContain("SCHEDULED");
+    expect(statuses).not.toContain("QUEUED");
+  });
+
+  it("a post another tick already claimed is skipped", async () => {
+    db.gbpPost.findMany.mockResolvedValue([due()]);
+    db.gbpPost.updateMany.mockResolvedValue({ count: 0 });
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 0, failed: 0 });
+    expect(createLocalPost).not.toHaveBeenCalled();
+  });
+
+  it("re-checks the feature, the client and the location before publishing; a failed check goes FAILED", async () => {
+    db.gbpPost.findMany.mockResolvedValue([
+      due({ id: "off", clientAccountId: "cOff" }),
+      due({ id: "gone", clientAccountId: "cGone" }),
+      due({ id: "unlinked", clientAccountId: "cUnlinked" }),
+      due({ id: "nologin", clientAccountId: "cNoLogin" }),
+    ]);
+    (featureBlockFor as jest.Mock).mockImplementation(async (id: string) => (id === "cOff" ? "Business Profile is off" : null));
+    db.clientAccount.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => ({
+      status: where.id === "cGone" ? "CANCELLED" : "ACTIVE",
+    }));
+    (locationUsableByClient as jest.Mock).mockImplementation(async (id: string) => id !== "cUnlinked");
+    (isGbpConfigured as jest.Mock).mockImplementation(async (s: { clientAccountId: string }) => s.clientAccountId !== "cNoLogin");
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 0, failed: 4 });
+    expect(createLocalPost).not.toHaveBeenCalled();
+    expect(db.gbpPost.updateMany.mock.calls.map((c) => [c[0].where, c[0].data.status])).toEqual([
+      [{ id: "off", status: "SCHEDULED" }, "FAILED"],
+      [{ id: "gone", status: "SCHEDULED" }, "FAILED"],
+      [{ id: "unlinked", status: "SCHEDULED" }, "FAILED"],
+      [{ id: "nologin", status: "SCHEDULED" }, "FAILED"],
+    ]);
+    for (const c of db.gbpPost.updateMany.mock.calls) expect(typeof c[0].data.error).toBe("string");
+  });
+
+  it("one post throwing doesn't stop the rest", async () => {
+    db.gbpPost.findMany.mockResolvedValue([due({ id: "bad" }), due({ id: "good" })]);
+    (featureBlockFor as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+    (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/3");
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 1, failed: 0 });
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
 });

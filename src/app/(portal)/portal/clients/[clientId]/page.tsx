@@ -41,9 +41,10 @@ import { portalMayRunNow } from "@/lib/agencies/features";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
 import { loadEnabledAgents } from "@/lib/agency-agents/enabled";
-import { listClientDeliverables } from "@/actions/agency-agent-chat";
+import { listClientActions, listClientDeliverables } from "@/actions/agency-agent-chat";
 import { ClientAgentsButton } from "@/components/agency-agents/ClientAgentsButton";
 import { ClientDeliverablesCard } from "@/components/agency-agents/ClientDeliverablesCard";
+import { ClientActionsCard } from "@/components/agency-agents/ClientActionsCard";
 import {
   deletePortalMapGrid,
   getPortalClientMapGrids,
@@ -100,7 +101,7 @@ export default async function PortalClientPage({
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain, deliverables] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain, deliverables, agentActions] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
@@ -128,6 +129,15 @@ export default async function PortalClientPage({
     // The agents' saved work (This month tab), through the portal action (tenantDb). Null = not loaded.
     tab === "this-month" && agentsOn
       ? listClientDeliverables(client.id)
+          .then((r) => ("error" in r ? null : r))
+          .catch((err: unknown) => {
+            unstable_rethrow(err);
+            return null;
+          })
+      : null,
+    // The agents' proposed actions (This month tab, above the saved work), through the portal action. Null = not loaded.
+    tab === "this-month" && agentsOn
+      ? listClientActions(client.id)
           .then((r) => ("error" in r ? null : r))
           .catch((err: unknown) => {
             unstable_rethrow(err);
@@ -240,6 +250,7 @@ export default async function PortalClientPage({
             tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
             readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
           />
+          {agentsOn && <ClientActionsCard actions={agentActions} canWrite={me.canWrite} />}
           {agentsOn && <ClientDeliverablesCard deliverables={deliverables} canWrite={me.canWrite} />}
         </div>
       )}

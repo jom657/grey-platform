@@ -168,6 +168,33 @@ describe("loadContentPage", () => {
     expect(team.history!.items[0].error).toContain("rest_cannot_create");
   });
 
+  it("social posts appear in History", async () => {
+    const t = tables();
+    t.clientSocialPost = [
+      { id: "sPub", clientAccountId: "cA1", status: "PUBLISHED", channels: ["FACEBOOK", "INSTAGRAM"], results: [{ channel: "FACEBOOK", status: "PUBLISHED", externalId: "fb1", url: "https://www.facebook.com/fb1" }, { channel: "INSTAGRAM", status: "PUBLISHED", externalId: "ig1" }], error: null, scheduledFor: null, publishedAt: daysAgo(4), updatedAt: daysAgo(4), text: "secret copy" },
+      { id: "sPart", clientAccountId: "cA3", status: "PARTIAL", channels: ["FACEBOOK", "INSTAGRAM"], results: [{ channel: "FACEBOOK", status: "PUBLISHED", externalId: "fb2" }, { channel: "INSTAGRAM", status: "FAILED", error: "(#10) Application does not have permission" }], error: "Instagram: (#10) Application does not have permission", scheduledFor: null, publishedAt: daysAgo(1.5), updatedAt: daysAgo(1.5) },
+      { id: "sSched", clientAccountId: "cA1", status: "SCHEDULED", channels: ["LINKEDIN"], results: [], error: null, scheduledFor: daysAgo(-5), publishedAt: null, updatedAt: daysAgo(0.2) },
+      { id: "sQueued", clientAccountId: "cA1", status: "QUEUED", channels: ["FACEBOOK"], results: [], error: null, scheduledFor: null, publishedAt: null, updatedAt: daysAgo(0.1) },
+      { id: "sCancelled", clientAccountId: "cA1", status: "CANCELLED", channels: ["FACEBOOK"], results: [], error: null, scheduledFor: null, publishedAt: null, updatedAt: daysAgo(0.1) },
+      { id: "sB", clientAccountId: "cB1", status: "PUBLISHED", channels: ["FACEBOOK"], results: [], error: null, scheduledFor: null, publishedAt: daysAgo(1), updatedAt: daysAgo(1) },
+    ];
+    db = fakeContentDb(t);
+    const d = await loadContentPage(A, "history", 1, { rawErrors: false });
+    expect(d.counts.history).toBe(6);
+    expect(d.history!.items.map((i) => i.id)).toEqual(["sSched", "sPart", "pFail", "sPub", "pPart", "pPub"]);
+    const byId = new Map(d.history!.items.map((i) => [i.id, i]));
+    expect(byId.get("sPub")).toMatchObject({ title: "Social post", status: "PUBLISHED", channels: ["Facebook", "Instagram"], url: "https://www.facebook.com/fb1", error: null, at: daysAgo(4).toISOString() });
+    // Agencies read the fixed outcome, never the provider's text; the team sees the raw error.
+    expect(byId.get("sPart")).toMatchObject({ title: "Social post", status: "PARTIAL", channels: ["Facebook", "Instagram"], error: "Posted to Facebook. Instagram failed." });
+    expect(byId.get("sSched")).toMatchObject({ status: "SCHEDULED", channels: ["LinkedIn"], at: daysAgo(-5).toISOString(), error: null });
+    expect(JSON.stringify(d)).not.toContain("Application does not have permission");
+    expect(JSON.stringify(d)).not.toContain("secret copy");
+    const team = await loadContentPage(A, "history", 1, { rawErrors: true });
+    expect(team.history!.items.find((i) => i.id === "sPart")!.error).toContain("Application does not have permission");
+    // Agency B's social post never shows for agency A.
+    expect(d.history!.items.map((i) => i.id)).not.toContain("sB");
+  });
+
   it("only loads the tab asked for and lists add-clients candidates", async () => {
     const d = await loadContentPage(A, "review", 1, { rawErrors: false });
     expect(d.clients).toBeUndefined();

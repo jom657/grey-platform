@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { readinessOf, type ClientReadiness } from "@/lib/blog/content-runs";
 import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
+import { SOCIAL_CHANNEL_LABELS, parseSocialResults, socialOutcomeText } from "@/lib/blog/social-posts";
 import {
   PAGE_SIZE,
   mergedPage,
@@ -43,10 +44,13 @@ export type ContentHistoryItem = {
   id: string;
   businessName: string;
   title: string;
-  status: "PUBLISHED" | "PARTIAL" | "FAILED";
+  /** SCHEDULED only for social posts (an approved agent action waiting for its time). */
+  status: "PUBLISHED" | "PARTIAL" | "FAILED" | "SCHEDULED";
   at: string;
   url: string | null;
   error: string | null;
+  /** A social post's channels, by name (W3 Task 9); absent for blog posts. */
+  channels?: string[];
 };
 
 export type ContentPageData = {
@@ -83,6 +87,7 @@ const MISSING: Record<ClientReadiness["missing"][number], string> = {
 };
 const REVIEW_POSTS = ["PENDING_APPROVAL", "CHANGES_REQUESTED"] as ("PENDING_APPROVAL" | "CHANGES_REQUESTED")[];
 const HISTORY_POSTS = ["PUBLISHED", "PARTIAL", "FAILED"] as ("PUBLISHED" | "PARTIAL" | "FAILED")[];
+const HISTORY_SOCIAL = ["PUBLISHED", "PARTIAL", "FAILED", "SCHEDULED"] as ("PUBLISHED" | "PARTIAL" | "FAILED" | "SCHEDULED")[];
 const CLIENT_SELECT = { id: true, businessName: true, aiContext: true, website: true, brain: true, status: true } as const;
 
 const iso = (d: Date | string | null | undefined): string | null => (d ? new Date(d).toISOString() : null);
@@ -171,11 +176,13 @@ export async function loadContentPage(
   const reviewPosts = { ...inIds, status: { in: REVIEW_POSTS } };
   const reviewLists = { ...inIds, status: "PENDING_APPROVAL" as const };
   const historyPosts = { ...inIds, status: { in: HISTORY_POSTS } };
+  const historySocial = { ...inIds, status: { in: HISTORY_SOCIAL } };
 
-  const [qPosts, qLists, hPosts, enrolledRows] = await Promise.all([
+  const [qPosts, qLists, hPosts, hSocial, enrolledRows] = await Promise.all([
     db.blogPost.count({ where: reviewPosts }),
     db.blogKeywordResearch.count({ where: reviewLists }),
     db.blogPost.count({ where: historyPosts }),
+    db.clientSocialPost.count({ where: historySocial }),
     db.automationClient.findMany({
       where: { ...inIds, enabled: true, automation: { key: BLOG_AUTOMATION_KEY } },
       select: { clientAccountId: true },
@@ -184,7 +191,7 @@ export async function loadContentPage(
   const enrolled = new Set(enrolledRows.map((r: { clientAccountId: string }) => r.clientAccountId));
   const clients = active.filter((c) => enrolled.has(c.id));
   const data: ContentPageData = {
-    counts: { review: qPosts + qLists, clients: clients.length, history: hPosts },
+    counts: { review: qPosts + qLists, clients: clients.length, history: hPosts + hSocial },
     candidates: active.filter((c) => !enrolled.has(c.id)).map((c) => ({ id: c.id, businessName: c.businessName })),
   };
 
@@ -246,13 +253,21 @@ export async function loadContentPage(
   if (tab === "history") {
     data.history = await mergedPage<ContentHistoryItem>(data.counts.history, page, async (take) => {
       // Sorted by the last change (a failed post has no publishedAt; updatedAt is when it failed).
-      const posts = await db.blogPost.findMany({
-        where: historyPosts,
-        orderBy: { updatedAt: "desc" },
-        take,
-        select: { id: true, clientAccountId: true, title: true, status: true, publishedAt: true, updatedAt: true, wpUrl: true, error: true },
-      });
-      return posts.map((p) => ({
+      const [posts, socials] = await Promise.all([
+        db.blogPost.findMany({
+          where: historyPosts,
+          orderBy: { updatedAt: "desc" },
+          take,
+          select: { id: true, clientAccountId: true, title: true, status: true, publishedAt: true, updatedAt: true, wpUrl: true, error: true },
+        }),
+        db.clientSocialPost.findMany({
+          where: historySocial,
+          orderBy: { updatedAt: "desc" },
+          take,
+          select: { id: true, clientAccountId: true, status: true, channels: true, results: true, error: true, scheduledFor: true, publishedAt: true, updatedAt: true },
+        }),
+      ]);
+      const blogItems = posts.map((p) => ({
         item: {
           id: p.id,
           businessName: nameOf.get(p.clientAccountId) ?? "",
@@ -264,6 +279,25 @@ export async function loadContentPage(
         },
         sortAt: iso(p.updatedAt)!,
       }));
+      const socialItems = socials.map((s) => {
+        const results = parseSocialResults(s.results);
+        const status = s.status as ContentHistoryItem["status"];
+        // Agencies read the fixed outcome ("Posted to Facebook. Instagram failed."), never provider text.
+        const plainError = results.some((r) => r.status === "FAILED") ? socialOutcomeText(results) : portalErrorText("publish");
+        const failed = status === "FAILED" || status === "PARTIAL";
+        const item: ContentHistoryItem = {
+          id: s.id,
+          businessName: nameOf.get(s.clientAccountId) ?? "",
+          title: "Social post",
+          status,
+          at: iso(status === "SCHEDULED" ? (s.scheduledFor ?? s.updatedAt) : (s.publishedAt ?? s.updatedAt))!,
+          url: results.find((r) => r.status === "PUBLISHED" && r.url)?.url ?? null,
+          error: failed ? (opts.rawErrors && s.error ? s.error : plainError) : null,
+          channels: (s.channels as (keyof typeof SOCIAL_CHANNEL_LABELS)[]).map((c) => SOCIAL_CHANNEL_LABELS[c] ?? c),
+        };
+        return { item, sortAt: iso(s.updatedAt)! };
+      });
+      return [...blogItems, ...socialItems];
     });
   }
 

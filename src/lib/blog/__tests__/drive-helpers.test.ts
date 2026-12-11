@@ -5,7 +5,8 @@ jest.mock("@/lib/platform/client-drive", () => ({
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { ensureFolder, renameFolder, trashFile, uploadReplace, GOOGLE_DOC } from "../video/drive";
+import { Readable } from "stream";
+import { ensureFolder, renameFolder, trashFile, uploadReplace, uploadStream, GOOGLE_DOC } from "../video/drive";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { getClientDrive as getClientDriveImport } from "@/lib/platform/client-drive";
 
@@ -54,6 +55,44 @@ describe("uploadReplace with the guard open", () => {
   });
 });
 
+describe("uploadStream with the guard open", () => {
+  beforeEach(() => {
+    process.env.OUTBOUND_MODE = "live";
+  });
+
+  it("creates a new file with the stream itself as the media body (never buffered)", async () => {
+    const body = Readable.from([Buffer.from("a"), Buffer.from("b")]);
+    const r = await uploadStream("p", "site.zip", "application/zip", body, owner);
+    const arg = files.create.mock.calls[0][0];
+    expect(arg.requestBody).toEqual({ name: "site.zip", parents: ["p"] });
+    expect(arg.media.mimeType).toBe("application/zip");
+    expect(arg.media.body).toBe(body);
+    expect(files.list).not.toHaveBeenCalled();
+    expect(r).toEqual({ id: "new1", url: "https://drive.google.com/file/d/new1/view" });
+  });
+
+  it("fileId replaces that file in place, keeps its name and restores it from the trash", async () => {
+    const body = Readable.from([Buffer.from("a")]);
+    const r = await uploadStream("p", "site.zip", "application/zip", body, owner, { fileId: "F1" });
+    expect(files.create).not.toHaveBeenCalled();
+    const arg = files.update.mock.calls[0][0];
+    expect(arg.fileId).toBe("F1");
+    expect(arg.requestBody).toEqual({ name: "site.zip", trashed: false });
+    expect(arg.media.body).toBe(body);
+    expect(r.url).toBe("https://drive.google.com/file/d/upd1/view");
+  });
+
+  it("passes the caller's signal as the request option of create and update, and none without one", async () => {
+    const ctl = new AbortController();
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner, { signal: ctl.signal });
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner, { fileId: "F1", signal: ctl.signal });
+    await uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("a")]), owner);
+    expect(files.create.mock.calls[0][1]).toEqual({ signal: ctl.signal });
+    expect(files.update.mock.calls[0][1]).toEqual({ signal: ctl.signal });
+    expect(files.create.mock.calls[1][1]).toEqual({});
+  });
+});
+
 describe("with OUTBOUND_MODE=off", () => {
   beforeEach(() => {
     process.env.OUTBOUND_MODE = "off";
@@ -61,6 +100,7 @@ describe("with OUTBOUND_MODE=off", () => {
 
   it.each([
     ["uploadReplace", () => uploadReplace("p", "n", "text/html", Buffer.from("x"), owner)],
+    ["uploadStream", () => uploadStream("p", "n", "application/zip", Readable.from([Buffer.from("x")]), owner)],
     ["renameFolder", () => renameFolder("f", "n", owner)],
     ["trashFile", () => trashFile("f", owner)],
     ["ensureFolder", () => ensureFolder("p", "n", owner)],
@@ -90,12 +130,29 @@ describe("the agent-deliverable reason under OUTBOUND_MODE=off", () => {
     expect(getClientDrive.mock.calls.every((c) => c[2]?.reason === "agent-deliverable")).toBe(true);
   });
 
+  it("with AGENTS=on, uploadStream and trashFile pass the guard with the reason", async () => {
+    const reason = { reason: "agent-deliverable" as const };
+    await expect(uploadStream("p", "a.zip", "application/zip", Readable.from([Buffer.from("x")]), owner, reason)).resolves.toEqual({
+      id: "new1",
+      url: "https://drive.google.com/file/d/new1/view",
+    });
+    await expect(trashFile("new1", owner, reason)).resolves.toBeUndefined();
+    expect(files.update.mock.calls[0][0]).toMatchObject({ fileId: "new1", requestBody: { trashed: true } });
+    expect(getClientDrive.mock.calls.every((c) => c[2]?.reason === "agent-deliverable")).toBe(true);
+    // Without the reason the trash stays refused, even with AGENTS=on.
+    await expect(trashFile("new1", owner)).rejects.toBeInstanceOf(OutboundBlockedError);
+  });
+
   it("without AGENTS=on the reason doesn't open the guard", async () => {
     delete process.env.AGENTS;
     await expect(ensureFolder("p", "n", owner, false, { reason: "agent-deliverable" })).rejects.toBeInstanceOf(OutboundBlockedError);
     await expect(
       uploadReplace("p", "n", "text/html", Buffer.from("x"), owner, { reason: "agent-deliverable" }),
     ).rejects.toBeInstanceOf(OutboundBlockedError);
+    await expect(
+      uploadStream("p", "n", "application/zip", Readable.from([Buffer.from("x")]), owner, { reason: "agent-deliverable" }),
+    ).rejects.toBeInstanceOf(OutboundBlockedError);
+    await expect(trashFile("f", owner, { reason: "agent-deliverable" })).rejects.toBeInstanceOf(OutboundBlockedError);
     for (const fn of Object.values(files)) expect(fn).not.toHaveBeenCalled();
   });
 });
