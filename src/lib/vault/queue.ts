@@ -17,7 +17,7 @@ export const vaultQueue = new Queue<VaultCollectionJob>("vault", {
 export async function enqueueVaultCollection(clientAccountId: string): Promise<void> {
   if (!isVaultConfigured()) return;
   try {
-    await vaultQueue.add("collection", { clientAccountId }, { jobId: `vault-collection:${clientAccountId}` });
+    await vaultQueue.add("collection", { clientAccountId }, { jobId: `vault-collection-${clientAccountId}` });
   } catch {
     void ensureClientVaultCollection(clientAccountId).catch((err) =>
       console.error("[vault] inline collection create failed:", clientAccountId, (err as Error).message)

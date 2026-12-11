@@ -30,10 +30,10 @@ beforeEach(() => {
 });
 
 describe("enqueueAgentRun", () => {
-  it("adds the job with id run:<messageId>", async () => {
+  it("adds the job with id run-<messageId>", async () => {
     add.mockResolvedValue(undefined);
     await enqueueAgentRun("m1");
-    expect(add).toHaveBeenCalledWith("run", { messageId: "m1" }, { jobId: "run:m1" });
+    expect(add).toHaveBeenCalledWith("run", { messageId: "m1" }, { jobId: "run-m1" });
     expect(run).not.toHaveBeenCalled();
   });
   it("runs inline in development when add rejects", async () => {
