@@ -75,6 +75,7 @@ export const TOOL_FEATURES = [
   "tool:analytics",
   "tool:tasks",
   "tool:map-grids",
+  "tool:ai-visibility",
 ] as const;
 export type ToolFeature = (typeof TOOL_FEATURES)[number];
 
@@ -89,10 +90,14 @@ export const TOOL_FEATURE_LABELS: Record<ToolFeature, string> = {
   "tool:analytics": "Analytics",
   "tool:tasks": "Projects",
   "tool:map-grids": "Map rank grids",
+  "tool:ai-visibility": "AI visibility",
 };
 
 /** Paid per scan: off by default for every agency (not in DEFAULT_AGENCY_FEATURES). */
 export const MAP_GRID_FEATURE = "tool:map-grids";
+
+/** Paid per check (monthly + Refresh): off by default for every agency. */
+export const AI_VISIBILITY_FEATURE = "tool:ai-visibility";
 
 /** What a new white-label agency starts with (analytics: parity spec §6.4, on by default). */
 export const DEFAULT_AGENCY_FEATURES: ToolFeature[] = ["tool:lsa", "tool:gbp", "tool:analytics", "tool:tasks"];

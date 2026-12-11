@@ -40,6 +40,7 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:analytics": "Search Console, GA4, Ads, GBP, Facebook, CallRail and HighLevel reporting",
   "tool:tasks": "Shared client projects with sub-projects in the agency portal",
   "tool:map-grids": "Google Maps rank grid scans, monthly and on demand (paid per scan)",
+  "tool:ai-visibility": "Monthly check of whether ChatGPT, Gemini and Google AI Mode recommend each client (paid per check)",
 };
 
 const AGENT_DESCRIPTIONS: Record<(typeof RUNNABLE_AGENT_KEYS)[number], string> = {
