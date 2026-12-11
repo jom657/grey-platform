@@ -28,6 +28,8 @@ export function agencyRouteDecision(pathname: string): "allow" | "redirect" | "f
   if (pathname.startsWith("/access/")) return "allow";
   // And agency invite links (/join/<token>): Join signs in as the invited person.
   if (pathname.startsWith("/join/")) return "allow";
+  // The user guide (static files in public/guide): open to anyone with the link.
+  if (under(pathname, "/guide")) return "allow";
   if (under(pathname, "/api/auth")) return "allow";
   if (AGENCY_CONNECT_ROUTES.has(pathname)) return "allow";
   // The portal's agent chat routes (event stream, file downloads). Each one takes the agency from

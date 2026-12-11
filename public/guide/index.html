@@ -3,11 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>Platform guide</title>
 <!--
   HOW TO UPDATE THIS GUIDE
   ========================
-  One file, no build step. Open it straight in a browser.
+  One file, no build step. Served by the app at /guide (public/guide, no login;
+  linked only from the team sidebar's Help button). Open it straight in a browser too.
+  Fonts are copies in fonts/ (public files can't reach src/app/fonts).
 
   - Every topic is a <section class="topic" id="..."> inside one of the parts
     (#part-start, #part-team, #part-agency, #part-client, #part-recipes).
@@ -35,8 +38,8 @@
   - Add a line to the "What changed" list at the end and bump the date in the header.
 -->
 <style>
-@font-face { font-family: "Outfit"; src: url("../../src/app/fonts/outfit-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "Geist Mono"; src: url("../../src/app/fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Outfit"; src: url("fonts/outfit-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
 :root {
   --bg: #F2F2F4; --card: #FFFFFF; --fg: #141416; --muted: #5C5C66; --line: #E3E3E8;
@@ -266,7 +269,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Pick an agency</b>: the page reloads into that agency's own portal. The team sidebar then shows <b>Agency view</b>. Team pages show a banner "You're working in &lt;Agency&gt;" with <b>Open agency view</b> and <b>Back to all agencies</b>.</li>
     <li><b>Troubleshoot</b> group: <b>Content</b>, <b>GBP</b>, <b>SEO Fixes</b>, <b>LSA</b>, <b>Projects</b>, <b>My Tasks</b>, <b>Automations</b>. GBP and LSA show in the sidebar for admins and managers only.</li>
     <li><b>Settings</b> (shield icon, click to expand): <b>Users</b>, <b>System</b>, <b>WhatsApp</b> and <b>Onboarding templates</b> for admins; <b>AI usage</b> for admins and managers. Members have no Settings group.</li>
-    <li>The bottom corner has your name (opens <b>Profile</b>), the light/dark switch and notifications. The collapse button at the top shrinks the sidebar to icons.</li>
+    <li>The bottom corner has your name (opens <b>Profile</b>), the light/dark switch, notifications and the book icon, <b>Help guide</b>, which opens this guide in a new tab. Inside an agency's portal it's the <b>Help guide</b> link at the bottom of the sidebar. Only our team sees these links, but anyone you send the guide's address to can open it without signing in. The collapse button at the top shrinks the sidebar to icons.</li>
   </ul>
   <aside class="note"><b>The switcher filters what you see, not what you can reach.</b> My Tasks, Projects, Analytics, Health and the tool overviews follow it. It doesn't change what automations do. If a switch fails you'll see "Couldn't switch agency. Reload the page and try again."</aside>
 </section>
@@ -871,6 +874,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>What changed</h3>
   <ul>
     <li><b>11 Dec 2026</b>: added screenshots of every screen and more step-by-step detail. Agencies now get an owner: the first person invited, or whoever gets <b>Make owner</b> on Settings › Team.</li>
+    <li><b>11 Dec 2026</b>: the guide is now part of the platform: open it from <b>Help guide</b> in the team sidebar.</li>
     <li><b>11 Dec 2026</b>: rewritten in plain language: clients don't need to sign in to see their report, and no technical settings.</li>
     <li><b>11 Dec 2026</b>: first version.</li>
   </ul>

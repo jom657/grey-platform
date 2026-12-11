@@ -6,7 +6,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, Menu } from "lucide-react";
+import { ArrowLeft, BookOpen, Menu } from "lucide-react";
 import { toast } from "sonner";
 import { setAgencyScope } from "@/actions/agencies";
 import { AgencySwitcher, type SwitcherAgency } from "@/components/shared/AgencySwitcher";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PortalSignOut } from "./PortalSignOut";
+import { GUIDE_HREF } from "@/components/shared/GuideHelpButton";
 import { isPortalNavActive, portalNav, type PortalNav, type PortalNavItem, type PortalNavOptions } from "./portal-nav";
 
 export { isPortalNavActive, portalNav };
@@ -164,6 +165,17 @@ export function PortalSidebar({
       {nav.allAgencies && (
         <div className="shrink-0 border-t border-sidebar-border p-2">
           <AllAgenciesLink onNavigate={onNavigate} />
+          {/* The help guide is linked for the team only, never for agency users. */}
+          <a
+            href={GUIDE_HREF}
+            target="_blank"
+            rel="noopener"
+            onClick={() => onNavigate?.()}
+            className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-3 py-[7px] text-left text-[13px] text-sidebar-foreground/78 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
+          >
+            <BookOpen className="h-[15px] w-[15px] shrink-0 stroke-[1.5] text-sidebar-foreground/60" />
+            <span className="truncate leading-none">Help guide</span>
+          </a>
         </div>
       )}
       {showSignOut && (
