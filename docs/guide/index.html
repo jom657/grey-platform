@@ -194,7 +194,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 11 December 2026. Screenshots come from the development database (demo agencies such as MorningDove and Canary A), taken signed in as a team admin, so a few team-only extras appear on agency screens and most numbers are empty.</p>
+  <p class="meta">Last updated 11 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -209,49 +209,44 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 
 <section class="topic" id="start-roles" data-updated="2026-12-11">
   <h3>Who is who</h3>
-  <p class="lede">Every agency, including our own house agency, is a separate tenant. Our team sees all of them, an agency sees only its own clients, and a client sees only their own report.</p>
+  <p class="lede">Every agency, including our own, has its own separate space. Our team sees all of them, an agency sees only its own clients, and a client sees only their own report.</p>
   <table>
-    <tr><th>Person</th><th>Role in the app</th><th>Signs in at</th><th>Lands on</th></tr>
-    <tr><td>Our team</td><td>ADMIN, MANAGER or MEMBER</td><td><code>/login</code> with email and password</td><td>Platform health</td></tr>
-    <tr><td>Agency staff</td><td>Agency user: owner or staff, with the same rights</td><td><code>/client-login</code> with a 6-digit email code (no password)</td><td>The agency portal, <code>/portal</code></td></tr>
-    <tr><td>End client</td><td>Client, view only</td><td><code>/client-login</code> with a 6-digit email code</td><td>Their report, <code>/my-report</code></td></tr>
+    <tr><th>Person</th><th>Role</th><th>How they sign in</th><th>What they see first</th></tr>
+    <tr><td>Our team</td><td>Admin, Manager or Member</td><td>Email and password</td><td>Platform health</td></tr>
+    <tr><td>Agency staff</td><td>Owner or staff (both can do the same things)</td><td>A 6-digit code sent to their email, no password</td><td>Their agency's portal</td></tr>
+    <tr><td>End client</td><td>View only</td><td>No sign-in needed: the report link and access link the agency sends open straight away. Signing in with an email code is optional.</td><td>Their report</td></tr>
   </table>
-  <p>Labels used in this guide: <span class="chip admin">Admin</span> ADMIN only. <span class="chip mgr">Admin + manager</span> ADMIN and MANAGER. <span class="chip team">Team</span> any team role. <span class="chip agency">Agency</span> agency users. <span class="chip client">Client</span> end clients. <span class="chip anyone">Anyone with the link</span> no sign-in.</p>
-  <aside class="note"><b>Team MEMBERs read, they don't change.</b> Inside an agency's portal, a MEMBER sees everything, but every change is refused with "Only admins and managers can change this".</aside>
+  <p>Labels used in this guide: <span class="chip admin">Admin</span> team admins only. <span class="chip mgr">Admin + manager</span> team admins and managers. <span class="chip team">Team</span> anyone on our team. <span class="chip agency">Agency</span> agency users. <span class="chip client">Client</span> end clients. <span class="chip anyone">Anyone with the link</span> no sign-in.</p>
+  <aside class="note"><b>Team members with the Member role can look but not change.</b> Inside an agency's portal they see everything, but every change is refused with "Only admins and managers can change this".</aside>
   <div class="shots two">
-    <figure class="shot"><img src="img/client-team-login.jpg" alt="Team sign-in page with email and password" loading="lazy"><figcaption>Team sign-in at <code>/login</code>. "Sign in with email code" leads to the code sign-in.</figcaption></figure>
-    <figure class="shot"><img src="img/client-login.jpg" alt="Email code sign-in page" loading="lazy"><figcaption>Agency staff and clients sign in at <code>/client-login</code> with an emailed code.</figcaption></figure>
+    <figure class="shot"><img src="img/client-team-login.jpg" alt="Team sign-in page with email and password" loading="lazy"><figcaption>The team sign-in page. "Sign in with email code" leads to the code sign-in.</figcaption></figure>
+    <figure class="shot"><img src="img/client-login.jpg" alt="Email code sign-in page" loading="lazy"><figcaption>Agency staff sign in with a code sent to their email. Clients can too, but their report link works without it.</figcaption></figure>
   </div>
 </section>
 
 <section class="topic" id="start-safe-mode" data-updated="2026-12-11">
-  <h3>Safe mode: why nothing is sending</h3>
+  <h3>Why nothing is being sent yet</h3>
   <p class="who"><span class="chip team">Team</span></p>
-  <p class="lede">Until switch-over, the server runs in a safe mode that stops anything reaching real clients. It is a server setting (<code>OUTBOUND_MODE</code>), not something you change in the app.</p>
-  <table>
-    <tr><th>Mode</th><th>What happens</th></tr>
-    <tr><td><b>off</b> (the default)</td><td>Nothing sends: no email, invites, WhatsApp, Business Profile posts or Discord alerts. Scheduled jobs don't run. Creating Drive folders still works.</td></tr>
-    <tr><td><b>test</b></td><td>Only sends to addresses on an allowlist. Scheduled jobs still don't run.</td></tr>
-    <tr><td><b>live</b></td><td>Everything sends and scheduled jobs run. Only set at switch-over.</td></tr>
-  </table>
-  <aside class="warn"><b>In practice:</b> while email is off, <b>Email invite</b>, <b>Email link</b> and <b>Invite User</b> fail. Use <b>Copy link</b> and send the link yourself.</aside>
+  <p class="lede">Until the platform goes fully live, it doesn't send anything to anyone, so no real client gets a message early.</p>
+  <p>That means no emails, invites, WhatsApp messages, Business Profile posts or alerts, and nothing runs on its own schedule. Creating Drive folders still works. Our team turns sending on at launch; there's no switch for it in the app.</p>
+  <aside class="warn"><b>In the meantime:</b> <b>Email invite</b>, <b>Email link</b> and <b>Invite User</b> won't work. Use <b>Copy link</b> and send the link yourself. For team members, use <b>Add User</b>.</aside>
 </section>
 
 <section class="topic" id="start-brand" data-updated="2026-12-11">
   <h3>The brand rule</h3>
   <p class="lede">Clients only ever see their agency. Report links, the access page, sign-in and the report itself show the agency's name, logo and colour, never ours.</p>
   <p>Client email goes out from the agency's own Gmail if it connected one. Otherwise it goes from our platform account in the agency's name, with the agency's reply-to address.</p>
-  <aside class="note"><b>The 7-day notice.</b> Automatic client email (such as the monthly report email) starts only when three things are true: the agency has a sender, it has set a <b>Client reply-to email</b>, and 7 days have passed since it first could send. Until then, pages say "Your clients will start receiving updates in your name on &lt;date&gt;". Sign-in codes, and links someone clicks to send, aren't held back.</aside>
+  <aside class="note"><b>The 7-day notice.</b> Automatic client email (such as the monthly report email) starts only when three things are true: the agency's email is set up (its own Gmail or our shared account), it has set a <b>Client reply-to email</b>, and 7 days have passed since both were ready. Until then, pages say "Your clients will start receiving updates in your name on &lt;date&gt;". Sign-in codes, and links someone clicks to send, aren't held back.</aside>
 </section>
 
 <section class="topic" id="start-hidden" data-updated="2026-12-11">
   <h3>Not available yet</h3>
-  <p class="lede">These modules exist in the code but are switched off on the platform for now, so they open as "not found":</p>
+  <p class="lede">These parts of the app are turned off for now. Their pages open as "not found":</p>
   <ul>
     <li>Templates and the team AI Agents pages</li>
     <li>Photos, Video editor, Vault and SEO Utils</li>
     <li>Billing and My Plan</li>
-    <li>Departments, GHL Integration, API Keys and API Docs</li>
+    <li>A few admin pages: Departments, HighLevel integration, and the developer pages</li>
   </ul>
   <p>HighLevel is connected by our team, not in the portal.</p>
 </section>
@@ -268,19 +263,19 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <figure class="shot narrow"><img src="img/team-switcher.jpg" alt="Agency switcher open, listing All agencies and every agency" loading="lazy"><figcaption>The switcher lists <b>All agencies</b>, then every agency. A check mark shows the current choice.</figcaption></figure>
   <ul>
     <li><b>All agencies</b>: the sidebar shows <b>Health</b>, <b>Agencies</b> and <b>Analytics</b> (admin + manager).</li>
-    <li><b>Pick an agency</b>: the page reloads into that agency's own portal (<code>/portal</code>). The team sidebar then shows <b>Agency view</b>. Team pages show a banner "You're working in &lt;Agency&gt;" with <b>Open agency view</b> and <b>Back to all agencies</b>.</li>
+    <li><b>Pick an agency</b>: the page reloads into that agency's own portal. The team sidebar then shows <b>Agency view</b>. Team pages show a banner "You're working in &lt;Agency&gt;" with <b>Open agency view</b> and <b>Back to all agencies</b>.</li>
     <li><b>Troubleshoot</b> group: <b>Content</b>, <b>GBP</b>, <b>SEO Fixes</b>, <b>LSA</b>, <b>Projects</b>, <b>My Tasks</b>, <b>Automations</b>. GBP and LSA show in the sidebar for admins and managers only.</li>
-    <li><b>Settings</b> (shield icon, click to expand): <b>Users</b>, <b>System</b>, <b>WhatsApp</b> and <b>Onboarding templates</b> for ADMIN; <b>AI usage</b> for ADMIN and MANAGER. MEMBERs have no Settings group.</li>
+    <li><b>Settings</b> (shield icon, click to expand): <b>Users</b>, <b>System</b>, <b>WhatsApp</b> and <b>Onboarding templates</b> for admins; <b>AI usage</b> for admins and managers. Members have no Settings group.</li>
     <li>The bottom corner has your name (opens <b>Profile</b>), the light/dark switch and notifications. The collapse button at the top shrinks the sidebar to icons.</li>
   </ul>
-  <aside class="note"><b>The switcher filters what you see, not what you can reach.</b> My Tasks, Projects, Analytics, Health and the tool overviews follow it. Scheduled jobs ignore it. If a switch fails you'll see "Couldn't switch agency. Reload the page and try again."</aside>
+  <aside class="note"><b>The switcher filters what you see, not what you can reach.</b> My Tasks, Projects, Analytics, Health and the tool overviews follow it. It doesn't change what automations do. If a switch fails you'll see "Couldn't switch agency. Reload the page and try again."</aside>
 </section>
 
 <section class="topic" id="team-health" data-updated="2026-12-11">
   <h3>Platform health</h3>
   <p class="who"><span class="chip team">Team</span></p>
   <p class="lede">The team's home page: what's broken and what's left to set up, across every agency (or just the picked agency).</p>
-  <p class="where">Where: <b>Health</b> (<code>/health</code>). You land here after signing in.</p>
+  <p class="where">Where: <b>Health</b>. You land here after signing in.</p>
   <figure class="shot"><img src="img/team-health.jpg" alt="Platform health with the Broken panel" loading="lazy"><figcaption>The Broken panel, grouped by agency, with "Platform" problems first.</figcaption></figure>
   <h4>Broken</h4>
   <p>Things that worked and then stopped.</p>
@@ -289,7 +284,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Read the "What to do:" line on a problem.</li>
     <li>Press its button: <b>Reconnect</b>, <b>Open client</b>, <b>Open run</b> or <b>Open agency</b>. Each takes you to the place to fix it.</li>
   </ol>
-  <p>A problem disappears when it is fixed. When the list is empty it says "Nothing is broken. Logins, analytics and automations are all working." MEMBERs don't get buttons that lead to admin pages.</p>
+  <p>A problem disappears when it is fixed. When the list is empty it says "Nothing is broken. Logins, analytics and automations are all working." Members don't get buttons that lead to admin pages.</p>
   <h4>Setup to finish</h4>
   <p>One row per agency that still has work left, least set up first.</p>
   <figure class="shot"><img src="img/team-health-setup.jpg" alt="Setup to finish panel with two agencies expanded" loading="lazy"><figcaption>Setup to finish with rows expanded: agency steps on the left, a client grid on the right.</figcaption></figure>
@@ -316,7 +311,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Agencies</h3>
   <p class="who"><span class="chip team">Team</span> <span class="chip admin">Admin for platform cards</span></p>
   <p class="lede">The list of every agency, each with its onboarding progress and client count.</p>
-  <p class="where">Where: <b>Agencies</b> (<code>/admin/agencies</code>)</p>
+  <p class="where">Where: <b>Agencies</b></p>
   <figure class="shot"><img src="img/team-agencies.jpg" alt="Agencies list" loading="lazy"><figcaption>Every agency with "N of M onboarded" and its client count.</figcaption></figure>
   <ul>
     <li>Columns: Agency, Onboarding ("N of M onboarded"), Clients, and an arrow to open the agency.</li>
@@ -338,7 +333,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <figure class="shot"><img src="img/team-platform-account.jpg" alt="Platform Google account and AI agents cards" loading="lazy"><figcaption>Below the list: <b>AI agents for every agency</b>, <b>Platform Google account</b> and <b>Platform GBP account</b>.</figcaption></figure>
   <ul>
     <li><b>Platform Google account</b>: used for Business Profile, Drive and email for agencies that haven't connected their own login. Buttons: <b>Connect</b>, <b>Reconnect</b>, <b>Disconnect</b>. Status "Connected", or "Broken: reconnect it".</li>
-    <li>Once it's connected, a <b>Grey Ads</b> Google Ads manager ID field appears. Saving shows "Ads manager saved".</li>
+    <li>Once it's connected, a field for our Google Ads manager account ID appears (used to link clients' Ads accounts). Saving shows "Ads manager saved".</li>
     <li>Disconnecting warns you first: agencies without their own login lose Business Profile, Drive and email.</li>
     <li>It refuses a Google account that is already an agency's Gmail or Drive.</li>
     <li><b>Platform GBP account</b> works the same way, for Business Profile only. It is tried before the platform Google account.</li>
@@ -351,7 +346,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip mgr">Admin + manager</span></p>
   <p class="lede">With <b>All agencies</b> picked, one row per agency. With an agency picked, that agency's client-level overview (the same as its portal Analytics page).</p>
   <figure class="shot"><img src="img/team-analytics.jpg" alt="Analytics overview across agencies" loading="lazy"><figcaption>One row per agency: Score, Leads, Search clicks, GBP actions and a trend, with <b>Open</b>.</figcaption></figure>
-  <p>The full client list, with each client's <b>Data sources</b> card, is at <code>/analytics/clients</code>. There you can:</p>
+  <p>The team's <b>Clients</b> page lists every client with its <b>Data sources</b> card. There you can:</p>
   <ul>
     <li>pick the client's Business Profile, Ads, Analytics and Search Console accounts;</li>
     <li>make a <b>Send sign-in link</b> for a client to connect their own Google login (the link is shown for you to copy; nothing is emailed);</li>
@@ -380,7 +375,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="team-projects" data-updated="2026-12-11">
   <h3>Projects and My Tasks</h3>
   <p class="who"><span class="chip team">Team</span> <span class="chip mgr">New Project: admin + manager</span></p>
-  <p class="lede">Kanban projects for client and internal work. Both pages follow the switcher.</p>
+  <p class="lede">Project boards for client and internal work. Both pages follow the switcher.</p>
   <figure class="shot"><img src="img/team-projects.jpg" alt="Projects list" loading="lazy"><figcaption>Projects with search, Status, Type and Member filters, progress and timeline.</figcaption></figure>
   <h4>Create a project</h4>
   <figure class="shot"><img src="img/team-create-project.jpg" alt="New project wizard, first step" loading="lazy"><figcaption><b>New Project</b> opens a short wizard.</figcaption></figure>
@@ -405,7 +400,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <figure class="shot"><img src="img/team-automation-detail.jpg" alt="An automation's runs" loading="lazy"><figcaption>One automation: counts at the top, then tabs.</figcaption></figure>
   </div>
   <p>Open one for its tabs: <b>How it works</b>, <b>Review</b> (highlights only), <b>Results</b> or <b>Runs</b>, <b>Clients</b> and <b>Settings</b>. An automation an agency doesn't have shows "Not turned on for this agency".</p>
-  <aside class="note">MEMBERs see Automations in the sidebar, but clicking it sends them back to Health.</aside>
+  <aside class="note">Members see Automations in the sidebar, but clicking it sends them back to Health.</aside>
 </section>
 
 <section class="topic" id="team-admin" data-updated="2026-12-11">
@@ -415,12 +410,12 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <figure class="shot"><img src="img/team-users.jpg" alt="Users page" loading="lazy"><figcaption>Counts by role at the top, then every team and client user.</figcaption></figure>
   <ul>
     <li><b>Add User</b> creates the account straight away with a password you set. Use it while email is off.</li>
-    <li><b>Invite User</b> emails a sign-up link (needs email on); the person finishes at <code>/register</code>. <b>Invite Client</b> does the same for a client.</li>
+    <li><b>Invite User</b> emails a sign-up link (only once sending is on); the person sets their name and password. <b>Invite Client</b> does the same for a client.</li>
     <li><b>Show Pending Invitations</b> lists open invites. If an invite failed to send, cancel it there before trying again, or it says it was already sent.</li>
     <li>Per user: change the role (Admin, Manager, Member, Client), <b>Assign Projects</b>, <b>Copy ID</b>, reset the password, turn the account on or off.</li>
   </ul>
   <h4>AI usage</h4>
-  <figure class="shot"><img src="img/team-ai-usage.jpg" alt="AI usage page" loading="lazy"><figcaption>Tokens and a dollar estimate for every AI call, by UTC month.</figcaption></figure>
+  <figure class="shot"><img src="img/team-ai-usage.jpg" alt="AI usage page" loading="lazy"><figcaption>How much AI was used and what it cost (an estimate), by month.</figcaption></figure>
   <p><b>This month</b> / <b>Last month</b>, an optional agency filter, and three tables: "By agency", "By source" and "Heaviest 20 calls".</p>
   <h4>System, WhatsApp, Onboarding templates</h4>
   <div class="shots three">
@@ -436,7 +431,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 
 <!-- ============================================================ -->
 <section class="part" id="part-agency">
-<header><h2>Agency portal</h2><p>Each agency's workspace at <code>/portal</code>, in the agency's own name. Agency users sign in here. Our team gets here by picking the agency in the switcher.</p></header>
+<header><h2>Agency portal</h2><p>Each agency's workspace, in the agency's own name. Agency users sign in here. Our team gets here by picking the agency in the switcher.</p></header>
 
 <section class="topic" id="agency-nav" data-updated="2026-12-11">
   <h3>Getting around</h3>
@@ -463,7 +458,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-settings" data-updated="2026-12-11">
   <h3>Settings › General</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager can change</span></p>
-  <p class="where">Where: <b>Settings</b> (<code>/portal/settings</code>). Tabs: General, Connected accounts, Team, Playbook, Intake form, Features.</p>
+  <p class="where">Where: <b>Settings</b>. Tabs: General, Connected accounts, Team, Playbook, Intake form, Features.</p>
   <figure class="shot"><img src="img/agency-settings-general.jpg" alt="Settings General tab" loading="lazy"><figcaption>General: the agency's brand and email details.</figcaption></figure>
   <table>
     <tr><th>Field</th><th>What it does</th></tr>
@@ -490,9 +485,9 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <tr><td>Gmail</td><td><b>Sign in with Google</b></td><td>Sends client email in the agency's name.</td></tr>
     <tr><td>Google Drive</td><td><b>Sign in with Google</b></td><td>Client folders and saved work.</td></tr>
     <tr><td>Meta (Facebook and Instagram)</td><td><b>Sign in with Facebook</b></td><td>Social posts and leads.</td></tr>
-    <tr><td>LSA portal session</td><td>Team only</td><td>Local Services Ads lead details.</td></tr>
-    <tr><td>WhatsApp number</td><td>Channel token, plus a webhook address to paste</td><td>WhatsApp groups.</td></tr>
-    <tr><td>CallRail</td><td>API key, plus a webhook address to paste into CallRail</td><td>Call tracking.</td></tr>
+    <tr><td>Local Services Ads login</td><td>Our team connects it</td><td>Local Services Ads lead details.</td></tr>
+    <tr><td>WhatsApp number</td><td>A code from the WhatsApp provider, plus an address to paste back into it</td><td>WhatsApp groups.</td></tr>
+    <tr><td>CallRail</td><td>A key from your CallRail account, plus an address to paste back into CallRail</td><td>Call tracking.</td></tr>
   </table>
   <p>Statuses: <b>Connected</b>, <b>Not connected</b>, <b>Platform account</b> (running on ours), <b>Needs reconnecting</b>. A broken login shows <b>Reconnect</b>. <b>Disconnect</b> asks for confirmation.</p>
   <aside class="warn"><b>Tick every box on Google's screen.</b> Otherwise you'll see "A box was unticked on Google's screen, so nothing was saved." Sign in again and tick them all.</aside>
@@ -505,7 +500,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <figure class="shot"><img src="img/agency-settings-team.jpg" alt="Team tab with the invite form and people table" loading="lazy"><figcaption>Invite someone, then the people table with Role and Status.</figcaption></figure>
   <ol class="steps">
     <li>Under "Invite someone", enter <b>Name</b> and <b>Email</b>, then press <b>Invite</b>.</li>
-    <li>A one-time link appears: "It works once and lasts 7 days. Copy it now; it is shown only this once." Press <b>Copy link</b> and send it yourself, or <b>Email invite</b> (needs email on; emailing makes a new link and replaces the one shown).</li>
+    <li>A one-time link appears: "It works once and lasts 7 days. Copy it now; it is shown only this once." Press <b>Copy link</b> and send it yourself, or <b>Email invite</b> (only once sending is on; emailing makes a new link and replaces the one shown).</li>
     <li>The person opens the link and presses <b>Join &lt;Agency&gt;</b>. They're signed in straight away, with no password. Next time they sign in with an email code.</li>
   </ol>
   <h4>Owner and staff</h4>
@@ -558,7 +553,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ol>
   <p>For one business without Google yet: <b>Add one client</b> with Business name, Website and "Reporting day (1 to 31)".</p>
   <p>Or send the <a href="#agency-settings-other">intake form</a> link and let the client fill in their details.</p>
-  <aside class="note">Matching goes by website domain, then by a unique name. Shared hosts and lookalike names are left for you to decide.</aside>
+  <aside class="note">Matching goes by website address, then by business name. Sites on shared website builders and lookalike names are left for you to decide.</aside>
 </section>
 
 <section class="topic" id="agency-clients" data-updated="2026-12-11">
@@ -616,7 +611,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="where">Where: client page › <b>Setup</b> › <b>Client access</b></p>
   <figure class="shot"><img src="img/agency-client-access.jpg" alt="Client access panel" loading="lazy"><figcaption>The Client access panel: the link with <b>Copy link</b>, <b>Email link</b> and <b>New link</b>, then one row per account.</figcaption></figure>
   <ol class="steps">
-    <li><b>Copy link</b> and send it, or <b>Email link</b>. Emailing needs the client's contact email ("This client has no contact email, so copy the link and send it yourself") and email switched on.</li>
+    <li><b>Copy link</b> and send it, or <b>Email link</b>. Emailing needs the client's contact email ("This client has no contact email, so copy the link and send it yourself") and only works once sending is on.</li>
     <li>The client follows the steps on their phone or computer (see <a href="#client-access">what they see</a>).</li>
     <li>Watch each row change: <b>Done</b>, <b>Waiting on client</b>, <b>Pick property</b> (several matches: choose one), <b>Invite to accept</b>, <b>Problem</b>, <b>Client doesn't use</b>. <b>Refresh</b> checks again.</li>
   </ol>
@@ -638,7 +633,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Press <b>Publish</b>, or <b>Publish and email client</b>. Until you publish, the client's link shows the automatic report for the month.</li>
     <li>Once published but not sent: <b>Email client</b> or <b>Unpublish</b>. A sent report can't be changed.</li>
   </ol>
-  <aside class="note">Emailing needs the client's email ("Add the client's email on the Clients page"), a sender, and the 7-day notice to be over. If someone else saved the report meanwhile you'll see "This report changed. Reload to see the latest."</aside>
+  <aside class="note">Emailing needs the client's email ("Add the client's email on the Clients page"), the agency's email set up, and the 7-day notice to be over. If someone else saved the report meanwhile you'll see "This report changed. Reload to see the latest."</aside>
 </section>
 
 <section class="topic" id="agency-report-link" data-updated="2026-12-11">
@@ -710,7 +705,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </div>
   <ul>
     <li><b>Content</b>: "Draft waiting for approval" › <b>Review</b>, then <b>Publish now</b>, <b>Share with client</b>, <b>Reject post</b> or <b>Save changes</b>. "Choose ideas" picks topics. Client settings: WordPress site, username and <b>Test connection</b>, topic queue, "Publish without review". How often posts are written is set by our team.</li>
-    <li><b>SEO Fixes</b>: open a fix and <b>Mark done</b> once it's on the site, or Skip, <b>Regenerate</b>, <b>Copy JSON</b>. Each client has a <b>Weekly scan</b> switch. "Results appear about 5 weeks after the fix was marked done."</li>
+    <li><b>SEO Fixes</b>: open a fix and <b>Mark done</b> once it's on the site, or Skip, <b>Regenerate</b>, or copy the fix. Each client has a <b>Weekly scan</b> switch. "Results appear about 5 weeks after the fix was marked done."</li>
   </ul>
   <h4>Map grids</h4>
   <figure class="shot"><img src="img/agency-tool-map-grids.jpg" alt="Map grids tool" loading="lazy"><figcaption>Map grids: where each client ranks on Google Maps across a grid of points.</figcaption></figure>
@@ -776,19 +771,20 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="client-signin" data-updated="2026-12-11">
   <h3>Signing in</h3>
   <p class="who"><span class="chip client">Client</span> <span class="chip agency">Agency</span></p>
+  <p class="lede">Clients don't have to sign in: the report link the agency sends opens the report with no login. Signing in is only for a client who has an account and wants to open their report that way. Agency staff always sign in here.</p>
   <ol class="steps">
-    <li>Go to <code>/client-login</code>, enter the email address and press <b>Send sign-in code</b>.</li>
+    <li>Open the sign-in page, enter the email address and press <b>Send sign-in code</b>.</li>
     <li>Type the 6-digit code from the email (it lasts 10 minutes) and press <b>Sign in</b>. <b>Resend code</b> unlocks after 30 seconds; "← Use a different email" goes back.</li>
     <li>Clients land on their report. Agency staff land in the portal.</li>
   </ol>
-  <aside class="note">The page always says a code was sent, even for an unknown address. The code email needs the agency's sender and email switched on. If the agency has no sender, a client arriving from their welcome email sees "Your sign-in email isn't set up yet, contact your agency." Errors: "Invalid or expired code." and "Too many requests. Try again in a few minutes."</aside>
+  <aside class="note">The page always says a code was sent, even for an unknown address. The code email only goes out once the agency's email is set up and sending is on. If the agency's email isn't set up, a client arriving from their welcome email sees "Your sign-in email isn't set up yet, contact your agency." Errors: "Invalid or expired code." and "Too many requests. Try again in a few minutes."</aside>
   <figure class="shot narrow"><img src="img/client-forgot-password.jpg" alt="Forgot password page" loading="lazy"><figcaption>Team members who forget their password use <b>Forgot password?</b>: enter the email, press <b>Send reset link</b>, then set a new one (at least 6 characters).</figcaption></figure>
 </section>
 
 <section class="topic" id="client-report" data-updated="2026-12-11">
   <h3>The report</h3>
   <p class="who"><span class="chip client">Client</span> <span class="chip anyone">Anyone with the report link</span></p>
-  <p class="lede">The same report at <code>/my-report</code> (signed in) and at the shared report link. With no month picked it shows the latest published monthly report, or this month so far.</p>
+  <p class="lede">The same report whether the client opens the report link or signs in. With no month picked it shows the latest published monthly report, or this month so far.</p>
   <figure class="shot"><img src="img/client-report-overview.jpg" alt="Client report overview" loading="lazy"><figcaption>The header: agency logo, business name, month picker and <b>Save as PDF</b>; then the three tabs. With no data yet it says so instead of showing zeros.</figcaption></figure>
   <ul>
     <li><b>Header</b>: the month picker ("This month", "Last month"; months with a finished report are marked "Report") and <b>Save as PDF</b>, which prints all three tabs.</li>
@@ -813,10 +809,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip anyone">Anyone with the link</span></p>
   <table>
     <tr><th>Link</th><th>Who gets it</th><th>What happens</th></tr>
-    <tr><td><code>/join/…</code></td><td>Invited agency staff</td><td>"Join your team" › <b>Join &lt;Agency&gt;</b>. Works once and expires after 7 days. Opening it doesn't use it up; only the button does.</td></tr>
-    <tr><td><code>/connect/google/…</code></td><td>An agency owner or client asked to connect their Google login</td><td><b>Sign in with Google</b> and tick every box. Works once and expires after 7 days. Ends on "You're connected".</td></tr>
-    <tr><td><code>/register?token=…</code></td><td>Invited team members</td><td>Full name and password, then <b>Complete registration</b>.</td></tr>
-    <tr><td><code>/unsubscribe?token=…</code></td><td>Anyone from a notification email</td><td><b>Yes, unsubscribe me</b>.</td></tr>
+    <tr><td>Team invite</td><td>Invited agency staff</td><td>"Join your team" › <b>Join &lt;Agency&gt;</b>. Works once and expires after 7 days. Opening it doesn't use it up; only the button does.</td></tr>
+    <tr><td>Google sign-in link</td><td>An agency owner or client asked to connect their Google login</td><td><b>Sign in with Google</b> and tick every box. Works once and expires after 7 days. Ends on "You're connected".</td></tr>
+    <tr><td>Sign-up link</td><td>Invited team members</td><td>Full name and password, then <b>Complete registration</b>.</td></tr>
+    <tr><td>Unsubscribe link</td><td>Anyone from a notification email</td><td><b>Yes, unsubscribe me</b>.</td></tr>
   </table>
   <figure class="shot narrow"><img src="img/client-join-inactive.jpg" alt="Invite no longer active message" loading="lazy"><figcaption>A used, expired or replaced invite: "This invite is no longer active." Ask for a new one.</figcaption></figure>
 </section>
@@ -875,9 +871,9 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>What changed</h3>
   <ul>
     <li><b>11 Dec 2026</b>: added screenshots of every screen and more step-by-step detail. Agencies now get an owner: the first person invited, or whoever gets <b>Make owner</b> on Settings › Team.</li>
+    <li><b>11 Dec 2026</b>: rewritten in plain language: clients don't need to sign in to see their report, and no technical settings.</li>
     <li><b>11 Dec 2026</b>: first version.</li>
   </ul>
-  <p class="meta">To update: edit <code>docs/guide/index.html</code> (the how-to is in a comment at the top) and put new screenshots in <code>docs/guide/img/</code>.</p>
 </section>
 </section>
 </main>
