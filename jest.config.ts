@@ -9,6 +9,8 @@ const config: Config = {
     '^marked$': '<rootDir>/node_modules/marked/lib/marked.umd.js',
     // `server-only` throws outside RSC; stub it so server modules import cleanly.
     '^server-only$': '<rootDir>/jest.server-only-stub.js',
+    // Plain CSS imports (the auth layout's auth.css) mean nothing under jest.
+    '\\.css$': '<rootDir>/jest.style-stub.js',
   },
   // Suites that need a migrated, seeded database are run only by explicit
   // scripts (test:tenant, test:fk-indexes), never by plain `npm test`.

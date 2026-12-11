@@ -6,7 +6,8 @@ import { resetPassword, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock } from "lucide-react";
+import { authInputClass, authLabelClass, authSubmitClass, authTitleClass } from "@/components/auth/auth-ui";
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 
 const initialState: AuthState = {};
 
@@ -26,24 +27,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
   if (state.success) {
     return (
       <div className="space-y-8">
-        <div className="space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            All set
-          </p>
-          <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-            Password{" "}
-            <span
-              className="text-brand-gradient"
-              style={{
-                fontFamily: "var(--font-serif)",
-                fontStyle: "italic",
-                fontWeight: 400,
-                letterSpacing: "-0.02em",
-              }}
-            >
-              updated
-            </span>
-          </h1>
+        <div className="space-y-3">
+          <h1 className={authTitleClass}>Password updated</h1>
           <p className="text-sm text-muted-foreground">
             Your password has been reset successfully.
           </p>
@@ -59,24 +44,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Set new password
-        </p>
-        <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          Reset your{" "}
-          <span
-            className="text-brand-gradient"
-            style={{
-              fontFamily: "var(--font-serif)",
-              fontStyle: "italic",
-              fontWeight: 400,
-              letterSpacing: "-0.02em",
-            }}
-          >
-            password
-          </span>
-        </h1>
+      <div className="space-y-3">
+        <h1 className={authTitleClass}>Reset your password</h1>
         <p className="text-sm text-muted-foreground">
           Enter your new password below.
         </p>
@@ -103,11 +72,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
 
         {/* New password */}
         <div className="space-y-1.5">
-          <Label htmlFor="password" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="password" className={authLabelClass}>
             New password
           </Label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="password"
               name="password"
@@ -115,7 +83,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
               placeholder="At least 6 characters"
               required
               disabled={isPending}
-              className="h-11 pl-10 pr-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={`${authInputClass} pr-12`}
               autoComplete="new-password"
             />
             <button
@@ -132,11 +100,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
 
         {/* Confirm password */}
         <div className="space-y-1.5">
-          <Label htmlFor="confirmPassword" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="confirmPassword" className={authLabelClass}>
             Confirm new password
           </Label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="confirmPassword"
               name="confirmPassword"
@@ -144,7 +111,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
               placeholder="Repeat your new password"
               required
               disabled={isPending}
-              className="h-11 pl-10 pr-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={`${authInputClass} pr-12`}
               autoComplete="new-password"
             />
             <button
@@ -162,14 +129,13 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <Button
           type="submit"
           disabled={isPending}
-          className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+          className={authSubmitClass}
         >
           {isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <>
               Set new password
-              <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </>
           )}
         </Button>

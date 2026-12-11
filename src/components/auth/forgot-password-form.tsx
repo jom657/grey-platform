@@ -6,7 +6,8 @@ import { requestPasswordReset, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { authInputClass, authLabelClass, authSubmitClass, authTitleClass } from "@/components/auth/auth-ui";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 
 const initialState: AuthState = {};
 
@@ -16,24 +17,8 @@ export function ForgotPasswordForm() {
   if (state.success) {
     return (
       <div className="space-y-8">
-        <div className="space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Reset link sent
-          </p>
-          <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-            Check your{" "}
-            <span
-              className="text-brand-gradient"
-              style={{
-                fontFamily: "var(--font-serif)",
-                fontStyle: "italic",
-                fontWeight: 400,
-                letterSpacing: "-0.02em",
-              }}
-            >
-              inbox
-            </span>
-          </h1>
+        <div className="space-y-3">
+          <h1 className={authTitleClass}>Check your inbox</h1>
           <p className="text-sm text-muted-foreground">
             If an account exists for that address, we&apos;ve sent a password reset link.
           </p>
@@ -60,24 +45,8 @@ export function ForgotPasswordForm() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Recover account
-        </p>
-        <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          Forgot your{" "}
-          <span
-            className="text-brand-gradient"
-            style={{
-              fontFamily: "var(--font-serif)",
-              fontStyle: "italic",
-              fontWeight: 400,
-              letterSpacing: "-0.02em",
-            }}
-          >
-            password?
-          </span>
-        </h1>
+      <div className="space-y-3">
+        <h1 className={authTitleClass}>Forgot your password?</h1>
         <p className="text-sm text-muted-foreground">
           Enter your email and we&apos;ll send you a reset link.
         </p>
@@ -94,11 +63,10 @@ export function ForgotPasswordForm() {
       {/* Form */}
       <form action={formAction} className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="email" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="email" className={authLabelClass}>
             Email address
           </Label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="email"
               name="email"
@@ -106,7 +74,7 @@ export function ForgotPasswordForm() {
               placeholder="name@company.com"
               required
               disabled={isPending}
-              className="h-11 pl-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={authInputClass}
               autoComplete="email"
             />
           </div>
@@ -115,14 +83,13 @@ export function ForgotPasswordForm() {
         <Button
           type="submit"
           disabled={isPending}
-          className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+          className={authSubmitClass}
         >
           {isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <>
               Send reset link
-              <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </>
           )}
         </Button>
