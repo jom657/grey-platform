@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, Menu } from "lucide-react";
+import { toast } from "sonner";
 import { setAgencyScope } from "@/actions/agencies";
 import { AgencySwitcher, type SwitcherAgency } from "@/components/shared/AgencySwitcher";
 import { cn } from "@/lib/utils";
@@ -77,7 +78,13 @@ function NavList({ pathname, nav, onNavigate }: { pathname: string; nav: PortalN
 
 /** Leaves the portal for the team's agency list: clears the picked agency first. */
 export async function goToAllAgencies(push: (href: string) => void) {
-  await setAgencyScope(null);
+  try {
+    await setAgencyScope(null);
+  } catch {
+    // Thrown inside a transition, this would replace the page with the app's error screen.
+    toast.error("Couldn't leave this agency. Reload the page and try again.");
+    return;
+  }
   push("/admin/agencies");
 }
 
