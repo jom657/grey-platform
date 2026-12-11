@@ -26,6 +26,7 @@ const ALLOWED = [
   "/terms",
   "/connect",
   "/start",
+  "/guide", // the user guide (static, anyone with the link)
 ];
 
 export function clientRouteDecision(pathname: string): "allow" | "redirect" {

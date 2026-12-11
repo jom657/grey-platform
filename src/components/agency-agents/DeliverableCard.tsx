@@ -126,7 +126,7 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
 }
 
 /** An outline button that is disabled with a tooltip saying why when `block` is set. */
-function WriteButton({
+export function WriteButton({
   block,
   busy,
   disabled,

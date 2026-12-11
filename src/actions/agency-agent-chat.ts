@@ -18,9 +18,12 @@ import {
   NEW_CHAT_TITLE,
   chatTitleFrom,
   failStaleRuns,
+  loadAgentAction,
   loadChatView,
+  loadClientActions,
   loadClientDeliverables,
   toChatSummary,
+  type ActionView,
   type ChatSummary,
   type ChatView,
   type DeliverableView,
@@ -106,7 +109,8 @@ export async function getAgentChat(chatId: string): Promise<Result<ChatView>> {
   const db = tenantDb(me.agencyId);
   // Scoped like every tenantDb write: another agency's chat id matches nothing here.
   await failStaleRuns(db, chatId);
-  const view = await loadChatView(db, chatId, { canWrite: me.canWrite, showCost: me.viewer === "team" });
+  const team = me.viewer === "team";
+  const view = await loadChatView(db, chatId, { canWrite: me.canWrite, showCost: team, team });
   return view ?? { error: NOT_FOUND };
 }
 
@@ -209,6 +213,29 @@ export async function listClientDeliverables(clientAccountId: string): Promise<R
 }
 
 /**
+ * The client's agent actions for its page: open ones first, then the latest 30 decided. For every
+ * portal viewer (approving is a write, checked in agency-agent-work.ts); the raw error detail only for the team.
+ */
+export async function listClientActions(clientAccountId: string): Promise<Result<ActionView[]>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (typeof clientAccountId !== "string" || !clientAccountId) return { error: NOT_FOUND };
+  const db = tenantDb(me.agencyId);
+  const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
+  if (!client) return { error: NOT_FOUND };
+  return loadClientActions(db, clientAccountId, { team: me.viewer === "team" });
+}
+
+/** One agent action, re-read by its card (while it runs, and after staff act on it). */
+export async function getAgentAction(id: string): Promise<Result<ActionView>> {
+  const me = await portalAuth();
+  if (!me) return { error: SIGN_IN };
+  if (typeof id !== "string" || !id || id.length > 64) return { error: NOT_FOUND };
+  const view = await loadAgentAction(tenantDb(me.agencyId), id, { team: me.viewer === "team" });
+  return view ?? { error: NOT_FOUND };
+}
+
+/**
  * This month's agent runs, the agency's cap (null: no cap) and the token report. For every portal
  * viewer; an agency user's report has its dollar figures and per-source rows removed here, on the server.
  */
@@ -216,6 +243,9 @@ export async function getAgentUsage(): Promise<
   Result<{
     runs: number;
     cap: number | null;
+    /** Images made this month and the cap (null: no cap). */
+    images: number;
+    imageCap: number | null;
     report: AgencyUsageReport | AgencyUsageView;
     /** Team viewers only: keyword data dollars this month and the cap (null: no cap). */
     dataSpend?: { usd: number; capUsd: number | null };

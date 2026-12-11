@@ -43,7 +43,7 @@ export const RETENTION_RULES: RetentionRule[] = [
   // AI usage log: platform-only, no FK, kept 400 days.
   { name: "AiUsageEvent", table: "AiUsageEvent", action: "delete", olderThan: { column: "createdAt", days: 400 }, batch: BATCH },
   // Decided agent proposals; pending ones stay until decided or their client is deleted.
-  { name: "AgentProposal.decided", table: "AgentProposal", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"status" <> 'PENDING'`, batch: BATCH },
+  { name: "AgentProposal.decided", table: "AgentProposal", action: "delete", olderThan: { column: "createdAt", days: 365 }, extraWhere: `"status" NOT IN ('PENDING', 'RUNNING', 'FAILED')`, batch: BATCH },
   // Messages go with the conversation (AgentMessage.conversationId ON DELETE CASCADE).
   // Idle = no update to the conversation and no message in 2 years.
   {
@@ -115,7 +115,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   OverviewLink: OWNED, OverviewFile: OWNED, ProjectMessage: OWNED, ProjectMessageAttachment: OWNED, ProjectMessageReadCursor: OWNED,
   KnowledgeDocument: OWNED, KnowledgeChunk: OWNED, AgentMemory: OWNED, ContentOutput: OWNED, ClientUpdate: OWNED, ClientUpdateTask: OWNED,
   ApprovalItem: OWNED, AnalyticsSnapshot: OWNED, AiVisibilityRun: OWNED, ClientReportBrief: OWNED, MonthlyHighlight: OWNED, IndustryUpdate: OWNED,
-  LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
+  LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, ClientSocialPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
   BlogTopic: OWNED, BlogKeywordResearch: OWNED, BlogPost: OWNED, BlogVideo: OWNED, BlogVideoShare: OWNED, SocialPost: OWNED,
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
   SeoFix: OWNED, SeoUtilsLinkChange: OWNED, MapGridKeyword: OWNED, SeoUtilsSync: OWNED, ClientWorkItem: OWNED, ClientMonthlyReport: OWNED, AgentDeliverable: OWNED,

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { sidecarConfig, sidecarConfigured, sidecarPost, sidecarRefusal, signSidecarRequest } from "../sidecar-request";
+import { sidecarConfig, sidecarConfigured, sidecarGet, sidecarPost, sidecarRefusal, signSidecarRequest } from "../sidecar-request";
 
 const realFetch = global.fetch;
 afterEach(() => {
@@ -83,6 +83,49 @@ describe("sidecarPost", () => {
     process.env.CLAUDE_SIDECAR_TOKEN = "s";
     await expect(sidecarPost("/run", {})).rejects.toThrow(/must use https/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("sidecarGet", () => {
+  it("sends a GET with the bearer and a signature over GET, the path and an empty body", async () => {
+    process.env.CLAUDE_SIDECAR_URL = "https://api.example.com";
+    process.env.CLAUDE_SIDECAR_TOKEN = "platform-secret";
+    const fetchMock = jest.fn(async (..._a: unknown[]) => new Response("bytes", { status: 200 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await sidecarGet("/agent-files/m1/report%20v2.pdf");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Record<string, string> }];
+    expect(url).toBe("https://api.example.com/platform/agent-files/m1/report%20v2.pdf");
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    const h = init.headers;
+    expect(h.Authorization).toBe("Bearer platform-secret");
+    expect(h["Content-Type"]).toBeUndefined();
+    const emptyHash = crypto.createHash("sha256").update("").digest("hex");
+    const expected = crypto
+      .createHmac("sha256", "platform-secret")
+      .update(`${h["X-Sidecar-Timestamp"]}
+${h["X-Sidecar-Nonce"]}
+GET
+/platform/agent-files/m1/report%20v2.pdf
+${emptyHash}`)
+      .digest("hex");
+    expect(h["X-Sidecar-Signature"]).toBe(expected);
+  });
+
+  it("passes the caller's signal and a timeout, and refuses without settings", async () => {
+    const fetchMock = jest.fn(async (..._a: unknown[]) => new Response(""));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(sidecarGet("/agent-files/a/b")).rejects.toThrow(/not configured/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    process.env.CLAUDE_SIDECAR_URL = "https://api.example.com";
+    process.env.CLAUDE_SIDECAR_TOKEN = "s";
+    const ctl = new AbortController();
+    await sidecarGet("/agent-files/a/b", { signal: ctl.signal, timeoutMs: 600_000 });
+    const sig = (fetchMock.mock.calls[0][1] as RequestInit).signal!;
+    expect(sig.aborted).toBe(false);
+    ctl.abort();
+    expect(sig.aborted).toBe(true);
   });
 });
 

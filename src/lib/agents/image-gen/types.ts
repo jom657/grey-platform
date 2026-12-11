@@ -49,3 +49,20 @@ export function aspectToDimensions(aspect: ImageGenRequest['aspectRatio']): {
       return { width: 1024, height: 1024 }
   }
 }
+
+/** A provider's HTTP failure, with the status and error code. `message` is provider text: server log only. */
+export class ImageProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(message)
+    this.name = 'ImageProviderError'
+  }
+
+  /** True when the provider turned the prompt down (a 400 with a moderation, safety or content-policy code). */
+  get isRefusal(): boolean {
+    return this.status === 400 && /moderation|safety|content_policy/i.test(this.code ?? '')
+  }
+}

@@ -15,6 +15,8 @@ paths:
   - "src/lib/dataforseo/keywords.ts"
   - "src/lib/dataforseo/serp-check.ts"
   - "src/lib/platform/client-drive-read.ts"
+  - "src/lib/gbp/profile-patch.ts"
+  - "src/lib/platform/post-images.ts"
 ---
 
 # Agency agents (agent MCP)
@@ -56,10 +58,11 @@ Read (`client-tools.ts`, `data-tools.ts`):
 - `list_tasks`: open tasks (optionally recent done). Needs `tool:tasks`.
 - `list_past_work`: earlier `AgentDeliverable` titles and published blog posts.
 
-Propose (`propose-tools.ts`): each saves a row and changes nothing live. Staff accept it in Plan 5.
+Propose (`propose-tools.ts`): each saves a row and changes nothing live.
 - `propose_deliverable`: kind `blog_post|page|ad_copy|audit|plan|social|other`, title (200), body (150,000), optional `files` (up to 20 names from the run's `out/` folder; letters, numbers, `.`, `-`, `_`, no `..`). Writes `AgentDeliverable`.
 - `propose_brain_update`: Brain section key, `replace` or `append`, text (8,000), reason (500). `credentials` and `legacy` are refused, unknown sections too. Writes `AgentProposal` kind `BRAIN_UPDATE`.
 - `propose_task`: title, optional description and `YYYY-MM-DD` due date. Needs `tool:tasks`. Writes `AgentProposal` kind `TASK`.
+- `propose_action` (`action-tools.ts`): `kind` + `payload`, checked by `parseActionPayload` (agent input). Order: client scope, payload, `ACTION_FEATURE[kind]` on the agency (`<label> is off for this agency.`), review is synced for `gbp_review_reply`, at most 25 ACTION rows with no `messageId` since the running reply started. Writes `AgentProposal` kind `ACTION`, status PENDING; nothing runs.
 
 ### Live reads (workbench W2)
 
@@ -101,7 +104,7 @@ Every tool takes a client id and refuses out-of-scope clients with the scope tex
 
 ## Rules
 
-- **No tool changes live client data or sends anything.** Live reads use the resolvers above and never call a write helper or `assertOutboundAllowed`. DataForSEO only through `keyword_data` / `serp_check` under the cap (any `OUTBOUND_MODE`, like map grids Run now). No image generation (W3), WordPress or email from a tool. Tool text never names the data vendor.
+- **No tool changes live client data or sends anything.** Live reads use the resolvers above and never call a write helper or `assertOutboundAllowed`. DataForSEO only through `keyword_data` / `serp_check` under the cap (any `OUTBOUND_MODE`, like map grids Run now). No WordPress or email from a tool (WordPress and the rest only through an approved action, W3 below); `generate_image` is the one tool that makes something, and only a file. Tool text never names the data vendor.
 - **No `@/lib/prisma` in `src/lib/agency-agents/mcp/*-tools.ts`:** an ESLint override in `eslint.config.mjs` enforces it (client data through `tenantDb` or helpers that take `agencyId`).
 - **Credentials never reach a tool result.** Not the Brain's `credentials`/`legacy`, not `ProjectOverview.sectionData` credential rows.
 - **No magnet DB** and none of the legacy `get_client_kpis` / `get_client_platform_report` paths in `/api/mcp`.
@@ -147,8 +150,9 @@ Plan: `docs/superpowers/plans/2026-12-09-agency-agents-5-chat.md`. Built on bran
 **Safe-mode carve-out**
 - `OUTBOUND_MODE` stays the guard. Outside `live` the agent worker starts only with `AGENTS=on` (no scheduler, no sender); without it a send is refused with `Agents are not running right now.` In live the worker always starts. `AGENT_MCP_URL` must be set.
 - Drive writes under `off`/`test` pass only with `AGENTS=on` and `reason: "agent-deliverable"` (`outbound.ts`; `getClientDrive`/`ensureFolder`/`uploadReplace` take the `reason`). Every other Drive write stays refused. WordPress is refused under `off` and allowlist-only under `test`.
+- Approved Business Profile actions (`actions/executors/gbp.ts`) send through the GBP helpers, so `off` refuses them in preflight (`gbpPreflight`: login, location, `outboundAllowed("gbp", location)`) before any row is made. A post image is saved to Drive first (`savePostImage`, `src/lib/platform/post-images.ts`, reason `agent-deliverable`), so an allowlisted test post with an image under `test` also needs `AGENTS=on`.
 
-**Caps and usage** (`usage.ts`): a run counts when the worker starts it (`recordAgentRun(agencyId, 0)`), `addAgentRunSeconds` adds seconds on success. Default cap `SystemSettings.agentDefaultMonthlyRunCap` (200), override `Agency.agentMonthlyRunCap`; the house agency has no cap; unknown agency fails closed. The check and the count are not atomic (soft overshoot by the in-flight runs). Image caps wait for `generate_image`.
+**Caps and usage** (`usage.ts`): a run counts when the worker starts it (`recordAgentRun(agencyId, 0)`), `addAgentRunSeconds` adds seconds on success. Default cap `SystemSettings.agentDefaultMonthlyRunCap` (200), override `Agency.agentMonthlyRunCap`; the house agency has no cap; unknown agency fails closed. The check and the count are not atomic (soft overshoot by the in-flight runs).
 - **Brain fills count as runs.** Portal "Fill from website" (single and bulk) is gated by `tool:agents` and counts one run per sidecar call, whether or not the draft is usable or saved (`src/lib/clients/brain-fill.ts`, `portal-brain.ts`). No run is counted when nothing is sent: a single fill checks the website and the sidecar first, and a bulk fill skips clients not found, with a corrupt Brain, without a website or without the sidecar. A retried fill counts again. They still run inside a server action, not the queue.
 
 **Feature keys and launch:** `tool:agents` plus `agent:seo|content|ads` (`features.ts`, `agentAccessBlock(agency, agentKey)` checked in every send, run, deliverable and proposal action, the worker, routes and MCP). The launch switch (`launch.ts`, `AgentsLaunchCard`) adds them to `defaultFeaturesForNewAgency` and backfills existing agencies; the team can still turn each key off. **Past chats and deliverables stay readable when agents are switched off** (reads are not gated).
@@ -163,7 +167,39 @@ Plan: `docs/superpowers/plans/2026-12-09-agency-agents-5-chat.md`. Built on bran
 
 **Local runner** (`npm run agent:dev-runner`, `scripts/dev-agent-runner.ts`, pure helpers in `dev-runner-frames.ts`): a stand-in for `POST /platform/agent` because the sidecar doesn't run on Windows. Never for production: refuses `NODE_ENV=production`, binds `127.0.0.1`, refuses non-loopback callers, a non-local `Host` header and non-JSON bodies, and doesn't check the signature. Env: `DEV_AGENT_SIDECAR_DIR` (a claude-sidecar checkout holding `platform-agents/`), `DEV_AGENT_CLAUDE_TOKEN`, optional `DEV_AGENT_RUNNER_PORT` (8790), `DEV_AGENT_MAX_TURNS` (40); the platform side sets `CLAUDE_SIDECAR_URL=http://127.0.0.1:8790`, `AGENT_MCP_URL`, `AGENTS=on`. The token goes to the child only as `CLAUDE_CODE_OAUTH_TOKEN` and is redacted from frames and files; `ANTHROPIC_API_KEY` is removed. It loads `sharedSkills` from `platform-agents/shared/<name>` like the sidecar and refuses run tokens under 32 characters.
 
-**Still open:** `generate_image` and its image cap; moving Brain fills onto the queue; a read action so the "Missing from Brain" hint shows before a chat exists.
+**Still open:** moving Brain fills onto the queue; a read action so the "Missing from Brain" hint shows before a chat exists.
+
+## Actions, images and large files (W3, built, not merged)
+
+Spec `docs/superpowers/specs/2026-12-10-agent-workbench-design.md` §6; plan `docs/superpowers/plans/2026-12-10-agent-workbench-w3-actions.md`. Payload detail: `docs/MCP-REFERENCE.md`.
+
+**Kinds** (`actions/kinds.ts`, client-safe: zod only; `ACTION_FEATURE` is the key checked on propose and approve):
+- `tool:gbp`: `gbp_post`, `gbp_review_reply`, `gbp_profile_update`. `tool:content`: `social_post`. `tool:seo-fixes`: `seo_fix`. `tool:agents`: `wp_draft`, `wp_update_draft`, `drive_save`, `google_doc`. `task` stays `propose_task`.
+- `propose_action` (`mcp/action-tools.ts`) validates with `parseActionPayload` and saves `AgentProposal` kind `ACTION`, PENDING, at most 25 per reply (no `messageId`, since the running reply began; with no running reply the last 30 minutes). Its hand-written field hint lists every kind: update it with `kinds.ts`. File names are run `out/` files or `generate_image` names (C1: 100 characters of `[A-Za-z0-9._-]`).
+- Pinned refusal texts (schedule window, "Instagram posts need an image.", "Propose at least one change.") reach staff bare, with no `field:` prefix; other validation errors keep it.
+
+**Statuses and versions** (`actions/run.ts`): PENDING, RUNNING, DONE, FAILED, DISMISSED. Approve sends the `version` the card showed; another stored version refuses "This action changed. Look at it again before approving." before any claim. The claim is one `updateMany` PENDING|FAILED to RUNNING on that version; a lost claim returns the same text (version moved) or "Already approved." Edit bumps `version` and returns the row to PENDING. A RUNNING row older than 15 minutes reads FAILED ("This action stopped before finishing. Check the result before approving it again."; `failStaleActions`, run before each approve and chat read). Approve again after FAILED reuses the target.
+- `targetId` is the feature row or external id an attempt made. `ctx.saveTarget` throws (`ClaimLostError`) once the claim is gone (stale sweep), so executors save it before the send wherever the id exists by then (GBP post, social post, review reply, profile update); WordPress and Drive ids exist only after the send. Edit with a target: the kind's `discardTarget` runs as the acting user first; a kind without one refuses "This action already created something. Dismiss it and ask again."; a target that went out or is going out (`discardTarget` returns `'kept'`: GBP PUBLISHED, social PUBLISHING/PUBLISHED) refuses "This action already went out. Dismiss it and ask again."; a social post with any PUBLISHED channel refuses "Some channels already posted. Dismiss this and ask again." Dismiss with a target that isn't discarded dismisses but keeps `targetId`. A platform social post stuck PUBLISHING reads "Some channels may have posted. Check them before asking again." `cancelActionSchedule` stops a DONE scheduled post (GBP `SCHEDULED`, social `SCHEDULED`) even with the agent or AI agents off (no agent switch, feature or ACTIVE check); HighLevel holds its own schedule and can't be cancelled from the card.
+- Stored `error` is a fixed public text; raw provider text is `errorDetail` (500 characters, team viewers only) and the server log.
+
+**Guard order on approve** (`approveAgentAction` in `agency-agent-work.ts`, then `approveAction`): `requirePortalWrite()` (a team MEMBER can read, not approve); the row through `tenantDb` (foreign and missing both "Not found."); `agentAccessBlock(agency, row.agentKey)`; `ACTION_FEATURE`; client ACTIVE; the stored payload still parses (schedule window 5 minutes to 90 days; a past time reads "The scheduled time has passed. Edit the time or clear it."); the approval options parse; the claim; the executor's `preflight` (connection, channel, `OUTBOUND_MODE`: a refused send makes no feature row); the executor.
+
+**Executors** (`actions/executors/`, one per kind; each calls the feature's `*With(db, ...)` helper and never writes the feature's table or provider API itself):
+- `gbp.ts`: post (now, or `SCHEDULED` for the 5-minute `scheduled-posts` job) and review reply; an image is saved to the client's Drive first (`savePostImage`, one file per action `<actionId>-<name>.jpg`).
+- `social.ts`: `createClientSocialPostWith` then `publishClientSocialPost` (`src/lib/blog/social-posts.ts`): the client's own channels, or HighLevel Social Planner when the client has a linked location (see `highlevel.md`). Approving again posts only channels not yet PUBLISHED; never posts twice.
+- `wordpress.ts`: a draft or a change to a draft that is still a draft (client's own Blog-settings login; never published). `drive.ts`: a run file or a Google Doc to the client's Drive; saving again replaces in place. `seo.ts`: adds an OPEN fix to the SEO Fixes queue only, never applied to a site (`seo-autopilot.md`).
+- `gbp-profile.ts` (`gbp_profile_update`): payload is description (750, no links or phone numbers), categories, regular and special hours, services and `manualSteps` (products have no API, so they are always manual). `propose_action` reads the live profile and stores `current` (location, names, and each proposed field's `before`); an unchanged field is dropped, only one open update per client. Approve sends `{ fields[], confirmCategoryChange? }`: staff tick each field (per-field approval); ticking categories needs `confirmCategoryChange: true` (re-verification risk), special hours need regular hours. The executor re-reads the profile: a ticked field already live is skipped, a field whose live value differs from `before` stops everything with "The Business Profile changed since this was proposed. Ask the agent to propose it again." (the stale-`before` rule), then it PATCHes through `updateLocationProfile` and re-reads each field as applied, pending (Google review) or changed by Google (`fieldStatuses`, `profileResultNote`). Not undone from the card.
+- `OUTBOUND_MODE` `off` refuses every send kind in preflight; `test` allows the allowlist. Drive saves under `off`/`test` need `AGENTS=on` and reason `agent-deliverable` (G7).
+
+**UI** (`src/components/agency-agents/`): `ActionCard` (preview from `actions/preview.ts`, Approve, Edit, Dismiss, Cancel schedule), `ActionEditDialog`, `ProfileUpdateBody` (per-field ticks, category confirmation), `ClientActionsCard` on the client page (`listClientActions`, `getAgentAction`), `action-state.ts` pure helpers. Server actions: `approveAgentAction`, `editAgentAction`, `dismissAgentAction`, `cancelAgentActionSchedule`.
+
+**`generate_image`** (`mcp/image-tools.ts`, `images.ts`): one image per call (OpenAI, the saved default model else `gpt-image-1`), returned as a file the runner saves to `./in/`, and stored as an `AgentFile` on the running reply. Cap: `SystemSettings.agentDefaultMonthlyImageCap` (100), override `Agency.agentMonthlyImageCap` (`setAgencyAgentImageCap`); the house agency is uncapped; counted in `AgentUsage.images` per UTC month by `reserveAgentImage` (one conditional UPDATE, so two calls can't both take the last slot) and given back by `releaseAgentImage` when the image isn't made. At the cap: "Your agency has used this month's images." Provider text goes to the log only. `AgentUsageCard` shows images.
+
+**Large files** (`run-files.ts`, `deliver.ts` `saveLargeFileToDrive`): files up to 500 MB stay on the sidecar for 7 days and are listed on the reply's `largeFiles` (never in the database). `LargeFileRow` shows "Save to Drive" (`saveAgentLargeFileToDrive`): the bytes stream from the sidecar's signed GET to Drive (`uploadStream`, aborted on error or after 10 minutes); the Drive id and link are stored on the entry, so saving again replaces in place. Inline run files keep 5 MB per file, 10 MB per run, 20 files.
+
+**Parity** (`parity.ts`, `npm run agent:try -- --parity <slug> [--discord <path>]`): writes `./agent-parity/<date>-<slug>/` (prompt, platform result and files, the saved work, the Discord output, a review checklist that names no agency or client) to compare a platform agent with the Discord agent. The sidecar side of the parity jobs is in the W1 branch.
+
+**Deploy notes:** the HighLevel Marketplace app needs `socialplanner/post.write`, `socialplanner/account.readonly`, `medias.write` and `users.readonly`; existing installs must re-authorize (until then posts fail with "Reconnect HighLevel..." and never fall back). The Google Cloud project behind the platform's Business Profile login needs the My Business Verifications API enabled. Before the first real profile update, run a live `validateOnly` check of the `profile.description` mask on a team-owned listing (not yet done; a wrong mask fails safely with a 400).
 
 ## Token usage (`src/lib/ai-usage/`)
 

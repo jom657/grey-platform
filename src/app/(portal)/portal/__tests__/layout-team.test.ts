@@ -83,3 +83,37 @@ it("a team MEMBER gets the same team sidebar", async () => {
   expect(sidebar.team).toMatchObject({ currentAgencyId: "agA" });
   expect(portalNav(sidebar.navOptions as PortalNavOptions).allAgencies).toBe(true);
 });
+
+// Regression (2026-12-11): after switching from agency A to agency B the Clients table kept A's
+// rows, because React reused the page's client components and their state. The layout keys the
+// page subtree by agency, so B's page is a new subtree and never shows A's clients.
+describe("the page subtree is keyed by agency", () => {
+  const page = { type: "div", props: { id: "page" } } as unknown as ReactElement;
+  function keyAround(node: unknown): string | null | undefined {
+    if (node == null || typeof node !== "object") return undefined;
+    if (Array.isArray(node)) {
+      for (const n of node) {
+        const k = keyAround(n);
+        if (k !== undefined) return k;
+      }
+      return undefined;
+    }
+    const el = node as ReactElement<{ children?: unknown }>;
+    if (el.props?.children === page) return el.key;
+    return keyAround(el.props?.children);
+  }
+
+  it("a team viewer switching from agency A to agency B gets a different key, so A's client state is dropped", async () => {
+    portalAuth.mockResolvedValue({ viewer: "team", userId: "m1", agencyId: "agA", teamRole: "MANAGER", canWrite: true });
+    const a = keyAround(await PortalLayout({ children: page }));
+    portalAuth.mockResolvedValue({ viewer: "team", userId: "m1", agencyId: "agB", teamRole: "MANAGER", canWrite: true });
+    const b = keyAround(await PortalLayout({ children: page }));
+    expect(a).toBe("agA");
+    expect(b).toBe("agB");
+  });
+
+  it("agency staff get their own agency as the key too", async () => {
+    portalAuth.mockResolvedValue({ viewer: "agency", userId: "o1", agencyId: "agA", agencyRole: "OWNER", canWrite: true });
+    expect(keyAround(await PortalLayout({ children: page }))).toBe("agA");
+  });
+});

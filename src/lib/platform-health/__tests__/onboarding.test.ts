@@ -122,16 +122,27 @@ it("scope filters to one agency", async () => {
 
 it("summary is one grouped count per agency (no matrix), including an agency with no clients", async () => {
   p.$queryRaw.mockResolvedValue([
-    { agencyId: "a1", total: BigInt(3), complete: BigInt(1), ok_gbp: BigInt(3), ok_gsc: BigInt(1), ok_ga: BigInt(2), ok_website: BigInt(3), ok_drive: BigInt(0) },
+    { agencyId: "a1", total: BigInt(3), complete: BigInt(1), none_linked: BigInt(0), ok_gbp: BigInt(3), ok_gsc: BigInt(1), ok_ga: BigInt(2), ok_website: BigInt(3), ok_drive: BigInt(0) },
   ]);
   const s = await onboardingSummary({ agencyId: null });
   const none = { GOOGLE_GBP: 0, GOOGLE_GSC: 0, GOOGLE_GA: 0, WEBSITE: 0, DRIVE: 0 };
   expect(s).toEqual([
-    { agencyId: "a1", agencyName: "Agency One", complete: 1, total: 3, ok: { GOOGLE_GBP: 3, GOOGLE_GSC: 1, GOOGLE_GA: 2, WEBSITE: 3, DRIVE: 0 } },
-    { agencyId: "a2", agencyName: "Agency Two", complete: 0, total: 0, ok: none },
+    { agencyId: "a1", agencyName: "Agency One", complete: 1, total: 3, none: 0, ok: { GOOGLE_GBP: 3, GOOGLE_GSC: 1, GOOGLE_GA: 2, WEBSITE: 3, DRIVE: 0 } },
+    { agencyId: "a2", agencyName: "Agency Two", complete: 0, total: 0, none: 0, ok: none },
   ]);
   expect(p.clientAccount.findMany).not.toHaveBeenCalled();
   expect(p.$queryRaw).toHaveBeenCalledTimes(1);
+});
+
+it("summary counts clients with nothing linked, a NULL from the joins counting as not linked", async () => {
+  p.$queryRaw.mockResolvedValue([
+    { agencyId: "a1", total: BigInt(4), complete: BigInt(0), none_linked: BigInt(2), ok_gbp: BigInt(2), ok_gsc: BigInt(1), ok_ga: BigInt(2), ok_website: BigInt(2), ok_drive: BigInt(0) },
+  ]);
+  const s = await onboardingSummary({ agencyId: "a1" });
+  expect(s[0].none).toBe(2);
+  const sql = ((p.$queryRaw as unknown as jest.Mock).mock.calls[0][0] as string[]).join("?");
+  expect(sql).toMatch(/NOT coalesce\(/);
+  expect(sql).toMatch(/AS none_linked/);
 });
 
 // Final review I9: a cell is BROKEN when the login the client actually resolves

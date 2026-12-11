@@ -6,6 +6,8 @@ type File = { id: string; name: string; mimeType: string; data: Buffer };
 const FILES: Record<string, File[]> = {
   A: [
     { id: "fA", name: "report.csv", mimeType: "text/csv", data: Buffer.from("a,b\n1,2\n") },
+    { id: "fPng", name: "hero.png", mimeType: "image/png", data: Buffer.from("png") },
+    { id: "fHtml", name: "page.html", mimeType: "text/html", data: Buffer.from("<script>x</script>") },
     { id: "fOdd", name: 'x"\r\nSet-Cookie: a=b', mimeType: "text/html\r\nX-Bad: 1", data: Buffer.from("odd") },
   ],
 };
@@ -66,5 +68,17 @@ describe("GET /api/agency-agents/files/[fileId]", () => {
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(res.headers.get("x-bad")).toBeNull();
+  });
+
+  it("inline only for raster images", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    const png = await GET(new Request("http://x?inline=1"), ctx("fPng"));
+    expect(png.headers.get("content-disposition")).toBe(`inline; filename="hero.png"; filename*=UTF-8''hero.png`);
+    expect(png.headers.get("x-content-type-options")).toBe("nosniff");
+    const plain = await GET(new Request("http://x"), ctx("fPng"));
+    expect(plain.headers.get("content-disposition")).toMatch(/^attachment;/);
+    const html = await GET(new Request("http://x?inline=1"), ctx("fHtml"));
+    expect(html.headers.get("content-disposition")).toMatch(/^attachment;/);
+    expect(html.headers.get("x-content-type-options")).toBe("nosniff");
   });
 });

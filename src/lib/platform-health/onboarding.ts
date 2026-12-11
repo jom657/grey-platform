@@ -94,13 +94,18 @@ export function resolvedLoginBroken(input: {
   return client ?? agency ?? grey;
 }
 
-export async function onboardingMatrix(scope: { agencyId: string | null }): Promise<OnboardingAgency[]> {
+/** `agencyIds` (Health's Expand all) scopes to several agencies in the same fixed number of queries. */
+export async function onboardingMatrix(scope: { agencyId: string | null; agencyIds?: string[] }): Promise<OnboardingAgency[]> {
   await ensureFreshIssues();
-  const agencyWhere = scope.agencyId ? { agencyId: scope.agencyId } : {};
+  const agencyWhere = scope.agencyIds
+    ? { agencyId: { in: scope.agencyIds } }
+    : scope.agencyId
+      ? { agencyId: scope.agencyId }
+      : {};
 
   const [agencies, clients, broken, clientConns, agencyConns] = await Promise.all([
     prisma.agency.findMany({
-      where: scope.agencyId ? { id: scope.agencyId } : {},
+      where: scope.agencyIds ? { id: { in: scope.agencyIds } } : scope.agencyId ? { id: scope.agencyId } : {},
       select: { id: true, name: true, kind: true, features: true },
       orderBy: { name: "asc" },
     }),
@@ -218,7 +223,7 @@ function googleJoins(service: (typeof REQUIRED_GOOGLE)[number]): Prisma.Sql {
 export async function onboardingSummary(
   scope: { agencyId: string | null },
 ): Promise<
-  Array<{ agencyId: string; agencyName: string; complete: number; total: number; ok: Record<"GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "WEBSITE" | "DRIVE", number> }>
+  Array<{ agencyId: string; agencyName: string; complete: number; total: number; none: number; ok: Record<"GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "WEBSITE" | "DRIVE", number> }>
 > {
   const [agencies, broken] = await Promise.all([
     prisma.agency.findMany({
@@ -232,11 +237,15 @@ export async function onboardingSummary(
   const drive = Prisma.sql`coalesce(c."clientDrive", '') !~ '^[[:space:]]*$'`;
   const [gbp, gsc, ga] = REQUIRED_GOOGLE.map((s) => googleOk(s, broken));
   const complete = Prisma.join([website, drive, gbp, gsc, ga], " AND ");
+  // A client with none of the five linked and working. coalesce: a NULL from the
+  // LEFT JOINs counts as not linked, so NOT (NULL OR false) can't drop the row.
+  const anyLinked = Prisma.join([website, drive, gbp, gsc, ga].map((e) => Prisma.sql`(${e})`), " OR ");
   type N = bigint | number;
   const rows = await prisma.$queryRaw<
-    Array<{ agencyId: string; total: N; complete: N; ok_gbp: N; ok_gsc: N; ok_ga: N; ok_website: N; ok_drive: N }>
+    Array<{ agencyId: string; total: N; complete: N; none_linked: N; ok_gbp: N; ok_gsc: N; ok_ga: N; ok_website: N; ok_drive: N }>
   >`
     SELECT c."agencyId", count(*) AS total, count(*) FILTER (WHERE ${complete}) AS complete,
+           count(*) FILTER (WHERE NOT coalesce(${anyLinked}, false)) AS none_linked,
            count(*) FILTER (WHERE ${gbp}) AS ok_gbp, count(*) FILTER (WHERE ${gsc}) AS ok_gsc,
            count(*) FILTER (WHERE ${ga}) AS ok_ga, count(*) FILTER (WHERE ${website}) AS ok_website,
            count(*) FILTER (WHERE ${drive}) AS ok_drive
@@ -252,6 +261,7 @@ export async function onboardingSummary(
       agencyName: a.name,
       complete: Number(r?.complete ?? 0),
       total: Number(r?.total ?? 0),
+      none: Number(r?.none_linked ?? 0),
       // Clients with each required account linked and working (same rule as the matrix cells).
       ok: {
         GOOGLE_GBP: Number(r?.ok_gbp ?? 0),
