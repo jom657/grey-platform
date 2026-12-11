@@ -45,36 +45,64 @@ export function signSidecarRequest(secret: string, ts: string, nonce: string, me
   return crypto.createHmac("sha256", secret).update(`${ts}\n${nonce}\n${method.toUpperCase()}\n${path}\n${bodyHash}`).digest("hex");
 }
 
+type CallOpts = { timeoutMs?: number; signal?: AbortSignal };
+
+/** The caller's signal and/or a timeout, combined; none unless asked, so long automation runs stay unbounded. */
+function callSignal(opts?: CallOpts): AbortSignal | undefined {
+  const signals: AbortSignal[] = [];
+  if (opts?.signal) signals.push(opts.signal);
+  if (opts?.timeoutMs !== undefined) signals.push(AbortSignal.timeout(opts.timeoutMs));
+  return signals.length ? AbortSignal.any(signals) : undefined;
+}
+
+/** The bearer and the signature headers for one request (`url.pathname` and the exact body are signed). */
+function authHeaders(cfg: SidecarConfig, method: "GET" | "POST", url: URL, body: string, now: Date): Record<string, string> {
+  const ts = String(Math.floor(now.getTime() / 1000));
+  const nonce = crypto.randomBytes(16).toString("hex");
+  return {
+    Authorization: `Bearer ${cfg.token}`,
+    "X-Sidecar-Timestamp": ts,
+    "X-Sidecar-Nonce": nonce,
+    "X-Sidecar-Signature": signSidecarRequest(cfg.token, ts, nonce, method, url.pathname, body),
+  };
+}
+
+function requireConfig(): SidecarConfig {
+  const cfg = sidecarConfig();
+  if (!cfg) throw new Error("Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)");
+  return cfg;
+}
+
 /** A signed JSON POST to the platform's endpoint on the sidecar (`path` like "/run" → /platform/run).
  *  Throws when it isn't configured or the URL isn't https. */
 export async function sidecarPost(
   path: string,
   payload: unknown,
   now: Date = new Date(),
-  opts?: { timeoutMs?: number; signal?: AbortSignal },
+  opts?: CallOpts,
 ): Promise<Response> {
-  const cfg = sidecarConfig();
-  if (!cfg) throw new Error("Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)");
+  const cfg = requireConfig();
   const body = JSON.stringify(payload);
-  const ts = String(Math.floor(now.getTime() / 1000));
-  const nonce = crypto.randomBytes(16).toString("hex");
   const url = new URL(`${cfg.url}${SIDECAR_CALLER_PREFIX}${path}`);
-  // No signal unless asked: long automation runs stay unbounded.
-  const signals: AbortSignal[] = [];
-  if (opts?.signal) signals.push(opts.signal);
-  if (opts?.timeoutMs !== undefined) signals.push(AbortSignal.timeout(opts.timeoutMs));
-  const signal = signals.length ? AbortSignal.any(signals) : undefined;
+  const signal = callSignal(opts);
   return fetch(url.toString(), {
     method: "POST",
     ...(signal ? { signal } : {}),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${cfg.token}`,
-      "X-Sidecar-Timestamp": ts,
-      "X-Sidecar-Nonce": nonce,
-      "X-Sidecar-Signature": signSidecarRequest(cfg.token, ts, nonce, "POST", url.pathname, body),
-    },
+    headers: { "Content-Type": "application/json", ...authHeaders(cfg, "POST", url, body, now) },
     body,
+  });
+}
+
+/** A signed GET on the platform's endpoint on the sidecar (`path` like "/agent-files/<runId>/<name>"),
+ *  signed over "GET" and an empty body. The caller reads (or cancels) the response body. */
+export async function sidecarGet(path: string, opts?: CallOpts): Promise<Response> {
+  const cfg = requireConfig();
+  const url = new URL(`${cfg.url}${SIDECAR_CALLER_PREFIX}${path}`);
+  const signal = callSignal(opts);
+  return fetch(url.toString(), {
+    method: "GET",
+    ...(signal ? { signal } : {}),
+    headers: authHeaders(cfg, "GET", url, "", new Date()),
   });
 }
 

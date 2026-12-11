@@ -283,6 +283,7 @@ model ClientAccount {
   portalRunNows         PortalRunNow[]
   gbpConfig             GbpAutomationConfig?
   gbpPosts              GbpPost[]
+  clientSocialPosts     ClientSocialPost[]
   photoAutomationConfig PhotoAutomationConfig?
   photoCandidates       PhotoCandidate[]
   vaultCollection       VaultCollection?
@@ -1166,6 +1167,7 @@ model SystemSettings {
   agentsLaunched              Boolean    @default(false)
   agentDefaultMonthlyRunCap   Int        @default(200)
   agentDefaultMonthlyDataCapUsd Float    @default(20)
+  agentDefaultMonthlyImageCap Int @default(100)
 }
 
 enum ScheduledScope {
@@ -2504,6 +2506,7 @@ model GbpAutomationConfig {
 
 enum GbpPostState {
   QUEUED
+  SCHEDULED
   PUBLISHED
   FAILED
   DISCARDED
@@ -2527,12 +2530,55 @@ model GbpPost {
   publishedAt       DateTime?
   publishedByUserId String?
   autoPublished     Boolean       @default(false)
+  // When a SCHEDULED post goes out (an agent-approved post with a future time).
+  scheduledFor      DateTime?
   error             String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   @@index([clientAccountId, status])
   @@index([clientAccountId, createdAt])
+  @@index([status, scheduledFor])
+}
+
+enum ClientSocialPostStatus {
+  QUEUED
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+// A social post made for a client (by an approved agent action or the portal),
+// published through the client's own connections or HighLevel.
+model ClientSocialPost {
+  id               String                 @id @default(cuid())
+  clientAccountId  String
+  clientAccount    ClientAccount          @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  // PLATFORM | HIGHLEVEL
+  via              String
+  text             String                 @db.Text
+  link             String?
+  channels         SocialChannel[]
+  imageDriveFileId String?
+  scheduledFor     DateTime?
+  status           ClientSocialPostStatus @default(QUEUED)
+  // [{ channel, status: "PUBLISHED"|"FAILED", externalId?, url?, error? }]
+  results          Json                   @default("[]")
+  // The HighLevel post id.
+  externalId       String?
+  error            String?
+  // agent | portal
+  source           String                 @default("portal")
+  createdById      String?
+  publishedAt      DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([clientAccountId, status])
+  @@index([status, scheduledFor])
 }
 
 enum PhotoCandidateStatus {
@@ -3038,6 +3084,8 @@ model Agency {
   agentMonthlyRunCap Int?
   // Keyword/SERP data dollars per month; null = SystemSettings.agentDefaultMonthlyDataCapUsd.
   agentMonthlyDataCapUsd Float?
+  // Images per month; null = SystemSettings.agentDefaultMonthlyImageCap.
+  agentMonthlyImageCap Int?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   clients           ClientAccount[]
@@ -3533,6 +3581,7 @@ enum SeoScanStatus {
 enum SeoScanKind {
   SCAN
   REGENERATE
+  AGENT
 }
 
 enum SeoScanTrigger {
@@ -4013,12 +4062,16 @@ enum AgentDeliverableKind {
 enum AgentProposalKind {
   BRAIN_UPDATE
   TASK
+  ACTION
 }
 
 enum AgentProposalStatus {
   PENDING
   ACCEPTED
   DISMISSED
+  RUNNING
+  DONE
+  FAILED
 }
 
 // Work an agency agent saved through the agent MCP (propose_deliverable).
@@ -4059,11 +4112,28 @@ model AgentProposal {
   // The assistant message whose run made it (set when the run ends). No FK, like chatId.
   messageId       String?
   createdAt       DateTime            @default(now())
+  // ACTION proposals (approved agent actions): which action, the optimistic-lock
+  // counter, the feature row it made or replaced, the result, and the claim.
+  actionKind      String?
+  version         Int                 @default(0)
+  targetId        String?
+  resultUrl       String?
+  resultNote      String?
+  // Public text only; raw provider text goes to errorDetail (team only, at most 500 characters).
+  error           String?
+  errorDetail     String?
+  attempts        Int                 @default(0)
+  // The options staff chose on Approve (for gbp_profile_update: ticked fields and category confirmation).
+  approval        Json?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  updatedAt       DateTime            @default(now()) @updatedAt
 
   @@index([clientAccountId, status])
   @@index([chatId])
   @@index([createdAt])
   @@index([messageId])
+  @@index([status, startedAt])
 }
 
 enum AgentChatRole {
@@ -4129,6 +4199,8 @@ model AgentChatMessage {
   cacheWriteTokens Int?
   costUsd          Float?
   numTurns         Int?
+  // Large files (up to 500 MB) streamed to Drive, never stored here: { name, size, sha256, driveFileId?, driveUrl? }.
+  largeFiles  Json            @default("[]")
   files       AgentFile[]
 
   @@index([chatId, createdAt])
@@ -4164,6 +4236,8 @@ model AgentUsage {
   runSeconds Int      @default(0)
   // Keyword/SERP data dollars reserved or spent this month.
   dataSpendUsd Float  @default(0)
+  // Images the agent generated this month.
+  images     Int      @default(0)
   // Set when the 80% of cap warning was sent this month.
   capWarnedAt DateTime?
   updatedAt  DateTime @updatedAt

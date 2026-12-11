@@ -17,14 +17,17 @@ export function AgenciesList({
   agencies,
   onboarding,
   canEditOnboarding,
+  initialOpen = null,
 }: {
   agencies: (AgencySummary & { clientCount: number })[];
   /** Each agency's onboarding (setup checklist + clients x services), by agency id. */
   onboarding: Record<string, AgencyOnboardingData>;
   canEditOnboarding: boolean;
+  /** An agency to show expanded on load (`?open=<id>`, from Health's "and N more"). */
+  initialOpen?: string | null;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<Set<string>>(() => new Set(initialOpen ? [initialOpen] : []));
   const [onlyMissing, setOnlyMissing] = useState(false);
   const toggleRow = (id: string) =>
     setOpen((prev) => {
@@ -129,7 +132,7 @@ export function AgenciesList({
                 const detailId = `agency-onboarding-${a.id}`;
                 return (
                   <Fragment key={a.id}>
-                    <tr className={cn("border-b border-border/40 hover:bg-muted/50", isOpen && "bg-muted/30")}>
+                    <tr id={`agency-${a.id}`} className={cn("scroll-mt-4 border-b border-border/40 hover:bg-muted/50", isOpen && "bg-muted/30")}>
                       <td className="px-4 py-3 font-medium">
                         <div className="flex items-center gap-1.5">
                           {ob ? (

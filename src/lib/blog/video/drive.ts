@@ -159,6 +159,33 @@ export async function uploadReplace(
   return { id, url };
 }
 
+/**
+ * Upload a stream as a new file, or with `fileId` replace that file's content and name in place
+ * (same id and link; a trashed one is restored). The stream goes to Drive as it is read, never
+ * buffered, so large agent files don't sit in memory. `reason` passes on to the outbound guard;
+ * `signal` aborts the Drive request.
+ */
+export async function uploadStream(
+  parentId: string,
+  name: string,
+  mimeType: string,
+  body: Readable,
+  owner: DriveOwner,
+  opts: { fileId?: string; signal?: AbortSignal } & OutboundOpts = {}
+): Promise<{ id: string; url: string }> {
+  const out: OutboundOpts | undefined = opts.reason ? { reason: opts.reason } : undefined;
+  assertOutboundAllowed("drive", parentId, out);
+  const d = await drive(owner, parentId, out);
+  const media = { mimeType, body };
+  // googleapis pipes media.body with .pipe(), which never passes a source error on: the caller's
+  // signal is what ends a request whose stream broke or ran out of time.
+  const req = opts.signal ? { signal: opts.signal } : {};
+  const id = opts.fileId
+    ? (await plain(d.files.update({ fileId: opts.fileId, requestBody: { name, trashed: false }, media, fields: "id", supportsAllDrives: true }, req))).data.id!
+    : (await plain(d.files.create({ requestBody: { name, parents: [parentId] }, media, fields: "id", supportsAllDrives: true }, req))).data.id!;
+  return { id, url: `https://drive.google.com/file/d/${id}/view` };
+}
+
 /** Rename a folder in place (same id, so links keep working). */
 export async function renameFolder(folderId: string, name: string, owner: DriveOwner): Promise<void> {
   assertOutboundAllowed("drive", folderId);
@@ -176,10 +203,21 @@ export async function listChildFiles(parentId: string, owner: DriveOwner): Promi
   return (res.data.files ?? []).filter((f): f is { id: string; name: string } => !!f.id && !!f.name);
 }
 
-/** Move a file to the Drive trash (recoverable). */
-export async function trashFile(fileId: string, owner: DriveOwner): Promise<void> {
-  assertOutboundAllowed("drive", fileId);
-  await plain((await drive(owner, fileId)).files.update({ fileId, requestBody: { trashed: true }, fields: "id", supportsAllDrives: true }));
+/** Move a file to the Drive trash (recoverable). `opts.reason` passes on to the outbound guard. */
+export async function trashFile(fileId: string, owner: DriveOwner, opts?: OutboundOpts): Promise<void> {
+  assertOutboundAllowed("drive", fileId, opts);
+  await plain((await drive(owner, fileId, opts)).files.update({ fileId, requestBody: { trashed: true }, fields: "id", supportsAllDrives: true }));
+}
+
+/**
+ * Let anyone with the link view a file (Google fetches post images by URL). `opts.reason` passes on
+ * to the outbound guard. Throws on failure; callers treat it as best effort.
+ */
+export async function shareAnyoneReader(fileId: string, owner: DriveOwner, opts?: OutboundOpts): Promise<void> {
+  assertOutboundAllowed("drive", fileId, opts);
+  await plain(
+    (await drive(owner, fileId, opts)).permissions.create({ fileId, requestBody: { type: "anyone", role: "reader" }, supportsAllDrives: true }),
+  );
 }
 
 export async function downloadFile(fileId: string, owner: DriveOwner): Promise<Buffer> {

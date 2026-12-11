@@ -1,6 +1,7 @@
 // GET /api/blog/public-media/[token]
 // The one file a signed token names, for Meta to download: a blog Short (MP4,
-// Range-aware) or a post's featured image (JPEG). No session: the 1-hour token
+// Range-aware), a post's featured image (JPEG) or a client social post's image
+// (JPEG, kind `social`, W3 Task 9). No session: the 1-hour token
 // is the auth (src/lib/meta/public-media.ts).
 import prisma from "@/lib/prisma";
 import { verifyMediaToken } from "@/lib/meta/public-media";
@@ -22,7 +23,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
     return streamDriveFile(v.driveFileId, req, { clientAccountId: v.clientAccountId });
   }
 
-  const post = await prisma.blogPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true, clientAccountId: true } });
+  const post =
+    t.kind === "social"
+      ? await prisma.clientSocialPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true, clientAccountId: true } })
+      : await prisma.blogPost.findUnique({ where: { id: t.id }, select: { imageDriveFileId: true, clientAccountId: true } });
   if (!post?.imageDriveFileId) return notFound();
   const bytes = await featuredImageJpeg(post.imageDriveFileId, { clientAccountId: post.clientAccountId });
   return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });

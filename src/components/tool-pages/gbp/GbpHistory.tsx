@@ -8,7 +8,7 @@ function when(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 }
 
-/** The History tab: published or failed posts and posted replies, newest first. Errors arrive already plain for agency users. */
+/** The History tab: published, scheduled or failed posts and posted replies, newest first. Errors arrive already plain for agency users. */
 export function GbpHistory({ paged }: { paged: Paged<GbpHistoryItem> }) {
   return (
     <div className="space-y-3">
@@ -17,10 +17,14 @@ export function GbpHistory({ paged }: { paged: Paged<GbpHistoryItem> }) {
           <li key={`${h.kind}-${h.id}`} className="flex items-start gap-3 p-4">
             <span
               className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
-                h.error ? "bg-destructive/10 text-destructive ring-destructive/30" : "bg-primary/10 text-primary ring-primary/30"
+                h.error
+                  ? "bg-destructive/10 text-destructive ring-destructive/30"
+                  : h.note
+                    ? "bg-muted text-muted-foreground ring-border"
+                    : "bg-primary/10 text-primary ring-primary/30"
               }`}
             >
-              {h.error ? "Failed" : h.kind === "post" ? "Post" : "Reply"}
+              {h.error ? "Failed" : h.note ? "Scheduled" : h.kind === "post" ? "Post" : "Reply"}
             </span>
             <div className="min-w-0 flex-1 space-y-0.5">
               <p className="text-[12px] text-muted-foreground">
@@ -29,6 +33,7 @@ export function GbpHistory({ paged }: { paged: Paged<GbpHistoryItem> }) {
               <p className="text-[13px] leading-relaxed text-foreground line-clamp-2">
                 {h.text || <span className="italic text-muted-foreground">(no text)</span>}
               </p>
+              {h.note ? <p className="text-[12px] text-muted-foreground">{h.note}</p> : null}
               {h.error ? <p className="text-[12px] text-destructive">{h.error}</p> : null}
             </div>
             {h.url ? (

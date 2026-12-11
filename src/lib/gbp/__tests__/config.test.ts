@@ -45,7 +45,7 @@ it("never lets the caller set internal bookkeeping fields", () => {
 
 function makeDb(existing: unknown, client: unknown = { id: "c1" }) {
   return {
-    gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+    gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn(), create: jest.fn() },
     gbpReviewRecord: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     clientAccount: { findFirst: jest.fn().mockResolvedValue(client) },
     gbpAutomationConfig: { findFirst: jest.fn().mockResolvedValue(existing), create: jest.fn().mockResolvedValue({}), update: jest.fn().mockResolvedValue({}) },
