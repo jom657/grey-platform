@@ -7,8 +7,9 @@ import { registerUser, AuthState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authInputClass, authLabelClass, authSubmitClass, authTitleClass } from "@/components/auth/auth-ui";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Role } from "@prisma/client";
 
 const initialState: AuthState = {};
@@ -45,13 +46,8 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
   if (invitationError) {
     return (
       <div className="space-y-8">
-        <div className="space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Invitation issue
-          </p>
-          <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-            Invalid invitation
-          </h1>
+        <div className="space-y-3">
+          <h1 className={authTitleClass}>Invalid invitation</h1>
           <p className="text-sm text-muted-foreground">
             There was a problem with your invitation link.
           </p>
@@ -85,24 +81,8 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="space-y-2.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          You&apos;re invited
-        </p>
-        <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight">
-          Accept your{" "}
-          <span
-            className="text-brand-gradient"
-            style={{
-              fontFamily: "var(--font-serif)",
-              fontStyle: "italic",
-              fontWeight: 400,
-              letterSpacing: "-0.02em",
-            }}
-          >
-            invitation
-          </span>
-        </h1>
+      <div className="space-y-3">
+        <h1 className={authTitleClass}>Accept your invitation</h1>
         <div className="flex items-center gap-2 flex-wrap text-sm text-muted-foreground">
           <span>{invitation.inviterName || "An administrator"} invited you as</span>
           <Badge
@@ -129,11 +109,10 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
 
         {/* Name */}
         <div className="space-y-1.5">
-          <Label htmlFor="name" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="name" className={authLabelClass}>
             Full name
           </Label>
           <div className="relative">
-            <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="name"
               name="name"
@@ -142,7 +121,7 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
               defaultValue={invitation.name || ""}
               required
               disabled={isPending}
-              className="h-11 pl-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={authInputClass}
               autoComplete="name"
             />
           </div>
@@ -150,11 +129,10 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
 
         {/* Email */}
         <div className="space-y-1.5">
-          <Label htmlFor="email" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="email" className={authLabelClass}>
             Email address
           </Label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="email"
               type="email"
@@ -162,7 +140,7 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
               defaultValue={invitation.email}
               disabled={isPending}
               readOnly
-              className="h-11 pl-10 rounded-xl border-border/70 bg-muted/60 cursor-not-allowed focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={`${authInputClass} cursor-not-allowed bg-muted`}
               autoComplete="email"
             />
           </div>
@@ -173,11 +151,10 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
 
         {/* Password */}
         <div className="space-y-1.5">
-          <Label htmlFor="password" className="text-xs font-medium text-foreground/85">
+          <Label htmlFor="password" className={authLabelClass}>
             Password
           </Label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="password"
               name="password"
@@ -186,7 +163,7 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
               required
               minLength={6}
               disabled={isPending}
-              className="h-11 pl-10 pr-10 rounded-xl bg-card/60 border-border/70 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all"
+              className={`${authInputClass} pr-12`}
               autoComplete="new-password"
             />
             <button
@@ -205,41 +182,27 @@ export function RegisterForm({ invitation, invitationError }: RegisterFormProps)
         <Button
           type="submit"
           disabled={isPending}
-          className="group relative w-full h-11 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-[0_8px_24px_-8px_oklch(from_var(--primary)_l_c_h_/_0.55)] hover:shadow-[0_12px_28px_-8px_oklch(from_var(--primary)_l_c_h_/_0.7)] hover:opacity-95 transition-all"
+          className={authSubmitClass}
         >
           {isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <>
               Complete registration
-              <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </>
           )}
         </Button>
       </form>
 
-      {/* Divider */}
-      <div className="relative flex items-center gap-3 py-1">
-        <div className="divider-soft flex-1" />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Already registered
-        </span>
-        <div className="divider-soft flex-1" />
-      </div>
-
-      {/* Sign in link */}
-      <Link
-        href="/login"
-        className="group flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <span>
-          Have an account?{" "}
-          <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
-            Sign in
-          </span>
-        </span>
-        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-      </Link>
+      <p className="border-t border-border pt-6 text-sm text-muted-foreground">
+        Already have an account?{" "}
+        <Link
+          href="/login"
+          className="font-semibold text-foreground underline decoration-primary/50 underline-offset-4 transition-colors hover:decoration-primary"
+        >
+          Sign in
+        </Link>
+      </p>
     </div>
   );
 }

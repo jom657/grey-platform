@@ -1,0 +1,305 @@
+/* Team sign-in stage (the black panel beside /login, /forgot-password,
+   /reset-password and /register). Deliberately one theme, like the landing
+   page: black canvas, signal red, the map-rank colour scale. The form side
+   does not use these; it follows the app's light/dark tokens. Scoped to
+   .auth-stage so nothing leaks into the app. */
+.auth-stage {
+  --as-ink: #000000;
+  --as-text: #f5f5f4;
+  --as-muted: #a1a1a8;
+  --as-line: color-mix(in oklab, var(--as-text) 12%, transparent);
+  --as-g1: #1f9d55;
+  --as-g2: #7cc242;
+  --as-g3: #f2c230;
+  --as-g4: #f08a24;
+  --as-g5: #e5372e;
+  --as-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--as-ink);
+  color: var(--as-text);
+  font-family: var(--font-outfit, "Outfit"), system-ui, sans-serif;
+}
+
+/* A low red glow behind the grid's centre: the "market" the client owns. */
+.auth-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 45% at 50% 40%, color-mix(in oklab, #f40300 22%, transparent), transparent 72%);
+}
+
+/* The grid bleeds past the panel; a mask fades it into the black and clears
+   the lower third for the headline. */
+.auth-field {
+  position: absolute;
+  left: 50%;
+  top: 39%;
+  width: max(640px, 100%);
+  transform: translate(-50%, -50%);
+  display: grid;
+  grid-template-columns: repeat(11, 1fr);
+  gap: clamp(8px, 0.9vw, 14px);
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 30%, transparent 92%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 30%, transparent 92%);
+}
+
+.auth-dot {
+  --delay: calc(380ms + var(--d) * 95ms);
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--from);
+  color: #fff;
+  font-size: clamp(11px, 0.9vw, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -3px 0 color-mix(in oklab, #000 18%, transparent);
+}
+/* The new colour grows out from the middle of each dot, in a wave from the
+   pin. Opacity and transform only, so 121 dots stay on the compositor. */
+.auth-dot::before {
+  content: "";
+  position: absolute;
+  inset: -1px; /* covers the old colour's anti-aliased edge */
+  border-radius: inherit;
+  background: var(--to);
+  box-shadow: inset 0 -3px 0 color-mix(in oklab, #000 18%, transparent);
+  animation: auth-fill 720ms var(--as-ease-out) var(--delay) both;
+}
+.auth-dot > span { position: relative; grid-area: 1 / 1; }
+.auth-dot .auth-old { animation: auth-out 260ms var(--as-ease-out) var(--delay) both; }
+.auth-dot .auth-new { animation: auth-in 300ms var(--as-ease-out) var(--delay) both; }
+
+.auth-pin {
+  position: relative;
+  width: 42%;
+  height: 42%;
+  border-radius: 999px 999px 999px 0;
+  transform: rotate(-45deg);
+  background: var(--as-ink);
+  border: 3px solid #fff;
+  box-shadow: 0 4px 10px color-mix(in oklab, #000 40%, transparent);
+}
+
+@keyframes auth-fill {
+  from { opacity: 0; transform: scale(0.3); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes auth-out {
+  from { opacity: 1; filter: none; }
+  to { opacity: 0; filter: blur(3px); }
+}
+@keyframes auth-in {
+  from { opacity: 0; filter: blur(3px); }
+  to { opacity: 1; filter: none; }
+}
+
+/* Headline sits on a solid floor of black so it always reads. */
+.auth-floor {
+  background: linear-gradient(to top, var(--as-ink) 55%, color-mix(in oklab, var(--as-ink) 0%, transparent));
+}
+
+.auth-title {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-size: clamp(2.5rem, 3.6vw, 3.5rem);
+  text-wrap: balance;
+}
+.auth-lede {
+  margin: 18px 0 0;
+  max-width: 36em;
+  color: var(--as-muted);
+  font-size: 16px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+/* ── Showcase (carousel) ─────────────────────────────── */
+.auth-show { display: flex; flex: 1; flex-direction: column; }
+.auth-visuals { position: absolute; inset: 0; pointer-events: none; }
+.auth-visual {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  filter: blur(8px);
+  transform: scale(0.985);
+  transition: opacity 700ms var(--as-ease-out), filter 700ms var(--as-ease-out), transform 900ms var(--as-ease-out);
+}
+.auth-visual[data-active] { opacity: 1; filter: none; transform: none; }
+/* Report cards sit in the space above the headline. */
+.auth-visual:not(.auth-visual-grid) {
+  display: grid;
+  place-items: center;
+  padding: 120px 56px 0;
+  bottom: 40%;
+}
+
+.auth-paper {
+  width: min(480px, 100%);
+  padding: 24px 24px 20px;
+  border-radius: 18px;
+  background: #ffffff;
+  color: #111113;
+  box-shadow: 0 40px 80px -30px #000, 0 0 0 1px color-mix(in oklab, var(--as-text) 8%, transparent);
+}
+.auth-paper-title { margin: 0; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+.auth-paper-sub { margin: 2px 0 0; color: #6b6b72; font-size: 12.5px; }
+.auth-num, .auth-tile-value { font-variant-numeric: tabular-nums; }
+.auth-up {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 7px; border-radius: 999px;
+  background: #e8f6ee; color: #15803d;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+
+.auth-bars {
+  display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: 6px;
+  height: 120px; margin-top: 16px; padding-bottom: 6px;
+  border-bottom: 1px solid #ececee;
+}
+.auth-bars span {
+  height: calc(var(--h) * 100%);
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(to top, #a80000, #f40300);
+  transform-origin: bottom;
+  animation: auth-rise 700ms var(--as-ease-out) calc(250ms + var(--i) * 45ms) both;
+}
+.auth-bars span:nth-last-child(-n + 3) { background: linear-gradient(to top, #15803d, #1f9d55); }
+.auth-rows { list-style: none; margin: 10px 0 0; padding: 0; }
+.auth-rows li {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 14px;
+  padding: 8px 0; font-size: 13.5px;
+}
+.auth-rows li + li { border-top: 1px solid #f1f1f3; }
+.auth-rows .auth-num { font-weight: 700; min-width: 2.2em; text-align: right; }
+
+.auth-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.auth-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 14px; border-radius: 12px; background: #f6f6f7;
+  animation: auth-lift 600ms var(--as-ease-out) calc(200ms + var(--i) * 80ms) both;
+}
+.auth-tile .auth-paper-sub { margin: 0; }
+.auth-tile-value { font-size: 28px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+
+.auth-ai { list-style: none; margin: 14px 0 0; padding: 0; }
+.auth-ai li {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 11px 0; font-size: 14px; font-weight: 500;
+  animation: auth-lift 600ms var(--as-ease-out) calc(200ms + var(--i) * 90ms) both;
+}
+.auth-ai li + li { border-top: 1px solid #f1f1f3; }
+.auth-ai-yes, .auth-ai-no {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.auth-ai-yes { background: #e8f6ee; color: #15803d; }
+.auth-ai-no { background: #f1f1f3; color: #6b6b72; }
+.auth-ai-sum { margin: 10px 0 0; padding-top: 12px; border-top: 1px solid #ececee; color: #6b6b72; font-size: 13px; }
+.auth-ai-sum .auth-tile-value { margin-right: 6px; color: #111113; font-size: 20px; }
+
+@keyframes auth-rise { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes auth-lift { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Headline and description cross-fade in place, so the block never jumps. */
+.auth-copy { display: grid; }
+.auth-copy-item {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 500ms var(--as-ease-out), transform 600ms var(--as-ease-out);
+  pointer-events: none;
+}
+.auth-copy-item[data-active] { opacity: 1; transform: none; transition-delay: 120ms; pointer-events: auto; }
+
+.auth-controls { display: flex; align-items: center; gap: 16px; margin-top: 28px; }
+.auth-steps { display: flex; flex: 1; gap: 8px; }
+.auth-step {
+  position: relative; flex: 1; height: 44px; padding: 0; border: 0; background: none; cursor: pointer;
+}
+.auth-step::before,
+.auth-step-fill {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 999px;
+}
+.auth-step::before { background: var(--as-line); }
+.auth-step-fill { background: var(--as-text); transform: scaleX(0); transform-origin: left; }
+.auth-step[data-done] .auth-step-fill { transform: none; background: color-mix(in oklab, var(--as-text) 45%, transparent); }
+.auth-step[data-active] .auth-step-fill { animation: auth-progress 3s linear both; }
+.auth-show[data-paused] .auth-step[data-active] .auth-step-fill,
+.auth-show:hover .auth-step[data-active] .auth-step-fill,
+.auth-show:focus-within .auth-step[data-active] .auth-step-fill { animation-play-state: paused; }
+.auth-step:focus-visible, .auth-pause:focus-visible { outline: 2px solid #f40300; outline-offset: 2px; border-radius: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .auth-step:hover::before { background: color-mix(in oklab, var(--as-text) 30%, transparent); }
+  .auth-pause:hover { color: var(--as-text); border-color: color-mix(in oklab, var(--as-text) 40%, transparent); }
+}
+.auth-pause {
+  display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0;
+  border-radius: 999px; border: 1px solid var(--as-line); background: none; color: var(--as-muted); cursor: pointer;
+  transition: color 160ms var(--as-ease-out), border-color 160ms var(--as-ease-out);
+}
+@keyframes auth-progress { from { transform: scaleX(0); } to { transform: none; } }
+
+/* Phone: the stage becomes a short strip above the form. */
+@media (max-width: 1023px) {
+  .auth-stage::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 40%;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--as-ink), transparent);
+  }
+  .auth-visual { display: none; }
+  .auth-visual-grid { display: block; opacity: 1; filter: none; transform: none; }
+  .auth-field {
+    top: 64%;
+    width: max(520px, 130%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 34%, #000 48%, #000 62%, transparent 76%);
+    mask-image: linear-gradient(to bottom, transparent 34%, #000 48%, #000 62%, transparent 76%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-dot::before,
+  .auth-dot .auth-old,
+  .auth-dot .auth-new,
+  .auth-bars span,
+  .auth-tile,
+  .auth-ai li { animation-duration: 1ms; animation-delay: 0ms; }
+  .auth-visual, .auth-copy-item { filter: none; transform: none; transition-property: opacity; }
+}
+
+/* Logo: same lettermark as the landing nav. */
+.auth-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--as-text);
+  font-weight: 800;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+  border-radius: 8px;
+}
+.auth-logo:focus-visible { outline: 2px solid #f40300; outline-offset: 4px; }
+.auth-logo-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #f40300, #a80000);
+}
+.auth-logo-img { height: 34px; width: auto; max-width: 140px; object-fit: contain; }
