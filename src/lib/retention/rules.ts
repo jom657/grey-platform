@@ -114,7 +114,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   Reminder: OWNED, ForumMention: OWNED, ProjectOverview: OWNED, OverviewCredential: OWNED, OverviewChecklistItem: OWNED,
   OverviewLink: OWNED, OverviewFile: OWNED, ProjectMessage: OWNED, ProjectMessageAttachment: OWNED, ProjectMessageReadCursor: OWNED,
   KnowledgeDocument: OWNED, KnowledgeChunk: OWNED, AgentMemory: OWNED, ContentOutput: OWNED, ClientUpdate: OWNED, ClientUpdateTask: OWNED,
-  ApprovalItem: OWNED, AnalyticsSnapshot: OWNED, ClientReportBrief: OWNED, MonthlyHighlight: OWNED, IndustryUpdate: OWNED,
+  ApprovalItem: OWNED, AnalyticsSnapshot: OWNED, AiVisibilityRun: OWNED, ClientReportBrief: OWNED, MonthlyHighlight: OWNED, IndustryUpdate: OWNED,
   LsaLead: OWNED, LsaMessage: OWNED, GbpReviewRecord: OWNED, GbpPost: OWNED, PhotoCandidate: OWNED, VaultEntry: OWNED,
   BlogTopic: OWNED, BlogKeywordResearch: OWNED, BlogPost: OWNED, BlogVideo: OWNED, BlogVideoShare: OWNED, SocialPost: OWNED,
   IntakeSubmission: OWNED, CallrailLead: OWNED, VideoProject: OWNED, VideoSource: OWNED, VideoMessage: OWNED, VideoVersion: OWNED,
