@@ -130,9 +130,9 @@ type ReportAiVisibility = {
 - **Services:** `brain.serviceList` in order (the client's own services, not `ClientAccount.services`, which is the agency packages they buy).
 - **Cities:** `brain.serviceAreas` in order; else `ClientAccount.serviceArea` split on commas, semicolons and new lines; else the city in `ClientAccount.address` ("…, Austin, TX 78701" → "Austin, TX"); else none.
 - **Pairs:** walk services × cities round-robin (service 1 × city 1, service 2 × city 1, …, then city 2) so 10 questions cover as many services as possible. Two templates alternate by index:
-  - `What's the best {service} company in {city}?`
-  - `Can you recommend a {service} near {city}?`
-  - With no city: `What's the best {service} company near me?` / `Can you recommend a good {service} provider?`
+  - `Who's the best company for {service} in {city}?`
+  - `Can you recommend someone for {service} near {city}?`
+  - With no city: `Who's the best company for {service} near me?` / `Can you recommend a good company for {service}?`
 - **Cap:** 10 (`AI_VISIBILITY_MAX_QUESTIONS`). Deduped case-insensitively.
 - **No services → no check.** The tab shows "Add the client's services in the Client Brain to start AI visibility checks" (agency staff and the team; linked to the client's Brain), and the sweep skips the client.
 
@@ -224,7 +224,7 @@ AI Visibility                                   Updated Dec 3 · Next check Jan 
 │ ▁▂▂▄▅ (monthly trend)     │ └────────┘ └────────┘ └──────────────┘
 └──────────────────────────┘
 Question                                  ChatGPT   Gemini   Google AI Mode
-What's the best roof repair company in…   ● Linked  ○        ● Named
+Who's the best company for roof repair in…   ● Linked  ○        ● Named
 …
 Also recommended (staff)        Most cited sites (staff)
 Acme Roofing · 6                yelp.com · 9

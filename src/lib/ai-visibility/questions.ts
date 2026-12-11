@@ -39,8 +39,8 @@ function citiesOf(brain: Record<string, unknown>, serviceArea: string | null, ad
 
 function text(service: string, city: string | null, i: number): string {
   const s = service.toLowerCase();
-  if (city) return i % 2 === 0 ? `What's the best ${s} company in ${city}?` : `Can you recommend a ${s} near ${city}?`;
-  return i % 2 === 0 ? `What's the best ${s} company near me?` : `Can you recommend a good ${s} provider?`;
+  if (city) return i % 2 === 0 ? `Who's the best company for ${s} in ${city}?` : `Can you recommend someone for ${s} near ${city}?`;
+  return i % 2 === 0 ? `Who's the best company for ${s} near me?` : `Can you recommend a good company for ${s}?`;
 }
 
 /** Up to 10 questions; empty when the Brain has no services. */

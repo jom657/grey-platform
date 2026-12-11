@@ -23,12 +23,12 @@ const AGES = [90, 60, 30, 2];
 const RIVALS = ["Rapid Rooter Plumbing", "Lone Star Pipe & Drain", "Capitol City Plumbers", "Blue Wave Plumbing"];
 const SITES = ["yelp.com", "angi.com", "bbb.org", "reddit.com", "nextdoor.com", "homeadvisor.com"];
 const FALLBACK = [
-  { text: "What's the best plumber company in Austin, TX?", service: "Plumber", city: "Austin, TX" },
-  { text: "Can you recommend a water heater repair near Austin, TX?", service: "Water heater repair", city: "Austin, TX" },
-  { text: "What's the best drain cleaning company in Round Rock, TX?", service: "Drain cleaning", city: "Round Rock, TX" },
-  { text: "Can you recommend a emergency plumber near Round Rock, TX?", service: "Emergency plumber", city: "Round Rock, TX" },
-  { text: "What's the best plumber company in Cedar Park, TX?", service: "Plumber", city: "Cedar Park, TX" },
-  { text: "Can you recommend a water heater repair near Cedar Park, TX?", service: "Water heater repair", city: "Cedar Park, TX" },
+  { text: "Who's the best company for plumbing repair in Austin, TX?", service: "Plumbing repair", city: "Austin, TX" },
+  { text: "Can you recommend someone for water heater repair near Austin, TX?", service: "Water heater repair", city: "Austin, TX" },
+  { text: "Who's the best company for drain cleaning in Round Rock, TX?", service: "Drain cleaning", city: "Round Rock, TX" },
+  { text: "Can you recommend someone for emergency plumbing near Round Rock, TX?", service: "Emergency plumbing", city: "Round Rock, TX" },
+  { text: "Who's the best company for plumbing repair in Cedar Park, TX?", service: "Plumbing repair", city: "Cedar Park, TX" },
+  { text: "Can you recommend someone for water heater repair near Cedar Park, TX?", service: "Water heater repair", city: "Cedar Park, TX" },
 ];
 
 /** Deterministic: later checks find the client in more cells. */

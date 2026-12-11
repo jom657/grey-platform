@@ -4,6 +4,7 @@
 // for its services in its cities? Stored monthly checks (src/lib/ai-visibility), a trend, the engine
 // split and a question grid. Reading never spends; Refresh starts one check (once a day).
 
+import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { getAiVisibility, refreshAiVisibility } from "@/actions/analytics";
@@ -65,16 +66,37 @@ function Trend({ points }: { points: View["trend"] }) {
   );
 }
 
+/** A filled dot when the answer names the client; a ringed dot when it also links the website. */
+function Dot({ linked }: { linked: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--an-series)]",
+        linked && "outline outline-[1.5px] outline-offset-2 outline-[var(--an-series)]",
+      )}
+    />
+  );
+}
+
 function Mark({ cell }: { cell: { status: "ok" | "error"; found: boolean; how: "link" | "name" | null } | undefined }) {
   if (!cell || cell.status === "error") return <span className="text-muted-foreground" title="No answer this time">–</span>;
   if (!cell.found) return <span className="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--an-grey)]" title="Not mentioned" />;
+  const label = cell.how === "link" ? "Linked" : "Named";
+  // On a phone the word is hidden so the question keeps the width; the dot's shape still tells them apart.
   return (
-    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
-      <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--an-series)]" />
-      {cell.how === "link" ? "Linked" : "Named"}
+    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-foreground" title={label}>
+      <Dot linked={cell.how === "link"} />
+      <span className="sr-only sm:not-sr-only">{label}</span>
     </span>
   );
 }
+
+const MARK_LEGEND = (
+  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span className="inline-flex items-center gap-1.5"><Dot linked /> Linked: the answer links your website.</span>
+    <span className="inline-flex items-center gap-1.5"><Dot linked={false} /> Named: it names your business.</span>
+  </span>
+);
 
 export function AiVisibilityView({
   clientId,
@@ -90,7 +112,10 @@ export function AiVisibilityView({
   initial?: View | null;
   clientFacing?: boolean;
 }) {
-  const [view, setView] = useState<View | null>(initial ?? null);
+  // What this view read itself (after a Refresh or its own first read) wins over what the page passed;
+  // the page's read can arrive after this view mounted, so it's read here, not copied into state once.
+  const [own, setView] = useState<View | null>(null);
+  const view = own ?? initial ?? null;
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -248,7 +273,7 @@ export function AiVisibilityView({
             </div>
           </div>
 
-          <TableCard title="Questions customers ask" subtitle="Linked: the answer links your website. Named: it names your business." maxHeight={null}>
+          <TableCard title="Questions customers ask" subtitle={MARK_LEGEND} maxHeight={null}>
             <DataTable>
               <thead>
                 <tr>

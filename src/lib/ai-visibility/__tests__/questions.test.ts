@@ -10,8 +10,8 @@ it("walks services x cities round-robin and alternates the two templates", () =>
     ["Roof repair", "Round Rock, TX"],
     ["Gutters", "Round Rock, TX"],
   ]);
-  expect(q[0].text).toBe("What's the best roof repair company in Austin, TX?");
-  expect(q[1].text).toBe("Can you recommend a gutters near Austin, TX?");
+  expect(q[0].text).toBe("Who's the best company for roof repair in Austin, TX?");
+  expect(q[1].text).toBe("Can you recommend someone for gutters near Austin, TX?");
 });
 
 it("stops at 10 and dedupes case-insensitively", () => {
@@ -32,7 +32,7 @@ it("falls back to serviceArea, then the address city", () => {
 
 it("uses the no-city templates when there is no city", () => {
   const q = buildQuestions({ brain: brain(["Roof repair", "Gutters"]), serviceArea: null, address: null });
-  expect(q.map((x) => x.text)).toEqual(["What's the best roof repair company near me?", "Can you recommend a good gutters provider?"]);
+  expect(q.map((x) => x.text)).toEqual(["Who's the best company for roof repair near me?", "Can you recommend a good company for gutters?"]);
   expect(q.every((x) => x.city === null)).toBe(true);
 });
 
