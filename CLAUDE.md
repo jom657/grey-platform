@@ -93,7 +93,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Agency agents (agent MCP `/api/agent-mcp`, run tokens, agent tools) | `.claude/rules/agency-agents.md` |
 | Agency tool pages (portal Business Profile, LSA, Content, SEO Fixes, Map grids pages; shared write helpers; Run now limit; team overviews) | `.claude/rules/agency-tool-pages.md` |
 
-When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
+When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. If it changes what a user sees or clicks, also update the user guide `docs/guide/index.html` (team, agency and client views; how-to comment at the top of the file) and add a line to its "What changed" list. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 
 ## Conventions
 
