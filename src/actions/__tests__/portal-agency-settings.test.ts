@@ -126,7 +126,7 @@ describe("the other portal settings actions", () => {
   });
 });
 
-describe("Plan & features for an agency viewer", () => {
+describe("Features for an agency viewer", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { AgencyFeatures } = require("@/components/admin/agencies/AgencyFeatures") as typeof import("@/components/admin/agencies/AgencyFeatures");
   const base = { id: "agB", features: ["tool:gbp"], connections: [], onPlatform: [], automations: [] };

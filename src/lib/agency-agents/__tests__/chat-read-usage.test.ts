@@ -34,7 +34,7 @@ function fakeDb(rows: unknown[]) {
     agentChatMessage: { findMany: async () => [...rows] },
     agentFile: empty,
     agentDeliverable: empty,
-    agentProposal: empty,
+    agentProposal: { ...empty, updateMany: async () => ({ count: 0 }) },
     clientAccount: { findFirst: async () => null },
   } as never
 }

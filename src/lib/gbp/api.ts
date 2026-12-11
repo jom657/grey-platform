@@ -3,11 +3,14 @@ import { dropAgencyGoogleToken, getAgencyGoogleToken } from "@/lib/agencies/goog
 import { accessTokenOf, forgetClientLogin, resolveClientLogin } from "@/lib/platform/client-login";
 import { ownerOfExternalId } from "@/lib/platform/data-source-ids";
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
+import { GbpHttpError } from "./errors";
 import { parseLocalPost, parseLocation, parseLocationProfile, parseReview } from "./parse";
+import { serviceTypesOf, profileLocale, type GbpLocationPatch, type GbpProfileMaskPath } from "./profile-patch";
 import type { GbpCategoryInfo, GbpLocalPost, GbpLocation, GbpLocationProfile, GbpReview } from "./types";
 
 const ACCT = "https://mybusinessaccountmanagement.googleapis.com/v1";
 const INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
+const VERIFY = "https://mybusinessverifications.googleapis.com/v1";
 const V4 = "https://mybusiness.googleapis.com/v4";
 
 const REVIEW_PAGE_CAP = 5;
@@ -60,7 +63,8 @@ async function authed(url: string, init: RequestInit = {}, on: On = {}): Promise
       return authed(url, init, { ...who, retried: true });
     }
     if (!res.ok) {
-      throw new Error(`GBP ${init.method ?? "GET"} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      // The full body rides on the error (gbpErrorReason reads Google's reason); the message keeps 200 characters.
+      throw new GbpHttpError(init.method ?? "GET", res.status, await res.text());
     }
     return res;
   } finally {
@@ -314,6 +318,96 @@ export async function getCategories(
     });
   }
   return categoryIds.map((id) => byId.get(id)).filter((c): c is GbpCategoryInfo => !!c);
+}
+
+/**
+ * The service types the given categories allow (one getCategories read, at most 10 ids), with a name per
+ * service type id. Region and language fall back to US / en. No ids, no call. Shared by gbp_read and the
+ * profile update proposal (preflight R9). A read.
+ */
+export async function categoryServiceTypes(
+  clientAccountId: string,
+  categoryIds: string[],
+  regionCode: string | null,
+  languageCode: string | null,
+): Promise<ReturnType<typeof serviceTypesOf>> {
+  if (categoryIds.length === 0) return serviceTypesOf([]);
+  const locale = profileLocale({ regionCode, languageCode });
+  return serviceTypesOf(
+    await getCategories(clientAccountId, categoryIds.slice(0, CATEGORY_BATCH_MAX), locale.regionCode, locale.languageCode),
+  );
+}
+
+/** Google categories whose display name matches the search (up to 10, BASIC view). A read. */
+export async function findCategories(
+  clientAccountId: string,
+  displayName: string,
+  regionCode: string,
+  languageCode: string,
+): Promise<{ id: string; name: string }[]> {
+  const q = [
+    `filter=${encodeURIComponent(`displayName=${displayName}`)}`,
+    `regionCode=${encodeURIComponent(regionCode)}`,
+    `languageCode=${encodeURIComponent(languageCode)}`,
+    "view=BASIC",
+    "pageSize=10",
+  ].join("&");
+  const res = await authed(`${INFO}/categories?${q}`, {}, { clientAccountId });
+  const j = (await res.json()) as { categories?: { name?: string; displayName?: string }[] };
+  return (j.categories ?? []).filter((c) => c.name).map((c) => ({ id: String(c.name), name: String(c.displayName ?? "") }));
+}
+
+/**
+ * Changes a location's profile content (Business Information `locations.patch`). `locationName` is the
+ * full `accounts/{a}/locations/{id}` name, the same target posts and replies use, so one allowlist entry
+ * covers every Business Profile write. Runs on the client's own resolved login. A refusal throws
+ * GbpHttpError with Google's full body.
+ */
+export async function updateLocationProfile(
+  locationName: string,
+  patch: GbpLocationPatch,
+  updateMask: GbpProfileMaskPath[],
+  on: { clientAccountId: string; validateOnly?: boolean },
+): Promise<void> {
+  assertOutboundAllowed("gbp", locationName);
+  if (updateMask.length === 0) throw new Error("updateLocationProfile: empty update mask");
+  const id = locationName.split("/locations/")[1];
+  if (!id) throw new Error(`updateLocationProfile: not a location name: ${locationName}`);
+  const q = `updateMask=${updateMask.join(",")}${on.validateOnly ? "&validateOnly=true" : ""}`;
+  await authed(
+    `${INFO}/locations/${id}?${q}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) },
+    { clientAccountId: on.clientAccountId },
+  );
+}
+
+const splitMask = (m: unknown) =>
+  typeof m === "string"
+    ? m
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+/** Which of the fields Google holds for review (`pendingMask`) or shows differently (`diffMask`). A read. */
+export async function getLocationGoogleUpdated(
+  clientAccountId: string,
+  locationId: string,
+  readMask: GbpProfileMaskPath[],
+): Promise<{ pendingMask: string[]; diffMask: string[]; hasGoogleUpdated: boolean }> {
+  const res = await authed(`${INFO}/locations/${locationId}:getGoogleUpdated?readMask=${readMask.join(",")}`, {}, { clientAccountId });
+  const j = (await res.json()) as { pendingMask?: string; diffMask?: string; hasGoogleUpdated?: boolean };
+  return { pendingMask: splitMask(j.pendingMask), diffMask: splitMask(j.diffMask), hasGoogleUpdated: j.hasGoogleUpdated === true };
+}
+
+/** Whether the login still has the say over the profile, and whether Google wants it verified. A read. */
+export async function getVoiceOfMerchantState(
+  clientAccountId: string,
+  locationId: string,
+): Promise<{ hasVoiceOfMerchant: boolean; verifyPending: boolean }> {
+  const res = await authed(`${VERIFY}/locations/${locationId}/VoiceOfMerchantState`, {}, { clientAccountId });
+  const j = (await res.json()) as { hasVoiceOfMerchant?: boolean; verify?: unknown };
+  return { hasVoiceOfMerchant: j.hasVoiceOfMerchant === true, verifyPending: j.verify != null };
 }
 
 export async function getLocationAttributes(

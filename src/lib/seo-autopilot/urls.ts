@@ -1,5 +1,27 @@
 export type PageKind = "home" | "contact" | "service" | "location" | "other";
 
+const HAS_SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
+
+/** True when the value starts with a scheme ("https://..."). */
+export function hasScheme(u: string): boolean {
+  return HAS_SCHEME.test(u.trim());
+}
+
+/**
+ * A site's host, lower case without "www." ("" when it doesn't parse). A scheme-less address
+ * ("example.com", as client websites are often stored) reads as https. The one host helper for the
+ * SEO checks (validate.ts and the agent's fix drafts).
+ */
+export function siteHost(u: string | null | undefined): string {
+  const s = (u ?? "").trim();
+  if (!s) return "";
+  try {
+    return new URL(hasScheme(s) ? s : `https://${s}`).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 /**
  * One key per page however GSC or the site spells it: https, no www, lowercase
  * host + path, no query/hash, no trailing slash (root stays "https://host/").

@@ -84,7 +84,9 @@ export async function setAgencyScope(agencyId: string | null): Promise<void> {
     if (!agency) throw new Error("Agency not found");
     store.set(AGENCY_SCOPE_COOKIE, agency.id, agencyScopeCookieOptions());
   }
-  revalidatePath("/", "layout");
+  // No revalidatePath here: every caller navigates or refreshes after the switch. Revalidating
+  // made the action re-render the page the user was on (agency A's URL, ids and client state)
+  // under agency B's cookie, at the same time as the caller's own navigation.
 }
 
 export async function listAgencies(): Promise<(AgencySummary & { clientCount: number })[]> {

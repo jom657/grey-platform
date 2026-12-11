@@ -18,7 +18,7 @@ const rec = { id: "rid", reviewId: "r1", clientAccountId: "c1", locationName: "a
 
 function makeDb(found: unknown = rec) {
   return {
-    gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+    gbpPost: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn(), create: jest.fn() },
     gbpReviewRecord: { findFirst: jest.fn().mockResolvedValue(found), update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     clientAccount: { findFirst: jest.fn() },
     gbpAutomationConfig: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn() },

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
+  categoryServiceTypes,
   fullLocationName,
-  getCategories,
   getLocationAttributes,
   getLocationProfile,
   listClientLocations,
@@ -9,6 +9,7 @@ import {
   listMedia,
   listRecentReviews,
 } from '@/lib/gbp/api'
+import { serviceTypesOf } from '@/lib/gbp/profile-patch'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { FetchHttpError } from '@/lib/analytics-store/fetch/types'
 import { GSC_LIVE_DIMENSIONS, gscLiveQuery, type GscDimension, type GscLiveRow } from '@/lib/analytics-store/fetch/gsc'
@@ -102,13 +103,11 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
           ? section(async () => {
               const [p, attributes] = await Promise.all([getLocationProfile(clientId, id), getLocationAttributes(clientId, id)])
               const categoryIds = [p.primaryCategoryId, ...(p.additionalCategoryIds ?? [])].filter((c): c is string => !!c)
-              const cats = categoryIds.length
-                ? await section(() => getCategories(clientId, categoryIds.slice(0, 10), p.regionCode ?? 'US', p.languageCode ?? 'en'))
-                : []
-              const info = Array.isArray(cats) ? cats : []
-              const names = new Map(info.flatMap((c) => c.serviceTypes.map((t) => [t.serviceTypeId, t.name] as const)))
-              const services = (p.services ?? []).map((x) => (x.kind === 'structured' ? { ...x, name: names.get(x.serviceTypeId) ?? null } : x))
-              const allTypes = info.flatMap((c) => c.serviceTypes.map((t) => ({ categoryId: c.id, serviceTypeId: t.serviceTypeId, name: t.name })))
+              const types = categoryIds.length
+                ? await section(() => categoryServiceTypes(clientId, categoryIds, p.regionCode, p.languageCode))
+                : null
+              const { serviceTypes: allTypes, serviceTypeNames } = types && 'serviceTypes' in types ? types : serviceTypesOf([])
+              const services = (p.services ?? []).map((x) => (x.kind === 'structured' ? { ...x, name: serviceTypeNames[x.serviceTypeId] ?? null } : x))
               return {
                 ...p,
                 categoryIds: { primary: p.primaryCategoryId ?? null, additional: p.additionalCategoryIds ?? [] },

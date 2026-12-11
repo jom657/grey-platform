@@ -4,6 +4,7 @@
 // forwards the failed attempt's own system/init and an error `result` frame first.
 import { sidecarPost, sidecarRefusal } from "@/lib/agents/skills/sidecar-request";
 import { parseSseFrames } from "@/lib/agents/skills/sidecar";
+import { isAgentFileName } from "@/lib/agency-agents/file-name";
 
 export type AgentChannel = "edge" | "stable";
 
@@ -28,12 +29,36 @@ export function agentMcpUrl(env: Record<string, string | undefined> = process.en
   return raw;
 }
 
+/** A file the sidecar keeps for 7 days instead of sending inline (contract C2). */
+export type LargeRunFile = { name: string; size: number; sha256: string };
+
 export type AgentRunResult = {
   result: string;
   sessionId: string | null;
   files: { name: string; size: number; base64: string }[];
   skipped: { name: string; reason: string }[];
+  largeFiles: LargeRunFile[];
 };
+
+const MAX_LARGE_FILE_BYTES = 524_288_000;
+const MAX_LARGE_FILES = 100;
+const SHA256_HEX = /^[a-f0-9]{64}$/;
+
+/** The done frame's `largeFiles`, keeping only well-formed entries (name rule, 1 byte to 500 MB, hex sha256), at most 100. */
+export function parseLargeFiles(v: unknown): LargeRunFile[] {
+  if (!Array.isArray(v)) return [];
+  const out: LargeRunFile[] = [];
+  for (const e of v) {
+    if (out.length >= MAX_LARGE_FILES) break;
+    if (!e || typeof e !== "object") continue;
+    const { name, size, sha256 } = e as Record<string, unknown>;
+    if (typeof name !== "string" || !isAgentFileName(name)) continue;
+    if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_LARGE_FILE_BYTES) continue;
+    if (typeof sha256 !== "string" || !SHA256_HEX.test(sha256)) continue;
+    out.push({ name, size, sha256 });
+  }
+  return out;
+}
 
 /** 25 minutes: queue + run, under the run token's 30. */
 export const AGENT_SIDECAR_TIMEOUT_MS = 1_500_000;
@@ -107,6 +132,7 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
         sessionId?: unknown;
         files?: unknown;
         skipped?: unknown;
+        largeFiles?: unknown;
         message?: unknown;
       };
       if (rec.type === "done" && typeof rec.result === "string") {
@@ -115,6 +141,7 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
           sessionId: typeof rec.sessionId === "string" ? rec.sessionId : null,
           files: Array.isArray(rec.files) ? (rec.files as AgentRunResult["files"]) : [],
           skipped: Array.isArray(rec.skipped) ? (rec.skipped as AgentRunResult["skipped"]) : [],
+          largeFiles: parseLargeFiles(rec.largeFiles),
         };
       } else if (rec.type === "error") {
         errorMessage = typeof rec.message === "string" ? rec.message : "sidecar error";

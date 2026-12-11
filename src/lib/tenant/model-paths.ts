@@ -48,6 +48,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   GbpReviewRecord: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpAutomationConfig: ["clientAccount", "clientAccountId", "ClientAccount"],
   GbpPost: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientSocialPost: ["clientAccount", "clientAccountId", "ClientAccount"],
   PhotoAutomationConfig: ["clientAccount", "clientAccountId", "ClientAccount"],
   PhotoCandidate: ["clientAccount", "clientAccountId", "ClientAccount"],
   VaultCollection: ["clientAccount", "clientAccountId", "ClientAccount"],

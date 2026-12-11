@@ -15,6 +15,11 @@ const refresh = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePathname: () => pathname }));
 const setAgencyScope = jest.fn(async () => {});
 jest.mock("@/actions/agencies", () => ({ setAgencyScope: (...a: unknown[]) => setAgencyScope(...(a as [])) }));
+const toastError = jest.fn();
+jest.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastError(...a) } }));
+// Entering or leaving the portal is a full page load, so nothing from the previous agency survives.
+const assign = jest.fn();
+(globalThis as unknown as { window: unknown }).window = { location: { assign } };
 
 type ItemProps = { onSelect?: () => void; children?: React.ReactNode };
 const items: ItemProps[] = [];
@@ -63,17 +68,36 @@ it("has no Agency settings item any more", () => {
   expect(items.some((i) => text(i.children).includes("Agency settings"))).toBe(false);
 });
 
-it("choosing an agency sets the scope then opens /portal", async () => {
+it("choosing an agency sets the scope then loads /portal as a new page", async () => {
   await pick("Agency SEO", null);
   expect(setAgencyScope).toHaveBeenCalledWith("a2");
-  expect(push).toHaveBeenCalledWith("/portal");
+  expect(assign).toHaveBeenCalledWith("/portal");
+  expect(push).not.toHaveBeenCalled();
+});
+
+it("switching agency inside agency A's portal reloads, never soft-navigates (agency B can't inherit A's rows)", async () => {
+  pathname = "/portal";
+  await pick("Agency SEO", "agency_magnet");
+  expect(setAgencyScope).toHaveBeenCalledWith("a2");
+  expect(assign).toHaveBeenCalledWith("/portal");
+  expect(push).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it("a failed switch shows a toast and stays put instead of throwing to the error screen", async () => {
+  setAgencyScope.mockRejectedValueOnce(new Error("Forbidden"));
+  pathname = "/portal";
+  await pick("Agency SEO", "agency_magnet");
+  expect(toastError).toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
 });
 
 it("All agencies on a portal page goes to /admin/agencies", async () => {
   pathname = "/portal/analytics";
   await pick("All agencies", "a2");
   expect(setAgencyScope).toHaveBeenCalledWith(null);
-  expect(push).toHaveBeenCalledWith("/admin/agencies");
+  expect(assign).toHaveBeenCalledWith("/admin/agencies");
   expect(refresh).not.toHaveBeenCalled();
 });
 
@@ -82,6 +106,7 @@ it("All agencies elsewhere just refreshes", async () => {
   expect(setAgencyScope).toHaveBeenCalledWith(null);
   expect(refresh).toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
 });
 
 it("uses sidebar tokens", () => {
