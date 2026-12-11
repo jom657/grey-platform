@@ -7,7 +7,6 @@ import type { Prisma } from "@prisma/client";
 
 export type SnapshotFeature =
   | "site-health"
-  | "llm-visibility"
   | "rank-tracker"
   | "backlinks";
 

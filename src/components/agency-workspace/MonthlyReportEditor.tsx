@@ -424,6 +424,15 @@ function ReportEditorBody({
             </fieldset>
           )}
 
+          {content.aiVisibility && (
+            <label className="flex min-h-[44px] items-center gap-3 text-sm text-foreground">
+              <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={content.aiVisibility.shown} disabled={locked} onChange={() => dispatch({ type: "toggleAiVisibility" })} />
+              <span>
+                Show AI visibility: <span className="tabular-nums">{content.aiVisibility.found} of {content.aiVisibility.answers}</span> AI answers
+              </span>
+            </label>
+          )}
+
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium text-foreground">What improved</legend>
             {content.improved.map((l, i) => (

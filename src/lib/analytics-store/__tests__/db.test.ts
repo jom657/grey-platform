@@ -38,6 +38,8 @@ const saved = { ...process.env };
 
 async function load() {
   jest.resetModules();
+  // Pools are shared per process on globalThis; each test starts with none.
+  delete (globalThis as { analyticsStorePools?: unknown }).analyticsStorePools;
   return import("@/lib/analytics-store/db");
 }
 

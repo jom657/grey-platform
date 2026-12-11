@@ -110,3 +110,31 @@ describe("questions in report content", () => {
     expect(out.questions).toEqual(questions);
   });
 });
+
+describe("AI visibility in the report content", () => {
+  const ai = {
+    found: 3, answers: 10, prevScore: null, shown: true, checkedOn: "2026-11-02",
+    engines: [{ engine: "chatgpt" as const, found: 3, answers: 10 }], foundFor: ["What's the best roof repair company in Austin, TX?"],
+  };
+  const withAi: ReportContentV1 = { ...current, aiVisibility: ai };
+
+  it("round-trips through the schema; older content without it still parses", () => {
+    expect(parseContent(JSON.parse(JSON.stringify(withAi))).aiVisibility).toEqual(ai);
+    expect(parseContent(JSON.parse(JSON.stringify(current))).aiVisibility).toBeUndefined();
+    expect(() => parseContent({ ...withAi, aiVisibility: { ...ai, engines: [{ engine: "bing", found: 1, answers: 1 }] } })).toThrow();
+  });
+
+  it("cleanEdits changes only `shown`, never the numbers", () => {
+    const out = cleanEdits({ aiVisibility: { shown: false, found: 10, answers: 10 } }, withAi);
+    expect(out.aiVisibility).toEqual({ ...ai, shown: false });
+    expect(cleanEdits({ aiVisibility: { shown: false } }, current).aiVisibility).toBeUndefined();
+  });
+
+  it("refreshContent takes the new numbers and keeps a hidden block hidden", () => {
+    const fresh = { ...ai, found: 5 };
+    const hidden = { ...withAi, aiVisibility: { ...ai, shown: false } };
+    const out = refreshContent(hidden, { headline: current.headline, work: current.work, goals: current.goals, aiVisibility: fresh });
+    expect(out.aiVisibility).toEqual({ ...fresh, shown: false });
+    expect(refreshContent(withAi, { headline: current.headline, work: current.work, goals: current.goals }).aiVisibility).toBeNull();
+  });
+});

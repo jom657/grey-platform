@@ -37,6 +37,8 @@ export function publishedToReport(base: ClientReport, row: PublishedInput): Clie
     goals: content.goals,
     // Older reports have no questions; an unticked headline item hides its matching lines.
     questions: applyShown(content.questions, new Set(content.headline.filter((h) => !h.shown).map((h) => h.key))),
+    // Frozen at publish; a block the agency hid stays hidden. Older reports have none.
+    aiVisibility: content.aiVisibility?.shown ? content.aiVisibility : null,
     notes: [],
     empty: false,
     live: null,

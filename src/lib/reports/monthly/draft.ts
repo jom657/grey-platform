@@ -1,6 +1,7 @@
 // AI draft of a monthly client report, through the Claude Code sidecar. Any AI failure (sidecar down,
 // unreadable answer, a URL or brand word in the text) falls back to template text and sets aiError:
 // a draft is always created. The AI never writes the note.
+import { keepShown } from "@/lib/ai-visibility/report-shape";
 import { z } from "zod";
 import { runSidecarPrompt } from "@/lib/agents/skills/sidecar";
 import { buildVerdict } from "@/lib/reports/verdict";
@@ -155,6 +156,7 @@ export async function draftMonthlyReport(
       note: snap.notesSeed,
       goals: snap.goals,
       questions: snap.questions,
+      aiVisibility: snap.aiVisibility,
     };
     const row = await createDraft(agencyId, clientAccountId, month, period, content, meta);
     return { id: row.id, aiError };
@@ -177,6 +179,7 @@ export async function draftMonthlyReport(
     note: old.note,
     goals: snap.goals,
     questions: snap.questions,
+    aiVisibility: keepShown(snap.aiVisibility, old.aiVisibility),
   };
   await setDraftAi(agencyId, existing.id, content, meta, period);
   return { id: existing.id, aiError };

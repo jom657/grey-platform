@@ -22,6 +22,9 @@ export function buildPoolConfig(env: Env = process.env): PoolConfig {
     max: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : DEFAULT_POOL_MAX,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    // TCP keepalive so the server notices connections from a container that died
+    // (a redeploy) instead of keeping them, and their slots, for hours.
+    keepAlive: true,
   };
 
   const caPath = env.PGSSLROOTCERT?.trim();

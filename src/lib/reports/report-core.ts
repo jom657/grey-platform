@@ -3,6 +3,7 @@
 // (client-report.ts) and getLiveClientReport (live-report.ts). Reads one client through the analytics
 // store readers and tenantDb(agencyId). A source that isn't connected, or has nothing for the
 // month, is null with a reason, never 0.
+import type { ReportAiVisibility } from "@/lib/ai-visibility/report-shape";
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { parseAccentColor } from "@/lib/agencies/accent";
@@ -86,6 +87,8 @@ export type ClientReport = {
   mapGrids?: MapGridView[];
   /** The Overview's customers / worth it / found on Google answers; null or absent when nothing has data. */
   questions?: ReportQuestions | null;
+  /** AI visibility for Found on Google: frozen in a published report, else the newest check (loadClientLinkReport). */
+  aiVisibility?: ReportAiVisibility | null;
 };
 
 export type LiveTile = {

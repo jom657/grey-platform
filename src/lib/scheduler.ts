@@ -27,6 +27,7 @@ import { sendAiUsageAlerts } from "@/lib/ai-usage/alerts";
 import { tickSeoFixFollowups } from "@/lib/seo-autopilot/followups";
 import { importSeoUtilsGrids } from "@/lib/seo-utils/import";
 import { runDueMapGrids } from "@/lib/map-grids/runner";
+import { runDueAiVisibility } from "@/lib/ai-visibility/runner";
 
 let started = false;
 
@@ -276,6 +277,20 @@ export function startScheduler() {
     } catch (err) {
       console.error("[scheduler] map grids crashed:", err);
       recordBeat("map-grids", false, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  // AI visibility — daily 09:45 UTC. One check per client per calendar month (client ACTIVE,
+  // agency has tool:ai-visibility, Brain has services): ChatGPT, Gemini and Google AI Mode answers.
+  // A paid API read, so it only runs where schedulers run (live).
+  cron.schedule("45 9 * * *", async () => {
+    try {
+      const { checked, failed } = await runDueAiVisibility();
+      if (checked) console.log(`[scheduler] ai visibility: checked=${checked} failed=${failed}`);
+      recordBeat("ai-visibility", true, `checked=${checked} failed=${failed}`);
+    } catch (err) {
+      console.error("[scheduler] ai visibility crashed:", err);
+      recordBeat("ai-visibility", false, err instanceof Error ? err.message : String(err));
     }
   });
 

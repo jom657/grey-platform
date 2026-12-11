@@ -45,7 +45,7 @@ function Questions({ report, words, map }: { report: ClientReport; words: Questi
     <>
       {q?.customers && <CustomersSection q={q.customers} words={words} />}
       {q?.value && <ValueSection q={q.value} />}
-      <FoundSection q={q?.found} words={words} grids={map?.grids} mapHref={map?.href} />
+      <FoundSection q={q?.found} words={words} grids={map?.grids} mapHref={map?.href} ai={report.aiVisibility} />
     </>
   );
 }

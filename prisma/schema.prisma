@@ -279,6 +279,7 @@ model ClientAccount {
   forumMentions         ForumMention[]
   automationClients     AutomationClient[]
   gbpLocationLinks      GbpLocationLink[]
+  aiVisibilityRuns      AiVisibilityRun[]
   gbpReviews            GbpReviewRecord[]
   portalRunNows         PortalRunNow[]
   gbpConfig             GbpAutomationConfig?
@@ -4297,4 +4298,39 @@ model PortalRunNow {
 
   @@index([clientAccountId, tool, ranAt])
   @@index([ranAt])
+}
+
+// AI visibility: one monthly (or Refresh) check of whether ChatGPT, Gemini and Google AI Mode
+// name or link the client. Spec docs/superpowers/specs/2026-12-11-ai-visibility-design.md.
+enum AiVisibilityTrigger {
+  SCHEDULED
+  MANUAL
+}
+
+enum AiVisibilityStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+model AiVisibilityRun {
+  id              String              @id @default(cuid())
+  clientAccountId String
+  clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  trigger         AiVisibilityTrigger
+  status          AiVisibilityStatus  @default(RUNNING)
+  startedAt       DateTime            @default(now())
+  finishedAt      DateTime?
+  // Answers received (question x engine cells that came back) and those naming or linking the client.
+  answers         Int                 @default(0)
+  found           Int                 @default(0)
+  score           Float?
+  // AiVisibilityResults (src/lib/ai-visibility/types.ts).
+  results         Json?
+  // Platform team only.
+  costUsd         Float?
+  error           String?
+  createdById     String?
+
+  @@index([clientAccountId, startedAt])
 }

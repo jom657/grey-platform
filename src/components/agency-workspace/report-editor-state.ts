@@ -13,6 +13,7 @@ type TextField = "verdict" | "summary" | "comingUp" | "note";
 export type EditorAction =
   | { type: "field"; field: TextField; value: string }
   | { type: "toggleHeadline"; key: HeadlineKey }
+  | { type: "toggleAiVisibility" }
   | { type: "setImproved"; index: number; value: string }
   | { type: "addImproved" }
   | { type: "removeImproved"; index: number }
@@ -29,6 +30,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return edit({ ...c, [action.field]: action.value });
     case "toggleHeadline":
       return edit({ ...c, headline: c.headline.map((h) => (h.key === action.key ? { ...h, shown: !h.shown } : h)) });
+    case "toggleAiVisibility":
+      return c.aiVisibility ? edit({ ...c, aiVisibility: { ...c.aiVisibility, shown: !c.aiVisibility.shown } }) : state;
     case "setImproved":
       return edit({ ...c, improved: c.improved.map((l, i) => (i === action.index ? action.value : l)) });
     case "addImproved":
@@ -57,6 +60,7 @@ export function editsOf(c: ReportContentV1) {
     work: c.work,
     comingUp: c.comingUp,
     note: c.note,
+    ...(c.aiVisibility ? { aiVisibility: { shown: c.aiVisibility.shown } } : {}),
   };
 }
 
