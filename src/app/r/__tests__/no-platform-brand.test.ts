@@ -133,6 +133,30 @@ describe("client report shows no platform brand", () => {
     expect(text(html(createElement(ClientReportView, { report: withGrid, view: "work", linkFor: reportLink })))).not.toContain("Map rankings");
     expect(text(html(createElement(ClientReportView, { report: real, view: "overview", linkFor: reportLink })))).not.toContain("Map rankings");
   });
+  it("AI visibility shows in Found on Google on the overview and the PDF, with engine names and no provider or model name", () => {
+    const withAi: ClientReport = {
+      ...real,
+      aiVisibility: {
+        found: 9, answers: 30, prevScore: 0.2, shown: true, checkedOn: "2026-11-02",
+        engines: [{ engine: "chatgpt", found: 4, answers: 10 }, { engine: "gemini", found: 2, answers: 10 }, { engine: "ai_mode", found: 3, answers: 10 }],
+        foundFor: ["What's the best plumber company in Mesa, AZ?"],
+      },
+    };
+    for (const view of ["overview", "all"] as const) {
+      const t = text(html(createElement(ClientReportView, { report: withAi, view, linkFor: reportLink })));
+      expect(t).toContain("In AI answers");
+      expect(t).toContain("of 30 AI answers recommend you");
+      expect(t).toContain("+10 pts since last month");
+      expect(t).toContain("ChatGPT 4/10");
+      expect(t).toContain("Google AI Mode 3/10");
+      expect(t).toContain("What's the best plumber company in Mesa, AZ?");
+      expect(t).not.toMatch(BANNED);
+      expect(t).not.toMatch(/DataForSEO|gpt-4|gemini-2|claude|Refresh|cost/i);
+    }
+    expect(text(html(createElement(ClientReportView, { report: withAi, view: "work", linkFor: reportLink })))).not.toContain("In AI answers");
+    const hidden: ClientReport = { ...withAi, aiVisibility: { ...withAi.aiVisibility!, shown: false } };
+    expect(text(html(createElement(ClientReportView, { report: hidden, view: "overview", linkFor: reportLink })))).not.toContain("In AI answers");
+  });
   it("empty report: says so and shows no standalone 0", () => {
     const h = html(createElement(ClientReportView, { report: empty, view: "all", linkFor: reportLink }));
     expect(h).not.toMatch(BANNED);

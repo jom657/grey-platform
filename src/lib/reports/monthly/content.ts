@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { WorkKind } from "@prisma/client";
 import type { HeadlineKey, ReportGoals } from "@/lib/reports/report-core";
 import type { ReportQuestions } from "@/lib/reports/questions";
+import { keepShown, reportAiVisibilitySchema, type ReportAiVisibility } from "@/lib/ai-visibility/report-shape";
 
 export const VERDICT_MAX = 140;
 export const SUMMARY_MAX = 600;
@@ -31,6 +32,8 @@ export type ReportContentV1 = {
   goals: ReportGoals | null;
   /** The Overview's customers / worth it / found on Google, frozen at the snapshot; absent on older reports. */
   questions?: ReportQuestions | null;
+  /** AI visibility (Found on Google), frozen at the snapshot; absent on older reports. */
+  aiVisibility?: ReportAiVisibility | null;
 };
 
 const httpUrl = z
@@ -107,6 +110,7 @@ const contentSchema = z.object({
   note: z.string().max(NOTE_MAX),
   goals: goalsSchema.nullable(),
   questions: questionsSchema.nullable().optional(),
+  aiVisibility: reportAiVisibilitySchema.nullable().optional(),
 });
 
 export function parseContent(json: unknown): ReportContentV1 {
@@ -119,7 +123,7 @@ const clip = (v: unknown, max: number): string => (typeof v === "string" ? v.tri
 
 /**
  * Applies the agency's edits to `current`. Only verdict, summary, improved, headline `shown`, work `hidden`,
- * added MANUAL lines, comingUp and note can change; numbers, labels, goals and automatic work lines never do.
+ * added MANUAL lines, comingUp, note and AI visibility `shown` can change; numbers, labels, goals and automatic work lines never do.
  * Text is trimmed and clipped to the limits; a bad link throws.
  */
 export function cleanEdits(input: unknown, current: ReportContentV1): ReportContentV1 {
@@ -136,6 +140,8 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
       .filter(Boolean)
       .slice(0, IMPROVED_LINES);
   }
+  const ai = e.aiVisibility as { shown?: unknown } | null | undefined;
+  if (out.aiVisibility && ai && typeof ai === "object" && typeof ai.shown === "boolean") out.aiVisibility.shown = ai.shown;
   if (Array.isArray(e.headline)) {
     for (const h of e.headline as { key?: unknown; shown?: unknown }[]) {
       const target = out.headline.find((x) => x.key === h?.key);
@@ -175,11 +181,17 @@ export function cleanEdits(input: unknown, current: ReportContentV1): ReportCont
 
 /**
  * Fresh numbers, work and goals from a new snapshot on top of an existing report: text, headline `shown` flags
- * (by key), work `hidden` flags (by kind|doneOn|title|url) and MANUAL lines are kept.
+ * (by key), work `hidden` flags (by kind|doneOn|title|url), MANUAL lines and the AI visibility `shown` flag are kept.
  */
 export function refreshContent(
   old: ReportContentV1,
-  snap: { headline: ReportContentV1["headline"]; work: ReportContentV1["work"]; goals: ReportGoals | null; questions?: ReportQuestions | null },
+  snap: {
+    headline: ReportContentV1["headline"];
+    work: ReportContentV1["work"];
+    goals: ReportGoals | null;
+    questions?: ReportQuestions | null;
+    aiVisibility?: ReportAiVisibility | null;
+  },
 ): ReportContentV1 {
   const shown = new Map(old.headline.map((h) => [h.key, h.shown]));
   const hidden = new Map(old.work.filter((w) => w.kind !== "MANUAL").map((w) => [workKey(w), w.hidden]));
@@ -189,5 +201,6 @@ export function refreshContent(
     work: [...snap.work.map((w) => ({ ...w, hidden: hidden.get(workKey(w)) ?? w.hidden })), ...old.work.filter((w) => w.kind === "MANUAL")],
     goals: snap.goals,
     questions: snap.questions ?? null,
+    aiVisibility: keepShown(snap.aiVisibility, old.aiVisibility),
   };
 }

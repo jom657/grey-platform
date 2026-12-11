@@ -14,6 +14,7 @@ import { readWorkDoneRange } from "@/lib/reports/work-done";
 import { getPlan } from "@/lib/reports/work-items";
 import type { ReportContentV1 } from "@/lib/reports/monthly/content";
 import { readReportQuestions, type ReportQuestions } from "@/lib/reports/questions";
+import { readReportAiVisibility, type ReportAiVisibility } from "@/lib/ai-visibility/report";
 
 const MAX_HEADLINE = 4;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,6 +51,7 @@ type Snapshot = {
   notesSeed: string;
   goals: ReportGoals | null;
   questions: ReportQuestions | null;
+  aiVisibility: ReportAiVisibility | null;
   clientName: string;
   brandName: string;
 };
@@ -60,13 +62,14 @@ export async function buildSnapshot(agencyId: string, clientAccountId: string, p
   const { store } = ctx;
   const win = periodWindow(start, end);
 
-  const [numbers, work, plan, notes, goals, questions] = await Promise.all([
+  const [numbers, work, plan, notes, goals, questions, aiVisibility] = await Promise.all([
     store ? section("numbers", () => readNumbers(store, win)) : Promise.resolve(null),
     section("work done", () => readWorkDoneRange(agencyId, clientAccountId, start, end, { now, includeHidden: true, limit: 500 })),
     section("plan", () => getPlan(agencyId, clientAccountId)),
     section("notes", () => listReportNotes(agencyId, clientAccountId, end.slice(0, 7))),
     readGoals(ctx, now),
     section("questions", () => readReportQuestions(ctx, win)),
+    section("ai visibility", () => readReportAiVisibility(agencyId, clientAccountId, new Date(`${end}T23:59:59.999Z`), now)),
   ]);
 
   const tiles = numbers ?? [];
@@ -88,6 +91,7 @@ export async function buildSnapshot(agencyId: string, clientAccountId: string, p
     notesSeed: (notes ?? []).map((n) => n.body).join("\n\n"),
     goals,
     questions,
+    aiVisibility: aiVisibility ?? null,
     clientName: ctx.client.name,
     brandName: ctx.agency.brandName,
   };
