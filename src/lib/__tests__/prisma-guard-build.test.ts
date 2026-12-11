@@ -33,3 +33,23 @@ describe("shouldGuardDatabase", () => {
     expect(shouldGuardDatabase({ NODE_ENV: "test" } as NodeJS.ProcessEnv)).toBe(false);
   });
 });
+
+describe("one client per process", () => {
+  it("reuses the client (and its pool) when the module is loaded again, in production too", () => {
+    const { Pool } = jest.requireMock("pg") as { Pool: jest.Mock };
+    const env = process.env as Record<string, string | undefined>;
+    const before = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      // A second bundle loading src/lib/prisma.ts (instrumentation vs request code).
+      const a = jest.requireActual<typeof import("@/lib/prisma")>("@/lib/prisma").prisma;
+      jest.isolateModules(() => {
+        const b = jest.requireActual<typeof import("@/lib/prisma")>("@/lib/prisma").prisma;
+        expect(b).toBe(a);
+      });
+      expect(Pool.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      env.NODE_ENV = before;
+    }
+  });
+});

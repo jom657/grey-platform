@@ -30,9 +30,13 @@ function createPrismaClient() {
   return new PrismaClient({ adapter });
 }
 
+// One client (and one pool) per process, in production too. Next.js bundles
+// instrumentation (background jobs) and the request code separately, so a
+// module-level client would be created once per bundle, each with its own pool of
+// DB_POOL_MAX: two pools of 10 went over the web role's CONNECTION LIMIT 12 in prod
+// ("too many connections for role platform_prod_web", 2026-12-12).
 const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;
 
 export { prisma };
 export default prisma;
