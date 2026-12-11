@@ -194,6 +194,7 @@ describe("the agency user actions are enumerated", () => {
         "emailPortalAgencyInvite",
         "invitePortalAgencyUser",
         "listPortalAgencyUsers",
+        "makePortalAgencyOwner",
         "removePortalAgencyUser",
         "resendPortalAgencyInvite",
       ].sort(),

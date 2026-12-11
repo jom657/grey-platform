@@ -109,6 +109,7 @@ import {
   listAgencyUsers,
   removeAgencyUser,
   resendAgencyInvite,
+  setAgencyOwner,
 } from "../invites";
 
 const ENV = { ...process.env };
@@ -374,5 +375,57 @@ describe("ownership helpers (the portal's cross-agency boundary)", () => {
     await expect(agencyOwnsInvite("B", id)).resolves.toBe(false);
     await expect(agencyOwnsInvite("A", "nope")).resolves.toBe(false);
     await expect(agencyOwnsInvite("A", "")).resolves.toBe(false);
+  });
+});
+
+describe("agency owner", () => {
+  const role = (id: string) => mockStore.users.find((u) => u.id === id)!.agencyRole;
+
+  it("the first person invited to an agency with no owner becomes the OWNER; the next is STAFF", async () => {
+    const first = await createAgencyInvite("C", { email: "first@c.test", name: "Cy" }, "team1");
+    const second = await createAgencyInvite("C", { email: "second@c.test", name: "Di" }, "team1");
+    if (!first.ok || !second.ok) throw new Error("create failed");
+    expect(role(first.userId)).toBe("OWNER");
+    expect(role(second.userId)).toBe("STAFF");
+  });
+
+  it("an owner whose invite expired doesn't count: the next invite becomes the owner", async () => {
+    const first = await createAgencyInvite("C", { email: "first@c.test", name: "Cy" }, "team1", Date.now() - 8 * 86_400_000);
+    if (!first.ok) throw new Error("create failed");
+    const next = await createAgencyInvite("C", { email: "next@c.test", name: "Ed" }, "team1");
+    if (!next.ok) throw new Error("create failed");
+    expect(role(next.userId)).toBe("OWNER");
+  });
+
+  it("removing the owner clears the role, so Health asks for a new one", async () => {
+    mockStore.users.push({ id: "a-2", email: "two@a.test", role: "AGENCY", isActive: true, agencyId: "A", agencyRole: "STAFF" });
+    await expect(removeAgencyUser("A", "a-owner", "a-2")).resolves.toEqual({ ok: true });
+    expect(role("a-owner")).toBe("STAFF");
+  });
+
+  it("setAgencyOwner moves ownership to an active or invited person; everyone else becomes STAFF", async () => {
+    mockStore.users.push({ id: "a-2", email: "two@a.test", role: "AGENCY", isActive: true, agencyId: "A", agencyRole: "STAFF" });
+    await expect(setAgencyOwner("A", "a-2")).resolves.toEqual({ ok: true });
+    expect(role("a-2")).toBe("OWNER");
+    expect(role("a-owner")).toBe("STAFF");
+    const invited = await createAgencyInvite("A", { email: "new@a.test", name: "Nia" }, "a-2");
+    if (!invited.ok) throw new Error("create failed");
+    await expect(setAgencyOwner("A", invited.userId)).resolves.toEqual({ ok: true });
+    expect(role(invited.userId)).toBe("OWNER");
+    expect(role("a-2")).toBe("STAFF");
+    expect(role("b-owner")).toBe("OWNER");
+  });
+
+  it("setAgencyOwner refuses a removed person and another agency's person", async () => {
+    mockStore.users.push({ id: "a-gone", email: "gone@a.test", role: "AGENCY", isActive: false, agencyId: "A", agencyRole: "STAFF" });
+    await expect(setAgencyOwner("A", "a-gone")).resolves.toEqual({ ok: false, error: "Invite them again first." });
+    await expect(setAgencyOwner("A", "b-owner")).resolves.toEqual({ ok: false, error: "Person not found." });
+    expect(role("a-owner")).toBe("OWNER");
+    expect(role("b-owner")).toBe("OWNER");
+  });
+
+  it("listAgencyUsers marks the owner", async () => {
+    const rows = await listAgencyUsers("A");
+    expect(rows.find((r) => r.id === "a-owner")?.owner).toBe(true);
   });
 });

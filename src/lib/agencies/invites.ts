@@ -5,8 +5,10 @@
 // shown once, at creation. Opening /join/<token> never uses it (findOpenInvite);
 // clicking Join signs in through the "agency-invite" provider, which claims it
 // (claimAgencyInvite) and activates the user.
-// The invited person is an AGENCY user (STAFF), inactive until they join.
-// OWNER and STAFF have the same rights. Platform-only model (not tenantDb):
+// The invited person is an AGENCY user, inactive until they join: the agency's
+// OWNER when it has none yet (active, or invited with an open link), else STAFF.
+// setAgencyOwner hands ownership to someone else. OWNER and STAFF have the same
+// rights; the owner is who Health's "Owner invited" step looks for. Platform-only model (not tenantDb):
 // callers pass the agency id from portalAuth() / requireAdminOrManager().
 import { randomBytes } from "crypto";
 import prisma from "@/lib/prisma";
@@ -21,6 +23,7 @@ const USED_ELSEWHERE = "This address is already used on the platform.";
 const ALREADY_MEMBER = "Already on your team.";
 const NOT_FOUND = "Person not found.";
 const LAST_PERSON = "You can't remove the last person on this team.";
+const NOT_ON_TEAM = "Invite them again first.";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const TRY_AGAIN = "Please try again.";
@@ -38,6 +41,18 @@ export function inviteUrl(token: string): string {
 }
 
 const openWhere = (now: number) => ({ usedAt: null, cancelledAt: null, expiresAt: { gt: new Date(now) } });
+
+/** True when the agency has an owner who is active or invited with an open link. */
+async function agencyHasOwner(tx: Tx, agencyId: string, now: number): Promise<boolean> {
+  const owners = await tx.user.findMany({
+    where: { agencyId, role: "AGENCY", agencyRole: "OWNER" },
+    select: { id: true, isActive: true },
+  });
+  if (owners.some((o) => o.isActive)) return true;
+  if (owners.length === 0) return false;
+  const open = await tx.agencyInvite.count({ where: { userId: { in: owners.map((o) => o.id) }, ...openWhere(now) } });
+  return open > 0;
+}
 
 /** Cancels the user's open invites and stores a new one. Returns the link (shown once). */
 async function issueInvite(tx: Tx, agencyId: string, userId: string, createdById: string, now: number): Promise<string> {
@@ -59,8 +74,8 @@ async function issueInvite(tx: Tx, agencyId: string, userId: string, createdById
 }
 
 /**
- * Invites a person to the agency's team. A new address gets an inactive STAFF
- * user; this agency's removed user is reused (active again only once they
+ * Invites a person to the agency's team. A new address gets an inactive user,
+ * OWNER when the agency has no owner yet, else STAFF; this agency's removed user is reused (active again only once they
  * join). Refuses an address any other user holds (team, client, another agency)
  * and an active member of this agency.
  */
@@ -81,15 +96,19 @@ export async function createAgencyInvite(
         select: { id: true, role: true, agencyId: true, isActive: true },
       });
       let userId: string;
+      const agencyRole = (await agencyHasOwner(tx, agencyId, now)) ? "STAFF" : "OWNER";
       if (existing) {
         if (existing.role !== "AGENCY" || existing.agencyId !== agencyId) return { ok: false, error: USED_ELSEWHERE } as const;
         if (existing.isActive) return { ok: false, error: ALREADY_MEMBER } as const;
         userId = existing.id;
-        // A re-invite carries the name just entered.
-        await tx.user.update({ where: { id: existing.id }, data: { name } });
+        // A re-invite carries the name just entered (and ownership, when the agency has no owner).
+        await tx.user.update({
+          where: { id: existing.id },
+          data: agencyRole === "OWNER" ? { name, agencyRole } : { name },
+        });
       } else {
         const created = await tx.user.create({
-          data: { email, name, role: "AGENCY", agencyId, agencyRole: "STAFF", isActive: false },
+          data: { email, name, role: "AGENCY", agencyId, agencyRole, isActive: false },
           select: { id: true },
         });
         userId = created.id;
@@ -200,7 +219,7 @@ export async function removeAgencyUser(agencyId: string, userId: string, actorUs
       async (tx) => {
         const user = await tx.user.findUnique({
           where: { id: userId },
-          select: { id: true, role: true, agencyId: true, isActive: true },
+          select: { id: true, role: true, agencyId: true, isActive: true, agencyRole: true },
         });
         if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
         if (user.isActive) {
@@ -208,6 +227,8 @@ export async function removeAgencyUser(agencyId: string, userId: string, actorUs
           if (active <= 1) return { ok: false, error: LAST_PERSON } as const;
           await tx.user.update({ where: { id: user.id }, data: { isActive: false } });
         }
+        // A removed owner is no longer the owner: Health asks for a new one and the next invite becomes it.
+        if (user.agencyRole === "OWNER") await tx.user.update({ where: { id: user.id }, data: { agencyRole: "STAFF" } });
         await tx.agencyInvite.updateMany({
           where: { userId: user.id, usedAt: null, cancelledAt: null },
           data: { cancelledAt: new Date() },
@@ -217,6 +238,35 @@ export async function removeAgencyUser(agencyId: string, userId: string, actorUs
       // Two people removing each other at once can't both pass the last-person check.
       SERIALIZABLE,
       );
+  } catch (e) {
+    if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
+    throw e;
+  }
+}
+
+/**
+ * Makes this agency's person the owner and everyone else STAFF (one owner per
+ * agency). The person must be on the team: active, or invited with an open link.
+ */
+export async function setAgencyOwner(agencyId: string, userId: string, now = Date.now()): Promise<Result> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true, agencyId: true, isActive: true },
+      });
+      if (!user || user.role !== "AGENCY" || user.agencyId !== agencyId) return { ok: false, error: NOT_FOUND } as const;
+      if (!user.isActive) {
+        const open = await tx.agencyInvite.count({ where: { userId: user.id, ...openWhere(now) } });
+        if (open === 0) return { ok: false, error: NOT_ON_TEAM } as const;
+      }
+      await tx.user.updateMany({
+        where: { agencyId, role: "AGENCY", agencyRole: "OWNER" },
+        data: { agencyRole: "STAFF" },
+      });
+      await tx.user.update({ where: { id: user.id }, data: { agencyRole: "OWNER" } });
+      return { ok: true } as const;
+    }, SERIALIZABLE);
   } catch (e) {
     if (isSerializationFailure(e)) return { ok: false, error: TRY_AGAIN };
     throw e;
@@ -233,6 +283,8 @@ export type AgencyUserRow = {
   everJoined: boolean;
   /** The open invite's id (for Cancel), else null. */
   openInviteId: string | null;
+  /** The agency's owner (agencyRole OWNER). */
+  owner: boolean;
 };
 
 /** The agency's own AGENCY user (any status), else null. For ownership checks in portal actions. */
@@ -264,7 +316,7 @@ export async function agencyOwnsInvite(agencyId: string, inviteId: string): Prom
 export async function listAgencyUsers(agencyId: string, now = Date.now()): Promise<AgencyUserRow[]> {
   const users = await prisma.user.findMany({
     where: { agencyId, role: "AGENCY" },
-    select: { id: true, name: true, email: true, isActive: true },
+    select: { id: true, name: true, email: true, isActive: true, agencyRole: true },
     orderBy: { createdAt: "asc" },
   });
   if (users.length === 0) return [];
@@ -300,6 +352,7 @@ export async function listAgencyUsers(agencyId: string, now = Date.now()): Promi
       lastSignInAt: at ? new Date(at) : null,
       everJoined: at > 0,
       openInviteId: open.get(u.id) ?? null,
+      owner: u.agencyRole === "OWNER",
     };
   });
 }

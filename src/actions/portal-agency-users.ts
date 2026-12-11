@@ -23,6 +23,7 @@ import {
   listAgencyUsers,
   removeAgencyUser,
   resendAgencyInvite,
+  setAgencyOwner,
   type AgencyUserRow,
 } from "@/lib/agencies/invites";
 
@@ -130,6 +131,16 @@ export async function removePortalAgencyUser(userId: string): Promise<Done> {
   if (!gate.ok) return gate;
   if (!(await findAgencyUser(gate.me.agencyId, userId))) return { ok: false, error: FORBIDDEN };
   const r = await removeAgencyUser(gate.me.agencyId, userId, gate.me.userId);
+  if (r.ok) refresh();
+  return r;
+}
+
+/** Hands the agency's ownership to one of its own people (everyone else becomes staff). */
+export async function makePortalAgencyOwner(userId: string): Promise<Done> {
+  const gate = await requirePortalWrite();
+  if (!gate.ok) return gate;
+  if (!(await findAgencyUser(gate.me.agencyId, userId))) return { ok: false, error: FORBIDDEN };
+  const r = await setAgencyOwner(gate.me.agencyId, userId);
   if (r.ok) refresh();
   return r;
 }
