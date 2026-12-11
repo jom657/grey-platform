@@ -39,6 +39,8 @@ export type AiVisibilityView = {
   refreshAfter: string | null;
   paused: boolean;
   error: string | null;
+  /** Set by the action: the viewer may press Refresh (team ADMIN/MANAGER, agency staff). */
+  canRefresh: boolean;
   costUsd?: number | null;
 };
 
@@ -57,7 +59,7 @@ function tally(values: string[], key: "name" | "domain"): { name: string; count:
 }
 
 export function emptyView(state: AiVisibilityState): AiVisibilityView {
-  return { state, latest: null, prevScore: null, trend: [], running: false, nextCheck: null, refreshAfter: null, paused: false, error: null };
+  return { state, latest: null, prevScore: null, trend: [], running: false, nextCheck: null, refreshAfter: null, paused: false, error: null, canRefresh: false };
 }
 
 /** Newest DONE run per month, newest first. */

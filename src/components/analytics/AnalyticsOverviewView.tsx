@@ -28,7 +28,8 @@ import { LsaView } from "./source-views/LsaView";
 import { GbpView } from "./source-views/GbpView";
 import { GhlView } from "./source-views/GhlView";
 import { SiteHealthView } from "./source-views/SiteHealthView";
-import { LlmVisibilityView } from "./source-views/LlmVisibilityView";
+import { AiVisibilityView } from "./source-views/AiVisibilityView";
+import type { AiVisibilityView as AiVisibilityData } from "@/lib/ai-visibility/view";
 import { RankTrackerView } from "./source-views/RankTrackerView";
 import { BacklinksView } from "./source-views/BacklinksView";
 import { GscView } from "./source-views/GscView";
@@ -46,6 +47,7 @@ import {
   getClientLocalPresence,
   getClientActivity,
   getClientMapGrids,
+  getAiVisibility,
   getDetailedOverview,
   getOverallAnalysis,
   getOverviewBoard,
@@ -119,6 +121,7 @@ export function AnalyticsOverviewView({
   });
   // Map grids with a scan (Overview summary + Map Tracker tab): one client only, keyed by client id.
   const [mapGrids, setMapGrids] = useState<{ result: MapGridView[]; forClientId: string | null }>({ result: [], forClientId: null });
+  const [aiVisibility, setAiVisibility] = useState<{ result: AiVisibilityData | null; forClientId: string | null }>({ result: null, forClientId: null });
   // Reviews, unanswered LSA messages, work done (one client, per period). A new period keeps the
   // client's last result on screen until it lands, so the cards don't blink out.
   const [activity, setActivity] = useState<{ result: ClientActivity | null; forClientId: string | null }>({ result: null, forClientId: null });
@@ -233,6 +236,23 @@ export function AnalyticsOverviewView({
     };
   }, [clientId, mapGrids.forClientId]);
 
+  // AI visibility: read once per client (stored checks only); decides whether the tab shows.
+  useEffect(() => {
+    if (clientId == null || aiVisibility.forClientId === clientId) return;
+    let cancelled = false;
+    getAiVisibility(clientId)
+      .then((d) => {
+        if (!cancelled) setAiVisibility({ result: d, forClientId: clientId });
+      })
+      .catch((err: unknown) => {
+        console.error("[analytics] getAiVisibility failed:", err);
+        if (!cancelled) setAiVisibility({ result: null, forClientId: clientId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, aiVisibility.forClientId]);
+
   const detailedLoading = detailed.forKey !== dataKey;
   const detailedResult = detailed.forKey === dataKey ? detailed.result : null;
   const detailedError = detailed.forKey === dataKey ? detailed.error : null;
@@ -315,6 +335,7 @@ export function AnalyticsOverviewView({
   const scopeLabel = currentClient ? currentClient.businessName : detailedPayload?.scopeLabel ?? "All clients";
   const localPresenceForView = filteringByClient && localPresence.forClientId === clientId ? localPresence.result : null;
   const mapGridsForView = filteringByClient && mapGrids.forClientId === clientId ? mapGrids.result : [];
+  const aiVisibilityForView = filteringByClient && aiVisibility.forClientId === clientId ? aiVisibility.result : null;
   const ready = data.configured && !data.agencyEmpty;
 
   const hiddenTabs = (() => {
@@ -325,6 +346,9 @@ export function AnalyticsOverviewView({
     if (!localOk) hidden.add("local");
     // Map Tracker: only when one of the client's grids has a scan.
     if (mapGridsForView.length === 0) hidden.add("mapTracker");
+    // AI visibility: agencies and clients only when the agency has it on; clients only once a check exists.
+    const ai = aiVisibilityForView;
+    if (!ai || ((isAgency || isLocked) && ai.state === "off") || (isLocked && !ai.latest)) hidden.add("llmVisibility");
     // Tabs that need the client's website (Jom, 2026-12-07: don't show a tab that isn't set up).
     if (!currentClient?.website?.trim()) {
       for (const id of ["siteHealth", "rankTracker", "backlinks", "bing"] as const) hidden.add(id);
@@ -499,6 +523,7 @@ export function AnalyticsOverviewView({
                 sourceId={activeSource}
                 detailed={detailedPayload}
                 localPresence={localPresenceForView}
+                aiVisibility={aiVisibilityForView}
                 clientId={clientId}
                 meta={sourceMeta}
                 scopeLabel={scopeLabel}
@@ -530,6 +555,7 @@ function SourceSectionRenderer({
   sourceId,
   detailed,
   localPresence,
+  aiVisibility,
   clientId,
   meta,
   scopeLabel,
@@ -537,6 +563,7 @@ function SourceSectionRenderer({
   sourceId: SourceId;
   detailed: NonNullable<DetailedAnalyticsResult>["detailed"];
   localPresence: LocalPresence | null;
+  aiVisibility: AiVisibilityData | null;
   clientId: string | null;
   meta: import("./source-registry").SourceMeta;
   scopeLabel?: string;
@@ -568,7 +595,8 @@ function SourceSectionRenderer({
       );
     case "llmVisibility":
       return (
-        <LlmVisibilityView
+        <AiVisibilityView
+          initial={aiVisibility}
           clientId={clientId}
           meta={meta}
           scopeLabel={scopeLabel}

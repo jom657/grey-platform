@@ -70,14 +70,16 @@ export type SourceMeta = {
 export const SOURCES: readonly SourceMeta[] = [
   {
     id: "overview",
-    label: "Overview",
+    label: "Overview",
+
     subtitle: "Every source in one place",
     Icon: House,
     color: "var(--accent, #64748B)",
   },
   {
     id: "fb",
-    label: "Facebook Ads",
+    label: "Facebook Ads",
+
     subtitle: "Spend, reach and leads from Meta ads",
     Icon: Facebook,
     iconUrl: PLATFORM_LOGOS.facebookAds.url,
@@ -87,7 +89,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "google",
-    label: "Google Ads",
+    label: "Google Ads",
+
     subtitle: "Search and display campaigns",
     Icon: Megaphone,
     iconUrl: PLATFORM_LOGOS.googleAds.url,
@@ -97,7 +100,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "lsa",
-    label: "Local Services Ads",
+    label: "Local Services Ads",
+
     subtitle: "Leads and messages from Local Services Ads",
     Icon: ShieldCheck,
     iconUrl: PLATFORM_LOGOS.lsa.url,
@@ -107,7 +111,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "gsc",
-    label: "Search Console",
+    label: "Search Console",
+
     subtitle: "How the site shows up in Google search",
     Icon: Search,
     iconUrl: PLATFORM_LOGOS.gsc.url,
@@ -117,7 +122,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "bing",
-    label: "Bing Search",
+    label: "Bing Search",
+
     subtitle: "How the site shows up in Bing search",
     Icon: Globe,
     iconUrl: PLATFORM_LOGOS.bing.url,
@@ -127,7 +133,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "ga",
-    label: "Google Analytics",
+    label: "Google Analytics",
+
     subtitle: "Visits and engagement on the website",
     Icon: Activity,
     iconUrl: PLATFORM_LOGOS.ga.url,
@@ -137,7 +144,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "gbp",
-    label: "Business Profile",
+    label: "Business Profile",
+
     subtitle: "Views, calls and directions from the Google profile",
     Icon: MapPin,
     color: "#4285f4",
@@ -146,7 +154,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "llm",
-    label: "AI search traffic",
+    label: "AI search traffic",
+
     subtitle: "Visits referred by AI assistants",
     Icon: Bot,
     color: "var(--c-llm, #f59e0b)",
@@ -154,7 +163,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "ghl",
-    label: "GoHighLevel",
+    label: "GoHighLevel",
+
     subtitle: "Forms and calls from HighLevel",
     Icon: Workflow,
     iconUrl: PLATFORM_LOGOS.ghl.url,
@@ -162,7 +172,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "local",
-    label: "Local Presence",
+    label: "Local Presence",
+
     subtitle: "Map grids and citations",
     Icon: MapPinned,
     iconUrl: PLATFORM_LOGOS.geogrid.url,
@@ -170,7 +181,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "siteHealth",
-    label: "Site Health",
+    label: "Site Health",
+
     subtitle: "Core Web Vitals and PageSpeed",
     Icon: Gauge,
     color: "var(--c-llm, #f59e0b)",
@@ -178,15 +190,17 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "llmVisibility",
-    label: "AI Visibility",
-    subtitle: "Brand visibility across LLMs",
+    label: "AI Visibility",
+
+    subtitle: "Do AI assistants recommend this client?",
     Icon: Sparkles,
     color: "var(--c-llm, #f59e0b)",
-    // No detailedKey — single-client-only, on-demand LLM queries.
+    // No detailedKey — single-client-only; stored monthly checks (src/lib/ai-visibility).
   },
   {
     id: "rankTracker",
-    label: "Rank Tracker",
+    label: "Rank Tracker",
+
     subtitle: "Live Google positions",
     Icon: Search,
     color: "var(--accent, #64748B)",
@@ -194,7 +208,8 @@ export const SOURCES: readonly SourceMeta[] = [
   },
   {
     id: "backlinks",
-    label: "Backlinks",
+    label: "Backlinks",
+
     subtitle: "Sites that link to this one",
     Icon: Link2,
     color: "#5b8def",
