@@ -38,7 +38,7 @@ export async function enqueueAgentRun(messageId: string): Promise<void> {
   try {
     // Bounded: a plain add waits forever while Redis reconnects. A late add after the timeout is
     // harmless (the run claim is QUEUED -> RUNNING only, and the jobId dedupes).
-    await addWithTimeout(agencyAgentQueue, "run", { messageId }, { jobId: `run:${messageId}` });
+    await addWithTimeout(agencyAgentQueue, "run", { messageId }, { jobId: `run-${messageId}` });
     return;
   } catch (err) {
     console.error("[agency-agent] enqueue failed:", (err as Error).message);
