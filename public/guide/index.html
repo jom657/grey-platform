@@ -678,7 +678,23 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <figure class="shot"><img src="img/agency-analytics.jpg" alt="Analytics across all clients" loading="lazy"><figcaption>All clients: leads, search, cost and the client list.</figcaption></figure>
     <figure class="shot"><img src="img/agency-analytics-client.jpg" alt="Analytics for one client" loading="lazy"><figcaption>One client, with a tab per source and on-demand panels.</figcaption></figure>
   </div>
-  <p>Pick a client from the dropdown at the top. On-demand panels: <b>Site Health</b>, <b>AI visibility</b>, <b>Rank tracker</b> and <b>Backlinks</b>; they show the last stored result and can be refreshed.</p>
+  <p>Pick a client from the dropdown at the top. On-demand panels: <b>Site Health</b>, <b>Rank tracker</b> and <b>Backlinks</b>; they show the last stored result and can be refreshed. <b>AI visibility</b> is checked monthly (see <a href="#agency-ai-visibility">AI visibility</a>).</p>
+</section>
+
+<section class="topic" id="agency-ai-visibility" data-updated="2026-12-11">
+  <h3>AI visibility</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
+  <p class="lede">Do ChatGPT, Gemini and Google AI Mode recommend this client when customers ask for its services in its cities? Checked once a month, with a trend.</p>
+  <p class="where">Where: <b>Analytics</b>, pick a client, then the <b>AI Visibility</b> tab</p>
+  <figure class="shot"><img src="img/agency-ai-visibility.jpg" alt="AI Visibility tab with the score, a trend, the three AI assistants and the questions grid" loading="lazy"><figcaption>The share of AI answers that recommend the client, its change since last month, one tile per AI assistant, then every question asked.</figcaption></figure>
+  <ol class="steps">
+    <li>Our team turns on <b>AI visibility</b> for the agency (Settings › Features). It's off until then, and each check is paid.</li>
+    <li>Fill in the client's services and service areas in its <b>Brain</b> (client page › Setup › Brain, or <b>Fill from website</b>). The questions are built from them, up to 10, such as "Who's the best company for drain cleaning in Round Rock, TX?".</li>
+    <li>The first check runs in the next monthly sweep. To see results sooner, press <b>Refresh</b> (once a day per client).</li>
+  </ol>
+  <p>In the questions grid, a ringed dot means the answer <b>linked</b> the client's website and a filled dot means it <b>named</b> the business; an empty circle means it didn't mention them. Click a question to read what each assistant said (team and agency only). <b>Also recommended</b> lists other businesses the answers named, and <b>Most cited sites</b> shows where the answers got their information.</p>
+  <p>The client report shows the same check under <b>Found on Google</b>, as "In AI answers": how many answers recommend them, the change since last month and the questions they were found for. Untick <b>Show AI visibility</b> in the report editor to leave it out.</p>
+  <aside class="note">Clients only see the score, the trend and the questions. They never see what the answers said, the other businesses or the sites. A published report keeps the check it was published with.</aside>
 </section>
 
 <section class="topic" id="agency-tools" data-updated="2026-12-11">
@@ -795,7 +811,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
   <table>
     <tr><th>Tab</th><th>What's in it</th></tr>
-    <tr><td><b>Overview</b></td><td>A one-line verdict, then three questions. <b>Your customers</b>: new leads and calls and where they came from (Local Services, Google Ads, Facebook, Business Profile calls), with recent Local Services leads shown as short names like "Sam W.". <b>Worth it</b>: what each lead cost per channel. <b>Found on Google</b>: searches on page 1, star rating, clicks and visits, and the map grid. Then What improved, What we did, the goal, Coming up and a note from the team.</td></tr>
+    <tr><td><b>Overview</b></td><td>A one-line verdict, then three questions. <b>Your customers</b>: new leads and calls and where they came from (Local Services, Google Ads, Facebook, Business Profile calls), with recent Local Services leads shown as short names like "Sam W.". <b>Worth it</b>: what each lead cost per channel. <b>Found on Google</b>: searches on page 1, star rating, clicks and visits, the map grid, and how often AI assistants recommend them. Then What improved, What we did, the goal, Coming up and a note from the team.</td></tr>
     <tr><td><b>Analytics</b></td><td>Live charts, one tab per connected source, for 7 days, 30 days or month to date. Ignores the month picker.</td></tr>
     <tr><td><b>Work and goals</b></td><td>The plan (First 90 days → Month 12 and on) and how they'll get there, when a goal is written; work done grouped by week; coming up; notes.</td></tr>
   </table>
@@ -873,6 +889,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-11">
   <h3>What changed</h3>
   <ul>
+    <li><b>11 Dec 2026</b>: added <b>AI visibility</b>: a monthly check of whether AI assistants recommend each client, on Analytics and in the client report.</li>
     <li><b>11 Dec 2026</b>: added screenshots of every screen and more step-by-step detail. Agencies now get an owner: the first person invited, or whoever gets <b>Make owner</b> on Settings › Team.</li>
     <li><b>11 Dec 2026</b>: the guide is now part of the platform: open it from <b>Help guide</b> in the team sidebar.</li>
     <li><b>11 Dec 2026</b>: rewritten in plain language: clients don't need to sign in to see their report, and no technical settings.</li>
