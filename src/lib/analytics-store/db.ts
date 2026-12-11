@@ -25,7 +25,9 @@ const ENV_VAR: Record<Kind, string> = {
 // Connection budget (operations design §5.3): analytics writer 4 + readers 2.
 const POOL_MAX: Record<Kind, number> = { writer: 4, reader: 2, tenant: 2 };
 
-const pools = new Map<Kind, Pool>();
+// Shared per process (not per bundle), for the same reason as the Prisma client in src/lib/prisma.ts.
+const globalForPools = globalThis as unknown as { analyticsStorePools?: Map<Kind, Pool> };
+const pools: Map<Kind, Pool> = (globalForPools.analyticsStorePools ??= new Map<Kind, Pool>());
 
 function getPool(kind: Kind): Pool {
   const existing = pools.get(kind);
