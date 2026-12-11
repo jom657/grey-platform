@@ -18,7 +18,7 @@ let inline: Promise<void> = Promise.resolve();
 export async function enqueueDraft(replyId: string): Promise<void> {
   try {
     // Bounded: a plain add waits forever while Redis reconnects (src/lib/platform/queue-add.ts).
-    await addWithTimeout(emailReplyQueue, "draft", { replyId }, { jobId: `draft:${replyId}` });
+    await addWithTimeout(emailReplyQueue, "draft", { replyId }, { jobId: `draft-${replyId}` });
   } catch {
     const { runDraft } = await import("@/lib/email-replies/draft");
     inline = inline
