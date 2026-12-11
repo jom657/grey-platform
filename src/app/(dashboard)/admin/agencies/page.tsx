@@ -10,8 +10,8 @@ import prisma from "@/lib/prisma";
 import { agencyChecklists, onboardingMatrix } from "@/lib/platform-health/onboarding";
 import type { AgencyOnboardingData } from "@/components/health/AgencyOnboarding";
 
-export default async function AgenciesPage({ searchParams }: { searchParams: Promise<{ platform?: string }> }) {
-  const [agencies, session, { platform }] = await Promise.all([listAgencies(), auth(), searchParams]);
+export default async function AgenciesPage({ searchParams }: { searchParams: Promise<{ platform?: string; open?: string }> }) {
+  const [agencies, session, { platform, open }] = await Promise.all([listAgencies(), auth(), searchParams]);
   const user = session?.user?.id
     ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } })
     : null;
@@ -29,7 +29,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
   const canEditOnboarding = user?.role === "ADMIN" || user?.role === "MANAGER";
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">
-      <AgenciesList agencies={agencies} onboarding={onboarding} canEditOnboarding={canEditOnboarding} />
+      <AgenciesList agencies={agencies} onboarding={onboarding} canEditOnboarding={canEditOnboarding} initialOpen={open ?? null} />
       {isAdmin && <AgentsLaunchCard launched={launched} />}
       {account && <PlatformAccountCard account={account} result={platform?.startsWith("gbp_") ? null : (platform ?? null)} />}
       {account && <PlatformGbpAccountCard gbp={account.gbp} result={platform?.startsWith("gbp_") ? platform : null} />}

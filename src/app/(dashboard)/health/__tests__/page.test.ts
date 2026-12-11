@@ -17,6 +17,8 @@ jest.mock("@/lib/agencies/scope", () => ({ getAgencyScope: jest.fn(async () => n
 jest.mock("@/lib/platform-health/reconcile", () => ({ ensureFreshIssues: jest.fn(async () => {}) }));
 jest.mock("@/lib/platform-health/read", () => ({ readHealth: jest.fn() }));
 jest.mock("@/lib/platform-health/onboarding", () => ({ onboardingSummary: jest.fn(async () => []) }));
+jest.mock("@/lib/platform-health/agency-steps", () => ({ agencySetupSteps: jest.fn(async () => new Map()) }));
+jest.mock("@/actions/health-setup", () => ({ loadSetupDetails: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { user: { findUnique: jest.fn() } } }));
 
 import { auth } from "@/lib/auth";
