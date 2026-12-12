@@ -4,13 +4,15 @@ import { ClientLoginError } from '@/lib/platform/client-login'
 import { AgencyConnectionError } from '@/lib/agencies/connections'
 import { SourceAccessError, FetchQuotaError, type SourceKind, type SourceRow } from '@/lib/analytics-store/fetch/types'
 import { Ga4QuotaExhaustedError } from '@/lib/analytics-store/fetch/rate-limit'
+import { AdsQuotaPausedError } from '@/lib/lsa/ads-api'
 
-export type LiveService = 'GOOGLE_GBP' | 'GOOGLE_GSC' | 'GOOGLE_GA'
+export type LiveService = 'GOOGLE_GBP' | 'GOOGLE_GSC' | 'GOOGLE_GA' | 'GOOGLE_ADS'
 
 export const LIVE_LABEL: Record<LiveService, string> = {
   GOOGLE_GBP: 'Business Profile',
   GOOGLE_GSC: 'Search Console',
   GOOGLE_GA: 'Google Analytics',
+  GOOGLE_ADS: 'Google Ads',
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -46,7 +48,7 @@ export function loginRefusal(service: LiveService, err: unknown): string | null 
   }
   if (err instanceof AgencyConnectionError) return reconnect
   if (err instanceof SourceAccessError) return `The connected login can't read this client's ${label}. Check its access.`
-  if (err instanceof FetchQuotaError || err instanceof Ga4QuotaExhaustedError) return `${label} is busy right now. Try again later.`
+  if (err instanceof FetchQuotaError || err instanceof Ga4QuotaExhaustedError || err instanceof AdsQuotaPausedError) return `${label} is busy right now. Try again later.`
   return null
 }
 
@@ -77,6 +79,7 @@ const PICK_NOUN: Record<LiveService, string> = {
   GOOGLE_GSC: 'Search Console site',
   GOOGLE_GA: 'Google Analytics property',
   GOOGLE_GBP: 'Business Profile',
+  GOOGLE_ADS: 'Google Ads account',
 }
 
 /** The first source by default, or the one `wanted` names (normalized like stored ids); an id that is not the client's is refused. */
