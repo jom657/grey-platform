@@ -254,15 +254,45 @@ function lsaScope(clients: StoreClient[]): Scope {
   return scopeWhere(clients, isLsaSource);
 }
 
-/**
- * Regular Google Ads accounts: GOOGLE_ADS sources that are not the client's LSA
- * account. An LSA account's spend is read from lsa_day (readKpis, readClientRows,
- * readChannelTotals), so its ads_day rows are left out to count the money once.
- * Every Google Ads spend read must use this; readCampaigns (Task 4) must too.
- * (readHealthInputs keeps the plain GOOGLE_ADS scope: Health Score is unchanged.)
- */
+/** Every Google Ads account, LSA accounts included (see googleAdsTotals). */
 function googleAdsScope(clients: StoreClient[]): Scope {
-  return scopeWhere(clients, (c, s) => s.kind === "GOOGLE_ADS" && !isLsaSource(c, s));
+  return scopeOf(clients, ["GOOGLE_ADS"]);
+}
+
+/** The Local Services campaigns, whose money and leads lsa_day holds. */
+const LOCAL_SERVICES = "campaign_type = 'LOCAL_SERVICES'";
+
+/**
+ * Google Ads totals per source without the LSA money: a regular account's
+ * ads_day as is; an LSA account's ads_day (the whole account) minus its Local
+ * Services campaigns, so its Search / Performance Max spend counts once and the
+ * LSA spend is read from lsa_day only. Every Google Ads spend read uses this
+ * (readKpis, readClientRows, readChannelTotals); readCampaigns leaves the LSA
+ * account's Local Services campaigns out the same way. (Parity review
+ * 2026-12-12: the old rule dropped the LSA account's ads_day altogether, so an
+ * account running both showed $942 of $4,519.) readHealthInputs keeps the plain
+ * GOOGLE_ADS scope: Health Score is unchanged.
+ */
+async function googleAdsTotals(
+  q: Queryable,
+  clients: StoreClient[],
+  cols: Record<string, string>,
+  win: WindowRange
+): Promise<{ scope: Scope; totals: Map<number, CurPri> }> {
+  const scope = googleAdsScope(clients);
+  const [all, local] = await Promise.all([
+    windowTotals(q, "ads_day", cols, scope, win),
+    windowTotals(q, "ads_campaign_day", cols, lsaScope(clients), win, { where: LOCAL_SERVICES, params: [] }),
+  ]);
+  for (const [sourceId, l] of local) {
+    const a = all.get(sourceId);
+    if (!a) continue;
+    for (const k of Object.keys(cols)) {
+      a.cur[k] = Math.max(0, (a.cur[k] ?? 0) - (l.cur[k] ?? 0));
+      a.pri[k] = Math.max(0, (a.pri[k] ?? 0) - (l.pri[k] ?? 0));
+    }
+  }
+  return { scope, totals: all };
 }
 
 /**
@@ -712,7 +742,6 @@ export async function readLoadedThrough(q: Queryable, client: StoreClient): Prom
 /** The overview's headline KPIs over the clients' connected sources. */
 export async function readKpis(q: Queryable, clients: StoreClient[], win: WindowRange): Promise<OverviewKpis> {
   const fb = scopeOf(clients, ["FACEBOOK_ADS"]);
-  const ads = googleAdsScope(clients);
   const lsa = lsaScope(clients);
   const forms = scopeOf(clients, ["GHL"]);
   const calls = callScope(clients);
@@ -721,7 +750,7 @@ export async function readKpis(q: Queryable, clients: StoreClient[], win: Window
 
   const [fbT, adsT, formsT, lsaT, callsT, gaT, gscT, formsDaily, lsaDaily, gbp] = await Promise.all([
     windowTotals(q, "fb_day", { cost_micros: "cost_micros" }, fb, win),
-    windowTotals(q, "ads_day", { cost_micros: "cost_micros" }, ads, win),
+    googleAdsTotals(q, clients, { cost_micros: "cost_micros" }, win).then((r) => r.totals),
     windowTotals(q, "forms_day", { submissions: "submissions" }, forms, win),
     windowTotals(q, "lsa_day", { leads: "leads", cost_micros: "cost_micros" }, lsa, win),
     windowTotals(q, "calls_day", { calls: "calls" }, calls, win),
@@ -786,7 +815,7 @@ export async function readClientRows(
   const lsa = lsaScope(clients);
   const [fbT, adsT, formsT, lsaT, gaT, gscT] = await Promise.all([
     windowTotals(q, "fb_day", MICROS, fb, win),
-    windowTotals(q, "ads_day", MICROS, ads, win),
+    googleAdsTotals(q, clients, MICROS, win).then((r) => r.totals),
     windowTotals(q, "forms_day", { submissions: "submissions" }, forms, win),
     windowTotals(q, "lsa_day", { leads: "leads", cost_micros: "cost_micros" }, lsa, win),
     windowTotals(q, "ga_day", { sessions: "sessions" }, ga, win),
@@ -833,7 +862,7 @@ export async function readChannelTotals(q: Queryable, clients: StoreClient[], wi
   const fb = scopeOf(clients, ["FACEBOOK_ADS"]);
   const lsa = lsaScope(clients);
   const [adsT, fbT, lsaT] = await Promise.all([
-    windowTotals(q, "ads_day", { cost_micros: "cost_micros", conversions: "conversions" }, ads, win),
+    googleAdsTotals(q, clients, { cost_micros: "cost_micros", conversions: "conversions" }, win).then((r) => r.totals),
     windowTotals(q, "fb_day", { cost_micros: "cost_micros", leads: "leads", conversions: "conversions" }, fb, win),
     windowTotals(q, "lsa_day", { cost_micros: "cost_micros", leads: "leads" }, lsa, win),
   ]);
@@ -873,8 +902,8 @@ export type CampaignRow = {
 };
 
 /**
- * Top `limit` campaigns by spend in the current window, Google Ads (regular
- * accounts, not LSA) and Facebook merged and sorted by spend desc. Results:
+ * Top `limit` campaigns by spend in the current window, Google Ads (every
+ * account, without the LSA account's Local Services campaigns) and Facebook merged and sorted by spend desc. Results:
  * Google conversions; Facebook leads, or conversions when the campaign's
  * current and prior leads are both 0.
  */
@@ -884,8 +913,13 @@ export async function readCampaigns(q: Queryable, clients: StoreClient[], win: W
   const KEY = "source_id::text || ':' || campaign_external_id";
   const texts = { name: "max(campaign_name)", source: "max(source_id)", external: "max(campaign_external_id)" };
   const spend = "cost_micros / 1000000.0";
+  // The LSA account's Local Services campaigns are lsa_day's money: left out, its other campaigns kept.
+  const lsaIds = lsaScope(clients).sourceIds;
+  const notLocal = lsaIds.length
+    ? { where: `NOT (${LOCAL_SERVICES} AND source_id = ANY($E1::int[]))`, params: [lsaIds] }
+    : {};
   const [adsR, fbR] = await Promise.all([
-    dimTotals(q, "ads_campaign_day", KEY, { spend, conversions: "conversions" }, ads, win, { order: "spend", limit, texts }),
+    dimTotals(q, "ads_campaign_day", KEY, { spend, conversions: "conversions" }, ads, win, { order: "spend", limit, texts, ...notLocal }),
     dimTotals(q, "fb_campaign_day", KEY, { spend, leads: "leads", conversions: "conversions" }, fb, win, { order: "spend", limit, texts }),
   ]);
   const out: CampaignRow[] = [];
