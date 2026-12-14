@@ -6,6 +6,7 @@ import { createLocalPost } from "@/lib/gbp/api";
 import { getPostProvider } from "@/lib/gbp/content";
 import { pickPostImage } from "@/lib/gbp/media";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
+import { GBP_LOCATION_GONE, pickGbpLocationName } from "@/lib/gbp/location-pick";
 import type { GbpDb } from "@/lib/gbp/config";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -109,14 +110,16 @@ export async function createGbpPostFromPayloadWith(
     ctaUrl?: string | null;
     image?: { driveFileId: string; publicUrl: string } | null;
     scheduledFor?: Date | null;
+    /** One of the client's linked locations (the id after `/locations/`); none posts to the first. */
+    locationId?: string | null;
   },
 ): Promise<{ ok: true; postId: string } | { ok: false; error: string }> {
   const visible = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
   if (!visible) return { ok: false, error: "Not found" };
   const blocked = await featureBlockFor(clientAccountId, ["tool:gbp"], "Business Profile");
   if (blocked) return { ok: false, error: blocked };
-  const [locationName] = await getClientGbpLocationNames(clientAccountId);
-  if (!locationName) return { ok: false, error: NO_GBP_LOCATION };
+  const locationName = pickGbpLocationName(await getClientGbpLocationNames(clientAccountId), input.locationId);
+  if (!locationName) return { ok: false, error: input.locationId ? GBP_LOCATION_GONE : NO_GBP_LOCATION };
   const image = input.image ?? null;
   const created = await db.gbpPost.create({
     data: {

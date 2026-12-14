@@ -29,7 +29,7 @@ const NO_RUN_WINDOW_MS = 30 * 60_000
 const DESCRIPTION =
   'Proposes a change for staff to approve. Nothing changes until staff approve it. ' +
   "Files are named from the run's ./out folder or from generate_image. Kinds and payload fields: " +
-  'gbp_post { body, ctaType?, ctaUrl?, imageFile?, scheduledFor? } posts to the Business Profile; ' +
+  'gbp_post { body, locationId?, ctaType?, ctaUrl?, imageFile?, scheduledFor? } posts to the Business Profile (locationId from gbp_read; needed when the client has more than one); ' +
   'gbp_review_reply { reviewId, text } replies to one synced review; ' +
   'social_post { text, channels[facebook|instagram|gbp|linkedin|x|pinterest], link?, imageFile?, scheduledFor? } ' +
   'goes through HighLevel Social Planner when the client has HighLevel connected, else the connected channels of the client; ' +
@@ -66,7 +66,7 @@ async function gbpRead<T>(read: () => Promise<T>): Promise<T | Refusal> {
     return await read()
   } catch (e) {
     const text = loginRefusal('GOOGLE_GBP', e)
-    if (!text) console.error('[agent-mcp] gbp_profile_update read failed:', e instanceof Error ? e.message : e)
+    if (!text) console.error('[agent-mcp] Business Profile read failed:', e instanceof Error ? e.message : e)
     return { error: text ?? PROFILE_READ_FAILED }
   }
 }
@@ -77,15 +77,34 @@ const refused = (v: unknown): v is Refusal => !!v && typeof v === 'object' && 'e
  * the location as gbp_read picks it, category names to ids, services against the categories' service types,
  * special hours need regular hours, and every field that equals the live value dropped. Reads only.
  */
+/** The refusal for a client with several Business Profiles and no locationId: lists each id with its name. */
+async function pickOneLocation(clientId: string, sources: { externalId: string }[]): Promise<Refusal> {
+  const all = await gbpRead(() => listClientLocations(clientId))
+  if (refused(all)) return all
+  const titles = new Map(all.map((l) => [l.name.split('/locations/')[1] ?? l.name, l.title]))
+  const list = sources.map((s) => `${s.externalId} (${titles.get(s.externalId) ?? 'untitled'})`).join(', ')
+  return { error: `This client has more than one Business Profile. Pass locationId, one of: ${list}.` }
+}
+
+/**
+ * A post's location (parity 2026-12-12): a client with several profiles must name one; a named one must be the
+ * client's and visible to its login, and is stored with its name for the card. One profile and no id: unchanged.
+ */
+async function preparePost(agencyId: string, clientId: string, data: ActionPayloadMap['gbp_post']): Promise<{ payload: object } | Refusal> {
+  const sources = await clientSources(agencyId, clientId, 'GOOGLE_GBP')
+  if (!data.locationId) return sources.length > 1 ? pickOneLocation(clientId, sources) : { payload: data }
+  const picked = pickSource(sources, 'GOOGLE_GBP', data.locationId)
+  if ('error' in picked) return picked
+  const all = await gbpRead(() => listClientLocations(clientId))
+  if (refused(all)) return all
+  const location = all.find((l) => l.name.endsWith(`/locations/${picked.externalId}`))
+  if (!location) return { error: PROFILE_UNSEEN }
+  return { payload: { ...data, locationId: picked.externalId, locationTitle: location.title } }
+}
+
 async function prepareProfileUpdate(agencyId: string, clientId: string, data: ProfileInput): Promise<{ payload: object; changes: string[] } | Refusal> {
   const sources = await clientSources(agencyId, clientId, 'GOOGLE_GBP')
-  if (sources.length > 1 && !data.locationId) {
-    const all = await gbpRead(() => listClientLocations(clientId))
-    if (refused(all)) return all
-    const titles = new Map(all.map((l) => [l.name.split('/locations/')[1] ?? l.name, l.title]))
-    const list = sources.map((s) => `${s.externalId} (${titles.get(s.externalId) ?? 'untitled'})`).join(', ')
-    return { error: `This client has more than one Business Profile. Pass locationId, one of: ${list}.` }
-  }
+  if (sources.length > 1 && !data.locationId) return pickOneLocation(clientId, sources)
   const picked = pickSource(sources, 'GOOGLE_GBP', data.locationId)
   if ('error' in picked) return picked
   const locationId = picked.externalId
@@ -234,6 +253,13 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
 
       let payload: object = parsed.data as object
       let changes: string[] | null = null
+      if (kind === 'gbp_post') {
+        const prepared = await preparePost(token.agencyId, scope.id, parsed.data as ActionPayloadMap['gbp_post'])
+        if ('error' in prepared) return err(prepared.error)
+        const stored = parseActionPayload(kind, prepared.payload, new Date(), { stored: true })
+        if (!stored.ok) return err(stored.error)
+        payload = stored.data as object
+      }
       if (kind === 'gbp_profile_update') {
         const open = await tdb.agentProposal.findFirst({
           where: { clientAccountId: scope.id, kind: 'ACTION', actionKind: 'gbp_profile_update', status: { in: OPEN_STATUSES } },

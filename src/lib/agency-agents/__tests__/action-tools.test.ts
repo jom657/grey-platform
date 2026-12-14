@@ -332,7 +332,7 @@ describe('gbp_profile_update', () => {
       throw new Error('GBP GET 500: x')
     }
     expect((await call({ description: 'New text' })).content[0].text).toBe("Error: The Business Profile couldn't be read right now. Try again.")
-    expect(log).toHaveBeenCalledWith('[agent-mcp] gbp_profile_update read failed:', 'GBP GET 500: x')
+    expect(log).toHaveBeenCalledWith('[agent-mcp] Business Profile read failed:', 'GBP GET 500: x')
     log.mockRestore()
   })
 
@@ -446,5 +446,48 @@ describe('gbp_profile_update', () => {
     expect(writes).toHaveLength(1)
     expect(names()).not.toContain('updateLocationProfile')
     expect(names().every((n) => ['fullLocationName', 'listClientLocations', 'getLocationProfile', 'getCategories', 'categoryServiceTypes', 'findCategories'].includes(n))).toBe(true)
+  })
+})
+
+describe('gbp_post location (parity 2026-12-12)', () => {
+  beforeEach(() => {
+    gbpImpl.listClientLocations = async () => [
+      { name: 'accounts/9/locations/123', title: 'Acme Roofing' },
+      { name: 'accounts/9/locations/456', title: 'Acme Gutters' },
+    ]
+  })
+
+  it('a client with two profiles must name one: the refusal lists them', async () => {
+    const r = await setup('agA')({ clientAccountId: 'cA2', kind: 'gbp_post', payload: { body: 'Hello' } })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toBe('Error: This client has more than one Business Profile. Pass locationId, one of: 123 (Acme Roofing), 456 (Acme Gutters).')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('the chosen profile is stored with its name for the card', async () => {
+    const r = await setup('agA')({ clientAccountId: 'cA2', kind: 'gbp_post', payload: { body: 'Hello', locationId: '456', locationTitle: 'Made up' } })
+    expect(r.isError).toBeUndefined()
+    expect(writes[0].data.payload).toEqual({ body: 'Hello', locationId: '456', locationTitle: 'Acme Gutters' })
+  })
+
+  it("a profile that isn't the client's is refused before any Google read", async () => {
+    const r = await setup('agA')({ clientAccountId: 'cA1', kind: 'gbp_post', payload: { body: 'Hello', locationId: '456' } })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toBe("Error: That Business Profile isn't one of this client's.")
+    expect(gbpCalls).toHaveLength(0)
+    expect(writes).toHaveLength(0)
+  })
+
+  it("a linked profile the login can't see is refused", async () => {
+    gbpImpl.listClientLocations = async () => [{ name: 'accounts/9/locations/123', title: 'Acme Roofing' }]
+    const r = await setup('agA')({ clientAccountId: 'cA2', kind: 'gbp_post', payload: { body: 'Hello', locationId: '456' } })
+    expect(r.content[0].text).toBe("Error: The connected login can't see this Business Profile.")
+  })
+
+  it('a client with one profile needs no locationId and no Google read', async () => {
+    const r = await setup('agA')({ clientAccountId: 'cA1', kind: 'gbp_post', payload: { body: 'Hello' } })
+    expect(r.isError).toBeUndefined()
+    expect(writes[0].data.payload).toEqual({ body: 'Hello' })
+    expect(gbpCalls).toHaveLength(0)
   })
 })

@@ -66,6 +66,7 @@ export function describeAction<K extends ActionKind>(kind: K, data: ActionPayloa
       p.body = d.body
       p.imageFile = d.imageFile ?? null
       p.scheduledFor = d.scheduledFor ?? null
+      if (d.locationId) push(p.fields, 'Location', d.locationTitle ? `${d.locationTitle} (${d.locationId})` : d.locationId)
       if (d.ctaType) push(p.fields, 'Button', CTA_LABELS[d.ctaType] ?? d.ctaType)
       push(p.fields, 'Button link', d.ctaUrl)
       return p

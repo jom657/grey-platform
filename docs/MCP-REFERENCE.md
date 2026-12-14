@@ -180,7 +180,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 | Kind (feature key) | Payload | On approval |
 |---|---|---|
-| `gbp_post` (`tool:gbp`) | `body` (1500), `ctaType?` (BOOK, ORDER, SHOP, LEARN_MORE, SIGN_UP, CALL; a link for all but CALL), `ctaUrl?`, `imageFile?`, `scheduledFor?` | Business Profile post, now or scheduled |
+| `gbp_post` (`tool:gbp`) | `body` (1500), `locationId?` (digits, from `gbp_read`; required when the client has more than one profile, stored with its `locationTitle`), `ctaType?` (BOOK, ORDER, SHOP, LEARN_MORE, SIGN_UP, CALL; a link for all but CALL), `ctaUrl?`, `imageFile?`, `scheduledFor?` | Business Profile post, now or scheduled |
 | `gbp_review_reply` (`tool:gbp`) | `reviewId` (a synced review), `text` (4096) | Reply on the review |
 | `social_post` (`tool:content`) | `text` (2200), `channels[]` (facebook, instagram, gbp, linkedin, x, pinterest), `link?`, `imageFile?` (needed for instagram), `scheduledFor?`; X is 280 characters | Posts through HighLevel Social Planner when the client has HighLevel connected, else the client's own channels |
 | `wp_draft` (`tool:agents`) | `type` post or page, `title`, `markdown` | New WordPress draft, never published |
