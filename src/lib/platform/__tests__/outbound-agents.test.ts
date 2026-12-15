@@ -58,3 +58,25 @@ describe("AGENTS=on carve-out", () => {
     expect(agentWorkerExpected()).toBe(true);
   });
 });
+
+describe("agent-upload reason (team MCP uploads)", () => {
+  it("is refused under off without AGENTS=on", () => {
+    expect(outboundAllowed("drive", "f1", { reason: "agent-upload" })).toBe(false);
+    expect(() => assertOutboundAllowed("drive", "f1", { reason: "agent-upload" })).toThrow();
+  });
+  it("is allowed under off with AGENTS=on", () => {
+    process.env.AGENTS = "on";
+    expect(outboundAllowed("drive", "f1", { reason: "agent-upload" })).toBe(true);
+  });
+  it("is allowed in live", () => {
+    process.env.OUTBOUND_MODE = "live";
+    expect(outboundAllowed("drive", "f1", { reason: "agent-upload" })).toBe(true);
+  });
+  it("opens no other channel, even with AGENTS=on", () => {
+    process.env.AGENTS = "on";
+    for (const ch of ["email", "whatsapp", "gbp", "wordpress", "social", "vault"] as const) {
+      expect(outboundAllowed(ch, "x", { reason: "agent-upload" })).toBe(false);
+    }
+    expect(outboundAllowed("drive", "f1")).toBe(false);
+  });
+});

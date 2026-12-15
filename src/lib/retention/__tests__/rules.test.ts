@@ -93,7 +93,7 @@ describe("scope guard", () => {
 describe("scheduler wiring", () => {
   it("the nightly job calls runRetention with a date and no scope, then pings the heartbeat", async () => {
     const run = jest.fn(async () => ({ A: 1 }));
-    await runNightlyRetention(run);
+    await runNightlyRetention(run, async () => 0);
     expect(run).toHaveBeenCalledTimes(1);
     const args = run.mock.calls[0] as unknown[];
     expect(args).toHaveLength(1);
@@ -106,8 +106,31 @@ describe("scheduler wiring", () => {
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     await runNightlyRetention(async () => {
       throw new Error("boom");
-    });
+    }, async () => 0);
     expect(heartbeat).not.toHaveBeenCalled();
+  });
+
+  it("sweeps stale uploads after the rules; a failed sweep is logged and never stops the job", async () => {
+    (heartbeat as jest.Mock).mockClear();
+    const errors = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const sweep = jest.fn(async () => 2);
+    await runNightlyRetention(async () => ({ A: 1 }), sweep);
+    expect(sweep).toHaveBeenCalledTimes(1);
+    expect(heartbeat).toHaveBeenCalledWith("retention");
+
+    (heartbeat as jest.Mock).mockClear();
+    await runNightlyRetention(async () => ({ A: 1 }), async () => {
+      throw new Error("sweep down");
+    });
+    expect(heartbeat).toHaveBeenCalledWith("retention");
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("stale uploads"), expect.anything());
+
+    // A failed rules run still sweeps.
+    const sweep2 = jest.fn(async () => 0);
+    await runNightlyRetention(async () => {
+      throw new Error("boom");
+    }, sweep2);
+    expect(sweep2).toHaveBeenCalledTimes(1);
   });
 
   it("scheduler.ts schedules runNightlyRetention and never calls runRetention itself", () => {
