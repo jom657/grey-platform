@@ -59,6 +59,20 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Team agent MCP tools (/api/team-mcp): same ban. Scope checks (context.ts) and the call log
+  // (server.ts) are the only raw uses, and they aren't *-tools.ts files.
+  {
+    files: ["src/lib/team-mcp/*-tools.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "@/lib/prisma", message: "Team agent tools must use tenantDb(agencyId) or a helper that takes agencyId." }],
+          patterns: [{ group: ["**/lib/prisma", "**/generated/prisma/**"], message: "Team agent tools must use tenantDb(agencyId) or a helper that takes agencyId." }],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

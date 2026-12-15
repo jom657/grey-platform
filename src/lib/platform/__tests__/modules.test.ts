@@ -133,3 +133,9 @@ describe("agent MCP endpoint", () => {
     expect(hiddenModuleDecision("/api/agent-mcp", [])).toBe("pass");
   });
 });
+
+describe("team MCP endpoint", () => {
+  it("is not hidden by the module proxy, even with every module off", () => {
+    expect(hiddenModuleDecision("/api/team-mcp", [])).toBe("pass");
+  });
+});

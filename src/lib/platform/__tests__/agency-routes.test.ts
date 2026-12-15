@@ -30,7 +30,7 @@ describe("agencyRouteDecision (what an AGENCY user may reach)", () => {
     expect(agencyRouteDecision(p)).toBe("redirect");
   });
 
-  it.each(["/api/ext/projects", "/api/files/a.png", "/api/mcp", "/api/upload", "/api/portalx", "/api/integrations/google/link", "/api/integrations/meta/connect", "/api/integrations/youtube/connect", "/api/integrations/google/connect/x", "/api/integrations/platform-google/connect", "/api/agency-agentsx", "/api/agent-mcp"])("forbids API %s", (p) => {
+  it.each(["/api/ext/projects", "/api/files/a.png", "/api/mcp", "/api/upload", "/api/portalx", "/api/integrations/google/link", "/api/integrations/meta/connect", "/api/integrations/youtube/connect", "/api/integrations/google/connect/x", "/api/integrations/platform-google/connect", "/api/agency-agentsx", "/api/agent-mcp", "/api/team-mcp"])("forbids API %s", (p) => {
     expect(agencyRouteDecision(p)).toBe("forbid");
   });
 
