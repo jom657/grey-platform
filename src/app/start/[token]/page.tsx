@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
-import { buildIntakeForm } from "@/lib/intake/form";
+import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { brandForAgency } from "@/lib/platform/brand";
 import { IntakeForm } from "@/components/intake/IntakeForm";
-import { intakeAccessSteps } from "@/lib/intake/access-steps";
 
 // Public intake form (no login). Shows the agency's brand, or a neutral one;
 // never the house agency's. An unknown or rotated link says so neutrally.
@@ -19,17 +18,17 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
 
   if (!agency) {
     return (
-      <div className="flex h-screen items-center justify-center bg-background px-6">
+      <div className="flex min-h-dvh items-center justify-center bg-background px-6">
         <p className="text-center text-sm text-muted-foreground">This link is no longer active.</p>
       </div>
     );
   }
 
   const brand = brandForAgency(agency);
-  const form = await buildIntakeForm(agency, []);
+  const form = await loadBasicIntakeForm(agency);
 
   return (
-    <div className="h-screen overflow-auto bg-background">
+    <div className="min-h-dvh bg-background">
       <header className="flex h-14 items-center gap-2.5 border-b border-border/60 px-4 sm:px-6">
         {brand.logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- agency logo is an external URL
@@ -45,9 +44,8 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         <IntakeForm
           token={token}
           brandName={brand.name}
-          offerings={form.offerings}
-          initialGroups={form.groups}
-          accessSteps={intakeAccessSteps()}
+          intro={form.intro}
+          fields={form.fields}
         />
       </main>
     </div>

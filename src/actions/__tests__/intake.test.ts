@@ -4,30 +4,16 @@ jest.mock("@/lib/intake/links", () => ({ findAgencyByIntakeToken, rotateIntakeLi
 const checkIntakeRateLimit = jest.fn(async () => ({ ok: true }));
 const recordIntakeSubmission = jest.fn(async () => undefined);
 jest.mock("@/lib/intake/rate-limit", () => ({ checkIntakeRateLimit, recordIntakeSubmission }));
-const buildIntakeForm = jest.fn(async () => ({
-  offerings: [{ code: "SEO", packageKey: "local", label: "Local SEO" }],
-  groups: [
-    {
-      key: "common",
-      label: "General",
-      steps: [
-        {
-          key: "business-basics",
-          title: "Business basics",
-          fields: [
-            { key: "companyName", label: "Business name", type: "text", required: true },
-            { key: "clientName", label: "Your name", type: "text" },
-            { key: "businessEmail", label: "Best contact email", type: "text" },
-          ],
-        },
-      ],
-    },
+const loadBasicIntakeForm = jest.fn(async () => ({
+  intro: null,
+  fields: [
+    { key: "companyName", label: "Business name", type: "text", required: true, custom: false },
+    { key: "clientName", label: "Your name", type: "text", custom: false },
+    { key: "businessEmail", label: "Best contact email", type: "text", required: true, custom: false },
+    { key: "c_abcdefghij", label: "Budget", type: "select", options: ["Low", "High"], custom: true },
   ],
 }));
-const allowedSelections = jest.fn((_a: unknown, posted: string[]) =>
-  posted.filter((p) => p === "SEO:local").map(() => ({ code: "SEO", packageKey: "local" })),
-);
-jest.mock("@/lib/intake/form", () => ({ buildIntakeForm, allowedSelections }));
+jest.mock("@/lib/intake/basic-form", () => ({ loadBasicIntakeForm }));
 
 const submissionCreate = jest.fn(async ({ data }) => ({ id: "s1", ...data }));
 const submissionFindUnique = jest.fn();
@@ -68,8 +54,10 @@ beforeEach(() => {
 });
 
 describe("submitIntake", () => {
-  it("creates one PENDING submission under the token's agency", async () => {
-    const r = await submitIntake("tok", { offerings: ["SEO:local"], answers: { companyName: "Joe's Roofing", clientName: "Joe", businessEmail: "joe@roof.test" } });
+  const good = { companyName: "Joe's Roofing", clientName: "Joe", businessEmail: " Joe@Roof.test " };
+
+  it("creates one PENDING submission under the token's agency with the question snapshot", async () => {
+    const r = await submitIntake("tok", { answers: { ...good, c_abcdefghij: "High" } });
     expect(r).toEqual({ ok: true });
     expect(submissionCreate).toHaveBeenCalledTimes(1);
     expect(submissionCreate.mock.calls[0][0].data).toMatchObject({
@@ -77,47 +65,51 @@ describe("submitIntake", () => {
       businessName: "Joe's Roofing",
       contactName: "Joe",
       contactEmail: "joe@roof.test",
-      services: [{ code: "SEO", packageKey: "local" }],
+      services: [],
+      questions: [{ id: "c_abcdefghij", label: "Budget" }],
     });
   });
 
   it("ignores an agencyId in the payload (Review Focus 2)", async () => {
-    await submitIntake("tok", { offerings: [], answers: { companyName: "X", agencyId: "other" }, agencyId: "other" } as never);
+    await submitIntake("tok", { answers: { ...good, agencyId: "other" }, agencyId: "other" } as never);
     const data = submissionCreate.mock.calls[0][0].data;
     expect(data.agencyId).toBe("agA");
     expect(JSON.stringify(data.answers)).not.toContain("other");
   });
 
   it("silently drops honeypot submissions", async () => {
-    await expect(submitIntake("tok", { offerings: [], answers: { companyName: "X" }, website2: "http://spam" })).resolves.toEqual({ ok: true });
+    await expect(submitIntake("tok", { answers: good, website2: "http://spam" })).resolves.toEqual({ ok: true });
     expect(submissionCreate).not.toHaveBeenCalled();
   });
 
   it("refuses when rate limited", async () => {
     checkIntakeRateLimit.mockResolvedValue({ ok: false });
-    await expect(submitIntake("tok", { offerings: [], answers: { companyName: "X" } })).resolves.toEqual({ ok: false, error: "rate_limited" });
+    await expect(submitIntake("tok", { answers: good })).resolves.toEqual({ ok: false, error: "rate_limited" });
     expect(submissionCreate).not.toHaveBeenCalled();
   });
 
   it("rate-limits by link and by the IP the trusted proxy saw (right-most entry)", async () => {
-    await submitIntake("tok", { offerings: [], answers: { companyName: "X" } });
+    await submitIntake("tok", { answers: good });
     expect(checkIntakeRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^link:/), "10.0.0.1");
     expect(recordIntakeSubmission).toHaveBeenCalledWith(expect.stringMatching(/^link:/), "10.0.0.1");
   });
 
   it("doesn't count a submission that fails validation", async () => {
-    await submitIntake("tok", { offerings: [], answers: {} });
+    await submitIntake("tok", { answers: {} });
     expect(recordIntakeSubmission).not.toHaveBeenCalled();
   });
 
-  it("returns field errors for missing required answers", async () => {
-    await expect(submitIntake("tok", { offerings: [], answers: {} })).resolves.toEqual({ ok: false, fieldErrors: { companyName: expect.any(String) } });
+  it("returns field errors for a missing email", async () => {
+    await expect(submitIntake("tok", { answers: { companyName: "X" } })).resolves.toEqual({
+      ok: false,
+      fieldErrors: { businessEmail: "Required" },
+    });
     expect(submissionCreate).not.toHaveBeenCalled();
   });
 
   it("refuses an invalid link", async () => {
     findAgencyByIntakeToken.mockResolvedValue(null);
-    await expect(submitIntake("bad", { offerings: [], answers: { companyName: "X" } })).resolves.toEqual({ ok: false, error: "invalid_link" });
+    await expect(submitIntake("bad", { answers: good })).resolves.toEqual({ ok: false, error: "invalid_link" });
   });
 });
 

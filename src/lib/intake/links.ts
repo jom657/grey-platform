@@ -11,6 +11,7 @@ export interface IntakeAgency {
   brandName: string;
   logoUrl: string | null;
   intakeOfferings: string[];
+  intakeForm: unknown;
   kind: string;
 }
 
@@ -34,7 +35,7 @@ export async function findAgencyByIntakeToken(token: string): Promise<IntakeAgen
   if (!token || token.length < 20 || token.length > 100) return null;
   const link = await prisma.agencyIntakeLink.findUnique({
     where: { tokenHash: hash(token) },
-    select: { agency: { select: { id: true, brandName: true, logoUrl: true, intakeOfferings: true, kind: true } } },
+    select: { agency: { select: { id: true, brandName: true, logoUrl: true, intakeOfferings: true, intakeForm: true, kind: true } } },
   });
   return link?.agency ?? null;
 }
