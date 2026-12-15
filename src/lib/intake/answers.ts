@@ -7,7 +7,6 @@ export const MAX_ANSWER_CHARS = 5_000;
 export const MAX_TOTAL_CHARS = 40_000;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const TEXT_TYPES = new Set<string>(["text", "textarea", "url"]);
 
 export type CheckAnswersResult =
   | { ok: true; answers: Record<string, unknown> }
@@ -29,11 +28,17 @@ export function checkAnswers(form: BasicForm, raw: Record<string, unknown>): Che
       fieldErrors[field.key] = "Too long";
       continue;
     }
-    if (TEXT_TYPES.has(field.type) && typeof v !== "string") {
+    // Every type but yes/no and pick-several is a single piece of text.
+    if (field.type === "multiselect") {
+      if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) {
+        fieldErrors[field.key] = "Pick from the list";
+        continue;
+      }
+    } else if (field.type !== "boolean" && typeof v !== "string") {
       fieldErrors[field.key] = "Enter text";
       continue;
     }
-    if (field.type === "select" && (typeof v !== "string" || !(field.options ?? []).includes(v))) {
+    if (field.type === "select" && !(field.options ?? []).includes(v as string)) {
       fieldErrors[field.key] = "Pick one of the options";
       continue;
     }

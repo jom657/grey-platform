@@ -7,7 +7,8 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { rotateIntakeLink, setIntakeFormConfig, type IntakeFormInput } from "@/lib/agencies/settings-writes";
-import { ALWAYS_REQUIRED, commonCandidates, loadBasicIntakeForm } from "@/lib/intake/basic-form";
+import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
+import { ALWAYS_REQUIRED, commonCandidates } from "@/lib/intake/basic-form-shared";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { approveSubmission, rejectSubmission } from "@/lib/intake/submissions";
 import { intakeErrorText } from "@/lib/intake/error-text";
@@ -54,6 +55,10 @@ export async function submitIntake(
   const checked = checkAnswers(form, raw);
   if (!checked.ok) return { ok: false, fieldErrors: checked.fieldErrors };
   const { answers } = checked;
+  // The catalog can be empty (not seeded, or a read error), leaving the form without
+  // the two always-required fields: never store a nameless or email-less request.
+  const missing = ALWAYS_REQUIRED.filter((k) => !str(answers[k]));
+  if (missing.length > 0) return { ok: false, fieldErrors: Object.fromEntries(missing.map((k) => [k, "Required"])) };
 
   await prisma.intakeSubmission.create({
     data: {
@@ -71,13 +76,6 @@ export async function submitIntake(
 }
 
 // ─── Team review ────────────────────────────────────────────────────────────
-
-async function teamUserId(): Promise<string | null> {
-  const session = await auth();
-  if (!session?.user?.id) return null;
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } });
-  return user && ["ADMIN", "MANAGER", "MEMBER"].includes(user.role) ? session.user.id : null;
-}
 
 /** An active ADMIN or MANAGER (a MEMBER is refused), with the email Brain history shows. */
 async function teamReviewer(): Promise<{ userId: string; name: string } | null> {
@@ -121,7 +119,7 @@ export async function rejectIntake(id: string, reason: string): Promise<{ ok: tr
 }
 
 export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  if (!(await teamUserId())) return { ok: false, error: "Forbidden" };
+  if (!(await teamReviewer())) return { ok: false, error: "Forbidden" };
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return { ok: false, error: "Not found" };
   const { url } = await rotateIntakeLink(agencyId);
@@ -130,7 +128,7 @@ export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: tr
 }
 
 export async function setAgencyIntakeForm(agencyId: string, input: IntakeFormInput): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!(await teamUserId())) return { ok: false, error: "Forbidden" };
+  if (!(await teamReviewer())) return { ok: false, error: "Forbidden" };
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
   if (!agency) return { ok: false, error: "Not found" };
   const r = await setIntakeFormConfig(agencyId, input);

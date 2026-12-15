@@ -5,13 +5,14 @@ import path from "path";
 // catalog loader): Turbopack would pull pg/fs/net into the browser bundle.
 const root = path.join(__dirname, "..", "..", "..", "..");
 const clientDirs = ["src/components/admin/agencies", "src/components/intake"];
-const FORBIDDEN = [
-  "@/lib/intake/basic-form",
-  "@/lib/intake/submissions",
-  "@/lib/intake/links",
-  "@/lib/prisma",
-  "@/lib/onboarding/load-catalog",
-];
+// From @/lib/intake/ a client file may value-import only these (both free of server code).
+const INTAKE_CLIENT_SAFE = ["@/lib/intake/basic-form-shared", "@/lib/intake/error-text"];
+const FORBIDDEN = ["@/lib/prisma", "@/lib/onboarding/load-catalog"];
+
+function isForbidden(spec: string): boolean {
+  if (FORBIDDEN.includes(spec)) return true;
+  return spec.startsWith("@/lib/intake/") && !INTAKE_CLIENT_SAFE.includes(spec);
+}
 
 function clientFiles(): string[] {
   const out: string[] = [];
@@ -24,8 +25,6 @@ function clientFiles(): string[] {
       if (/^\s*["']use client["']/.test(fs.readFileSync(file, "utf8"))) out.push(file);
     }
   }
-  const start = path.join(root, "src/app/start/[token]/IntakeForm.tsx");
-  if (fs.existsSync(start)) out.push(start);
   return out;
 }
 
@@ -52,16 +51,24 @@ describe("intake client components stay free of server code", () => {
   });
 
   it.each(files.map((f) => [path.relative(root, f), f]))("%s has no server value imports", (_n, file) => {
-    const bad = valueImports(fs.readFileSync(file, "utf8")).filter((spec) => FORBIDDEN.includes(spec));
+    const bad = valueImports(fs.readFileSync(file, "utf8")).filter(isForbidden);
     expect(bad).toEqual([]);
   });
 
-  it("basic-form-shared.ts has no server imports", () => {
-    const shared = path.join(root, "src/lib/intake/basic-form-shared.ts");
+  it.each(["basic-form-shared.ts", "error-text.ts"])("%s has no server imports", (name) => {
+    const shared = path.join(root, "src/lib/intake", name);
     expect(fs.existsSync(shared)).toBe(true);
     const src = fs.readFileSync(shared, "utf8");
     expect(src).not.toMatch(/@\/lib\/prisma/);
     expect(src).not.toMatch(/load-catalog/);
     expect(src).not.toMatch(/server-only/);
+    expect(valueImports(src).filter((spec) => spec.startsWith("@/"))).toEqual([]);
+  });
+
+  it("refuses any other intake module in a client file", () => {
+    expect(isForbidden("@/lib/intake/answers")).toBe(true);
+    expect(isForbidden("@/lib/intake/basic-form")).toBe(true);
+    expect(isForbidden("@/lib/intake/basic-form-shared")).toBe(false);
+    expect(isForbidden("@/lib/intake/error-text")).toBe(false);
   });
 });

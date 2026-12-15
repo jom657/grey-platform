@@ -119,16 +119,35 @@ export async function findDuplicateClient(
   return hit ? { clientAccountId: hit.id, name: hit.businessName } : null;
 }
 
+const LIST_CAP = 200;
+const RECENTLY_REVIEWED = 10;
+
+/**
+ * With no status: every PENDING row, oldest first (cap 200), then the 10 most
+ * recently reviewed, so an old pending request never drops out of the queue.
+ * With a status: only that status (cap 200). Every query carries agencyId.
+ */
 export async function listSubmissions(agencyId: string, status?: Status): Promise<SubmissionRow[]> {
-  const [rows, catalog] = await Promise.all([
-    prisma.intakeSubmission.findMany({
-      where: { agencyId, ...(status ? { status } : {}) },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
-    loadCatalog(),
-  ]);
-  return rows.map((r) => toRow(r, catalog));
+  const pendingFirst = { createdAt: "asc" } as const;
+  const newestReview = { reviewedAt: { sort: "desc", nulls: "last" } } as const;
+  const queries = status
+    ? [
+        prisma.intakeSubmission.findMany({
+          where: { agencyId, status },
+          orderBy: status === "PENDING" ? pendingFirst : newestReview,
+          take: LIST_CAP,
+        }),
+      ]
+    : [
+        prisma.intakeSubmission.findMany({ where: { agencyId, status: "PENDING" }, orderBy: pendingFirst, take: LIST_CAP }),
+        prisma.intakeSubmission.findMany({
+          where: { agencyId, status: { in: ["APPROVED", "REJECTED"] } },
+          orderBy: newestReview,
+          take: RECENTLY_REVIEWED,
+        }),
+      ];
+  const [lists, catalog] = await Promise.all([Promise.all(queries), loadCatalog()]);
+  return lists.flat().map((r) => toRow(r, catalog));
 }
 
 export async function getSubmission(agencyId: string, id: string): Promise<SubmissionRow | null> {
@@ -201,14 +220,23 @@ export async function approveSubmission(
     const created = await createClientRecord({ ...parsed, agencyId }, { syncMagnet: false });
     clientAccountId = created.id;
   } catch (e) {
-    await prisma.intakeSubmission.updateMany({
-      where: { id, agencyId },
-      data: { status: "PENDING", reviewedById: null, reviewedAt: null },
-    });
+    try {
+      await prisma.intakeSubmission.updateMany({
+        where: { id, agencyId },
+        data: { status: "PENDING", reviewedById: null, reviewedAt: null },
+      });
+    } catch (revertErr) {
+      console.error("[intake] submission not put back to pending", id, revertErr);
+    }
     throw e;
   }
 
-  await prisma.intakeSubmission.updateMany({ where: { id, agencyId }, data: { clientAccountId } });
+  // The client exists now: a failure to link it on the row is logged, not reported as a failed approval.
+  try {
+    await prisma.intakeSubmission.updateMany({ where: { id, agencyId }, data: { clientAccountId } });
+  } catch (err) {
+    console.error("[intake] client id not stored on submission", id, clientAccountId, err);
+  }
 
   const edits: BrainEdit[] = [];
   if (snapshot) edits.push({ section: "businessSnapshot", mode: "append", content: fitSection(snapshot) });

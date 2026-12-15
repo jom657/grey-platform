@@ -9,7 +9,13 @@ import { saveAgencyPlaybook as savePlaybookRow, type AgencyPlaybook } from "@/li
 import { rotateIntakeLink as rotateLink } from "@/lib/intake/links";
 import { randomBytes } from "crypto";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
-import { ALWAYS_REQUIRED, agencyIntakeFormSchema, commonCandidates, parseAgencyIntakeForm } from "@/lib/intake/basic-form";
+import {
+  ALWAYS_REQUIRED,
+  MAX_CUSTOM_QUESTIONS,
+  agencyIntakeFormSchema,
+  commonCandidates,
+  parseAgencyIntakeForm,
+} from "@/lib/intake/basic-form";
 
 export type SettingsResult = { ok: true } | { ok: false; error: string };
 
@@ -131,6 +137,20 @@ function cleanOptions(options: string[] | undefined): string[] | undefined {
   return out;
 }
 
+/** Plain wording for the common schema failures; zod's own messages never reach the editor. */
+function intakeFormErrorText(
+  issue: { code: string; path: PropertyKey[] } | undefined,
+  custom: { options?: string[] }[]
+): string {
+  const path = issue?.path ?? [];
+  if (path.length === 1 && path[0] === "custom" && issue?.code === "too_big") return `You can add up to ${MAX_CUSTOM_QUESTIONS} questions`;
+  if (path[0] === "custom" && path[2] === "label" && issue?.code === "too_small") return "Each question needs a label";
+  if (path[0] === "custom" && path[2] === "options" && (custom[Number(path[1])]?.options?.length ?? 0) < 2) {
+    return "A pick-one question needs at least 2 options";
+  }
+  return "Check the form and try again";
+}
+
 /**
  * Save an agency's start-form customisation. Ids the server didn't issue are replaced, always-asked
  * questions can't be hidden, and keys that aren't common questions are dropped. The caller revalidates.
@@ -147,11 +167,17 @@ export async function setIntakeFormConfig(agencyId: string, input: IntakeFormInp
   const keep = (keys: unknown, drop: (k: string) => boolean) =>
     [...new Set((Array.isArray(keys) ? keys : []).filter((k): k is string => typeof k === "string" && candidates.has(k) && !drop(k)))];
 
+  const usedIds = new Set<string>();
   const custom = (Array.isArray(input.custom) ? input.custom : []).map((q) => {
-    const options = cleanOptions(q.options);
+    // Options belong only to a pick-one question; elsewhere they are dropped, not refused.
+    const options = q.type === "select" ? cleanOptions(q.options) : undefined;
     const help = q.help?.trim();
+    // A stored id is kept once; a repeat (or an id the server never issued) gets a new one.
+    let id = q.id && storedIds.has(q.id) && !usedIds.has(q.id) ? q.id : newQuestionId();
+    while (usedIds.has(id)) id = newQuestionId();
+    usedIds.add(id);
     return {
-      id: q.id && storedIds.has(q.id) ? q.id : newQuestionId(),
+      id,
       label: String(q.label ?? "").trim(),
       type: q.type,
       ...(options && options.length > 0 ? { options } : {}),
@@ -167,7 +193,7 @@ export async function setIntakeFormConfig(agencyId: string, input: IntakeFormInp
     custom,
     ...(intro ? { intro } : {}),
   });
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the questions and try again" };
+  if (!parsed.success) return { ok: false, error: intakeFormErrorText(parsed.error.issues[0], custom) };
   await prisma.agency.update({ where: { id: agencyId }, data: { intakeForm: parsed.data as object } });
   return { ok: true };
 }

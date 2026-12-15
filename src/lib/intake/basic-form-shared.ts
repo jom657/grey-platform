@@ -88,3 +88,12 @@ export function commonCandidates(catalog: Catalog): FieldDef[] {
     .flatMap((key) => catalog.sectionsByKey[key]?.fields ?? [])
     .filter((f) => f.type !== "file" && f.type !== "grant-access");
 }
+
+/**
+ * Whether the built form has both always-asked fields. It doesn't when the catalog
+ * is empty (not seeded, or a read error); the public page then shows as not available.
+ */
+export function formIsUsable(form: BasicForm): boolean {
+  const keys = new Set(form.fields.map((f) => f.key));
+  return ALWAYS_REQUIRED.every((k) => keys.has(k));
+}

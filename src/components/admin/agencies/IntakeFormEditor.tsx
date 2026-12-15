@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ExternalLink, ListChecks, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ListChecks, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -55,14 +55,12 @@ export function IntakeFormEditor({
   readOnly,
   common,
   initial,
-  previewUrl,
 }: {
   host: "team" | "portal";
   agencyId: string;
   readOnly: boolean;
   common: CommonRow[];
   initial: AgencyIntakeForm;
-  previewUrl: string | null;
 }) {
   const [hidden, setHidden] = useState<string[]>(initial.hidden);
   const [required, setRequired] = useState<string[]>(initial.required);
@@ -246,14 +244,6 @@ export function IntakeFormEditor({
             <Button size="sm" onClick={save} disabled={pending}>
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               Save
-            </Button>
-          )}
-          {previewUrl && (
-            <Button size="sm" variant="outline" asChild>
-              <a href={previewUrl} target="_blank" rel="noreferrer">
-                <ExternalLink className="h-4 w-4" />
-                Preview form
-              </a>
             </Button>
           )}
         </div>

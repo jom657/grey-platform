@@ -148,3 +148,31 @@ describe("questionSnapshot", () => {
     ]);
   });
 });
+
+describe("checkAnswers value shapes", () => {
+  const shapes: BasicForm = {
+    intro: null,
+    fields: [
+      { key: "companyName", label: "Business name", type: "text", required: true, custom: false },
+      { key: "businessEmail", label: "Email", type: "text", required: true, custom: false },
+      { key: "website", label: "Website", type: "url", custom: false },
+      { key: "businessPhone", label: "Start date", type: "date", custom: false },
+      { key: "c_abcdefghij", label: "Budget", type: "select", options: ["Low", "High"], custom: true },
+      { key: "channels", label: "Channels", type: "multiselect", options: ["A", "B"], custom: false },
+    ],
+  };
+  const ok = { companyName: "Acme", businessEmail: "a@b.test" };
+
+  it("treats every type but boolean and multiselect as text", () => {
+    expect(checkAnswers(shapes, { ...ok, businessPhone: { n: 5 } })).toEqual({ ok: false, fieldErrors: { businessPhone: "Enter text" } });
+    expect(checkAnswers(shapes, { ...ok, website: ["x.test"] })).toEqual({ ok: false, fieldErrors: { website: "Enter text" } });
+    expect(checkAnswers(shapes, { ...ok, c_abcdefghij: 3 })).toEqual({ ok: false, fieldErrors: { c_abcdefghij: "Enter text" } });
+    expect(checkAnswers(shapes, { ...ok, businessPhone: "2026-12-15" })).toMatchObject({ ok: true });
+  });
+
+  it("needs a multiselect answer to be a list of strings", () => {
+    expect(checkAnswers(shapes, { ...ok, channels: "A" })).toEqual({ ok: false, fieldErrors: { channels: "Pick from the list" } });
+    expect(checkAnswers(shapes, { ...ok, channels: ["A", 2] })).toEqual({ ok: false, fieldErrors: { channels: "Pick from the list" } });
+    expect(checkAnswers(shapes, { ...ok, channels: ["A", "B"] })).toEqual({ ok: true, answers: { ...ok, channels: ["A", "B"] } });
+  });
+});

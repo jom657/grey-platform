@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
-import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
+import { formIsUsable, loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { brandForAgency } from "@/lib/platform/brand";
 import { IntakeForm } from "@/components/intake/IntakeForm";
 
@@ -9,14 +9,18 @@ import { IntakeForm } from "@/components/intake/IntakeForm";
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const agency = await findAgencyByIntakeToken((await params).token);
-  return { title: agency ? brandForAgency(agency).name : "Link not active", robots: { index: false, follow: false } };
+  const usable = agency ? formIsUsable(await loadBasicIntakeForm(agency)) : false;
+  return { title: agency && usable ? brandForAgency(agency).name : "Link not active", robots: { index: false, follow: false } };
 }
 
 export default async function IntakePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const agency = await findAgencyByIntakeToken(token);
 
-  if (!agency) {
+  // An unknown or rotated link, or a form missing its always-asked fields (catalog not
+  // seeded or unreadable), shows the same neutral state.
+  const form = agency ? await loadBasicIntakeForm(agency) : null;
+  if (!agency || !form || !formIsUsable(form)) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background px-6">
         <p className="text-center text-sm text-muted-foreground">This link is no longer active.</p>
@@ -25,7 +29,6 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
   }
 
   const brand = brandForAgency(agency);
-  const form = await loadBasicIntakeForm(agency);
 
   return (
     <div className="min-h-dvh bg-background">

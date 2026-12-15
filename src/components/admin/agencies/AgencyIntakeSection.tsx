@@ -54,7 +54,6 @@ export async function AgencyIntakeSection({
         readOnly={readOnly}
         common={common}
         initial={initialForm}
-        previewUrl={null}
       />
       <IntakeQueueCard rows={submissions} readOnly={readOnly} />
     </div>

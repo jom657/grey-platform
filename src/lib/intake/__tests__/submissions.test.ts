@@ -165,6 +165,24 @@ describe("approveSubmission", () => {
     expect(updateClientAiContextSections).not.toHaveBeenCalled();
   });
 
+  it("rethrows the create error even when putting the row back fails", async () => {
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    createClientRecord.mockRejectedValue(new Error("db down"));
+    updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error("revert failed"));
+    await expect(approveSubmission("A", "s1", actor)).rejects.toThrow("db down");
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("still reports the client when storing its id on the row fails", async () => {
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error("link failed"));
+    expect(await approveSubmission("A", "s1", actor)).toEqual({ ok: true, clientAccountId: "c1" });
+    expect(err).toHaveBeenCalled();
+    expect(updateClientAiContextSections).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
   it("stamps the Brain write as intake", async () => {
     await approveSubmission("A", "s1", actor);
     const [clientId, edits, opts] = updateClientAiContextSections.mock.calls[0];
@@ -284,8 +302,7 @@ describe("list, get and reject", () => {
     const list = await listSubmissions("A", "PENDING");
     expect(findMany.mock.calls[0][0]).toMatchObject({
       where: { agencyId: "A", status: "PENDING" },
-      orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 200,
     });
     expect(list[0]).toMatchObject({ id: "s1", status: "PENDING", businessName: "Acme", createdAt: "2026-12-14T10:00:00.000Z" });
     // Catalog fields, then the question snapshot, then leftovers alphabetically.
@@ -300,7 +317,8 @@ describe("list, get and reject", () => {
     ]);
 
     await listSubmissions("B");
-    expect(findMany.mock.calls[1][0].where).toEqual({ agencyId: "B" });
+    expect(findMany.mock.calls[1][0].where).toEqual({ agencyId: "B", status: "PENDING" });
+    expect(findMany.mock.calls[2][0].where).toEqual({ agencyId: "B", status: { in: ["APPROVED", "REJECTED"] } });
 
     expect(await rejectSubmission("A", "s1", { userId: "u1" }, "  spam  ")).toEqual({ ok: true });
     expect(findFirst.mock.calls[0][0].where).toEqual({ id: "s1", agencyId: "A" });
@@ -308,6 +326,25 @@ describe("list, get and reject", () => {
       where: { id: "s1", agencyId: "A", status: "PENDING" },
       data: { status: "REJECTED", rejectReason: "spam", reviewedById: "u1" },
     });
+  });
+
+  it("with no status lists every pending row (oldest first) then the 10 most recently reviewed", async () => {
+    const pending = Array.from({ length: 60 }, (_, i) => row({ id: `p${i}` }));
+    const reviewed = [row({ id: "r1", status: "APPROVED" }), row({ id: "r2", status: "REJECTED" })];
+    findMany.mockResolvedValueOnce(pending).mockResolvedValueOnce(reviewed);
+    const list = await listSubmissions("A");
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany.mock.calls[0][0]).toEqual({
+      where: { agencyId: "A", status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+      take: 200,
+    });
+    expect(findMany.mock.calls[1][0]).toEqual({
+      where: { agencyId: "A", status: { in: ["APPROVED", "REJECTED"] } },
+      orderBy: { reviewedAt: { sort: "desc", nulls: "last" } },
+      take: 10,
+    });
+    expect(list.map((r) => r.id)).toEqual([...pending.map((r) => r.id), "r1", "r2"]);
   });
 
   it("reject returns not_found for another agency's id and already_reviewed when beaten", async () => {

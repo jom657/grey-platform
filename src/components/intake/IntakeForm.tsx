@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import type { BasicFormField } from "@/lib/intake/basic-form-shared";
+import { submitErrorMessage } from "@/lib/intake/error-text";
 import { StepFields } from "@/components/onboarding/StepFields";
 import { Button } from "@/components/ui/button";
 import { submitIntake } from "@/actions/intake";
@@ -36,7 +37,7 @@ export function IntakeForm({
       }
       if ("fieldErrors" in r) {
         setErrors(r.fieldErrors);
-        setMessage("Please fill in the highlighted fields.");
+        setMessage(submitErrorMessage(r.fieldErrors, fields.map((f) => f.key)));
       } else if (r.error === "rate_limited") {
         setMessage("Too many submissions from here. Please try again later.");
       } else {

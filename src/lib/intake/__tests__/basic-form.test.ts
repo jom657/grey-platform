@@ -8,6 +8,7 @@ import {
   agencyIntakeFormSchema,
   buildBasicForm,
   commonCandidates,
+  formIsUsable,
   parseAgencyIntakeForm,
 } from "../basic-form";
 
@@ -38,6 +39,18 @@ describe("buildBasicForm", () => {
     expect(f.fields.find((x) => x.key === "businessPhone")?.required).toBe(true);
     expect(f.fields.at(-1)).toMatchObject({ key: "c_abcdefghij", custom: true, type: "select" });
     expect(f.intro).toBe("Hi");
+  });
+});
+
+describe("formIsUsable", () => {
+  it("is false for a form built from an empty catalog (not seeded or a read error)", () => {
+    const empty = { groups: [], offeringsByGroup: {}, commonSectionKeys: [], sectionsByKey: {} } as unknown as typeof catalog;
+    expect(formIsUsable(buildBasicForm(empty, [], EMPTY_INTAKE_FORM))).toBe(false);
+    expect(formIsUsable({ intro: null, fields: [{ key: "companyName", label: "x", type: "text", custom: false }] })).toBe(false);
+  });
+
+  it("is true when both always-asked fields are on the form", () => {
+    expect(formIsUsable(buildBasicForm(catalog, [], EMPTY_INTAKE_FORM))).toBe(true);
   });
 });
 

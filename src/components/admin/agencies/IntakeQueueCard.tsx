@@ -28,11 +28,17 @@ export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; rea
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const open = rows.filter((r) => r.status === "PENDING");
-  const done = rows.filter((r) => r.status !== "PENDING").slice(0, 10);
+  const done = rows.filter((r) => r.status !== "PENDING");
 
   function approve(id: string, force = false) {
     startTransition(async () => {
-      const r = await approvePortalIntake(id, force);
+      let r: Awaited<ReturnType<typeof approvePortalIntake>>;
+      try {
+        r = await approvePortalIntake(id, force);
+      } catch {
+        toast.error("Couldn't approve. Try again.");
+        return;
+      }
       if (r.ok) {
         setDuplicate(null);
         toast.success("Client created");
@@ -51,7 +57,13 @@ export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; rea
     const id = rejecting;
     if (!id) return;
     startTransition(async () => {
-      const r = await rejectPortalIntake(id, reason);
+      let r: Awaited<ReturnType<typeof rejectPortalIntake>>;
+      try {
+        r = await rejectPortalIntake(id, reason);
+      } catch {
+        toast.error("Couldn't reject. Try again.");
+        return;
+      }
       if (r.ok) {
         setRejecting(null);
         setReason("");

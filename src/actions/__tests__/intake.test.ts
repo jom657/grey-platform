@@ -19,11 +19,17 @@ const submissionCreate = jest.fn(async ({ data }) => ({ id: "s1", ...data }));
 const submissionFindUnique = jest.fn();
 const submissionUpdate = jest.fn();
 const userFindUnique = jest.fn();
+const agencyFindUnique = jest.fn();
 const prismaMock = {
   intakeSubmission: { create: submissionCreate, findUnique: submissionFindUnique, update: submissionUpdate },
   user: { findUnique: userFindUnique },
+  agency: { findUnique: agencyFindUnique },
 };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
+
+const setIntakeFormConfig = jest.fn(async () => ({ ok: true }));
+const rotateIntakeLink = jest.fn(async () => ({ url: "https://x.test/start/new" }));
+jest.mock("@/lib/agencies/settings-writes", () => ({ setIntakeFormConfig, rotateIntakeLink }));
 
 const approveSubmission = jest.fn();
 const rejectSubmission = jest.fn();
@@ -39,7 +45,7 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import { approveIntake, rejectIntake, submitIntake } from "../intake";
+import { approveIntake, rejectIntake, rotateAgencyIntakeLink, setAgencyIntakeForm, submitIntake } from "../intake";
 
 const AGENCY = { id: "agA", brandName: "Acme SEO", logoUrl: null, intakeOfferings: ["SEO:local"], kind: "WHITE_LABEL" };
 
@@ -103,6 +109,14 @@ describe("submitIntake", () => {
     expect(submissionCreate).not.toHaveBeenCalled();
   });
 
+  it("stores nothing when the form lacks the always-required fields (empty catalog)", async () => {
+    loadBasicIntakeForm.mockResolvedValueOnce({ intro: null, fields: [] });
+    const r = await submitIntake("tok", { answers: good });
+    expect(r).toEqual({ ok: false, fieldErrors: { companyName: "Required", businessEmail: "Required" } });
+    expect(submissionCreate).not.toHaveBeenCalled();
+    expect(recordIntakeSubmission).not.toHaveBeenCalled();
+  });
+
   it("refuses an invalid link", async () => {
     findAgencyByIntakeToken.mockResolvedValue(null);
     await expect(submitIntake("bad", { answers: good })).resolves.toEqual({ ok: false, error: "invalid_link" });
@@ -158,5 +172,32 @@ describe("rejectIntake", () => {
     teamMayConnectReportingLogin.mockResolvedValue(false);
     await expect(rejectIntake("s1", "Spam")).resolves.toMatchObject({ ok: false });
     expect(rejectSubmission).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("team start-form settings (ADMIN / MANAGER only)", () => {
+  beforeEach(() => {
+    auth.mockResolvedValue({ user: { id: "team1", email: "lead@team.test" } });
+    agencyFindUnique.mockResolvedValue({ id: "agA" });
+    userFindUnique.mockResolvedValue({ role: "MEMBER" });
+  });
+
+  it("refuses a MEMBER changing an agency's form", async () => {
+    teamMayConnectReportingLogin.mockResolvedValue(false);
+    await expect(setAgencyIntakeForm("agA", { hidden: [], required: [], custom: [] })).resolves.toEqual({ ok: false, error: "Forbidden" });
+    expect(setIntakeFormConfig).not.toHaveBeenCalled();
+  });
+
+  it("refuses a MEMBER making a new link", async () => {
+    teamMayConnectReportingLogin.mockResolvedValue(false);
+    await expect(rotateAgencyIntakeLink("agA")).resolves.toEqual({ ok: false, error: "Forbidden" });
+    expect(rotateIntakeLink).not.toHaveBeenCalled();
+  });
+
+  it("lets an ADMIN / MANAGER do both", async () => {
+    teamMayConnectReportingLogin.mockResolvedValue(true);
+    userFindUnique.mockResolvedValue({ role: "ADMIN" });
+    await expect(setAgencyIntakeForm("agA", { hidden: [], required: [], custom: [] })).resolves.toEqual({ ok: true });
+    await expect(rotateAgencyIntakeLink("agA")).resolves.toEqual({ ok: true, url: "https://x.test/start/new" });
   });
 });

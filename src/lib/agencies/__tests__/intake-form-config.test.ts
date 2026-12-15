@@ -68,7 +68,7 @@ describe("setIntakeFormConfig", () => {
   it("refuses 16 custom questions", async () => {
     const custom = Array.from({ length: 16 }, (_, i) => ({ label: `Q${i}`, type: "text" }));
     const r = await setIntakeFormConfig("agA", { hidden: [], required: [], custom });
-    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, error: "You can add up to 15 questions" });
     expect(agencyUpdate).not.toHaveBeenCalled();
   });
 
@@ -88,12 +88,42 @@ describe("setIntakeFormConfig", () => {
 
   it("fails when a label is empty after trimming", async () => {
     const r = await setIntakeFormConfig("agA", { hidden: [], required: [], custom: [{ label: "   ", type: "text" }] });
-    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, error: "Each question needs a label" });
     expect(agencyUpdate).not.toHaveBeenCalled();
   });
 
   it("fails a select with fewer than 2 options", async () => {
     const r = await setIntakeFormConfig("agA", { hidden: [], required: [], custom: [{ label: "A", type: "select", options: ["x"] }] });
-    expect(r).toMatchObject({ ok: false, error: "A select needs 2 to 12 options" });
+    expect(r).toEqual({ ok: false, error: "A pick-one question needs at least 2 options" });
+  });
+
+  it("gives a plain fallback for other problems", async () => {
+    const r = await setIntakeFormConfig("agA", { hidden: [], required: [], custom: [{ label: "A", type: "date" }] });
+    expect(r).toEqual({ ok: false, error: "Check the form and try again" });
+  });
+
+  it("gives a second entry that repeats a stored id a new id", async () => {
+    await setIntakeFormConfig("agA", {
+      hidden: [],
+      required: [],
+      custom: [
+        { id: STORED_ID, label: "Budget", type: "text" },
+        { id: STORED_ID, label: "Copy", type: "text" },
+      ],
+    });
+    const ids = saved().custom.map((q: { id: string }) => q.id);
+    expect(ids[0]).toBe(STORED_ID);
+    expect(ids[1]).toMatch(/^c_[a-z0-9]{10}$/);
+    expect(ids[1]).not.toBe(STORED_ID);
+  });
+
+  it("drops options from a question that isn't pick-one instead of failing", async () => {
+    const r = await setIntakeFormConfig("agA", {
+      hidden: [],
+      required: [],
+      custom: [{ label: "Notes", type: "text", options: ["a", "b"] }],
+    });
+    expect(r).toEqual({ ok: true });
+    expect(saved().custom[0]).not.toHaveProperty("options");
   });
 });
