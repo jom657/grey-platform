@@ -7,6 +7,7 @@ export const MAX_ANSWER_CHARS = 5_000;
 export const MAX_TOTAL_CHARS = 40_000;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TEXT_TYPES = new Set<string>(["text", "textarea", "url"]);
 
 export type CheckAnswersResult =
   | { ok: true; answers: Record<string, unknown> }
@@ -28,7 +29,11 @@ export function checkAnswers(form: BasicForm, raw: Record<string, unknown>): Che
       fieldErrors[field.key] = "Too long";
       continue;
     }
-    if (field.type === "select" && (typeof v !== "string" || !(field.options ?? []).includes(v))) {
+    if (TEXT_TYPES.has(field.type) && typeof v !== "string") {
+      fieldErrors[field.key] = "Enter text";
+      continue;
+    }
+    if (field.type === "select" &&(typeof v !== "string" || !(field.options ?? []).includes(v))) {
       fieldErrors[field.key] = "Pick one of the options";
       continue;
     }
@@ -51,4 +56,58 @@ export function checkAnswers(form: BasicForm, raw: Record<string, unknown>): Che
 /** id + label of the form's custom questions, stored on the submission. */
 export function questionSnapshot(form: BasicForm): { id: string; label: string }[] {
   return form.fields.filter((f) => f.custom).map((f) => ({ id: f.key, label: f.label }));
+}
+
+// ─── Approval: answers → client fields + Brain ──────────────────────────────
+
+/** The Brain's custom section that holds every answer not mapped to a client field. */
+export const START_FORM_SECTION = "Start form answers";
+
+/** Answer key → ClientAccount field. businessDescription goes to the Brain snapshot instead. */
+export const CLIENT_FIELD_MAP = {
+  companyName: "businessName",
+  clientName: "contactName",
+  businessEmail: "contactEmail",
+  businessPhone: "phone",
+  website: "website",
+  businessAddress: "address",
+  serviceArea: "serviceArea",
+} as const;
+
+export type ApprovedClientFields = {
+  businessName: string;
+  contactName?: string;
+  contactEmail?: string;
+  phone?: string;
+  website?: string;
+  address?: string;
+  serviceArea?: string;
+};
+
+/** One answer as text: arrays joined with ", ", booleans "Yes" / "No". */
+export function renderAnswer(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (Array.isArray(v)) return v.map(renderAnswer).filter(Boolean).join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v).trim();
+}
+
+export function splitApprovedAnswers(
+  answers: Record<string, unknown>,
+  labels: Record<string, string>
+): { client: ApprovedClientFields; snapshot: string | null; lines: string[] } {
+  const client: ApprovedClientFields = { businessName: "" };
+  let snapshot: string | null = null;
+  const lines: string[] = [];
+
+  for (const [key, raw] of Object.entries(answers)) {
+    const value = renderAnswer(raw);
+    if (!value) continue;
+    const field = (CLIENT_FIELD_MAP as Record<string, keyof ApprovedClientFields>)[key];
+    if (field) client[field] = value;
+    else if (key === "businessDescription") snapshot = value;
+    else lines.push(`${labels[key] || key}: ${value}`);
+  }
+  return { client, snapshot, lines };
 }

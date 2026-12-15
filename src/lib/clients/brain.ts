@@ -2,6 +2,9 @@ import { z } from 'zod'
 
 export const BRAIN_VERSION = 2 as const
 
+/** Who wrote a section: by hand, the website fill, an agent (MCP), or an approved start form. */
+export type BrainChangeSource = 'manual' | 'website' | 'agent' | 'intake'
+
 export interface ClientBrain {
   // v1 brains stay valid; new Brains are written as v2.
   version: 1 | 2
@@ -47,7 +50,7 @@ export interface ClientBrain {
   // Who last changed a section or list, keyed by section or list key.
   sectionMeta?: Record<
     string,
-    { at: string; by: string; source?: 'manual' | 'website' | 'agent'; needsReview?: boolean }
+    { at: string; by: string; source?: BrainChangeSource; needsReview?: boolean }
   >
 }
 
@@ -108,7 +111,7 @@ export const clientBrainSchema = z.object({
       z.object({
         at: z.string(),
         by: z.string(),
-        source: z.enum(['manual', 'website', 'agent']).optional(),
+        source: z.enum(['manual', 'website', 'agent', 'intake']).optional(),
         needsReview: z.boolean().optional(),
       })
     )
@@ -372,7 +375,7 @@ export function stampBrainChanges(
   next: ClientBrain,
   by: string,
   at: string,
-  source: 'manual' | 'website' | 'agent' = 'manual'
+  source: BrainChangeSource = 'manual'
 ): ClientBrain {
   const meta: NonNullable<ClientBrain['sectionMeta']> = { ...(prev.sectionMeta ?? {}), ...(next.sectionMeta ?? {}) }
   const mark = (key: string) => {

@@ -1,4 +1,4 @@
-import { checkAnswers, questionSnapshot } from "../answers";
+import { checkAnswers, questionSnapshot, splitApprovedAnswers } from "../answers";
 import type { BasicForm } from "../basic-form";
 
 const form: BasicForm = {
@@ -52,6 +52,84 @@ describe("checkAnswers", () => {
       ok: false,
       fieldErrors: { clientName: "Too long" },
     });
+  });
+});
+
+describe("checkAnswers text types", () => {
+  const textForm: BasicForm = {
+    intro: null,
+    fields: [
+      { key: "companyName", label: "Business name", type: "text", required: true, custom: false },
+      { key: "businessDescription", label: "About", type: "textarea", custom: false },
+      { key: "website", label: "Website", type: "url", custom: false },
+    ],
+  };
+
+  it("refuses a non-string value for text, textarea and url fields", () => {
+    expect(checkAnswers(textForm, { companyName: { a: 1 }, businessDescription: ["x"], website: 42 })).toEqual({
+      ok: false,
+      fieldErrors: { companyName: "Enter text", businessDescription: "Enter text", website: "Enter text" },
+    });
+  });
+
+  it("still accepts strings", () => {
+    expect(checkAnswers(textForm, { companyName: "Acme", website: "acme.test" })).toEqual({
+      ok: true,
+      answers: { companyName: "Acme", website: "acme.test" },
+    });
+  });
+});
+
+describe("splitApprovedAnswers", () => {
+  const labels = {
+    companyName: "Business name",
+    primaryGoal: "Main goal for working with us",
+    c_x: "Has a website?",
+    c_y: "Services wanted",
+  };
+
+  it("maps the seven client fields and puts businessDescription in the snapshot", () => {
+    const r = splitApprovedAnswers(
+      {
+        companyName: "Acme",
+        clientName: "Ann",
+        businessEmail: "ann@acme.test",
+        businessPhone: "555",
+        website: "acme.test",
+        businessAddress: "1 Main St",
+        serviceArea: "Austin",
+        businessDescription: "We fix roofs.",
+      },
+      labels
+    );
+    expect(r).toEqual({
+      client: {
+        businessName: "Acme",
+        contactName: "Ann",
+        contactEmail: "ann@acme.test",
+        phone: "555",
+        website: "acme.test",
+        address: "1 Main St",
+        serviceArea: "Austin",
+      },
+      snapshot: "We fix roofs.",
+      lines: [],
+    });
+  });
+
+  it("renders every other answer as a labelled line in answer order", () => {
+    const r = splitApprovedAnswers(
+      { companyName: "Acme", primaryGoal: "More calls", c_x: true, c_y: ["SEO", "Ads"], c_z: false, mystery: "?" },
+      labels
+    );
+    expect(r.snapshot).toBeNull();
+    expect(r.lines).toEqual([
+      "Main goal for working with us: More calls",
+      "Has a website?: Yes",
+      "Services wanted: SEO, Ads",
+      "c_z: No",
+      "mystery: ?",
+    ]);
   });
 });
 
