@@ -1169,6 +1169,8 @@ model SystemSettings {
   agentDefaultMonthlyRunCap   Int        @default(200)
   agentDefaultMonthlyDataCapUsd Float    @default(20)
   agentDefaultMonthlyImageCap Int @default(100)
+  // Basic start form: question keys every agency's form asks.
+  intakeCommonFields          String[]   @default([])
 }
 
 enum ScheduledScope {
@@ -3100,6 +3102,8 @@ model Agency {
   users             User[]             @relation("AgencyUsers")
   // Offerings shown on this agency's public intake form, as "CODE:packageKey".
   intakeOfferings   String[]           @default([])
+  // Basic start form: this agency's own questions and settings.
+  intakeForm        Json?
   intakeLink        AgencyIntakeLink?
   intakeSubmissions IntakeSubmission[]
   // Stable integer identity for the analytics store (never changes, never reused).
@@ -3176,6 +3180,9 @@ model IntakeSubmission {
   answers                Json
   duplicateOfOtherAgency Boolean      @default(false)
   projectId              String?
+  // Basic start form: the agency's questions as asked, and the client account created on approval.
+  questions              Json?
+  clientAccountId        String?
   reviewedById           String?
   reviewedAt             DateTime?
   rejectReason           String?
