@@ -31,18 +31,22 @@ export function ClientFilesCard({ files }: { files: ClientFileView[] }) {
           {shown.map((f) => {
             const recording = f.kind === "RECORDING";
             return (
-              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={f.name}>{f.name}</span>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground ring-1 ring-inset ring-border">{KIND_LABEL[f.kind]}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{fmt(f.createdAt)}</span>
-                {f.driveUrl && (
-                  <a href={f.driveUrl} target="_blank" rel="noopener noreferrer" className={LINK}>Open</a>
-                )}
-                {recording && f.transcript === "done" && f.transcriptUrl && (
-                  <a href={f.transcriptUrl} target="_blank" rel="noopener noreferrer" className={LINK}>Transcript</a>
-                )}
-                {recording && f.transcript === "queued" && <span className="text-xs text-muted-foreground">Transcribing…</span>}
-                {recording && f.transcript === "failed" && <span className="text-xs text-destructive">Transcript failed</span>}
+              <li key={f.id} className="py-2.5 text-sm">
+                <p className="line-clamp-2 [overflow-wrap:anywhere] font-medium text-foreground" title={f.name}>{f.name}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground ring-1 ring-inset ring-border">{KIND_LABEL[f.kind]}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{fmt(f.createdAt)}</span>
+                  <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {recording && f.transcript === "queued" && <span className="text-xs text-muted-foreground">Transcribing…</span>}
+                    {recording && f.transcript === "failed" && <span className="text-xs text-destructive">Transcript failed</span>}
+                    {recording && f.transcript === "done" && f.transcriptUrl && (
+                      <a href={f.transcriptUrl} target="_blank" rel="noopener noreferrer" className={LINK}>Transcript</a>
+                    )}
+                    {f.driveUrl && (
+                      <a href={f.driveUrl} target="_blank" rel="noopener noreferrer" className={LINK}>Open</a>
+                    )}
+                  </span>
+                </div>
               </li>
             );
           })}
