@@ -44,3 +44,21 @@ export async function assertClient(
   const client = await tenantDb(agencyId).clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } })
   return client ? { id: client.id } : { error: TEAM_CLIENT_REFUSAL }
 }
+
+/** The agencies this key covers (all of them when its list is empty), each with its active-client count. */
+export async function listAgenciesForKey(ctx: TeamContext): Promise<{ id: string; name: string; clients: number }[]> {
+  const ids = ctx.key.agencyIds
+  const agencies = await prisma.agency.findMany({
+    where: ids.length > 0 ? { id: { in: ids } } : undefined,
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  })
+  if (agencies.length === 0) return []
+  const counts = await prisma.clientAccount.groupBy({
+    by: ['agencyId'],
+    where: { agencyId: { in: agencies.map((a) => a.id) }, status: 'ACTIVE' },
+    _count: { _all: true },
+  })
+  const byAgency = new Map(counts.map((c) => [c.agencyId, c._count._all]))
+  return agencies.map((a) => ({ id: a.id, name: a.name, clients: byAgency.get(a.id) ?? 0 }))
+}

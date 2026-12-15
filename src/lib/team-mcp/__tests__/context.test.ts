@@ -2,9 +2,14 @@
  * @jest-environment node
  */
 const agencyFindUnique = jest.fn()
+const agencyFindMany = jest.fn()
+const clientGroupBy = jest.fn()
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
-  default: { agency: { findUnique: (...a: unknown[]) => agencyFindUnique(...a) } },
+  default: {
+    agency: { findUnique: (...a: unknown[]) => agencyFindUnique(...a), findMany: (...a: unknown[]) => agencyFindMany(...a) },
+    clientAccount: { groupBy: (...a: unknown[]) => clientGroupBy(...a) },
+  },
 }))
 const tenantDbFor = jest.fn()
 const clientFindFirst = jest.fn()
@@ -21,6 +26,7 @@ import {
   agencyAllowed,
   assertAgency,
   assertClient,
+  listAgenciesForKey,
   type TeamContext,
 } from '../context'
 
@@ -92,5 +98,31 @@ describe('assertClient', () => {
   it.each([[''], [undefined], [7]])('refuses a non-string or empty client id (%p) without a query', async (bad) => {
     expect(await assertClient(all, 'A', bad as unknown as string)).toEqual({ error: TEAM_CLIENT_REFUSAL })
     expect(clientFindFirst).not.toHaveBeenCalled()
+  })
+})
+
+describe('listAgenciesForKey', () => {
+  beforeEach(() => {
+    agencyFindMany.mockImplementation(async (q: { where?: { id?: { in: string[] } } }) => {
+      const ids = q.where?.id?.in
+      return Object.values(AGENCIES).filter((a) => !ids || ids.includes(a.id))
+    })
+    clientGroupBy.mockResolvedValue([{ agencyId: 'A', _count: { _all: 3 } }])
+  })
+
+  it('a key limited to A lists only A, and counts only active clients', async () => {
+    expect(await listAgenciesForKey(onlyA)).toEqual([{ id: 'A', name: 'Agency A', clients: 3 }])
+    expect(agencyFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['A'] } } }))
+    expect(clientGroupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { agencyId: { in: ['A'] }, status: 'ACTIVE' } }),
+    )
+  })
+
+  it('an all-agency key lists every agency; one with no clients has 0', async () => {
+    expect(await listAgenciesForKey(all)).toEqual([
+      { id: 'A', name: 'Agency A', clients: 3 },
+      { id: 'B', name: 'Agency B', clients: 0 },
+    ])
+    expect(agencyFindMany.mock.calls[0][0].where).toBeUndefined()
   })
 })
