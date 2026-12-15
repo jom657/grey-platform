@@ -356,9 +356,9 @@ ANALYTICS_FETCH=""
 # on = outside live, start only the agency-agent worker (portal agent chat runs). No scheduler, no
 # sender; Drive saves pass only for agent deliverables (reason "agent-deliverable") and team agent
 # uploads, notes and transcripts through /api/team-mcp (reason "agent-upload"; the transcribe worker
-# starts with the agent worker), every other
-# outbound channel stays refused. Needs Redis in production. Unset/anything else = off, and sends
-# fail with "Agents are not running right now." In live the worker always starts.
+# starts with the agent worker), every other outbound channel stays refused. Needs Redis in
+# production. Unset/anything else = off, and sends fail with "Agents are not running right now."
+# In live the worker always starts.
 AGENTS=""
 # Agent runs in parallel across all agencies (default 2). Per agency it is one at a time, except
 # the house agency (AGENT_HOUSE_CONCURRENT, default 3). In-process counters: single instance.

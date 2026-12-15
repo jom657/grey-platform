@@ -93,5 +93,6 @@ The change is one MCP server entry for one agent. It is opt-in: only the agent i
 - Keys are per environment. A key made on `platform_dev` does nothing on prod; make a new one on prod's `/admin/agencies`.
 - Until go-live (`OUTBOUND_MODE` not `live`), uploads, notes and transcripts need `AGENTS=on` on the Railway service, and Redis. Without `AGENTS=on` the Brain, detail, create-client and read tools still work, and file tools say "File uploads are off on this server right now."
 - `AUTH_SECRET` must be set (it signs the upload links); it already is for the agent run tokens.
+- An upload must finish within 5 minutes of starting: Railway closes a request whose body isn't in by then. A 500 MB file needs about 14 Mbps from the agent server; split or compress anything that can't make it.
 - Transcription runs in the web container (ffmpeg and temp disk, one recording at a time). Watch memory and disk on the first long recording; this has not been tried at scale.
 - Webhooks and the MagnetOS database are not involved.
