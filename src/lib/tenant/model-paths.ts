@@ -68,6 +68,7 @@ const PARENTS: Record<string, [relation: string, fk: string, model: string]> = {
   SeoFixConfig: ["clientAccount", "clientAccountId", "ClientAccount"],
   SeoScan: ["clientAccount", "clientAccountId", "ClientAccount"],
   SeoFix: ["clientAccount", "clientAccountId", "ClientAccount"],
+  ClientFile: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientConnection: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientDataSource: ["clientAccount", "clientAccountId", "ClientAccount"],
   ClientReportNote: ["clientAccount", "clientAccountId", "ClientAccount"],
@@ -151,7 +152,7 @@ export const CATALOG_MODELS: readonly string[] = Object.freeze([
 
 export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // People, access and settings
-  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "AgentUsage", "AiUsageEvent", "ApiKey",
+  "Department", "User", "Invitation", "PasswordResetToken", "EmailVerificationCode", "AgentAccessKey", "AgentToolCall", "TeamAgentKey", "TeamToolCall", "AgentUsage", "AiUsageEvent", "ApiKey",
   "SystemSettings", "UserNotificationPreference", "PushSubscription", "Notification", "Reminder", "EmailQueue",
   // Agencies and their credentials (read through dedicated helpers, never tenantDb)
   "Agency", "AgencySignInLink", "AgencyInvite", "AgencyConnection", "AgencyIntakeLink", "IntakeSubmission", "PlatformConnection",

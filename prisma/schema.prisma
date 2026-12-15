@@ -322,6 +322,7 @@ model ClientAccount {
   agentDeliverables AgentDeliverable[]
   agentProposals    AgentProposal[]
   agentChats        AgentChat[]
+  files             ClientFile[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
   @@unique([id, agencyId])
@@ -4340,4 +4341,75 @@ model AiVisibilityRun {
   createdById     String?
 
   @@index([clientAccountId, startedAt])
+}
+
+// Team agent MCP (/api/team-mcp): platform-team keys, never shown to agencies or clients.
+model TeamAgentKey {
+  id          String    @id @default(cuid())
+  name        String
+  keyHash     String    @unique // sha256 hex of the key
+  agencyIds   String[]  @default([]) // empty = every agency
+  createdById String
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+// Platform-only log of team MCP tool calls. No relations: a log outlives deletions.
+model TeamToolCall {
+  id              String   @id @default(cuid())
+  keyId           String
+  tool            String
+  agencyId        String?
+  clientAccountId String?
+  ok              Boolean
+  ms              Int
+  error           String?
+  createdAt       DateTime @default(now())
+
+  @@index([keyId, createdAt])
+  @@index([createdAt])
+}
+
+enum ClientFileKind {
+  RECORDING
+  DOCUMENT
+  IMAGE
+  OTHER
+}
+
+enum ClientFileStatus {
+  PENDING
+  UPLOADING
+  STORED
+  FAILED
+}
+
+enum ClientFileTranscript {
+  NONE
+  QUEUED
+  DONE
+  FAILED
+}
+
+// A file the team uploaded for a client through the team MCP (call recordings, documents), kept in the agency's Drive.
+model ClientFile {
+  id                    String               @id @default(cuid())
+  clientAccountId       String
+  clientAccount         ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  name                  String
+  mimeType              String
+  sizeBytes             BigInt
+  kind                  ClientFileKind
+  status                ClientFileStatus     @default(PENDING)
+  driveFileId           String?
+  driveUrl              String?
+  transcriptStatus      ClientFileTranscript @default(NONE)
+  transcriptDriveFileId String?
+  transcriptError       String?
+  uploadedByKeyId       String
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  @@index([clientAccountId, createdAt])
 }
