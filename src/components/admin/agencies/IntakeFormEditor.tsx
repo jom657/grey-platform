@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { setAgencyIntakeForm } from "@/actions/intake";
 import { setPortalIntakeForm } from "@/actions/portal-intake";
-import { MAX_CUSTOM_QUESTIONS, type AgencyIntakeForm, type CustomQuestion } from "@/lib/intake/basic-form";
+import { MAX_CUSTOM_QUESTIONS, type AgencyIntakeForm, type CustomQuestion } from "@/lib/intake/basic-form-shared";
 
 export type CommonRow = { key: string; label: string; locked: boolean; platformRequired: boolean };
 

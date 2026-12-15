@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { hasIntakeLink } from "@/lib/intake/links";
-import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates, parseAgencyIntakeForm } from "@/lib/intake/basic-form";
+import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates, parseAgencyIntakeForm } from "@/lib/intake/basic-form-shared";
 import { IntakeLinkCard } from "./IntakeLinkCard";
 import { IntakeFormEditor } from "./IntakeFormEditor";
 import { listSubmissions } from "@/lib/intake/submissions";

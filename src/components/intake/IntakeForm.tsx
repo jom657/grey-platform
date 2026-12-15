@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import type { BasicFormField } from "@/lib/intake/basic-form";
+import type { BasicFormField } from "@/lib/intake/basic-form-shared";
 import { StepFields } from "@/components/onboarding/StepFields";
 import { Button } from "@/components/ui/button";
 import { submitIntake } from "@/actions/intake";
