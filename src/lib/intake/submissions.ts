@@ -9,6 +9,7 @@ import { normalizeDomain, normalizeName } from "@/lib/agency-workspace/match";
 import {
   CLIENT_FIELD_MAP,
   START_FORM_SECTION,
+  orderedAnswerKeys,
   renderAnswer,
   splitApprovedAnswers,
   type ApprovedClientFields,
@@ -51,24 +52,40 @@ function answersOf(row: { answers: unknown }): Record<string, unknown> {
     : {};
 }
 
-/** Every catalog field's label (all sections, for old long-form answers) + the row's custom question snapshot. */
-function labelsFor(catalog: Catalog, questions: unknown): Record<string, string> {
+/**
+ * Labels and form order for a submission's answers: every catalog field (common
+ * sections first, then the rest by position, so old long-form answers get their
+ * labels too), then the row's custom question snapshot. Stored answers are jsonb,
+ * which loses key order, so this order is what display and the Brain follow.
+ */
+function answerKeysFor(catalog: Catalog, questions: unknown): { labels: Record<string, string>; order: string[] } {
   const labels: Record<string, string> = {};
-  for (const section of Object.values(catalog.sectionsByKey)) {
-    for (const f of section.fields ?? []) if (!labels[f.key]) labels[f.key] = f.label;
+  const order: string[] = [];
+  const add = (key: string, label: string) => {
+    if (labels[key]) return;
+    labels[key] = label;
+    order.push(key);
+  };
+  const common = new Set(catalog.commonSectionKeys);
+  const rest = Object.keys(catalog.sectionsByKey)
+    .filter((k) => !common.has(k))
+    .sort((a, b) => (catalog.sectionsByKey[a].position ?? 0) - (catalog.sectionsByKey[b].position ?? 0) || (a < b ? -1 : 1));
+  for (const key of [...catalog.commonSectionKeys, ...rest]) {
+    for (const f of catalog.sectionsByKey[key]?.fields ?? []) add(f.key, f.label);
   }
   if (Array.isArray(questions)) {
     for (const q of questions) {
-      if (q && typeof q.id === "string" && typeof q.label === "string") labels[q.id] = q.label;
+      if (q && typeof q.id === "string" && typeof q.label === "string") add(q.id, q.label);
     }
   }
-  return labels;
+  return { labels, order };
 }
 
 function toRow(row: DbRow, catalog: Catalog): SubmissionRow {
-  const labels = labelsFor(catalog, row.questions);
-  const answers = Object.entries(answersOf(row))
-    .map(([key, v]) => ({ label: labels[key] || key, value: renderAnswer(v) }))
+  const { labels, order } = answerKeysFor(catalog, row.questions);
+  const stored = answersOf(row);
+  const answers = orderedAnswerKeys(stored, order)
+    .map((key) => ({ label: labels[key] || key, value: renderAnswer(stored[key]) }))
     .filter((a) => a.value);
   return {
     id: row.id,
@@ -160,8 +177,8 @@ export async function approveSubmission(
   if (!row) return { ok: false, error: "not_found" };
   if (row.status !== "PENDING") return { ok: false, error: "already_reviewed" };
 
-  const labels = labelsFor(await loadCatalog(), row.questions);
-  const { client, snapshot, lines } = splitApprovedAnswers(answersOf(row), labels);
+  const { labels, order } = answerKeysFor(await loadCatalog(), row.questions);
+  const { client, snapshot, lines } = splitApprovedAnswers(answersOf(row), labels, order);
   // Old long-form rows may lack the basic keys; the row's own columns fill in.
   if (!client.businessName) client.businessName = row.businessName;
   if (!client.contactName && row.contactName) client.contactName = row.contactName;

@@ -117,19 +117,26 @@ describe("splitApprovedAnswers", () => {
     });
   });
 
-  it("renders every other answer as a labelled line in answer order", () => {
+  it("renders every other answer as a labelled line in form order, whatever the stored key order", () => {
+    // jsonb hands keys back sorted (shorter first), not in form order.
     const r = splitApprovedAnswers(
-      { companyName: "Acme", primaryGoal: "More calls", c_x: true, c_y: ["SEO", "Ads"], c_z: false, mystery: "?" },
-      labels
+      { c_x: true, c_y: ["SEO", "Ads"], c_z: false, mystery: "?", companyName: "Acme", primaryGoal: "More calls" },
+      labels,
+      ["companyName", "primaryGoal", "c_y", "c_x", "c_z"]
     );
     expect(r.snapshot).toBeNull();
     expect(r.lines).toEqual([
       "Main goal for working with us: More calls",
-      "Has a website?: Yes",
       "Services wanted: SEO, Ads",
+      "Has a website?: Yes",
       "c_z: No",
       "mystery: ?",
     ]);
+  });
+
+  it("puts keys missing from the order last, alphabetically", () => {
+    const r = splitApprovedAnswers({ zeta: "z", alpha: "a", primaryGoal: "More calls", beta: "b" }, labels, ["primaryGoal"]);
+    expect(r.lines).toEqual(["Main goal for working with us: More calls", "alpha: a", "beta: b", "zeta: z"]);
   });
 });
 

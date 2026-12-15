@@ -32,9 +32,16 @@ const CATALOG = {
   offeringsByGroup: {},
   commonSectionKeys: ["business"],
   sectionsByKey: {
+    zzExtra: {
+      key: "zzExtra",
+      title: "Extra",
+      position: 9,
+      fields: [{ key: "budget", label: "Monthly budget", type: "text" }],
+    },
     business: {
       key: "business",
       title: "Business",
+      position: 0,
       fields: [
         { key: "companyName", label: "Business name", type: "text" },
         { key: "primaryGoal", label: "Main goal", type: "textarea" },
@@ -43,6 +50,7 @@ const CATALOG = {
     seo: {
       key: "seo",
       title: "SEO",
+      position: 1,
       fields: [{ key: "seoKeywords", label: "Keywords you want to rank for", type: "textarea" }],
     },
   },
@@ -223,6 +231,53 @@ describe("findDuplicateClient", () => {
   });
 });
 
+describe("form order (stored jsonb keys come back scrambled)", () => {
+  // Shorter keys first, as Postgres jsonb returns them.
+  const scrambled = {
+    c_bbbbbbbbbb: "two",
+    c_aaaaaaaaaa: "one",
+    budget: "$500",
+    zzLeft: "z",
+    aaLeft: "a",
+    seoKeywords: "roofer",
+    primaryGoal: "More calls",
+    companyName: "Acme",
+  };
+  const questions = [
+    { id: "c_bbbbbbbbbb", label: "Second custom" },
+    { id: "c_aaaaaaaaaa", label: "First custom" },
+  ];
+  // Common section, then other sections by position, then the snapshot order, then leftovers A-Z.
+  const expected = [
+    ["Business name", "Acme"],
+    ["Main goal", "More calls"],
+    ["Keywords you want to rank for", "roofer"],
+    ["Monthly budget", "$500"],
+    ["Second custom", "two"],
+    ["First custom", "one"],
+    ["aaLeft", "a"],
+    ["zzLeft", "z"],
+  ];
+
+  it("lists answers in form order", async () => {
+    findFirst.mockResolvedValueOnce(row({ answers: scrambled, questions }));
+    const sub = await getSubmission("A", "s1");
+    expect(sub!.answers.map((a) => [a.label, a.value])).toEqual(expected);
+  });
+
+  it("writes the Brain lines in form order", async () => {
+    findFirst.mockResolvedValue(row({ answers: scrambled, questions }));
+    await approveSubmission("A", "s1", actor);
+    const edits = updateClientAiContextSections.mock.calls[0][1];
+    expect(edits[0].content).toBe(
+      expected
+        .filter(([label]) => label !== "Business name")
+        .map(([label, value]) => `${label}: ${value}`)
+        .join("\n")
+    );
+  });
+});
+
 describe("list, get and reject", () => {
   it("list and reject always filter on agencyId", async () => {
     findMany.mockResolvedValue([row()]);
@@ -233,14 +288,15 @@ describe("list, get and reject", () => {
       take: 50,
     });
     expect(list[0]).toMatchObject({ id: "s1", status: "PENDING", businessName: "Acme", createdAt: "2026-12-14T10:00:00.000Z" });
+    // Catalog fields, then the question snapshot, then leftovers alphabetically.
     expect(list[0].answers).toEqual([
       { label: "Business name", value: "Acme" },
-      { label: "clientName", value: "Joe" },
-      { label: "businessEmail", value: "joe@acme.test" },
-      { label: "website", value: "https://www.acme.test/" },
-      { label: "businessDescription", value: "We fix roofs." },
       { label: "Main goal", value: "More calls" },
       { label: "Has a website?", value: "Yes" },
+      { label: "businessDescription", value: "We fix roofs." },
+      { label: "businessEmail", value: "joe@acme.test" },
+      { label: "clientName", value: "Joe" },
+      { label: "website", value: "https://www.acme.test/" },
     ]);
 
     await listSubmissions("B");

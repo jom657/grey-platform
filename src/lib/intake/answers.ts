@@ -33,7 +33,7 @@ export function checkAnswers(form: BasicForm, raw: Record<string, unknown>): Che
       fieldErrors[field.key] = "Enter text";
       continue;
     }
-    if (field.type === "select" &&(typeof v !== "string" || !(field.options ?? []).includes(v))) {
+    if (field.type === "select" && (typeof v !== "string" || !(field.options ?? []).includes(v))) {
       fieldErrors[field.key] = "Pick one of the options";
       continue;
     }
@@ -93,15 +93,37 @@ export function renderAnswer(v: unknown): string {
   return String(v).trim();
 }
 
+/**
+ * The answer keys in form order. Stored answers are jsonb, which does not keep
+ * key order, so display and Brain lines follow `order` (see `answerOrder` in
+ * submissions.ts); keys not in it come last, alphabetically.
+ */
+export function orderedAnswerKeys(answers: Record<string, unknown>, order: string[]): string[] {
+  const rank = new Map<string, number>();
+  order.forEach((k, i) => {
+    if (!rank.has(k)) rank.set(k, i);
+  });
+  return Object.keys(answers).sort((a, b) => {
+    const ra = rank.get(a);
+    const rb = rank.get(b);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
 export function splitApprovedAnswers(
   answers: Record<string, unknown>,
-  labels: Record<string, string>
+  labels: Record<string, string>,
+  order: string[] = []
 ): { client: ApprovedClientFields; snapshot: string | null; lines: string[] } {
   const client: ApprovedClientFields = { businessName: "" };
   let snapshot: string | null = null;
   const lines: string[] = [];
 
-  for (const [key, raw] of Object.entries(answers)) {
+  for (const key of orderedAnswerKeys(answers, order)) {
+    const raw = answers[key];
     const value = renderAnswer(raw);
     if (!value) continue;
     const field = (CLIENT_FIELD_MAP as Record<string, keyof ApprovedClientFields>)[key];
