@@ -7,7 +7,9 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { rotateIntakeLink, setIntakeFormConfig, type IntakeFormInput } from "@/lib/agencies/settings-writes";
-import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
+import { ALWAYS_REQUIRED, commonCandidates, loadBasicIntakeForm } from "@/lib/intake/basic-form";
+import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { checkAnswers, questionSnapshot } from "@/lib/intake/answers";
 import { checkIntakeRateLimit, recordIntakeSubmission } from "@/lib/intake/rate-limit";
 import { provisionProject, ProvisionError } from "@/lib/projects/provision";
@@ -165,4 +167,22 @@ export async function setAgencyIntakeForm(agencyId: string, input: IntakeFormInp
   const r = await setIntakeFormConfig(agencyId, input);
   if (r.ok) revalidatePath("/portal/settings");
   return r;
+}
+
+/** The platform's common start-form questions (ADMIN / MANAGER only; a MEMBER is refused). */
+export async function setIntakeCommonFields(keys: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || !(await teamMayConnectReportingLogin(userId))) return { ok: false, error: "Forbidden" };
+  const allowed = new Set(commonCandidates(await loadCatalog()).map((f) => f.key));
+  const wanted = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : [];
+  const list = [...new Set([...ALWAYS_REQUIRED, ...wanted.filter((k) => allowed.has(k))])];
+  await prisma.systemSettings.upsert({
+    where: { id: "singleton" },
+    create: { id: "singleton", intakeCommonFields: list },
+    update: { intakeCommonFields: list },
+  });
+  revalidatePath("/admin/agencies");
+  revalidatePath("/portal/settings");
+  return { ok: true };
 }
