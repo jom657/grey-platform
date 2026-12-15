@@ -1,6 +1,6 @@
 // Client files uploaded by the team's agents (team MCP, design §5.5). Every ClientFile read and write
-// goes through tenantDb(agencyId); the exceptions are sweepStaleUploads and failStaleTranscripts
-// (platform jobs, see there).
+// goes through tenantDb(agencyId); the exceptions are sweepStaleUploads, failStaleTranscripts and
+// releaseTranscriptClaims (platform jobs, see there).
 // Files live in <client Drive root>/Uploads, written through the agency's Drive login (own, else grey;
 // a BROKEN own login is refused and never falls to grey: client-drive.ts) with the "agent-upload"
 // reason, so OUTBOUND_MODE off/test refuses them unless AGENTS=on.
@@ -153,14 +153,18 @@ export async function claimUpload(agencyId: string, fileId: string): Promise<Cli
   return db.clientFile.findFirst({ where: { id: fileId }, select: ROW_SELECT })
 }
 
-/** An UPLOADING row becomes STORED (with its Drive file) or FAILED. Any other state is left alone. */
+/**
+ * An UPLOADING row becomes STORED (with its Drive file) or FAILED. Any other state is left alone.
+ * Returns the rows updated: 0 when the row is gone or no longer this agency's (client deleted or moved).
+ */
 export async function finishUpload(
   agencyId: string,
   fileId: string,
   r: { driveFileId: string; driveUrl: string } | { failed: true },
-): Promise<void> {
+): Promise<number> {
   const data = 'failed' in r ? { status: 'FAILED' as const } : { status: 'STORED' as const, driveFileId: r.driveFileId, driveUrl: r.driveUrl }
-  await tenantDb(agencyId).clientFile.updateMany({ where: { id: fileId, status: 'UPLOADING' }, data })
+  const res = await tenantDb(agencyId).clientFile.updateMany({ where: { id: fileId, status: 'UPLOADING' }, data })
+  return res.count
 }
 
 /**
@@ -298,9 +302,9 @@ export async function finishTranscript(
 }
 
 /**
- * Claims older than 6 hours (a crash or restart mid-job) become FAILED, so retry_transcript can queue
+ * Claims older than 6 hours (a job that hung or died) become FAILED, so retry_transcript can queue
  * them again. Raw prisma for the same reason as sweepStaleUploads: a platform job across every agency;
- * it only touches rows holding a claim. Run on worker start and nightly.
+ * it only touches rows holding a claim. Run nightly (worker start releases claims instead).
  */
 export async function failStaleTranscripts(now: Date = new Date()): Promise<number> {
   const res = await prisma.clientFile.updateMany({
@@ -310,6 +314,20 @@ export async function failStaleTranscripts(now: Date = new Date()): Promise<numb
       updatedAt: { lt: new Date(now.getTime() - STALE_TRANSCRIPT_MS) },
     },
     data: { transcriptStatus: 'FAILED', transcriptError: TRANSCRIBE_FAILED },
+  })
+  return res.count
+}
+
+/**
+ * Worker start: every claimed row goes back to unclaimed (QUEUED, transcriptError null), so the job
+ * BullMQ delivers again after a restart can claim it. Run before the worker takes jobs; one app
+ * instance runs the worker, so no live job holds a claim at that moment. An old holder's token no
+ * longer matches, so it can't finish the row. Raw prisma for the same reason as sweepStaleUploads.
+ */
+export async function releaseTranscriptClaims(): Promise<number> {
+  const res = await prisma.clientFile.updateMany({
+    where: { transcriptStatus: 'QUEUED', transcriptError: { startsWith: CLAIM_PREFIX } },
+    data: { transcriptError: null },
   })
   return res.count
 }

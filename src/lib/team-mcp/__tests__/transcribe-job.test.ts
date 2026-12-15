@@ -60,7 +60,7 @@ jest.mock('@/lib/agents/ingestion/extractors/ffmpeg', () => ({ extractAudioToMp3
 jest.mock('@/lib/agents/ingestion/extractors/transcribe', () => ({ transcribeFile: jest.fn() }))
 
 import { MAX_SEGMENTS, TOO_LONG, TRANSCRIBE_FAILED, runTranscribeJob } from '../transcribe-job'
-import { failStaleTranscripts } from '../files'
+import { failStaleTranscripts, releaseTranscriptClaims } from '../files'
 
 const row = (over: Partial<Row> = {}): Row => ({
   id: 'f1', agencyId: 'A', clientAccountId: 'cA', name: 'call.mp3', mimeType: 'audio/mpeg', status: 'STORED',
@@ -109,9 +109,12 @@ describe('runTranscribeJob', () => {
     await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
 
     expect(deps.downloadToFile).toHaveBeenCalledWith('drv1', { clientAccountId: 'cA' }, expect.any(String), expect.objectContaining({ reason: 'agent-upload' }))
+    // ffmpeg runs under a time limit: 30 minutes to extract the audio, 10 to split it.
+    expect(deps.extractAudioToMp3).toHaveBeenCalledWith(expect.any(String), expect.any(String), { timeoutMs: 30 * 60_000 })
+    expect(deps.splitAudio).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'piece', { timeoutMs: 10 * 60_000 })
     expect(deps.transcribeFile.mock.calls.map((c) => path.basename(c[0]))).toEqual(['piece_000.mp3', 'piece_001.mp3', 'piece_002.mp3'])
     expect(deps.uploadReplace).toHaveBeenCalledWith(
-      'uploads1', 'call.mp3.transcript.txt', 'text/plain', Buffer.from('one\n\ntwo\n\nthree', 'utf8'), { clientAccountId: 'cA' }, { reason: 'agent-upload' },
+      'uploads1', 'call.mp3.f1.transcript.txt', 'text/plain', Buffer.from('one\n\ntwo\n\nthree', 'utf8'), { clientAccountId: 'cA' }, { reason: 'agent-upload' },
     )
     expect(ROWS[0]).toMatchObject({ transcriptStatus: 'DONE', transcriptDriveFileId: 'tx1', transcriptError: null })
     expect(path.dirname(dirs[0])).toBe(tmpdir())
@@ -182,8 +185,42 @@ describe('runTranscribeJob', () => {
     const { deps } = fakes(1)
     deps.transcribeFile.mockResolvedValueOnce('   ')
     await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
-    expect(deps.uploadReplace).toHaveBeenCalledWith('uploads1', 'call.mp3.transcript.txt', 'text/plain', Buffer.alloc(0), { clientAccountId: 'cA' }, { reason: 'agent-upload' })
+    expect(deps.uploadReplace).toHaveBeenCalledWith('uploads1', 'call.mp3.f1.transcript.txt', 'text/plain', Buffer.alloc(0), { clientAccountId: 'cA' }, { reason: 'agent-upload' })
     expect(ROWS[0].transcriptStatus).toBe('DONE')
+  })
+
+  it('two recordings with the same name get their own transcript files; a retry replaces only its own', async () => {
+    ROWS.push(row({ id: 'f1', driveFileId: 'drv1' }), row({ id: 'f2', driveFileId: 'drv2' }))
+    const { deps } = fakes(1)
+    // A Drive folder that replaces by name, as uploadReplace does.
+    const drive = new Map<string, { id: string; text: string }>()
+    let next = 0
+    deps.uploadReplace.mockImplementation((async (_folder: string, name: string, _type: string, body: Buffer) => {
+      const id = drive.get(name)?.id ?? `tx${++next}`
+      drive.set(name, { id, text: body.toString('utf8') })
+      return { id, url: `https://drive.google.com/file/d/${id}/view` }
+    }) as never)
+    deps.downloadToFile.mockImplementation(async (driveId: string, _owner: unknown, dest: string) => writeFile(dest, driveId))
+    deps.transcribeFile.mockImplementation(async () => `words ${next}`)
+
+    await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
+    await runTranscribeJob({ agencyId: 'A', fileId: 'f2' }, deps)
+    expect([...drive.keys()].sort()).toEqual(['call.mp3.f1.transcript.txt', 'call.mp3.f2.transcript.txt'])
+    const f1 = ROWS.find((r) => r.id === 'f1')!
+    const f2 = ROWS.find((r) => r.id === 'f2')!
+    expect(f1.transcriptDriveFileId).toBe(drive.get('call.mp3.f1.transcript.txt')!.id)
+    expect(f2.transcriptDriveFileId).toBe(drive.get('call.mp3.f2.transcript.txt')!.id)
+    expect(f1.transcriptDriveFileId).not.toBe(f2.transcriptDriveFileId)
+
+    // Retry f1: only its own transcript is replaced; f2's stays as it was.
+    const f2Before = { ...drive.get('call.mp3.f2.transcript.txt')! }
+    Object.assign(f1, { transcriptStatus: 'QUEUED', transcriptError: null })
+    deps.transcribeFile.mockImplementation(async () => 'retried words')
+    await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
+    expect(drive.size).toBe(2)
+    expect(drive.get('call.mp3.f1.transcript.txt')!.text).toBe('retried words')
+    expect(f1.transcriptDriveFileId).toBe(drive.get('call.mp3.f1.transcript.txt')!.id)
+    expect(drive.get('call.mp3.f2.transcript.txt')).toEqual(f2Before)
   })
 
   it('never logs transcript text', async () => {
@@ -224,5 +261,48 @@ describe('failStaleTranscripts', () => {
     })
     await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
     expect(ROWS[0]).toMatchObject({ transcriptStatus: 'FAILED', transcriptError: TRANSCRIBE_FAILED, transcriptDriveFileId: null })
+  })
+})
+
+describe('releaseTranscriptClaims (worker start)', () => {
+  it('puts every claimed row back to unclaimed, whatever its age, and leaves other rows alone', async () => {
+    ROWS.push(
+      row({ id: 'c1', transcriptError: 'running:x' }),
+      row({ id: 'c2', agencyId: 'B', transcriptError: 'running:y', updatedAt: new Date('2026-12-01T00:00:00Z') }),
+      row({ id: 'wait', transcriptError: null }),
+      row({ id: 'failed', transcriptStatus: 'FAILED', transcriptError: TRANSCRIBE_FAILED }),
+      row({ id: 'done', transcriptStatus: 'DONE', transcriptError: null, transcriptDriveFileId: 't' }),
+    )
+    expect(await releaseTranscriptClaims()).toBe(2)
+    expect(ROWS.map((r) => [r.id, r.transcriptStatus, r.transcriptError])).toEqual([
+      ['c1', 'QUEUED', null],
+      ['c2', 'QUEUED', null],
+      ['wait', 'QUEUED', null],
+      ['failed', 'FAILED', TRANSCRIBE_FAILED],
+      ['done', 'DONE', null],
+    ])
+  })
+
+  it('the redelivered job claims a released row and finishes it; the old holder cannot', async () => {
+    ROWS.push(row())
+    const { deps } = fakes(1)
+    let oldJob: Promise<void> | null = null
+    let release: () => void = () => {}
+    deps.transcribeFile.mockImplementationOnce(
+      () => new Promise<string>((resolve) => { release = () => resolve('old holder text') }),
+    )
+    oldJob = runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
+    while (!ROWS[0].transcriptError) await new Promise((r) => setImmediate(r))
+    while (deps.transcribeFile.mock.calls.length === 0) await new Promise((r) => setImmediate(r))
+    // The process "restarts": claims are released, and the job is delivered again.
+    await releaseTranscriptClaims()
+    deps.uploadReplace.mockResolvedValueOnce({ id: 'txNew', url: 'u' })
+    await runTranscribeJob({ agencyId: 'A', fileId: 'f1' }, deps)
+    expect(ROWS[0]).toMatchObject({ transcriptStatus: 'DONE', transcriptDriveFileId: 'txNew' })
+    // The old holder finishes late: its token no longer matches, so the row is unchanged.
+    deps.uploadReplace.mockResolvedValueOnce({ id: 'txOld', url: 'u' })
+    release()
+    await oldJob
+    expect(ROWS[0]).toMatchObject({ transcriptStatus: 'DONE', transcriptDriveFileId: 'txNew' })
   })
 })

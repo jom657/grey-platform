@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import prisma from '@/lib/prisma'
 import { err, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import type { TeamContext } from './context'
+import { logCategoryOf } from './log-category'
 import { registerTeamReadTools } from './read-tools'
 import { registerTeamWriteTools } from './write-tools'
 import { registerTeamFileTools } from './file-tools'
@@ -23,8 +24,10 @@ function idArg(args: Record<string, unknown> | undefined, name: string): string 
 
 /**
  * The team agent MCP server. Every tool call is wrapped: a thrown error becomes a generic tool
- * error (never the thrown message), and one TeamToolCall row is written per call: key, tool, the
- * agency and client ids from the args, ok, ms and a short error. Never arguments or results.
+ * error (never the thrown message), and one TeamToolCall row is written per call that reaches the
+ * tool (a call the SDK's own argument check rejects never does): key, tool, the agency and client ids
+ * from the args, ok, ms and a short error (a fixed category when the text came from the arguments).
+ * Never arguments or results.
  * A failed log write never fails the tool.
  */
 export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): McpServer {
@@ -39,7 +42,8 @@ export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): 
         let error: string | null = null
         try {
           result = (await handler(...a)) as ToolResult
-          if (result?.isError) error = resultErrorText(result)
+          // Text built from the arguments is logged as its fixed category, never as text.
+          if (result?.isError) error = logCategoryOf(result) ?? resultErrorText(result)
         } catch (e) {
           // Thrown text may hold internals: the log row says "internal"; the message goes to the server log.
           error = 'internal'

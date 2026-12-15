@@ -15,7 +15,21 @@ jest.mock('@/lib/tenant/db', () => ({
   tenantDb: () => ({ clientAccount: { findFirst: (...a: unknown[]) => clientFindFirst(...a) } }),
 }))
 
-// The real tool files are stubs until Tasks 4-6: register probe tools through the same hook so
+// The real write tools run (for the log category tests); their helpers are stubs. The client write
+// helpers reach the vault queue, which opens Redis at import, so they are mocked here.
+jest.mock('@/lib/clients/create', () => ({ createClientRecord: jest.fn() }))
+jest.mock('@/lib/clients/update', () => ({ applyClientAccountPatch: jest.fn() }))
+const findDuplicateClient = jest.fn()
+jest.mock('@/lib/intake/submissions', () => ({ findDuplicateClient: (...a: unknown[]) => findDuplicateClient(...a) }))
+const updateBrain = jest.fn()
+// The file tools' queue module imports @/lib/agents/queue, which opens a real Redis queue at import.
+jest.mock('../transcribe-queue', () => ({ queueTranscript: jest.fn() }))
+jest.mock('@/lib/clients/brain-api', () => ({
+  ...jest.requireActual('@/lib/clients/brain-api'),
+  updateClientAiContextSections: (...a: unknown[]) => updateBrain(...a),
+}))
+
+// Probe tools registered through the same hook as the read tools, register probe tools through the same hook so
 // the wrapper is exercised exactly as a real tool will be.
 const probe = { behaviour: 'scope' as 'scope' | 'throw' | 'longError' }
 jest.mock('../read-tools', () => {
@@ -47,6 +61,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildTeamMcpServer } from '../server'
 import { TEAM_AGENCY_REFUSAL } from '../context'
+import { BrainApiError } from '@/lib/clients/brain-api'
 import type { TeamContext } from '../context'
 
 const onlyA: TeamContext = { key: { id: 'keyA', name: 'A only', agencyIds: ['A'] } }
@@ -130,5 +145,27 @@ describe('buildTeamMcpServer logging', () => {
     expect(r.isError).toBeFalsy()
     expect(spy).toHaveBeenCalledWith('[team-mcp] tool call log failed:', 'db down')
     spy.mockRestore()
+  })
+
+  it('argument-derived refusal text goes to the caller in full but the log holds only a fixed category', async () => {
+    clientFindFirst.mockResolvedValue({ id: 'cA1' })
+    findDuplicateClient.mockResolvedValue({ name: 'Secret Biz Name', clientAccountId: 'cX9' })
+    updateBrain.mockRejectedValue(new BrainApiError('List "Target keywords": "secret keyword text…" is over 80 characters.'))
+    const client = await connect(all)
+
+    const unknown = await client.callTool({ name: 'update_client_details', arguments: { agencyId: 'A', clientId: 'cA1', fields: { secretFieldName: 1 } } })
+    expect(JSON.stringify(unknown.content)).toContain('Unknown fields: secretFieldName')
+    const dup = await client.callTool({ name: 'create_client', arguments: { agencyId: 'A', fields: { businessName: 'Acme' } } })
+    expect(JSON.stringify(dup.content)).toContain('Secret Biz Name')
+    const brain = await client.callTool({ name: 'update_client_brain', arguments: { agencyId: 'A', clientId: 'cA1', section: 'targetKeywords', mode: 'append', content: 'x' } })
+    expect(JSON.stringify(brain.content)).toContain('secret keyword text')
+
+    const rows = toolCallCreate.mock.calls.map((c) => c[0].data)
+    expect(rows.map((r) => [r.tool, r.ok, r.error])).toEqual([
+      ['update_client_details', false, 'unknown_fields'],
+      ['create_client', false, 'duplicate_client'],
+      ['update_client_brain', false, 'brain_refused'],
+    ])
+    expect(JSON.stringify(rows)).not.toMatch(/secretFieldName|Secret Biz|secret keyword/)
   })
 })

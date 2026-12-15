@@ -104,6 +104,14 @@ describe('update_client_brain', () => {
     expect(text(r)).toBe('Credentials are not editable here.')
   })
 
+  it('the conflict text names get_client, the tool that exists here', async () => {
+    updateClientAiContextSections.mockRejectedValue(
+      new FakeBrainApiError('The AI context changed since you read it (now updatedAt=2026-12-15T00:00:00Z). Call get_client_ai_context again and re-apply your edit.'),
+    )
+    const r = await setup(onlyA).call('update_client_brain', { agencyId: 'A', clientId: 'cA1', section: 'voiceTone', mode: 'replace', content: 'x', expectedUpdatedAt: 'old' })
+    expect(text(r)).toBe('The AI context changed since you read it (now updatedAt=2026-12-15T00:00:00Z). Call get_client again and re-apply your edit.')
+  })
+
   it('lets other errors throw', async () => {
     updateClientAiContextSections.mockRejectedValue(new Error('db down secret'))
     await expect(

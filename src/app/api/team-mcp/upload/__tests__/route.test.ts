@@ -3,7 +3,7 @@
  */
 import type { Readable } from 'stream'
 
-type Row = { id: string; agencyId: string; clientAccountId: string; name: string; mimeType: string; sizeBytes: bigint; status: string }
+type Row = { id: string; agencyId: string; clientAccountId: string; name: string; mimeType: string; sizeBytes: bigint; status: string; uploadedByKeyId: string }
 const ROWS: Row[] = []
 const tenantAgencies: string[] = []
 jest.mock('@/lib/tenant/db', () => ({
@@ -20,6 +20,9 @@ jest.mock('@/lib/tenant/db', () => ({
 
 const finishCalls: unknown[][] = []
 let failStoredWrite = false
+let failFailedWrite = false
+/** The STORED write finds no row (the client was deleted or moved mid-upload). */
+let storedRowGone = false
 const uploadFolderFor = jest.fn()
 jest.mock('@/lib/team-mcp/files', () => {
   const actual = jest.requireActual('@/lib/team-mcp/files')
@@ -34,8 +37,11 @@ jest.mock('@/lib/team-mcp/files', () => {
     finishUpload: async (agencyId: string, fileId: string, res: { failed?: true; driveFileId?: string }) => {
       finishCalls.push([agencyId, fileId, res])
       if (failStoredWrite && !res.failed) throw new Error('db down: secret')
+      if (failFailedWrite && res.failed) throw new Error('db down: secret')
+      if (storedRowGone && !res.failed) return 0
       const r = ROWS.find((x) => x.agencyId === agencyId && x.id === fileId && x.status === 'UPLOADING')
       if (r) r.status = res.failed ? 'FAILED' : 'STORED'
+      return r ? 1 : 0
     },
     uploadFolderFor: (...a: unknown[]) => uploadFolderFor(...a),
   }
@@ -49,6 +55,9 @@ jest.mock('@/lib/blog/video/drive', () => ({
   uploadStream: (...a: unknown[]) => uploadStream(...a),
   trashFile: (...a: unknown[]) => trashFile(...a),
 }))
+const REVOKED = new Set<string>()
+const teamKeyActive = jest.fn(async (id: string) => !REVOKED.has(id))
+jest.mock('@/lib/team-mcp/keys', () => ({ teamKeyActive: (id: string) => teamKeyActive(id) }))
 const queueTranscript = jest.fn()
 jest.mock('@/lib/team-mcp/transcribe-queue', () => ({ queueTranscript: (...a: unknown[]) => queueTranscript(...a) }))
 
@@ -95,9 +104,12 @@ beforeEach(() => {
   tenantAgencies.length = 0
   finishCalls.length = 0
   failStoredWrite = false
-  ROWS.push({ id: 'f1', agencyId: 'A', clientAccountId: 'cA1', name: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING' })
-  ROWS.push({ id: 'g1', agencyId: 'A', clientAccountId: 'cA1', name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: BigInt(10), status: 'PENDING' })
-  ROWS.push({ id: 'b1', agencyId: 'B', clientAccountId: 'cB1', name: 'b.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING' })
+  failFailedWrite = false
+  storedRowGone = false
+  REVOKED.clear()
+  ROWS.push({ id: 'f1', agencyId: 'A', clientAccountId: 'cA1', name: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING', uploadedByKeyId: 'k1' })
+  ROWS.push({ id: 'g1', agencyId: 'A', clientAccountId: 'cA1', name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: BigInt(10), status: 'PENDING', uploadedByKeyId: 'k1' })
+  ROWS.push({ id: 'b1', agencyId: 'B', clientAccountId: 'cB1', name: 'b.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING', uploadedByKeyId: 'k2' })
   uploadFolderFor.mockResolvedValue({ folderId: 'up1' })
   uploadStream.mockImplementation(async (_f: string, _n: string, _m: string, body: Readable) => {
     await drain(body)
@@ -239,5 +251,50 @@ describe('PUT /api/team-mcp/upload/[token]', () => {
     const wrongClient = await put(signUploadToken({ fileId: 'g1', agencyId: 'A', clientAccountId: 'cA2' })!, [bytes(10)])
     expect(wrongClient.status).toBe(401)
     expect(uploadStream).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives a started upload 10 minutes (body plus Drive finishing), not 30', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout')
+    await put(tokenFor(), [bytes(10)])
+    expect(timeout).toHaveBeenCalledWith(10 * 60_000)
+  })
+
+  it("a link made by a revoked key answers the invalid-link 401 and isn't used up", async () => {
+    REVOKED.add('k1')
+    const res = await put(tokenFor(), [bytes(10)])
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: "This upload link isn't valid." })
+    expect(teamKeyActive).toHaveBeenCalledWith('k1')
+    expect(ROWS[0].status).toBe('PENDING')
+    expect(uploadStream).not.toHaveBeenCalled()
+    // Another key's link still works.
+    expect((await put(tokenFor('b1', 'B', 'cB1'), [bytes(10)])).status).toBe(200)
+  })
+
+  it('trashes the Drive file and answers 500 when the STORED write finds no row (client deleted or moved)', async () => {
+    storedRowGone = true
+    const res = await put(tokenFor(), [bytes(10)])
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: "The upload didn't finish. Ask for a new link." })
+    expect(trashFile).toHaveBeenCalledWith('d1', { clientAccountId: 'cA1' }, UPLOAD_OUT)
+    expect(queueTranscript).not.toHaveBeenCalled()
+  })
+
+  it('a database error while marking the row FAILED never replaces the route answer', async () => {
+    failFailedWrite = true
+    uploadFolderFor.mockResolvedValueOnce({ refusal: 'drive_off' })
+    const off = await put(tokenFor(), [bytes(10)])
+    expect(off.status).toBe(503)
+    expect(await off.json()).toEqual({ error: 'File uploads are off on this server right now.' })
+
+    uploadFolderFor.mockRejectedValueOnce(new Error('drive exploded'))
+    const thrown = await put(tokenFor('g1'), [bytes(10)])
+    expect(thrown.status).toBe(500)
+    expect(await thrown.json()).toEqual({ error: "The upload didn't finish. Ask for a new link." })
+
+    uploadStream.mockRejectedValueOnce(new Error('Google: broke'))
+    const broke = await put(tokenFor('b1', 'B', 'cB1'), [bytes(10)])
+    expect(broke.status).toBe(500)
+    expect(await broke.json()).toEqual({ error: "The upload didn't finish. Ask for a new link." })
   })
 })

@@ -32,9 +32,9 @@ jest.mock("@/lib/crm/webhooks/worker", () => ({ startCrmWebhookWorker }));
 jest.mock("@/lib/provisioning/worker", () => ({ startProvisioningWorker }));
 jest.mock("@/lib/email-replies/worker", () => ({ startEmailReplyWorker }));
 jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
-// The transcribe worker's own start (stale sweep, database) is covered in transcribe-queue.test.ts.
+// The transcribe worker's own start (claim release, temp dirs) is covered in transcribe-worker.test.ts.
 const startTranscribeWorker = jest.fn();
-jest.mock("@/lib/team-mcp/transcribe-queue", () => ({ startTranscribeWorker }));
+jest.mock("@/lib/team-mcp/transcribe-worker", () => ({ startTranscribeWorker }));
 const gmailSend = jest.fn();
 jest.mock("googleapis", () => ({ google: { gmail: jest.fn(() => ({ users: { messages: { send: gmailSend } } })) } }));
 

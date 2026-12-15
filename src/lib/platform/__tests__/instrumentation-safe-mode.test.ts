@@ -15,7 +15,7 @@ jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
 const startAgencyAgentWorker = jest.fn(worker);
 jest.mock("@/lib/agency-agents/worker", () => ({ startAgencyAgentWorker }));
 const startTranscribeWorker = jest.fn();
-jest.mock("@/lib/team-mcp/transcribe-queue", () => ({ startTranscribeWorker }));
+jest.mock("@/lib/team-mcp/transcribe-worker", () => ({ startTranscribeWorker }));
 const startAnalyticsJobs = jest.fn(async () => {});
 jest.mock("@/lib/analytics-store/jobs", () => ({ startAnalyticsJobs }));
 

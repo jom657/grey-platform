@@ -3,8 +3,29 @@
  */
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
-  default: { agency: { findUnique: async (q: { where: { id: string } }) => AGENCIES[q.where.id] ?? null } },
+  default: {
+    agency: { findUnique: async (q: { where: { id: string } }) => AGENCIES[q.where.id] ?? null },
+    // The real readClientAiContext loads the Brain row from here.
+    clientAccount: { findUnique: async (q: { where: { id: string } }) => BRAIN_ROWS[q.where.id] ?? null },
+  },
 }))
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
+
+const LEGACY_MARKER = 'LEGACY-MARKER-old-free-form-text'
+const CRED_MARKER = 'CRED-MARKER-hunter2'
+const BRAIN_ROWS: Record<string, { businessName: string; brain: unknown; aiContext: string | null }> = {
+  cA1: {
+    businessName: 'Acme Plumbing',
+    aiContext: null,
+    brain: {
+      version: 2,
+      core: { voiceTone: 'Friendly' },
+      extended: {},
+      credentials: `site: x\npassword: ${CRED_MARKER}`,
+      legacy: `Old notes ${LEGACY_MARKER}`,
+    },
+  },
+}
 
 const AGENCIES: Record<string, { id: string; name: string }> = { A: { id: 'A', name: 'Agency A' }, B: { id: 'B', name: 'Agency B' } }
 type Client = { id: string; agencyId: string; businessName: string; status: string; website: string | null; serviceArea: string | null }
@@ -45,8 +66,18 @@ jest.mock('../context', () => ({
   listAgenciesForKey: (...a: unknown[]) => listAgenciesForKey(...a),
 }))
 
-const readClientAiContext = jest.fn()
-jest.mock('@/lib/clients/brain-api', () => ({ readClientAiContext: (...a: unknown[]) => readClientAiContext(...a) }))
+// The REAL Brain view (brain-api's readClientAiContext), with its calls counted.
+const brainReads: string[] = []
+jest.mock('@/lib/clients/brain-api', () => {
+  const actual = jest.requireActual('@/lib/clients/brain-api')
+  return {
+    ...actual,
+    readClientAiContext: (id: string) => {
+      brainReads.push(id)
+      return actual.readClientAiContext(id)
+    },
+  }
+})
 const clientDriveRootFor = jest.fn()
 jest.mock('@/lib/platform/client-drive-read', () => ({ clientDriveRootFor: (...a: unknown[]) => clientDriveRootFor(...a) }))
 const listSubmissions = jest.fn()
@@ -77,6 +108,7 @@ const SUB = {
 beforeEach(() => {
   jest.resetAllMocks()
   findManyArgs.length = 0
+  brainReads.length = 0
 })
 
 it('registers the five read tools', () => {
@@ -119,26 +151,21 @@ describe('list_clients', () => {
 })
 
 describe('get_client', () => {
-  const brain = {
-    clientAccountId: 'cA1', businessName: 'Acme Plumbing', sections: [], lists: [],
-    credentials: [{ site: 'x', password: 'hunter2' }], legacy: 'old', nested: { credentials: 'zzz', legacy: 'zzz' },
-  }
 
   it("refuses another agency's client and never reads the Brain", async () => {
     const r = await setup(onlyA).call('get_client', { agencyId: 'A', clientId: 'cB1' })
     expect(r.isError).toBe(true)
     expect(text(r)).toContain(TEAM_CLIENT_REFUSAL)
-    expect(readClientAiContext).not.toHaveBeenCalled()
+    expect(brainReads).toHaveLength(0)
   })
 
   it('refuses an agency the key does not cover', async () => {
     const r = await setup(onlyA).call('get_client', { agencyId: 'B', clientId: 'cB1' })
     expect(text(r)).toContain(TEAM_AGENCY_REFUSAL)
-    expect(readClientAiContext).not.toHaveBeenCalled()
+    expect(brainReads).toHaveLength(0)
   })
 
-  it('returns facts, the Brain without credentials or legacy, and driveFolder ready', async () => {
-    readClientAiContext.mockResolvedValue(brain)
+  it('returns facts, the real Brain view without the imported text or credentials, and driveFolder ready', async () => {
     clientDriveRootFor.mockResolvedValue('root1')
     const r = await setup(onlyA).call('get_client', { agencyId: 'A', clientId: 'cA1' })
     const out = JSON.parse(text(r))
@@ -148,12 +175,16 @@ describe('get_client', () => {
     })
     expect(out.driveFolder).toBe('ready')
     expect(out.brain.businessName).toBe('Acme Plumbing')
-    expect(text(r)).not.toMatch(/credentials|legacy|hunter2/)
+    expect(out.brain.sections.find((x: { key: string }) => x.key === 'voiceTone').content).toBe('Friendly')
+    expect(brainReads).toEqual(['cA1'])
+    const serialized = text(r)
+    expect(serialized).not.toContain(LEGACY_MARKER)
+    expect(serialized).not.toContain(CRED_MARKER)
+    expect(out.brain).not.toHaveProperty('imported')
     expect(clientDriveRootFor).toHaveBeenCalledWith('A', 'cA1')
   })
 
   it('driveFolder is not_set_up when there is no root or Drive throws, without the vendor message', async () => {
-    readClientAiContext.mockResolvedValue(brain)
     const s = setup(onlyA)
     clientDriveRootFor.mockResolvedValueOnce(null)
     expect(JSON.parse(text(await s.call('get_client', { agencyId: 'A', clientId: 'cA1' }))).driveFolder).toBe('not_set_up')

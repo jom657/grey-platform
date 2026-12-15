@@ -9,8 +9,11 @@ import { tenantDb } from '@/lib/tenant/db'
 import { assertAgency, assertClient, listAgenciesForKey, type TeamContext } from './context'
 
 const MAX_CLIENTS = 200
-/** Never returned, whatever the Brain view holds. */
-const NEVER_RETURN = new Set(['credentials', 'legacy'])
+/**
+ * Never returned, whatever the Brain view holds. `imported` is the view's copy of `legacy` (the old
+ * free-form AI context, which may hold anything, logins included).
+ */
+const NEVER_RETURN = new Set(['credentials', 'legacy', 'imported'])
 
 function stripSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripSecrets)

@@ -1,7 +1,8 @@
 // Transcribes a recording uploaded through the team MCP (design §5.6). The recording is streamed from
 // Drive to a temp dir (never held in memory), turned into a small 16 kHz mono mp3, cut into 20-minute
-// pieces, and each piece is transcribed in order. The text is saved as "<name>.transcript.txt" beside
-// the recording in the client's Uploads folder, through the same Drive login and safe-mode reason as
+// pieces, and each piece is transcribed in order. The text is saved as "<name>.<fileId>.transcript.txt"
+// beside the recording in the client's Uploads folder (the file id keeps two same-named recordings
+// apart, since the save replaces by name), through the same Drive login and safe-mode reason as
 // the upload. The temp dir is removed when the job ends, either way. Never logs transcript text.
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -17,6 +18,14 @@ export const MAX_SEGMENTS = 12 // 4 hours of 20-minute pieces
 export const TOO_LONG = 'This recording is too long to transcribe.'
 /** A download that hangs must not hold the one transcription slot forever. */
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000
+/** ffmpeg limits: a stuck run is killed, so it can't hold the slot either. */
+const EXTRACT_TIMEOUT_MS = 30 * 60_000
+const SPLIT_TIMEOUT_MS = 10 * 60_000
+
+/** The transcript's file name in Uploads: one per recording, so a retry replaces only its own. */
+export function transcriptFileName(name: string, fileId: string): string {
+  return `${name}.${fileId}.transcript.txt`
+}
 
 export type TranscribeDeps = {
   uploadFolderFor: typeof uploadFolderFor
@@ -54,9 +63,9 @@ export async function runTranscribeJob(job: TranscribeJob, deps: Partial<Transcr
     const source = path.join(dir, 'source')
     await d.downloadToFile(file.driveFileId, owner, source, { ...UPLOAD_OUT, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) })
     const audio = path.join(dir, 'audio.mp3')
-    await d.extractAudioToMp3(source, audio)
+    await d.extractAudioToMp3(source, audio, { timeoutMs: EXTRACT_TIMEOUT_MS })
     await rm(source, { force: true }) // the original can be large; only the mp3 is needed from here
-    const pieces = await d.splitAudio(audio, dir, 'piece')
+    const pieces = await d.splitAudio(audio, dir, 'piece', { timeoutMs: SPLIT_TIMEOUT_MS })
     if (pieces.length > MAX_SEGMENTS) {
       console.warn(`[transcribe] file ${fileId}: ${pieces.length} pieces, over the limit`)
       await fail(TOO_LONG)
@@ -69,7 +78,7 @@ export async function runTranscribeJob(job: TranscribeJob, deps: Partial<Transcr
       if (text) texts.push(text)
     }
     const saved = await d.uploadReplace(
-      folder.folderId, `${file.name}.transcript.txt`, 'text/plain', Buffer.from(texts.join('\n\n'), 'utf8'), owner, UPLOAD_OUT,
+      folder.folderId, transcriptFileName(file.name, fileId), 'text/plain', Buffer.from(texts.join('\n\n'), 'utf8'), owner, UPLOAD_OUT,
     )
     if (!(await finishTranscript(agencyId, fileId, file.claim, { transcriptDriveFileId: saved.id }))) {
       console.warn(`[transcribe] file ${fileId}: claim lost before finishing`)

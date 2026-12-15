@@ -8,6 +8,7 @@ import { portalClientCreateSchema, portalClientPatchSchema } from '@/lib/clients
 import { applyClientAccountPatch } from '@/lib/clients/update'
 import { findDuplicateClient } from '@/lib/intake/submissions'
 import { assertAgency, assertClient, type TeamContext } from './context'
+import { withLogCategory } from './log-category'
 
 // `status` and `agencyId` can never be set through these tools.
 const detailsSchema = portalClientPatchSchema.omit({ status: true })
@@ -25,6 +26,11 @@ const agencyId = z.string().describe('Agency id, from list_agencies')
 function unknownKeys(fields: Record<string, unknown>, allowed: object): string[] {
   const known = new Set(Object.keys(allowed))
   return Object.keys(fields).filter((k) => !known.has(k))
+}
+
+/** brain-api's texts name the /api/mcp read tool; here the Brain is read with get_client. */
+function brainErrorText(message: string): string {
+  return message.replace(/\bget_client_ai_context\b/g, 'get_client')
 }
 
 /** Field names only, never the submitted values. */
@@ -64,7 +70,8 @@ export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext
         )
         return ok({ changed: result.changed, updatedAt: result.updatedAt })
       } catch (e) {
-        if (e instanceof BrainApiError) return err(e.message)
+        // The text may quote the content (a list entry), so the log keeps only the category.
+        if (e instanceof BrainApiError) return withLogCategory(err(brainErrorText(e.message)), 'brain_refused')
         throw e
       }
     },
@@ -82,7 +89,7 @@ export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext
       const client = await assertClient(ctx, args.agencyId, args.clientId)
       if ('error' in client) return err(client.error)
       const unknown = unknownKeys(args.fields, detailsSchema.shape)
-      if (unknown.length > 0) return err(`Unknown fields: ${unknown.join(', ')}`)
+      if (unknown.length > 0) return withLogCategory(err(`Unknown fields: ${unknown.join(', ')}`), 'unknown_fields')
       const parsed = detailsSchema.safeParse(args.fields)
       if (!parsed.success) return err(badFields(parsed.error))
       const row = await applyClientAccountPatch(client.id, parsed.data, { syncMagnet: false, cascadeProjects: false })
@@ -102,12 +109,17 @@ export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext
       const agency = await assertAgency(ctx, args.agencyId)
       if ('error' in agency) return err(agency.error)
       const unknown = unknownKeys(args.fields, createSchema.shape)
-      if (unknown.length > 0) return err(`Unknown fields: ${unknown.join(', ')}`)
+      if (unknown.length > 0) return withLogCategory(err(`Unknown fields: ${unknown.join(', ')}`), 'unknown_fields')
       const parsed = createSchema.safeParse(args.fields)
       if (!parsed.success) return err(badFields(parsed.error))
       if (!args.force) {
         const dup = await findDuplicateClient(agency.id, { website: parsed.data.website, businessName: parsed.data.businessName })
-        if (dup) return err(`This looks like ${dup.name} (${dup.clientAccountId}). Pass force: true to create it anyway.`)
+        if (dup) {
+          return withLogCategory(
+            err(`This looks like ${dup.name} (${dup.clientAccountId}). Pass force: true to create it anyway.`),
+            'duplicate_client',
+          )
+        }
       }
       const row = await createClientRecord({ ...parsed.data, agencyId: agency.id }, { syncMagnet: false })
       return ok({ id: row.id, name: row.businessName })

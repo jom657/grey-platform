@@ -6,13 +6,20 @@ const create = jest.fn(async ({ data }: { data: { name: string; keyHash: string;
   store[row.id] = row;
   return row;
 });
-const findUnique = jest.fn(async ({ where }: { where: { keyHash: string } }) => Object.values(store).find((r) => r.keyHash === where.keyHash) ?? null);
+const findUnique = jest.fn(async ({ where }: { where: { keyHash?: string; id?: string } }) =>
+  (where.id !== undefined ? store[where.id] : Object.values(store).find((r) => r.keyHash === where.keyHash)) ?? null);
 const update = jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Object.assign(store[where.id], data));
+const updateMany = jest.fn(async ({ where, data }: { where: { id: string; revokedAt?: null }; data: Record<string, unknown> }) => {
+  const row = store[where.id];
+  if (!row || (where.revokedAt === null && row.revokedAt !== null)) return { count: 0 };
+  Object.assign(row, data);
+  return { count: 1 };
+});
 const findMany = jest.fn(async () => Object.values(store));
-const prismaMock = { teamAgentKey: { create, findUnique, update, findMany } };
+const prismaMock = { teamAgentKey: { create, findUnique, update, updateMany, findMany } };
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }));
 
-import { createTeamKey, listTeamKeys, revokeTeamKey, verifyTeamKey } from "../keys";
+import { createTeamKey, listTeamKeys, revokeTeamKey, teamKeyActive, verifyTeamKey } from "../keys";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -69,5 +76,27 @@ describe("team keys", () => {
     expect(row).toMatchObject({ name: "n", agencyIds: ["a1"], lastUsedAt: null, revokedAt: null });
     expect(typeof row.createdAt).toBe("string");
     expect(JSON.stringify(row)).not.toContain("keyHash");
+  });
+
+  it("revoking twice succeeds and keeps the first revokedAt", async () => {
+    const { id } = await createTeamKey("n", [], "u1");
+    await revokeTeamKey(id);
+    const first = store[id].revokedAt;
+    expect(first).toBeInstanceOf(Date);
+    await new Promise((r) => setTimeout(r, 5));
+    await expect(revokeTeamKey(id)).resolves.toBeUndefined();
+    expect(store[id].revokedAt).toBe(first);
+  });
+
+  it("revoking an unknown key throws (the action answers Couldn't revoke the key)", async () => {
+    await expect(revokeTeamKey("nope")).rejects.toThrow();
+  });
+
+  it("teamKeyActive: true for a live key, false for a revoked or unknown one", async () => {
+    const { id } = await createTeamKey("n", [], "u1");
+    expect(await teamKeyActive(id)).toBe(true);
+    await revokeTeamKey(id);
+    expect(await teamKeyActive(id)).toBe(false);
+    expect(await teamKeyActive("nope")).toBe(false);
   });
 });

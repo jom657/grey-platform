@@ -1,8 +1,9 @@
 // Transcription queue for recordings uploaded through the team MCP (design §5.6). Its own queue, so a
-// long recording never holds an agent chat slot. The worker (`startTranscribeWorker`, one job at a
-// time) starts where the agency-agent worker does (instrumentation.ts); without it a queued job waits.
-import { Queue, Worker } from 'bullmq'
-import { getRedisConnection, getWorkerRedisConnection } from '@/lib/agents/queue'
+// long recording never holds an agent chat slot. The worker lives in transcribe-worker.ts (producer and
+// worker connections stay in separate files); it starts where the agency-agent worker does
+// (instrumentation.ts); without it a queued job waits.
+import { Queue } from 'bullmq'
+import { getRedisConnection } from '@/lib/agents/queue'
 import { addWithTimeout } from '@/lib/platform/queue-add'
 import { tenantDb } from '@/lib/tenant/db'
 
@@ -37,32 +38,4 @@ export async function queueTranscript(agencyId: string, fileId: string): Promise
     await db.clientFile.updateMany({ where: { id: fileId }, data: { transcriptStatus: 'FAILED', transcriptError: TRANSCRIPT_QUEUE_FAILED } })
     return { ok: false, error: TRANSCRIPT_QUEUE_FAILED }
   }
-}
-
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300)
-
-/**
- * One transcription at a time. On start, claims left by a crash more than 6 hours ago become FAILED
- * (retry_transcript can queue them again); the nightly sweep does the same. The job module is loaded
- * on use, so importing the queue (upload route, file tools) doesn't pull in ffmpeg or Drive.
- */
-export function startTranscribeWorker(): void {
-  import('./files')
-    .then(({ failStaleTranscripts }) => failStaleTranscripts())
-    .then((n) => {
-      if (n) console.log(`[transcribe] ${n} stale transcript(s) marked failed`)
-    })
-    .catch((e) => console.error('[transcribe] stale sweep failed:', msg(e)))
-  const worker = new Worker<TranscribeJob>(
-    CLIENT_FILE_TRANSCRIBE_QUEUE,
-    async (job) => {
-      const { runTranscribeJob } = await import('./transcribe-job')
-      await runTranscribeJob(job.data)
-    },
-    { connection: getWorkerRedisConnection(), concurrency: 1 },
-  )
-  worker.on('failed', (job, err) => console.error(`[transcribe] job for file ${job?.data.fileId} failed:`, msg(err)))
-  worker.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code !== 'ECONNREFUSED' && err.code !== 'ENOTFOUND') console.error('[transcribe] worker error:', msg(err))
-  })
 }

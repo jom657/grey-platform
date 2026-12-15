@@ -17,6 +17,10 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 jest.mock('@/lib/tenant/db', () => ({ tenantDb: () => ({}) }))
+// The client write helpers (create_client, update_client_details) reach the vault queue, which opens Redis
+// at import: this test is about the route (key, limit, batch), so those helpers are stubs.
+jest.mock('@/lib/clients/create', () => ({ createClientRecord: jest.fn() }))
+jest.mock('@/lib/clients/update', () => ({ applyClientAccountPatch: jest.fn() }))
 jest.mock('@/lib/agents/queue', () => ({
   getRedisConnection: () => {
     throw new Error('no redis')

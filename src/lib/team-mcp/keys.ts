@@ -22,8 +22,18 @@ export async function createTeamKey(name: string, agencyIds: string[], createdBy
   return { id: row.id, key };
 }
 
+/** Revokes a key. Revoking again succeeds and keeps the first revokedAt; an unknown id throws. */
 export async function revokeTeamKey(id: string): Promise<void> {
-  await prisma.teamAgentKey.update({ where: { id }, data: { revokedAt: new Date() } });
+  const res = await prisma.teamAgentKey.updateMany({ where: { id, revokedAt: null }, data: { revokedAt: new Date() } });
+  if (res.count === 1) return;
+  const row = await prisma.teamAgentKey.findUnique({ where: { id }, select: { id: true } });
+  if (!row) throw new Error("Team key not found");
+}
+
+/** Whether a key exists and isn't revoked (an upload link made by a revoked key is dead). */
+export async function teamKeyActive(id: string): Promise<boolean> {
+  const row = await prisma.teamAgentKey.findUnique({ where: { id }, select: { revokedAt: true } });
+  return !!row && row.revokedAt === null;
 }
 
 /** The key behind an `Authorization: Bearer tmk_...` header, or null (missing, malformed, unknown, revoked). */

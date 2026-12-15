@@ -26,8 +26,8 @@ export async function register() {
       }
       // Team MCP transcripts: started exactly where the agent worker is.
       try {
-        const { startTranscribeWorker } = await import("@/lib/team-mcp/transcribe-queue");
-        startTranscribeWorker();
+        const { startTranscribeWorker } = await import("@/lib/team-mcp/transcribe-worker");
+        await startTranscribeWorker();
         console.log(`[instrumentation] OUTBOUND_MODE=${getOutboundMode()} + AGENTS=on: transcribe worker started`);
       } catch (err) {
         console.error("[instrumentation] transcribe worker failed to start:", err);
@@ -216,8 +216,8 @@ export async function register() {
     // Team MCP transcripts: started under the same rule as the agent worker above.
     if (!skipWorkers) {
       try {
-        const { startTranscribeWorker } = await import("@/lib/team-mcp/transcribe-queue");
-        startTranscribeWorker();
+        const { startTranscribeWorker } = await import("@/lib/team-mcp/transcribe-worker");
+        await startTranscribeWorker();
         console.log("[transcribe] worker started");
       } catch (err) {
         console.warn("[transcribe] worker could not start:", (err as Error).message);

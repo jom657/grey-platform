@@ -185,6 +185,26 @@ describe('request_file_upload', () => {
     expect(exp).toBeGreaterThanOrEqual(before + 15 * 60_000 - 1000)
     expect(exp).toBeLessThanOrEqual(Date.now() + 15 * 60_000 + 1000)
     expect(out.how).toBe(`curl -T <file> -H 'Content-Type: audio/mpeg' '${out.uploadUrl}'`)
+    // The host closes a request whose body isn't in within 5 minutes: the result says so.
+    expect(out.note).toBe('The upload must finish within 5 minutes of starting (a 500 MB file needs about 14 Mbps).')
+  })
+
+  it('the description says the upload must finish within 5 minutes', () => {
+    const descriptions = new Map<string, string>()
+    registerTeamFileTools({ tool: (name: string, d: string) => void descriptions.set(name, d) } as never, onlyA, { baseUrl: 'https://app.test' })
+    expect(descriptions.get('request_file_upload')).toContain('must finish within 5 minutes')
+  })
+
+  it.each(['document', 'other', 'image'])('an audio or video file passed as kind %s is stored as a RECORDING', async (kind) => {
+    for (const mimeType of ['audio/mpeg', 'video/mp4']) {
+      await setup(onlyA).call('request_file_upload', upload({ kind, mimeType, fileName: 'clip.bin' }))
+    }
+    expect(createPendingFile.mock.calls.map((c) => c[1].kind)).toEqual(['RECORDING', 'RECORDING'])
+  })
+
+  it('a document stays the kind it was passed', async () => {
+    await setup(onlyA).call('request_file_upload', upload({ kind: 'document', mimeType: 'application/pdf', fileName: 'a.pdf' }))
+    expect(createPendingFile.mock.calls[0][1].kind).toBe('DOCUMENT')
   })
 })
 
@@ -410,6 +430,21 @@ describe('retry_transcript', () => {
       expect(json(await call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId }))).toEqual({ state: 'queued' })
     }
     expect(queueTranscript.mock.calls).toEqual([['A', 'none'], ['A', 'lost']])
+  })
+
+  it('queues a claimed row whose claim is over 6 hours old (its job died mid-run)', async () => {
+    FILES.push(file({ id: 'stuck', transcriptStatus: 'QUEUED', transcriptDriveFileId: null, transcriptError: 'running:abc', updatedAt: new Date(Date.now() - 6 * 60 * 60_000 - 60_000) }))
+    const r = await setup(onlyA).call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId: 'stuck' })
+    expect(json(r)).toEqual({ state: 'queued' })
+    expect(queueTranscript).toHaveBeenCalledWith('A', 'stuck')
+  })
+
+  it('the refusal states the real rule', async () => {
+    FILES.push(file({ id: 'done' }))
+    const r = await setup(onlyA).call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId: 'done' })
+    expect(text(r)).toBe(
+      'Only a recording whose transcript failed, never started, has waited in the queue for over an hour, or has been transcribing for over 6 hours can be retried.',
+    )
   })
 
   it('refuses a done transcript, a recent or claimed queued one, a non-recording and a missing file', async () => {

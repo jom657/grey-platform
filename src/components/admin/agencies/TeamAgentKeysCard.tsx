@@ -37,6 +37,27 @@ function fmt(iso: string): string {
 }
 
 /**
+ * While a created key is showing, the dialog can be closed only with Done: an outside click, Escape
+ * and the corner X do nothing, so the key (shown once) can't be lost by a stray click.
+ */
+export function newKeyDialogLock(keyShowing: boolean, close: () => void) {
+  const block = (e: { preventDefault: () => void }) => {
+    if (keyShowing) e.preventDefault();
+  };
+  return {
+    onOpenChange: (open: boolean) => {
+      if (!open && !keyShowing) close();
+    },
+    content: {
+      showCloseButton: !keyShowing,
+      onEscapeKeyDown: block,
+      onPointerDownOutside: block,
+      onInteractOutside: block,
+    },
+  };
+}
+
+/**
  * Keys our own agents use to work on any agency's clients (ADMIN only; the actions check the role
  * again). A new key is shown once, in the dialog, and never again.
  */
@@ -50,6 +71,7 @@ export function TeamAgentKeysCard({ keys, agencies }: { keys: TeamKeyRow[]; agen
   const [revoking, setRevoking] = useState<TeamKeyRow | null>(null);
 
   const agencyName = new Map(agencies.map((a) => [a.id, a.name]));
+  const newLock = newKeyDialogLock(created !== null, closeNew);
 
   function openNew() {
     setName("");
@@ -145,8 +167,8 @@ export function TeamAgentKeysCard({ keys, agencies }: { keys: TeamKeyRow[]; agen
         </ul>
       )}
 
-      <Dialog open={newOpen} onOpenChange={(o) => (o ? setNewOpen(true) : closeNew())}>
-        <DialogContent>
+      <Dialog open={newOpen} onOpenChange={newLock.onOpenChange}>
+        <DialogContent {...newLock.content}>
           {created ? (
             <>
               <DialogHeader>

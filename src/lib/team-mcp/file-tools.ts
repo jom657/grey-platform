@@ -21,6 +21,13 @@ const NOTE_MAX_CHARS = 200_000
 const NOTE_NO_TITLE = 'Give the note a title with letters or numbers.'
 /** A QUEUED transcript nobody claimed for this long lost its job (Redis restart, say) and may be queued again. */
 const LOST_JOB_MS = 60 * 60_000
+/** A claim this old belongs to a job that died mid-run (the same age the nightly sweep fails it at). */
+const STALE_CLAIM_MS = 6 * 60 * 60_000
+const CLAIM_PREFIX = 'running:'
+const NOT_RETRYABLE =
+  'Only a recording whose transcript failed, never started, has waited in the queue for over an hour, or has been transcribing for over 6 hours can be retried.'
+/** The host closes a request whose body isn't in within 5 minutes (Railway); said in the tool and its result. */
+const UPLOAD_FINISH_NOTE = 'The upload must finish within 5 minutes of starting (a 500 MB file needs about 14 Mbps).'
 
 /** The note's file name: the cleaned title (at most 96 characters, no trailing "." or "-") plus ".txt", or null. */
 export function noteFileName(title: string): string | null {
@@ -30,10 +37,17 @@ export function noteFileName(title: string): string | null {
   return isToolFileName(name) ? name : null
 }
 
-/** FAILED; NONE (the first queue write failed); or QUEUED, unclaimed and untouched for an hour (its job was lost). */
+/**
+ * FAILED; NONE (the first queue write failed); QUEUED, unclaimed and untouched for an hour (its job was
+ * lost); or QUEUED with a claim over 6 hours old (its job died). Queueing clears the claim, so the old
+ * holder can no longer finish the row.
+ */
 function transcriptRetryable(f: { transcriptStatus: string; transcriptError: string | null; updatedAt: Date }, now: number): boolean {
   if (f.transcriptStatus === 'FAILED' || f.transcriptStatus === 'NONE') return true
-  return f.transcriptStatus === 'QUEUED' && f.transcriptError === null && now - f.updatedAt.getTime() > LOST_JOB_MS
+  if (f.transcriptStatus !== 'QUEUED') return false
+  const age = now - f.updatedAt.getTime()
+  if (f.transcriptError === null) return age > LOST_JOB_MS
+  return f.transcriptError.startsWith(CLAIM_PREFIX) && age > STALE_CLAIM_MS
 }
 
 const KINDS: Record<'recording' | 'document' | 'image' | 'other', ClientFileKind> = {
@@ -70,7 +84,7 @@ async function driveText(agencyId: string, clientAccountId: string, driveFileId:
 export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext, env: { baseUrl: string }): void {
   server.tool(
     'request_file_upload',
-    "Starts an upload of a file (a call recording, document or image) to a client's Drive folder. Returns a one-time uploadUrl valid for 15 minutes: send the file with the `how` command (curl -T). The declared sizeBytes must be the file's exact size. Recordings are transcribed after upload; read the transcript with read_client_file.",
+    "Starts an upload of a file (a call recording, document or image) to a client's Drive folder. Returns a one-time uploadUrl: start the upload within 15 minutes with the `how` command (curl -T); the upload must finish within 5 minutes of starting (a 500 MB file needs about 14 Mbps). The declared sizeBytes must be the file's exact size. Audio and video are stored as recordings and transcribed after upload; read the transcript with read_client_file.",
     {
       agencyId,
       clientId,
@@ -92,9 +106,11 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
       if (!Number.isInteger(args.sizeBytes) || args.sizeBytes < 1 || args.sizeBytes > UPLOAD_MAX_BYTES) {
         return err(`sizeBytes must be between 1 and ${UPLOAD_MAX_BYTES} (500 MB).`)
       }
-      const kind = KINDS[args.kind]
-      if (!kind) return err('kind must be recording, document, image or other.')
-      if (kind === 'RECORDING' && !kindIsRecording(mimeType)) return err('A recording must be an audio or video file.')
+      const passed = KINDS[args.kind]
+      if (!passed) return err('kind must be recording, document, image or other.')
+      if (passed === 'RECORDING' && !kindIsRecording(mimeType)) return err('A recording must be an audio or video file.')
+      // Audio and video are always recordings (they are transcribed), whatever kind was passed.
+      const kind: ClientFileKind = kindIsRecording(mimeType) ? 'RECORDING' : passed
       if (!uploadsConfigured()) return err(NOT_SET_UP)
 
       const folder = await uploadFolderFor(args.agencyId, client.id)
@@ -113,6 +129,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
         method: 'PUT',
         expiresAt: new Date(now + UPLOAD_START_TTL_MS).toISOString(),
         how: `curl -T <file> -H 'Content-Type: ${mimeType}' '${uploadUrl}'`,
+        note: UPLOAD_FINISH_NOTE,
       })
     },
   )
@@ -200,7 +217,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
 
   server.tool(
     'retry_transcript',
-    'Queues a recording for transcription again: after its transcript failed, never started, or sat queued for over an hour.',
+    'Queues a recording for transcription again: after its transcript failed, never started, sat queued for over an hour, or has been transcribing for over 6 hours.',
     { agencyId, clientId, fileId },
     async (args: { agencyId: string; clientId: string; fileId: string }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)
@@ -208,7 +225,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
       const file = await getStoredClientFile(args.agencyId, client.id, String(args.fileId ?? ''))
       if (!file) return err(NOT_FOUND)
       if (!kindIsRecording(file.mimeType) || !transcriptRetryable(file, Date.now())) {
-        return err('Only a recording whose transcript failed can be retried.')
+        return err(NOT_RETRYABLE)
       }
       const queued = await queueTranscript(args.agencyId, file.id)
       return queued.ok ? ok({ state: 'queued' }) : err(queued.error)

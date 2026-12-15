@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
 
-type Fake = { args: string[]; code: number; stderr: string; make: string[] }
+type Fake = { args: string[]; code: number; stderr: string; make: string[]; hang?: boolean; killed?: string }
 const runs: Fake[] = []
 let next: Omit<Fake, 'args'> = { code: 0, stderr: '', make: [] }
 
@@ -15,8 +15,15 @@ jest.mock('child_process', () => ({
   spawn: (_bin: string, args: string[]) => {
     const run = { ...next, args }
     runs.push(run)
-    const proc = new EventEmitter() as EventEmitter & { stderr: EventEmitter }
+    const proc = new EventEmitter() as EventEmitter & { stderr: EventEmitter; kill: (sig?: string) => boolean }
     proc.stderr = new EventEmitter()
+    proc.kill = (sig?: string) => {
+      run.killed = sig ?? 'SIGTERM'
+      setImmediate(() => proc.emit('close', null, run.killed))
+      return true
+    }
+    // A hanging run never closes by itself: only kill() ends it.
+    if (run.hang) return proc
     setImmediate(async () => {
       for (const f of run.make) await writeFile(f, 'x')
       if (run.stderr) proc.stderr.emit('data', Buffer.from(run.stderr))
@@ -26,7 +33,7 @@ jest.mock('child_process', () => ({
   },
 }))
 
-import { SEGMENT_SECONDS, segmentArgs, splitAudio } from '../ffmpeg'
+import { SEGMENT_SECONDS, extractAudioToMp3, segmentArgs, splitAudio } from '../ffmpeg'
 
 let dir: string
 beforeEach(async () => {
@@ -63,5 +70,28 @@ describe('splitAudio', () => {
     const logged = err.mock.calls.flat().join(' ')
     expect(logged).toContain('E'.repeat(2000))
     expect(logged).not.toContain('E'.repeat(2001))
+  })
+})
+
+describe('time limit', () => {
+  it('splitAudio kills ffmpeg and rejects with a short message when it runs past the limit', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    next = { code: 0, stderr: '', make: [], hang: true }
+    await expect(splitAudio(path.join(dir, 'audio.mp3'), dir, 'p', { timeoutMs: 20 })).rejects.toThrow('ffmpeg took too long')
+    expect(runs[0].killed).toBe('SIGKILL')
+  })
+
+  it('extractAudioToMp3 kills ffmpeg and rejects with a short message when it runs past the limit', async () => {
+    next = { code: 0, stderr: '', make: [], hang: true }
+    await expect(extractAudioToMp3('in', 'out.mp3', { timeoutMs: 20 })).rejects.toThrow('ffmpeg took too long')
+    expect(runs[0].killed).toBe('SIGKILL')
+  })
+
+  it('without a limit (existing callers) a finished run is unchanged and nothing is killed', async () => {
+    next = { code: 0, stderr: '', make: [] }
+    await expect(extractAudioToMp3('in', 'out.mp3')).resolves.toBeUndefined()
+    next = { code: 0, stderr: '', make: [path.join(dir, 'p_000.mp3')] }
+    await expect(splitAudio(path.join(dir, 'audio.mp3'), dir, 'p', { timeoutMs: 60_000 })).resolves.toEqual([path.join(dir, 'p_000.mp3')])
+    expect(runs.every((r) => !r.killed)).toBe(true)
   })
 })
