@@ -51,6 +51,7 @@ function portalActionFiles(): string[] {
  */
 const PORTAL_READS = new Set([
   "listPortalIntake",
+  "listPortalClientFiles",
   "listPortalClientAccounts",
   "getPortalDataSources",
   "getPortalDataSourceHistory",
