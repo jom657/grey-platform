@@ -50,6 +50,7 @@ function portalActionFiles(): string[] {
  * data. Each must not write (no requirePortalWrite needed) and must read the session itself.
  */
 const PORTAL_READS = new Set([
+  "listPortalIntake",
   "listPortalClientAccounts",
   "getPortalDataSources",
   "getPortalDataSourceHistory",

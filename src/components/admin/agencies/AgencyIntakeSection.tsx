@@ -4,7 +4,8 @@ import { hasIntakeLink } from "@/lib/intake/links";
 import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates, parseAgencyIntakeForm } from "@/lib/intake/basic-form";
 import { IntakeLinkCard } from "./IntakeLinkCard";
 import { IntakeFormEditor } from "./IntakeFormEditor";
-import { IntakeQueueCard, type IntakeRow } from "./IntakeQueueCard";
+import { listSubmissions } from "@/lib/intake/submissions";
+import { IntakeQueueCard } from "./IntakeQueueCard";
 
 /** Intake link, start-form editor and review queue for one agency (team page, server component). */
 export async function AgencyIntakeSection({
@@ -21,29 +22,9 @@ export async function AgencyIntakeSection({
     hasIntakeLink(agencyId),
     loadCatalog(),
     prisma.systemSettings.findUnique({ where: { id: "singleton" }, select: { intakeCommonFields: true } }),
-    prisma.intakeSubmission.findMany({
-      where: { agencyId },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-      select: {
-        id: true,
-        status: true,
-        businessName: true,
-        contactName: true,
-        contactEmail: true,
-        services: true,
-        duplicateOfOtherAgency: true,
-        projectId: true,
-        rejectReason: true,
-        createdAt: true,
-      },
-    }),
+    listSubmissions(agencyId),
   ]);
   if (!agency) return null;
-
-  const options = catalog.groups
-    .filter((g) => !g.internalOnly)
-    .flatMap((g) => (catalog.offeringsByGroup[g.key] ?? []).map((o) => ({ id: `${g.key}:${o.key}`, label: `${g.label}: ${o.label}` })));
 
   // The rows the form will ask: the platform's list (or the default one), resolved against the catalog.
   const candidates = new Map(commonCandidates(catalog).map((f) => [f.key, f]));
@@ -57,16 +38,6 @@ export async function AgencyIntakeSection({
     platformRequired: candidates.get(key)!.required === true,
   }));
   const initialForm = parseAgencyIntakeForm(agency.intakeForm);
-
-  const rows: IntakeRow[] = submissions.map((s) => ({
-    ...s,
-    status: String(s.status),
-    services: (Array.isArray(s.services) ? s.services : []).map((x) => {
-      const v = x as { code?: string; packageKey?: string };
-      return options.find((o) => o.id === `${v.code}:${v.packageKey}`)?.label ?? `${v.code}`;
-    }),
-    createdAt: s.createdAt.toISOString(),
-  }));
 
   return (
     <div className={host === "portal" ? "grid gap-6" : "mt-8 grid gap-6 lg:grid-cols-2"}>
@@ -85,8 +56,7 @@ export async function AgencyIntakeSection({
         initial={initialForm}
         previewUrl={null}
       />
-      {/* Reviewing submissions is the team's for now (approve and reject are team actions). */}
-      {host === "team" && <IntakeQueueCard rows={rows} />}
+      <IntakeQueueCard rows={submissions} host={host} readOnly={readOnly} />
     </div>
   );
 }

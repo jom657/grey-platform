@@ -9,16 +9,15 @@ import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { rotateIntakeLink, setIntakeFormConfig, type IntakeFormInput } from "@/lib/agencies/settings-writes";
 import { ALWAYS_REQUIRED, commonCandidates, loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { approveSubmission, rejectSubmission } from "@/lib/intake/submissions";
+import { intakeErrorText } from "@/lib/intake/error-text";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { checkAnswers, questionSnapshot } from "@/lib/intake/answers";
 import { checkIntakeRateLimit, recordIntakeSubmission } from "@/lib/intake/rate-limit";
-import { provisionProject, ProvisionError } from "@/lib/projects/provision";
-import { setProjectFormAnswers } from "@/lib/onboarding/forms";
-import { queueClientDriveFolder } from "@/lib/agencies/drive-folders";
 
 // Public intake (spec §6.6). The agency always comes from the link's token,
 // never from the form. A submission is only a request: the platform team
-// approves it, which provisions the client and project.
+// approves it, which creates the client.
 
 export type SubmitIntakeResult =
   | { ok: true }
@@ -80,75 +79,45 @@ async function teamUserId(): Promise<string | null> {
   return user && ["ADMIN", "MANAGER", "MEMBER"].includes(user.role) ? session.user.id : null;
 }
 
+/** An active ADMIN or MANAGER (a MEMBER is refused), with the email Brain history shows. */
+async function teamReviewer(): Promise<{ userId: string; name: string } | null> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || !(await teamMayConnectReportingLogin(userId))) return null;
+  return { userId, name: session?.user?.email ?? "Platform team" };
+}
+
 export async function approveIntake(
-  id: string
-): Promise<{ ok: true; projectId: string } | { ok: false; duplicate: true } | { ok: false; error: string }> {
-  const reviewer = await teamUserId();
+  id: string,
+  force?: boolean
+): Promise<
+  | { ok: true; clientAccountId: string }
+  | { ok: false; duplicate: { clientAccountId: string; name: string } }
+  | { ok: false; error: string }
+> {
+  const reviewer = await teamReviewer();
   if (!reviewer) return { ok: false, error: "Forbidden" };
-
-  const sub = await prisma.intakeSubmission.findUnique({ where: { id }, include: { agency: { select: { kind: true } } } });
-  if (!sub) return { ok: false, error: "Not found" };
-  if (sub.status !== "PENDING") return { ok: false, error: "Already reviewed" };
-
-  const services = (Array.isArray(sub.services) ? sub.services : []) as { code: string; packageKey: string }[];
-  let projectId: string;
-  let clientAccountId: string | null;
-  try {
-    const result = await provisionProject({
-      name: sub.businessName,
-      ownerId: reviewer,
-      clientEmail: sub.contactEmail,
-      contactName: sub.contactName,
-      services: services.map((s) => ({ code: s.code, package: s.packageKey })),
-      agencyId: sub.agencyId,
-      kind: "CLIENT",
-    });
-    projectId = result.data.projectId;
-    clientAccountId = result.data.clientAccountId;
-  } catch (e) {
-    if (e instanceof ProvisionError && e.statusCode === 409) {
-      // Belongs to another agency: keep it for the team, tell nobody else.
-      await prisma.intakeSubmission.update({ where: { id }, data: { duplicateOfOtherAgency: true } });
-      revalidatePath("/portal/settings");
-      return { ok: false, duplicate: true };
-    }
-    if (e instanceof ProvisionError) return { ok: false, error: e.message };
-    throw e;
+  const sub = await prisma.intakeSubmission.findUnique({ where: { id }, select: { agencyId: true } });
+  if (!sub?.agencyId) return { ok: false, error: intakeErrorText("not_found") };
+  const r = await approveSubmission(sub.agencyId, id, reviewer, { force: force === true });
+  if (r.ok) {
+    revalidatePath("/portal/settings");
+    revalidatePath("/portal");
+    return r;
   }
-
-  const answers = (sub.answers && typeof sub.answers === "object" ? sub.answers : {}) as Record<string, unknown>;
-  if (Object.keys(answers).length > 0) {
-    try {
-      await setProjectFormAnswers(projectId, answers);
-    } catch (err) {
-      console.error("[intake] answers not written for", projectId, err);
-    }
-  }
-  // Agency clients' folders go in the platform grey account's Drive (never the
-  // house Drive; drive-folders.ts makes nothing without the grey account).
-  if (clientAccountId) queueClientDriveFolder(clientAccountId);
-
-  await prisma.intakeSubmission.update({
-    where: { id },
-    data: { status: "APPROVED", projectId, reviewedById: reviewer, reviewedAt: new Date() },
-  });
-  revalidatePath("/portal/settings");
-  revalidatePath("/portal");
-  return { ok: true, projectId };
+  if ("duplicate" in r) return r;
+  return { ok: false, error: intakeErrorText(r.error) };
 }
 
 export async function rejectIntake(id: string, reason: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const reviewer = await teamUserId();
+  const reviewer = await teamReviewer();
   if (!reviewer) return { ok: false, error: "Forbidden" };
-  const sub = await prisma.intakeSubmission.findUnique({ where: { id }, select: { id: true, status: true, agencyId: true } });
-  if (!sub) return { ok: false, error: "Not found" };
-  if (sub.status !== "PENDING") return { ok: false, error: "Already reviewed" };
-  await prisma.intakeSubmission.update({
-    where: { id },
-    data: { status: "REJECTED", rejectReason: String(reason ?? "").trim().slice(0, 500) || null, reviewedById: reviewer, reviewedAt: new Date() },
-  });
-  if (sub.agencyId) revalidatePath("/portal/settings");
-  return { ok: true };
+  const sub = await prisma.intakeSubmission.findUnique({ where: { id }, select: { agencyId: true } });
+  if (!sub?.agencyId) return { ok: false, error: intakeErrorText("not_found") };
+  const r = await rejectSubmission(sub.agencyId, id, { userId: reviewer.userId }, String(reason ?? ""));
+  if (!r.ok) return { ok: false, error: intakeErrorText(r.error) };
+  revalidatePath("/portal/settings");
+  return r;
 }
 
 export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
