@@ -20,7 +20,7 @@ type Duplicate = { id: string; clientAccountId: string; name: string };
  * the team working in that agency), so it always calls the portal actions; readOnly (a team
  * MEMBER) hides Approve and Reject.
  */
-export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; host: "team" | "portal"; readOnly: boolean }) {
+export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; readOnly: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -121,10 +121,14 @@ export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; hos
                   <div className="flex items-center justify-between gap-3">
                     <button
                       type="button"
-                      className="min-w-0 truncate text-left text-foreground hover:underline"
+                      className="inline-flex min-w-0 items-center gap-1 text-left text-foreground hover:underline"
+                      aria-expanded={expanded === r.id}
                       onClick={() => setExpanded(expanded === r.id ? null : r.id)}
                     >
-                      {r.businessName}
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${expanded === r.id ? "rotate-180" : ""}`}
+                      />
+                      <span className="truncate">{r.businessName}</span>
                     </button>
                     {r.status === "APPROVED" && r.clientAccountId ? (
                       <Link href={`/portal/clients/${r.clientAccountId}`} className="shrink-0 text-xs text-primary hover:underline">
@@ -185,7 +189,7 @@ export function IntakeQueueCard({ rows, readOnly }: { rows: SubmissionRow[]; hos
             <Textarea id="intake-reject-reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRejecting(null)}>
+            <Button variant="outline" disabled={pending} onClick={() => setRejecting(null)}>
               Cancel
             </Button>
             <Button disabled={pending} onClick={reject}>

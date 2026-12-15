@@ -56,7 +56,7 @@ export async function AgencyIntakeSection({
         initial={initialForm}
         previewUrl={null}
       />
-      <IntakeQueueCard rows={submissions} host={host} readOnly={readOnly} />
+      <IntakeQueueCard rows={submissions} readOnly={readOnly} />
     </div>
   );
 }
