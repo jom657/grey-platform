@@ -12,6 +12,10 @@ jest.mock("@/lib/crm/webhooks/worker", () => ({ startCrmWebhookWorker }));
 jest.mock("@/lib/provisioning/worker", () => ({ startProvisioningWorker }));
 jest.mock("@/lib/email-replies/worker", () => ({ startEmailReplyWorker }));
 jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
+const startAgencyAgentWorker = jest.fn(worker);
+jest.mock("@/lib/agency-agents/worker", () => ({ startAgencyAgentWorker }));
+const startTranscribeWorker = jest.fn();
+jest.mock("@/lib/team-mcp/transcribe-queue", () => ({ startTranscribeWorker }));
 const startAnalyticsJobs = jest.fn(async () => {});
 jest.mock("@/lib/analytics-store/jobs", () => ({ startAnalyticsJobs }));
 
@@ -34,6 +38,33 @@ describe("instrumentation under safe mode", () => {
     expect(startEmailReplyWorker).not.toHaveBeenCalled();
     expect(startVaultWorker).not.toHaveBeenCalled();
     expect(startAnalyticsJobs).not.toHaveBeenCalled();
+    expect(startAgencyAgentWorker).not.toHaveBeenCalled();
+    expect(startTranscribeWorker).not.toHaveBeenCalled();
+  });
+
+  it("AGENTS=on outside live starts the agent worker and the transcribe worker, nothing else", async () => {
+    process.env = { ...ENV, NEXT_RUNTIME: "nodejs", NODE_ENV: "production", OUTBOUND_MODE: "off", AGENTS: "on", REDIS_URL: "redis://r:6379" };
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    expect(startAgencyAgentWorker).toHaveBeenCalledTimes(1);
+    expect(startTranscribeWorker).toHaveBeenCalledTimes(1);
+    expect(startScheduler).not.toHaveBeenCalled();
+    expect(startCrmWebhookWorker).not.toHaveBeenCalled();
+    expect(startVaultWorker).not.toHaveBeenCalled();
+  });
+
+  it("AGENTS=on without REDIS_URL in production starts neither worker", async () => {
+    const env = { ...ENV, NEXT_RUNTIME: "nodejs", NODE_ENV: "production", OUTBOUND_MODE: "off", AGENTS: "on" } as Record<string, string | undefined>;
+    delete env.REDIS_URL;
+    process.env = env as NodeJS.ProcessEnv;
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    await register();
+    err.mockRestore();
+    log.mockRestore();
+    expect(startAgencyAgentWorker).not.toHaveBeenCalled();
+    expect(startTranscribeWorker).not.toHaveBeenCalled();
   });
 
   it("starts the scheduler and workers in production when OUTBOUND_MODE is live", async () => {
@@ -42,6 +73,8 @@ describe("instrumentation under safe mode", () => {
     expect(startScheduler).toHaveBeenCalledTimes(1);
     expect(startCrmWebhookWorker).toHaveBeenCalledTimes(1);
     expect(startVaultWorker).toHaveBeenCalledTimes(1);
+    expect(startAgencyAgentWorker).toHaveBeenCalledTimes(1);
+    expect(startTranscribeWorker).toHaveBeenCalledTimes(1);
   });
 
   it("starts no BullMQ workers in production without REDIS_URL (no silent inline fallback)", async () => {
@@ -55,5 +88,6 @@ describe("instrumentation under safe mode", () => {
     expect(startScheduler).toHaveBeenCalledTimes(1);
     expect(startCrmWebhookWorker).not.toHaveBeenCalled();
     expect(startVaultWorker).not.toHaveBeenCalled();
+    expect(startTranscribeWorker).not.toHaveBeenCalled();
   });
 });

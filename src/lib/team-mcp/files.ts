@@ -1,8 +1,10 @@
 // Client files uploaded by the team's agents (team MCP, design §5.5). Every ClientFile read and write
-// goes through tenantDb(agencyId); the one exception is sweepStaleUploads (a platform job, see there).
+// goes through tenantDb(agencyId); the exceptions are sweepStaleUploads and failStaleTranscripts
+// (platform jobs, see there).
 // Files live in <client Drive root>/Uploads, written through the agency's Drive login (own, else grey;
 // a BROKEN own login is refused and never falls to grey: client-drive.ts) with the "agent-upload"
 // reason, so OUTBOUND_MODE off/test refuses them unless AGENTS=on.
+import { randomUUID } from 'crypto'
 import type { ClientFileKind, ClientFileStatus, ClientFileTranscript } from '@prisma/client'
 import prisma from '@/lib/prisma'
 import { tenantDb } from '@/lib/tenant/db'
@@ -212,15 +214,87 @@ export async function listClientFiles(agencyId: string, clientAccountId: string)
   }))
 }
 
+/** The public reason on a transcript that failed (the real error is only in the server log). */
+export const TRANSCRIBE_FAILED = "The recording couldn't be transcribed."
+
+/*
+ * Transcript claims. A job may be delivered twice (no custom job id; a retry_transcript while an old
+ * job runs), so the job first claims the row in one conditional update. The enum has no running
+ * state, so a claimed row stays QUEUED with `transcriptError` set to "running:<uuid>": waiting rows
+ * have it null (queueTranscript clears it), and nothing shows transcriptError unless FAILED. Only the
+ * holder of that exact token can finish the row, so a claim taken away by the stale sweep can't.
+ */
+const CLAIM_PREFIX = 'running:'
+const STALE_TRANSCRIPT_MS = 6 * 60 * 60_000
+
+export type ClaimedRecording = { claim: string; clientAccountId: string; name: string; driveFileId: string | null }
+
+/** QUEUED -> claimed, for a STORED audio or video file of this agency. Null when another job holds it or it isn't due. */
+export async function claimTranscript(agencyId: string, fileId: string): Promise<ClaimedRecording | null> {
+  const db = tenantDb(agencyId)
+  const claim = `${CLAIM_PREFIX}${randomUUID()}`
+  const res = await db.clientFile.updateMany({
+    where: {
+      id: fileId,
+      status: 'STORED',
+      transcriptStatus: 'QUEUED',
+      transcriptError: null,
+      OR: [{ mimeType: { startsWith: 'audio/' } }, { mimeType: { startsWith: 'video/' } }],
+    },
+    data: { transcriptError: claim },
+  })
+  if (res.count !== 1) return null
+  const row = await db.clientFile.findFirst({
+    where: { id: fileId, transcriptError: claim },
+    select: { clientAccountId: true, name: true, driveFileId: true },
+  })
+  return row ? { claim, ...row } : null
+}
+
+/** Ends a claim: DONE with the transcript's Drive file, or FAILED with a public reason. A lost claim changes nothing. */
+export async function finishTranscript(
+  agencyId: string,
+  fileId: string,
+  claim: string,
+  r: { transcriptDriveFileId: string } | { error: string },
+): Promise<boolean> {
+  const data = 'error' in r
+    ? { transcriptStatus: 'FAILED' as const, transcriptError: r.error }
+    : { transcriptStatus: 'DONE' as const, transcriptDriveFileId: r.transcriptDriveFileId, transcriptError: null }
+  const res = await tenantDb(agencyId).clientFile.updateMany({
+    where: { id: fileId, transcriptStatus: 'QUEUED', transcriptError: claim },
+    data,
+  })
+  return res.count === 1
+}
+
+/**
+ * Claims older than 6 hours (a crash or restart mid-job) become FAILED, so retry_transcript can queue
+ * them again. Raw prisma for the same reason as sweepStaleUploads: a platform job across every agency;
+ * it only touches rows holding a claim. Run on worker start and nightly.
+ */
+export async function failStaleTranscripts(now: Date = new Date()): Promise<number> {
+  const res = await prisma.clientFile.updateMany({
+    where: {
+      transcriptStatus: 'QUEUED',
+      transcriptError: { startsWith: CLAIM_PREFIX },
+      updatedAt: { lt: new Date(now.getTime() - STALE_TRANSCRIPT_MS) },
+    },
+    data: { transcriptStatus: 'FAILED', transcriptError: TRANSCRIBE_FAILED },
+  })
+  return res.count
+}
+
 /**
  * Deletes PENDING / UPLOADING rows older than 24 hours (links never used, or uploads that never
- * finished). Raw prisma on purpose: this is the nightly platform job across every agency, so there is
- * no single agency to scope by, and it only deletes unfinished rows. It never touches Drive: such a
- * row never produced a finished file, and the upload route trashes a partial file when it fails.
+ * finished), and fails stale transcript claims (failStaleTranscripts). Raw prisma on purpose: this is
+ * the nightly platform job across every agency, so there is no single agency to scope by, and it only
+ * deletes unfinished rows. It never touches Drive: such a row never produced a finished file, and the
+ * upload route trashes a partial file when it fails. Returns the rows deleted plus the claims failed.
  */
 export async function sweepStaleUploads(now: Date = new Date()): Promise<number> {
   const res = await prisma.clientFile.deleteMany({
     where: { status: { in: ['PENDING', 'UPLOADING'] }, createdAt: { lt: new Date(now.getTime() - STALE_UPLOAD_MS) } },
   })
-  return res.count
+  return res.count + (await failStaleTranscripts(now))
 }

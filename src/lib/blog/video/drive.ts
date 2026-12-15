@@ -3,7 +3,9 @@
 // replaced so the link never changes. Nothing is made public: the folder is shared
 // with the client by the team. Every call takes the files' owner: house clients use
 // the env Drive, agency clients the grey account's (refused when not connected).
+import { createWriteStream } from "fs";
 import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import { DRIVE_NOT_VISIBLE_MESSAGE, extractFolderIdFromUrl, isDriveNotVisibleError } from "@/lib/google-drive";
 import prisma from "@/lib/prisma";
 import { assertOutboundAllowed, type OutboundOpts } from "@/lib/platform/outbound";
@@ -223,4 +225,24 @@ export async function shareAnyoneReader(fileId: string, owner: DriveOwner, opts?
 export async function downloadFile(fileId: string, owner: DriveOwner): Promise<Buffer> {
   const res = await (await drive(owner, fileId)).files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
   return Buffer.from(res.data as unknown as ArrayBuffer);
+}
+
+/**
+ * Streams a Drive file to disk (alt=media, responseType "stream"); never buffers the file, so a
+ * large recording doesn't sit in memory. `reason` passes on to the outbound guard; `signal` aborts
+ * the request and the write.
+ */
+export async function downloadToFile(
+  fileId: string,
+  owner: DriveOwner,
+  destPath: string,
+  opts: { signal?: AbortSignal } & OutboundOpts = {}
+): Promise<void> {
+  const out: OutboundOpts | undefined = opts.reason ? { reason: opts.reason } : undefined;
+  const d = await drive(owner, fileId, out);
+  const res = await d.files.get(
+    { fileId, alt: "media", supportsAllDrives: true },
+    { responseType: "stream", ...(opts.signal ? { signal: opts.signal } : {}) }
+  );
+  await pipeline(res.data as unknown as Readable, createWriteStream(destPath), opts.signal ? { signal: opts.signal } : {});
 }

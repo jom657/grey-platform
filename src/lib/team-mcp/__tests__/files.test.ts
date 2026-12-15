@@ -54,7 +54,11 @@ jest.mock('@/lib/tenant/db', () => ({
 }))
 
 const deleteMany = jest.fn()
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: { clientFile: { deleteMany: (...a: unknown[]) => deleteMany(...a) } } }))
+const rawUpdateMany = jest.fn(async () => ({ count: 0 }))
+jest.mock('@/lib/prisma', () => ({
+  __esModule: true,
+  default: { clientFile: { deleteMany: (...a: unknown[]) => deleteMany(...a), updateMany: (...a: unknown[]) => rawUpdateMany(...(a as [])) } },
+}))
 
 const outboundAllowed = jest.fn()
 jest.mock('@/lib/platform/outbound', () => ({ outboundAllowed: (...a: unknown[]) => outboundAllowed(...a) }))
@@ -185,6 +189,17 @@ describe('sweepStaleUploads', () => {
     expect(await sweepStaleUploads(now)).toBe(3)
     expect(deleteMany).toHaveBeenCalledWith({
       where: { status: { in: ['PENDING', 'UPLOADING'] }, createdAt: { lt: new Date('2026-12-14T12:00:00Z') } },
+    })
+  })
+
+  it('also fails transcript claims older than 6 hours, and counts them', async () => {
+    deleteMany.mockResolvedValue({ count: 1 })
+    rawUpdateMany.mockResolvedValueOnce({ count: 2 })
+    const now = new Date('2026-12-15T12:00:00Z')
+    expect(await sweepStaleUploads(now)).toBe(3)
+    expect(rawUpdateMany).toHaveBeenCalledWith({
+      where: { transcriptStatus: 'QUEUED', transcriptError: { startsWith: 'running:' }, updatedAt: { lt: new Date('2026-12-15T06:00:00Z') } },
+      data: { transcriptStatus: 'FAILED', transcriptError: "The recording couldn't be transcribed." },
     })
   })
 })
