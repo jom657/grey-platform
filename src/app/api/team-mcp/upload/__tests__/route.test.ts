@@ -19,6 +19,7 @@ jest.mock('@/lib/tenant/db', () => ({
 }))
 
 const finishCalls: unknown[][] = []
+let failStoredWrite = false
 const uploadFolderFor = jest.fn()
 jest.mock('@/lib/team-mcp/files', () => {
   const actual = jest.requireActual('@/lib/team-mcp/files')
@@ -32,6 +33,7 @@ jest.mock('@/lib/team-mcp/files', () => {
     },
     finishUpload: async (agencyId: string, fileId: string, res: { failed?: true; driveFileId?: string }) => {
       finishCalls.push([agencyId, fileId, res])
+      if (failStoredWrite && !res.failed) throw new Error('db down: secret')
       const r = ROWS.find((x) => x.agencyId === agencyId && x.id === fileId && x.status === 'UPLOADING')
       if (r) r.status = res.failed ? 'FAILED' : 'STORED'
     },
@@ -92,6 +94,7 @@ beforeEach(() => {
   ROWS.length = 0
   tenantAgencies.length = 0
   finishCalls.length = 0
+  failStoredWrite = false
   ROWS.push({ id: 'f1', agencyId: 'A', clientAccountId: 'cA1', name: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING' })
   ROWS.push({ id: 'g1', agencyId: 'A', clientAccountId: 'cA1', name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: BigInt(10), status: 'PENDING' })
   ROWS.push({ id: 'b1', agencyId: 'B', clientAccountId: 'cB1', name: 'b.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(10), status: 'PENDING' })
@@ -206,6 +209,17 @@ describe('PUT /api/team-mcp/upload/[token]', () => {
     expect(res.status).toBe(500)
     expect(JSON.stringify(await res.json())).not.toContain('secret')
     expect(ROWS[0].status).toBe('FAILED')
+  })
+
+  it('trashes the Drive file and fails the row when storing the row throws after Drive succeeded', async () => {
+    failStoredWrite = true
+    const res = await put(tokenFor(), [bytes(10)])
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: "The upload didn't finish. Ask for a new link." })
+    expect(trashFile).toHaveBeenCalledWith('d1', { clientAccountId: 'cA1' }, UPLOAD_OUT)
+    expect(finishCalls[1]).toEqual(['A', 'f1', { failed: true }])
+    expect(ROWS[0].status).toBe('FAILED')
+    expect(queueTranscript).not.toHaveBeenCalled()
   })
 
   it('answers 503 and fails the row when uploads are off', async () => {

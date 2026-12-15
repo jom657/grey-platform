@@ -9,7 +9,7 @@ import { clientDriveRootFor, DRIVE_READ_MAX_BYTES, readClientDriveFile } from '@
 import { assertClient, type TeamContext } from './context'
 import {
   UPLOAD_MAX_BYTES, UPLOAD_OUT, UPLOAD_REFUSAL_TEXT, getStoredClientFile, kindIsRecording, listClientFiles,
-  recordStoredNote, createPendingFile, uploadFolderFor, uploadTypeAllowed,
+  recordStoredNote, createPendingFile, notesFolderFor, uploadFolderFor, uploadTypeAllowed,
 } from './files'
 import { queueTranscript } from './transcribe-queue'
 import { UPLOAD_START_TTL_MS, signUploadToken, uploadsConfigured } from './upload-token'
@@ -18,6 +18,23 @@ const NOT_FOUND = 'Not found.'
 const READ_FAILED = "That file couldn't be read right now."
 const NOT_SET_UP = "File uploads aren't set up on this server."
 const NOTE_MAX_CHARS = 200_000
+const NOTE_NO_TITLE = 'Give the note a title with letters or numbers.'
+/** A QUEUED transcript nobody claimed for this long lost its job (Redis restart, say) and may be queued again. */
+const LOST_JOB_MS = 60 * 60_000
+
+/** The note's file name: the cleaned title (at most 96 characters, no trailing "." or "-") plus ".txt", or null. */
+export function noteFileName(title: string): string | null {
+  const base = toAgentFileName(title, '').slice(0, 96).replace(/[.-]+$/, '')
+  if (!base) return null
+  const name = `${base}.txt`
+  return isToolFileName(name) ? name : null
+}
+
+/** FAILED; NONE (the first queue write failed); or QUEUED, unclaimed and untouched for an hour (its job was lost). */
+function transcriptRetryable(f: { transcriptStatus: string; transcriptError: string | null; updatedAt: Date }, now: number): boolean {
+  if (f.transcriptStatus === 'FAILED' || f.transcriptStatus === 'NONE') return true
+  return f.transcriptStatus === 'QUEUED' && f.transcriptError === null && now - f.updatedAt.getTime() > LOST_JOB_MS
+}
 
 const KINDS: Record<'recording' | 'document' | 'image' | 'other', ClientFileKind> = {
   recording: 'RECORDING',
@@ -102,7 +119,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
 
   server.tool(
     'save_client_note',
-    "Saves text you wrote (call notes, a summary) as a .txt file in the client's Drive folder, without an upload link. Saving again with the same title replaces that note.",
+    "Saves text you wrote (call notes, a summary) as a .txt file in the client's Drive folder (Uploads/Notes), without an upload link. Saving again with the same title replaces that note.",
     {
       agencyId,
       clientId,
@@ -116,11 +133,12 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
       if (typeof args.text !== 'string' || args.text.length < 1 || args.text.length > NOTE_MAX_CHARS) {
         return err(`text must be 1 to ${NOTE_MAX_CHARS} characters.`)
       }
-      const folder = await uploadFolderFor(args.agencyId, client.id)
+      const name = noteFileName(args.title)
+      if (!name) return err(NOTE_NO_TITLE)
+      // Replace-by-name happens only inside Uploads/Notes, so a note can only replace an earlier note.
+      const folder = await notesFolderFor(args.agencyId, client.id)
       if ('refusal' in folder) return err(UPLOAD_REFUSAL_TEXT[folder.refusal])
 
-      // 96 + ".txt" keeps the name inside the 100-character file name rule.
-      const name = `${toAgentFileName(args.title, 'note').slice(0, 96)}.txt`
       const bytes = Buffer.from(args.text, 'utf8')
       const saved = await uploadReplace(folder.folderId, name, 'text/plain', bytes, { clientAccountId: client.id }, UPLOAD_OUT)
       const row = await recordStoredNote(args.agencyId, {
@@ -162,6 +180,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
         if (file.transcriptStatus === 'FAILED') {
           return ok({ state: 'failed', reason: file.transcriptError ?? 'Transcription failed.' })
         }
+        if (file.transcriptStatus === 'NONE') return ok({ state: 'not_started' })
         if (file.transcriptStatus !== 'DONE' || !file.transcriptDriveFileId) return ok({ state: 'transcribing' })
         const text = await driveText(args.agencyId, client.id, file.transcriptDriveFileId)
         if (text === null) return err(READ_FAILED)
@@ -181,14 +200,14 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
 
   server.tool(
     'retry_transcript',
-    'Queues a recording for transcription again, after its transcript failed.',
+    'Queues a recording for transcription again: after its transcript failed, never started, or sat queued for over an hour.',
     { agencyId, clientId, fileId },
     async (args: { agencyId: string; clientId: string; fileId: string }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)
       if ('error' in client) return err(client.error)
       const file = await getStoredClientFile(args.agencyId, client.id, String(args.fileId ?? ''))
       if (!file) return err(NOT_FOUND)
-      if (!kindIsRecording(file.mimeType) || file.transcriptStatus !== 'FAILED') {
+      if (!kindIsRecording(file.mimeType) || !transcriptRetryable(file, Date.now())) {
         return err('Only a recording whose transcript failed can be retried.')
       }
       const queued = await queueTranscript(args.agencyId, file.id)

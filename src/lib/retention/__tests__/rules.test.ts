@@ -123,7 +123,7 @@ describe("scheduler wiring", () => {
       throw new Error("sweep down");
     });
     expect(heartbeat).toHaveBeenCalledWith("retention");
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("stale uploads"), expect.anything());
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("stale uploads and transcripts"), expect.anything());
 
     // A failed rules run still sweeps.
     const sweep2 = jest.fn(async () => 0);

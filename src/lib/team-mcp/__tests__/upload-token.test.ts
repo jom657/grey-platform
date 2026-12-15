@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { signAgentRunToken } from '@/lib/agency-agents/run-token'
+import { signAgentRunToken, verifyAgentRunToken } from '@/lib/agency-agents/run-token'
 import { UPLOAD_START_TTL_MS, signUploadToken, uploadsConfigured, verifyUploadToken } from '../upload-token'
 
 const OLD = process.env.AUTH_SECRET
@@ -24,6 +24,11 @@ describe('upload tokens', () => {
     expect(swapped).not.toBe(payload)
     expect(verifyUploadToken(`${swapped}.${sig}`, 1000)).toBeNull()
     expect(verifyUploadToken(signAgentRunToken({ agencyId: 'A', clientAccountId: 'c1', chatId: 'x', agentKey: 'seo' }, { now: 0 })!, 1000)).toBeNull()
+  })
+
+  it('is refused as an agent run token (the reverse purpose check)', () => {
+    const t = signUploadToken({ fileId: 'f1', agencyId: 'A', clientAccountId: 'c1' })!
+    expect(verifyAgentRunToken(t)).toBeNull()
   })
 
   it('refuses a payload with another agency, and one with a longer life than we issue', () => {

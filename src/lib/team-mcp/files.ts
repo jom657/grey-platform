@@ -15,6 +15,8 @@ import { outboundAllowed } from '@/lib/platform/outbound'
 
 export const UPLOAD_MAX_BYTES = 500 * 1024 * 1024
 export const UPLOAD_FOLDER = 'Uploads'
+/** Notes (save_client_note) live in Uploads/Notes, so replacing a note by name never touches an uploaded file. */
+export const NOTES_FOLDER = 'Notes'
 export const UPLOAD_OUT = { reason: 'agent-upload' } as const
 const STALE_UPLOAD_MS = 24 * 60 * 60_000
 
@@ -78,6 +80,7 @@ export type StoredClientFile = {
   transcriptStatus: ClientFileTranscript
   transcriptDriveFileId: string | null
   transcriptError: string | null
+  updatedAt: Date
 }
 
 const ROW_SELECT = { id: true, clientAccountId: true, name: true, mimeType: true, sizeBytes: true, kind: true, status: true } as const
@@ -100,6 +103,24 @@ export async function uploadFolderFor(
   } catch (e) {
     // account "agency": the agency's own login is broken or missing. Otherwise no login can serve it
     // (no grey account, Google sign-in not set up, or safe mode), which reads as uploads being off.
+    if (e instanceof DriveAccountError) return { refusal: e.account === 'agency' ? 'drive_broken' : 'drive_off' }
+    throw e
+  }
+}
+
+/**
+ * The client's Uploads/Notes folder, made when missing. Same refusals as uploadFolderFor (safe mode is
+ * checked before any Drive call; a broken own login is drive_broken and never retried elsewhere).
+ */
+export async function notesFolderFor(
+  agencyId: string,
+  clientAccountId: string,
+): Promise<{ folderId: string } | { refusal: UploadRefusal }> {
+  const uploads = await uploadFolderFor(agencyId, clientAccountId)
+  if ('refusal' in uploads) return uploads
+  try {
+    return { folderId: await ensureFolder(uploads.folderId, NOTES_FOLDER, { clientAccountId }, false, UPLOAD_OUT) }
+  } catch (e) {
     if (e instanceof DriveAccountError) return { refusal: e.account === 'agency' ? 'drive_broken' : 'drive_off' }
     throw e
   }
@@ -143,8 +164,10 @@ export async function finishUpload(
 }
 
 /**
- * Records a note saved with uploadReplace. A note saved again under the same title replaces the same
- * Drive file, so its existing row is updated instead of adding a second row for one file.
+ * Records a note saved with uploadReplace into Uploads/Notes. A note saved again under the same title
+ * replaces the same Drive file, so that note's row is updated instead of adding a second row for one
+ * file. Only a row that is itself a note (DOCUMENT, text/plain, same client, same Drive file) is ever
+ * updated; anything else gets a new row.
  */
 export async function recordStoredNote(
   agencyId: string,
@@ -152,7 +175,13 @@ export async function recordStoredNote(
 ): Promise<{ id: string }> {
   const db = tenantDb(agencyId)
   const existing = await db.clientFile.findFirst({
-    where: { clientAccountId: input.clientAccountId, driveFileId: input.driveFileId, status: 'STORED' },
+    where: {
+      clientAccountId: input.clientAccountId,
+      driveFileId: input.driveFileId,
+      status: 'STORED',
+      kind: 'DOCUMENT',
+      mimeType: 'text/plain',
+    },
     select: { id: true },
   })
   if (existing) {
@@ -184,7 +213,7 @@ export async function getStoredClientFile(agencyId: string, clientAccountId: str
     where: { id: fileId, clientAccountId, status: 'STORED' },
     select: {
       id: true, name: true, mimeType: true, sizeBytes: true, driveFileId: true, driveUrl: true,
-      transcriptStatus: true, transcriptDriveFileId: true, transcriptError: true,
+      transcriptStatus: true, transcriptDriveFileId: true, transcriptError: true, updatedAt: true,
     },
   })
   return row ? { ...row, sizeBytes: Number(row.sizeBytes) } : null

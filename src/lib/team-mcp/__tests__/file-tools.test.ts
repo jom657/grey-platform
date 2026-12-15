@@ -11,8 +11,25 @@ const CLIENTS = [
   { id: 'cA2', agencyId: 'A' },
   { id: 'cB1', agencyId: 'B' },
 ]
+// ClientFile rows for the tests that run the real recordStoredNote.
+type StoreRow = { id: string; agencyId: string; clientAccountId: string; name: string; kind: string; mimeType: string; status: string; driveFileId: string | null; sizeBytes: bigint; uploadedByKeyId: string }
+const STORE: StoreRow[] = []
+const storeMatch = (r: StoreRow, where: Record<string, unknown>) => Object.entries(where).every(([k, v]) => r[k as keyof StoreRow] === v)
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
+    clientFile: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => STORE.find((r) => r.agencyId === agencyId && storeMatch(r, where)) ?? null,
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Partial<StoreRow> }) => {
+        const hit = STORE.filter((r) => r.agencyId === agencyId && storeMatch(r, where))
+        for (const r of hit) Object.assign(r, data)
+        return { count: hit.length }
+      },
+      create: async ({ data }: { data: Omit<StoreRow, 'id' | 'agencyId'> }) => {
+        const row = { id: `row${STORE.length + 1}`, agencyId, ...data } as StoreRow
+        STORE.push(row)
+        return { id: row.id }
+      },
+    },
     clientAccount: {
       findFirst: async (args: { where: { id: string } }) => {
         const c = CLIENTS.find((r) => r.agencyId === agencyId && r.id === args.where.id)
@@ -22,9 +39,10 @@ jest.mock('@/lib/tenant/db', () => ({
   }),
 }))
 
-type FileRow = { id: string; agencyId: string; clientAccountId: string; name: string; mimeType: string; sizeBytes: number; driveFileId: string; driveUrl: string; transcriptStatus: string; transcriptDriveFileId: string | null; transcriptError: string | null }
+type FileRow = { id: string; agencyId: string; clientAccountId: string; name: string; mimeType: string; sizeBytes: number; driveFileId: string; driveUrl: string; transcriptStatus: string; transcriptDriveFileId: string | null; transcriptError: string | null; updatedAt: Date }
 const FILES: FileRow[] = []
 const uploadFolderFor = jest.fn()
+const notesFolderFor = jest.fn()
 const createPendingFile = jest.fn()
 const listClientFiles = jest.fn()
 const recordStoredNote = jest.fn()
@@ -33,6 +51,7 @@ jest.mock('../files', () => {
   return {
     ...actual,
     uploadFolderFor: (...a: unknown[]) => uploadFolderFor(...a),
+    notesFolderFor: (...a: unknown[]) => notesFolderFor(...a),
     createPendingFile: (...a: unknown[]) => createPendingFile(...a),
     listClientFiles: (...a: unknown[]) => listClientFiles(...a),
     recordStoredNote: (...a: unknown[]) => recordStoredNote(...a),
@@ -41,6 +60,10 @@ jest.mock('../files', () => {
   }
 })
 jest.mock('@/lib/platform/client-drive', () => ({ DriveAccountError: class extends Error {} }))
+// Safe mode for the "reads still work" tests; uploadFolderFor is mocked, so the gate is only reached
+// through a real helper that checks it.
+const outboundAllowed = jest.fn()
+jest.mock('@/lib/platform/outbound', () => ({ outboundAllowed: (...a: unknown[]) => outboundAllowed(...a) }))
 const clientDriveRootFor = jest.fn()
 const readClientDriveFile = jest.fn()
 jest.mock('@/lib/platform/client-drive-read', () => ({
@@ -53,7 +76,8 @@ jest.mock('@/lib/blog/video/drive', () => ({ ensureFolder: jest.fn(), uploadRepl
 const queueTranscript = jest.fn()
 jest.mock('../transcribe-queue', () => ({ queueTranscript: (...a: unknown[]) => queueTranscript(...a) }))
 
-import { registerTeamFileTools } from '../file-tools'
+import { noteFileName, registerTeamFileTools } from '../file-tools'
+import { isToolFileName } from '@/lib/agency-agents/mcp/tool-kit'
 import { TEAM_AGENCY_REFUSAL, TEAM_CLIENT_REFUSAL, type TeamContext } from '../context'
 import { UPLOAD_MAX_BYTES, UPLOAD_OUT, UPLOAD_REFUSAL_TEXT } from '../files'
 import { verifyUploadToken } from '../upload-token'
@@ -74,15 +98,19 @@ const upload = (over: Record<string, unknown> = {}) => ({
 })
 const file = (over: Partial<FileRow>): FileRow => ({
   id: 'f1', agencyId: 'A', clientAccountId: 'cA1', name: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: 1000, driveFileId: 'd1',
-  driveUrl: 'https://drive.google.com/file/d/d1/view', transcriptStatus: 'DONE', transcriptDriveFileId: 't1', transcriptError: null, ...over,
+  driveUrl: 'https://drive.google.com/file/d/d1/view', transcriptStatus: 'DONE', transcriptDriveFileId: 't1', transcriptError: null,
+  updatedAt: new Date(), ...over,
 })
 
 const OLD_SECRET = process.env.AUTH_SECRET
 beforeEach(() => {
   jest.clearAllMocks()
   FILES.length = 0
+  STORE.length = 0
   process.env.AUTH_SECRET = 'test-secret'
+  outboundAllowed.mockReturnValue(true)
   uploadFolderFor.mockResolvedValue({ folderId: 'up1' })
+  notesFolderFor.mockResolvedValue({ folderId: 'notes1' })
   createPendingFile.mockResolvedValue({ id: 'new1' })
   clientDriveRootFor.mockResolvedValue('root1')
   uploadReplace.mockResolvedValue({ id: 'd9', url: 'https://drive.google.com/file/d/d9/view' })
@@ -162,7 +190,7 @@ describe('request_file_upload', () => {
 
 describe('save_client_note', () => {
   it('refuses under safe mode before any Drive write or row', async () => {
-    uploadFolderFor.mockResolvedValue({ refusal: 'drive_off' })
+    notesFolderFor.mockResolvedValue({ refusal: 'drive_off' })
     const r = await setup(onlyA).call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'Call notes', text: 'hello' })
     expect(text(r)).toBe(UPLOAD_REFUSAL_TEXT.drive_off)
     expect(uploadReplace).not.toHaveBeenCalled()
@@ -181,19 +209,106 @@ describe('save_client_note', () => {
   it("refuses another agency's client", async () => {
     const r = await setup(all).call('save_client_note', { agencyId: 'A', clientId: 'cB1', title: 'x', text: 'y' })
     expect(text(r)).toBe(TEAM_CLIENT_REFUSAL)
-    expect(uploadFolderFor).not.toHaveBeenCalled()
+    expect(notesFolderFor).not.toHaveBeenCalled()
   })
 
-  it('writes a .txt into Uploads and records a STORED document with the UTF-8 byte size', async () => {
+  it('writes a .txt into Uploads/Notes and records a STORED document with the UTF-8 byte size', async () => {
     const r = await setup(onlyA).call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'Call notes: Monday', text: 'héllo' })
     expect(r.isError).toBeFalsy()
     expect(json(r)).toEqual({ fileId: 'note1' })
     const [folder, name, mime, buf, owner, opts] = uploadReplace.mock.calls[0]
-    expect([folder, name, mime, owner, opts]).toEqual(['up1', 'Call-notes-Monday.txt', 'text/plain', { clientAccountId: 'cA1' }, UPLOAD_OUT])
+    expect(notesFolderFor).toHaveBeenCalledWith('A', 'cA1')
+    expect(uploadFolderFor).not.toHaveBeenCalled()
+    expect([folder, name, mime, owner, opts]).toEqual(['notes1', 'Call-notes-Monday.txt', 'text/plain', { clientAccountId: 'cA1' }, UPLOAD_OUT])
     expect((buf as Buffer).toString('utf8')).toBe('héllo')
     expect(recordStoredNote).toHaveBeenCalledWith('A', {
       clientAccountId: 'cA1', name: 'Call-notes-Monday.txt', sizeBytes: 6, keyId: 'k1', driveFileId: 'd9', driveUrl: 'https://drive.google.com/file/d/d9/view',
     })
+  })
+})
+
+describe('note file names', () => {
+  it.each([
+    ['call notes', 'call-notes.txt'],
+    ['Notes...', 'Notes.txt'],
+    ['Plan - ', 'Plan.txt'],
+    ['a'.repeat(95) + '.-x', 'a'.repeat(95) + '.txt'],
+  ])('%j -> %j', (title, name) => {
+    expect(noteFileName(title)).toBe(name)
+    expect(isToolFileName(name)).toBe(true)
+  })
+  it('is null for a title with no letters or numbers', () => {
+    for (const t of ['...', '---', '!!', ' ', '._-']) expect(noteFileName(t)).toBeNull()
+  })
+  it('save_client_note refuses an unusable title before any Drive call', async () => {
+    const r = await setup(onlyA).call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: '!!!', text: 'x' })
+    expect(text(r)).toBe('Give the note a title with letters or numbers.')
+    expect(notesFolderFor).not.toHaveBeenCalled()
+    expect(uploadReplace).not.toHaveBeenCalled()
+  })
+})
+
+describe('notes never overwrite uploads', () => {
+  // A fake Drive: replace-by-name inside one folder, like uploadReplace.
+  type DriveFile = { id: string; folder: string; name: string; content: string }
+  let drive: DriveFile[]
+  beforeEach(() => {
+    const actual = jest.requireActual('../files')
+    recordStoredNote.mockImplementation(actual.recordStoredNote)
+    drive = [{ id: 'dUp', folder: 'up1', name: 'call-notes.txt', content: 'uploaded by link' }]
+    STORE.push({ id: 'up', agencyId: 'A', clientAccountId: 'cA1', name: 'call-notes.txt', kind: 'DOCUMENT', mimeType: 'text/plain', status: 'STORED', driveFileId: 'dUp', sizeBytes: BigInt(16), uploadedByKeyId: 'kOther' })
+    uploadReplace.mockImplementation(async (folder: string, name: string, _m: string, buf: Buffer) => {
+      let f = drive.find((x) => x.folder === folder && x.name === name)
+      if (f) f.content = buf.toString('utf8')
+      else drive.push((f = { id: `d${drive.length + 1}`, folder, name, content: buf.toString('utf8') }))
+      return { id: f.id, url: `https://drive.google.com/file/d/${f.id}/view` }
+    })
+  })
+
+  it('leaves a link-uploaded call-notes.txt and its row alone', async () => {
+    const r = await setup(onlyA).call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'call notes', text: 'my note' })
+    expect(r.isError).toBeFalsy()
+    expect(drive.find((f) => f.id === 'dUp')).toEqual({ id: 'dUp', folder: 'up1', name: 'call-notes.txt', content: 'uploaded by link' })
+    expect(STORE.find((x) => x.id === 'up')).toMatchObject({ sizeBytes: BigInt(16), uploadedByKeyId: 'kOther', driveFileId: 'dUp' })
+    expect(drive.find((f) => f.folder === 'notes1')).toMatchObject({ name: 'call-notes.txt', content: 'my note' })
+    expect(json(r).fileId).not.toBe('up')
+  })
+
+  it('saving the same title twice leaves one note row with the new size', async () => {
+    const { call } = setup(onlyA)
+    const first = json(await call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'call notes', text: 'short' }))
+    const second = json(await call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'call notes', text: 'a longer note' }))
+    expect(second.fileId).toBe(first.fileId)
+    const notes = STORE.filter((x) => x.id !== 'up')
+    expect(notes).toHaveLength(1)
+    expect(notes[0].sizeBytes).toBe(BigInt(13))
+    expect(drive.filter((f) => f.folder === 'notes1')).toHaveLength(1)
+  })
+})
+
+describe('safe mode', () => {
+  it('reads still work while uploads and notes refuse', async () => {
+    outboundAllowed.mockReturnValue(false)
+    const actual = jest.requireActual('../files')
+    // The real folder helpers, so the refusal comes from the gate itself.
+    uploadFolderFor.mockImplementation(actual.uploadFolderFor)
+    notesFolderFor.mockImplementation(actual.notesFolderFor)
+    listClientFiles.mockResolvedValue([])
+    FILES.push(file({ id: 'p', name: 'a.pdf', mimeType: 'application/pdf', transcriptStatus: 'NONE', transcriptDriveFileId: null }))
+    FILES.push(file({}))
+    readClientDriveFile.mockResolvedValue({ name: 't', mimeType: 'text/plain', text: 'hello', bytes: null })
+    const { call } = setup(onlyA)
+    expect((await call('list_client_files', { agencyId: 'A', clientId: 'cA1' })).isError).toBeFalsy()
+    expect((await call('read_client_file', { agencyId: 'A', clientId: 'cA1', fileId: 'p' })).isError).toBeFalsy()
+    const read = await call('read_client_file', { agencyId: 'A', clientId: 'cA1', fileId: 'f1' })
+    expect(json(read).text).toBe('hello')
+    expect(outboundAllowed).not.toHaveBeenCalled()
+    const up = await call('request_file_upload', upload())
+    const note = await call('save_client_note', { agencyId: 'A', clientId: 'cA1', title: 'x', text: 'y' })
+    expect(text(up)).toBe(UPLOAD_REFUSAL_TEXT.drive_off)
+    expect(text(note)).toBe(UPLOAD_REFUSAL_TEXT.drive_off)
+    expect(createPendingFile).not.toHaveBeenCalled()
+    expect(uploadReplace).not.toHaveBeenCalled()
   })
 })
 
@@ -235,6 +350,11 @@ describe('read_client_file', () => {
     const last = json(await call('read_client_file', { agencyId: 'A', clientId: 'cA1', fileId: 'f1', offset: 100_000 }))
     expect(last.text).toHaveLength(20_000)
     expect(last.nextOffset).toBeNull()
+  })
+
+  it('reports not_started for a recording whose transcript was never queued', async () => {
+    FILES.push(file({ id: 'n0', transcriptStatus: 'NONE', transcriptDriveFileId: null }))
+    expect(json(await setup(onlyA).call('read_client_file', { agencyId: 'A', clientId: 'cA1', fileId: 'n0' }))).toEqual({ state: 'not_started' })
   })
 
   it('reports transcribing and failed states', async () => {
@@ -282,11 +402,23 @@ describe('retry_transcript', () => {
     const r = await setup(onlyA).call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId: 'f1' })
     expect(text(r)).toBe("Transcription couldn't be queued. Try again.")
   })
-  it('refuses a transcript that did not fail, a non-recording and a missing file', async () => {
+  it('queues a recording that never started, and a lost unclaimed job over an hour old', async () => {
+    FILES.push(file({ id: 'none', transcriptStatus: 'NONE', transcriptDriveFileId: null }))
+    FILES.push(file({ id: 'lost', transcriptStatus: 'QUEUED', transcriptDriveFileId: null, updatedAt: new Date(Date.now() - 61 * 60_000) }))
+    const { call } = setup(onlyA)
+    for (const fileId of ['none', 'lost']) {
+      expect(json(await call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId }))).toEqual({ state: 'queued' })
+    }
+    expect(queueTranscript.mock.calls).toEqual([['A', 'none'], ['A', 'lost']])
+  })
+
+  it('refuses a done transcript, a recent or claimed queued one, a non-recording and a missing file', async () => {
     FILES.push(file({ id: 'done' }))
     FILES.push(file({ id: 'pdf', mimeType: 'application/pdf', transcriptStatus: 'FAILED' }))
+    FILES.push(file({ id: 'fresh', transcriptStatus: 'QUEUED', transcriptDriveFileId: null, updatedAt: new Date(Date.now() - 30 * 60_000) }))
+    FILES.push(file({ id: 'running', transcriptStatus: 'QUEUED', transcriptDriveFileId: null, transcriptError: 'running:abc', updatedAt: new Date(Date.now() - 3 * 60 * 60_000) }))
     const { call } = setup(onlyA)
-    for (const fileId of ['done', 'pdf', 'nope']) {
+    for (const fileId of ['done', 'pdf', 'fresh', 'running', 'nope']) {
       expect((await call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId })).isError).toBe(true)
     }
     expect(text(await call('retry_transcript', { agencyId: 'A', clientId: 'cA1', fileId: 'nope' }))).toBe('Not found.')

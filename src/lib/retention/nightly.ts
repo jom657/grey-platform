@@ -1,6 +1,6 @@
 // The scheduler's nightly entry point. Always unscoped: only tests pass an id prefix
 // to runRetention, and they call it directly. Then it removes stale team MCP upload rows
-// (links never used, uploads that never finished): its own step, so a failure there is
+// (links never used, uploads that never finished) and fails stale transcript claims: its own step, so a failure there is
 // logged and never stops the job.
 import { heartbeat } from "@/lib/platform/heartbeat";
 import { recordBeat } from "@/lib/scheduler-heartbeat";
@@ -28,8 +28,8 @@ export async function runNightlyRetention(
   }
   try {
     const removed = await sweep();
-    console.log(`[Scheduler] Retention: ${removed} stale uploads`);
+    console.log(`[Scheduler] Retention: ${removed} stale uploads and transcripts cleared`);
   } catch (err) {
-    console.error("[Scheduler] retention: stale uploads sweep failed:", err);
+    console.error("[Scheduler] retention: stale uploads and transcripts sweep failed:", err);
   }
 }

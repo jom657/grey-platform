@@ -74,8 +74,8 @@ class FakeDriveAccountError extends Error {
 jest.mock('@/lib/platform/client-drive', () => ({ DriveAccountError: FakeDriveAccountError }))
 
 import {
-  ALLOWED_UPLOAD_TYPES, UPLOAD_OUT, claimUpload, createPendingFile, finishUpload, kindIsRecording, listClientFiles,
-  sweepStaleUploads, uploadFolderFor,
+  ALLOWED_UPLOAD_TYPES, NOTES_FOLDER, UPLOAD_OUT, claimUpload, createPendingFile, finishUpload, kindIsRecording, listClientFiles,
+  notesFolderFor, recordStoredNote, sweepStaleUploads, uploadFolderFor,
 } from '../files'
 
 const pending = (agencyId = 'A') =>
@@ -161,6 +161,61 @@ describe('uploadFolderFor', () => {
   it('lets an unexpected Drive error throw', async () => {
     ensureFolder.mockRejectedValue(new Error('boom'))
     await expect(uploadFolderFor('A', 'cA1')).rejects.toThrow('boom')
+  })
+})
+
+describe('notesFolderFor', () => {
+  it('makes Notes inside the Uploads folder with the agent-upload reason', async () => {
+    ensureFolder.mockImplementation(async (_parent: string, name: string) => (name === 'Uploads' ? 'uploads1' : 'notes1'))
+    expect(await notesFolderFor('A', 'cA1')).toEqual({ folderId: 'notes1' })
+    expect(NOTES_FOLDER).toBe('Notes')
+    expect(ensureFolder).toHaveBeenNthCalledWith(1, 'root1', 'Uploads', { clientAccountId: 'cA1' }, false, UPLOAD_OUT)
+    expect(ensureFolder).toHaveBeenNthCalledWith(2, 'uploads1', 'Notes', { clientAccountId: 'cA1' }, false, UPLOAD_OUT)
+  })
+  it('passes the Uploads refusal on and makes no Notes folder', async () => {
+    outboundAllowed.mockReturnValue(false)
+    expect(await notesFolderFor('A', 'cA1')).toEqual({ refusal: 'drive_off' })
+    expect(ensureFolder).not.toHaveBeenCalled()
+  })
+  it('is drive_broken when the Notes folder hits a broken agency login', async () => {
+    ensureFolder.mockResolvedValueOnce('uploads1').mockRejectedValueOnce(new FakeDriveAccountError('broken', 'agency'))
+    expect(await notesFolderFor('A', 'cA1')).toEqual({ refusal: 'drive_broken' })
+  })
+})
+
+describe('recordStoredNote', () => {
+  const note = (sizeBytes: number, driveFileId = 'dNote') =>
+    recordStoredNote('A', { clientAccountId: 'cA1', name: 'call-notes.txt', sizeBytes, keyId: 'k1', driveFileId, driveUrl: `https://drive.google.com/file/d/${driveFileId}/view` })
+
+  it('updates the same note row when the same Drive file is saved again', async () => {
+    const a = await note(5)
+    const b = await note(13)
+    expect(b.id).toBe(a.id)
+    expect(ROWS).toHaveLength(1)
+    expect(ROWS[0]).toMatchObject({ kind: 'DOCUMENT', mimeType: 'text/plain', status: 'STORED', sizeBytes: BigInt(13) })
+  })
+
+  it('never updates a row that is not a note, even with the same Drive file', async () => {
+    ROWS.push({
+      id: 'rec', agencyId: 'A', clientAccountId: 'cA1', name: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: BigInt(999), kind: 'RECORDING',
+      status: 'STORED', driveFileId: 'dSame', driveUrl: null, transcriptStatus: 'NONE', transcriptDriveFileId: null, transcriptError: null,
+      uploadedByKeyId: 'kOther', createdAt: new Date(),
+    })
+    const r = await note(5, 'dSame')
+    expect(r.id).not.toBe('rec')
+    expect(ROWS.find((x) => x.id === 'rec')).toMatchObject({ sizeBytes: BigInt(999), uploadedByKeyId: 'kOther', name: 'call.mp3' })
+    expect(ROWS).toHaveLength(2)
+  })
+
+  it("never updates another client's row", async () => {
+    ROWS.push({
+      id: 'other', agencyId: 'A', clientAccountId: 'cA2', name: 'call-notes.txt', mimeType: 'text/plain', sizeBytes: BigInt(1), kind: 'DOCUMENT',
+      status: 'STORED', driveFileId: 'dNote', driveUrl: null, transcriptStatus: 'NONE', transcriptDriveFileId: null, transcriptError: null,
+      uploadedByKeyId: 'kOther', createdAt: new Date(),
+    })
+    const r = await note(5)
+    expect(r.id).not.toBe('other')
+    expect(ROWS.find((x) => x.id === 'other')!.sizeBytes).toBe(BigInt(1))
   })
 })
 

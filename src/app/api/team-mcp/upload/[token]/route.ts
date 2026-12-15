@@ -15,7 +15,7 @@ import { verifyUploadToken } from "@/lib/team-mcp/upload-token";
 // when exactly the declared number of bytes arrived. Responses never echo a Drive or provider message.
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 300; // Not enforced on our host (Railway, next start); the 30-minute limit is the abort signal below.
 
 const UPLOAD_RUN_MS = 30 * 60_000;
 const INVALID = "This upload link isn't valid.";
@@ -101,7 +101,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ toke
     return json({ error: DIDNT_FINISH }, 500);
   }
 
-  await finishUpload(token.agencyId, claimed.id, { driveFileId: up.id, driveUrl: up.url });
+  try {
+    await finishUpload(token.agencyId, claimed.id, { driveFileId: up.id, driveUrl: up.url });
+  } catch (e) {
+    // The file reached Drive but the row couldn't say so: trash it, so no file exists without a STORED row.
+    console.error("[team-mcp upload] storing the row failed:", msg(e));
+    await trashFile(up.id, owner, UPLOAD_OUT).catch((err) => console.error("[team-mcp upload] trashing an unrecorded upload failed:", msg(err)));
+    await finishUpload(token.agencyId, claimed.id, { failed: true }).catch((err) => console.error("[team-mcp upload] marking the row failed failed:", msg(err)));
+    return json({ error: DIDNT_FINISH }, 500);
+  }
   if (kindIsRecording(claimed.mimeType)) {
     // A failed queue marks the transcript FAILED with a public reason (retry_transcript); the file is stored either way.
     await queueTranscript(token.agencyId, claimed.id).catch((e) => console.error("[team-mcp upload] transcript queue failed:", msg(e)));
