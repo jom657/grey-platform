@@ -172,12 +172,12 @@ describe("every portal write calls the shared guard", () => {
 });
 
 describe("the agency settings actions are enumerated", () => {
-  it("all four are exported from portal-agency-settings.ts and each calls requirePortalWrite()", () => {
+  it("all three are exported from portal-agency-settings.ts and each calls requirePortalWrite()", () => {
     const file = path.join(SRC, "actions", "portal-agency-settings.ts");
     expect(portalActionFiles()).toContain(file);
     const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
     expect(fns.map((f) => f.name).sort()).toEqual(
-      ["rotatePortalIntakeLink", "setPortalIntakeOfferings", "updatePortalAgencyPlaybook", "updatePortalAgencySettings"].sort(),
+      ["rotatePortalIntakeLink", "updatePortalAgencyPlaybook", "updatePortalAgencySettings"].sort(),
     );
     for (const fn of fns) expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
   });

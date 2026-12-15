@@ -38,7 +38,6 @@ jest.mock("@/actions/agencies", () => ({ setAgencyFeatures: jest.fn() }));
 import * as brandWrites from "@/lib/agencies/settings-writes";
 import {
   rotatePortalIntakeLink,
-  setPortalIntakeOfferings,
   updatePortalAgencyPlaybook,
   updatePortalAgencySettings,
 } from "../portal-agency-settings";
@@ -116,13 +115,10 @@ describe("the other portal settings actions", () => {
     await expect(updatePortalAgencyPlaybook({})).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   });
 
-  it("intake link and offerings act on the session agency; a MEMBER is refused", async () => {
+  it("intake link acts on the session agency; a MEMBER is refused", async () => {
     await expect(rotatePortalIntakeLink()).resolves.toEqual({ ok: true, url: "https://x/start/tok" });
-    await setPortalIntakeOfferings(["SEO:local", "bad one"]);
-    expect(agencyUpdate).toHaveBeenCalledWith({ where: { id: "agB" }, data: { intakeOfferings: ["SEO:local"] } });
     portalAuth.mockResolvedValue(member);
     await expect(rotatePortalIntakeLink()).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
-    await expect(setPortalIntakeOfferings([])).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   });
 });
 

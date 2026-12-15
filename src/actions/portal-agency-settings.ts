@@ -10,7 +10,6 @@ import { requirePortalWrite } from "@/lib/portal/write-guard";
 import {
   rotateIntakeLink,
   saveAgencyPlaybook,
-  setIntakeOfferings,
   updateAgencyBrandFields,
 } from "@/lib/agencies/settings-writes";
 import type { AgencyPlaybook } from "@/lib/agencies/playbook";
@@ -62,12 +61,4 @@ export async function rotatePortalIntakeLink(): Promise<{ ok: true; url: string 
   const { url } = await rotateIntakeLink(gate.me.agencyId);
   refresh();
   return { ok: true, url };
-}
-
-export async function setPortalIntakeOfferings(offerings: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
-  const gate = await requirePortalWrite();
-  if (!gate.ok) return gate;
-  const r = await setIntakeOfferings(gate.me.agencyId, Array.isArray(offerings) ? offerings : []);
-  refresh();
-  return r;
 }

@@ -6,7 +6,7 @@ import { createHash } from "crypto";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
-import { rotateIntakeLink, setIntakeOfferings } from "@/lib/agencies/settings-writes";
+import { rotateIntakeLink, setIntakeFormConfig, type IntakeFormInput } from "@/lib/agencies/settings-writes";
 import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { checkAnswers, questionSnapshot } from "@/lib/intake/answers";
 import { checkIntakeRateLimit, recordIntakeSubmission } from "@/lib/intake/rate-limit";
@@ -158,9 +158,11 @@ export async function rotateAgencyIntakeLink(agencyId: string): Promise<{ ok: tr
   return { ok: true, url };
 }
 
-export async function setAgencyIntakeOfferings(agencyId: string, offerings: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function setAgencyIntakeForm(agencyId: string, input: IntakeFormInput): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!(await teamUserId())) return { ok: false, error: "Forbidden" };
-  const r = await setIntakeOfferings(agencyId, offerings);
-  revalidatePath("/portal/settings");
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true } });
+  if (!agency) return { ok: false, error: "Not found" };
+  const r = await setIntakeFormConfig(agencyId, input);
+  if (r.ok) revalidatePath("/portal/settings");
   return r;
 }

@@ -4,16 +4,13 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Copy, Link2, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { rotateAgencyIntakeLink, setAgencyIntakeOfferings } from "@/actions/intake";
-import { rotatePortalIntakeLink, setPortalIntakeOfferings } from "@/actions/portal-agency-settings";
+import { rotateAgencyIntakeLink } from "@/actions/intake";
+import { rotatePortalIntakeLink } from "@/actions/portal-agency-settings";
 
 export function IntakeLinkCard({
   agencyId,
   linkCreatedAt,
-  options,
-  selected,
   host = "team",
   readOnly = false,
 }: {
@@ -21,11 +18,8 @@ export function IntakeLinkCard({
   host?: "team" | "portal";
   readOnly?: boolean;
   linkCreatedAt: string | null;
-  options: { id: string; label: string }[];
-  selected: string[];
 }) {
   const [url, setUrl] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string[]>(selected);
   const [pending, startTransition] = useTransition();
 
   function rotate() {
@@ -37,21 +31,12 @@ export function IntakeLinkCard({
     });
   }
 
-  function toggle(id: string, on: boolean) {
-    const next = on ? [...picked, id] : picked.filter((p) => p !== id);
-    setPicked(next);
-    startTransition(async () => {
-      const r = host === "portal" ? await setPortalIntakeOfferings(next) : await setAgencyIntakeOfferings(agencyId, next);
-      if (!r.ok) toast.error(r.error);
-    });
-  }
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Link2 className="h-4 w-4 text-primary" />
-          Intake form
+          Start form link
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           A public link the agency fills in or forwards to a client. Submissions wait in the queue for review.
@@ -83,19 +68,6 @@ export function IntakeLinkCard({
             {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {linkCreatedAt ? "Make a new link" : "Create link"}
           </Button>
-        </div>
-
-        <div>
-          <p className="text-sm font-medium text-foreground">Services on the form</p>
-          <p className="text-xs text-muted-foreground">With none ticked, the form asks only the business basics.</p>
-          <div className="mt-2 grid max-h-64 gap-2 overflow-auto pr-1 sm:grid-cols-2">
-            {options.map((o) => (
-              <label key={o.id} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
-                <Checkbox disabled={readOnly} checked={picked.includes(o.id)} onCheckedChange={(c) => toggle(o.id, c === true)} />
-                {o.label}
-              </label>
-            ))}
-          </div>
         </div>
       </CardContent>
     </Card>
