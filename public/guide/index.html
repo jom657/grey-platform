@@ -197,7 +197,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 14 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
+  <p class="meta">Last updated 15 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -322,6 +322,12 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Tick "In expanded agencies, only show clients with something missing" to cut the noise.</li>
     <li>Admins and managers can mark Google Ads or LSA as "Not used" for a client, so it stops counting as missing.</li>
     <li>Click an agency's name to switch to it and open its portal.</li>
+  </ul>
+  <h4>Start form: common questions</h4>
+  <p class="who"><span class="chip mgr">Admin and manager</span></p>
+  <ul>
+    <li>The <b>Start form: common questions</b> card sets what every agency's client form asks. Tick the questions to include and use the arrows to reorder them, then press <b>Save</b> ("Common questions saved.").</li>
+    <li>Business name and email are marked "Always asked" and stay on. Agencies can hide the other questions or make them required, and add their own, from their <a href="#agency-start-form">Intake form</a> settings.</li>
   </ul>
   <h4>Create an agency</h4>
   <figure class="shot"><img src="img/team-add-agency.jpg" alt="Add agency form" loading="lazy"><figcaption><b>Add agency</b> opens a one-field form.</figcaption></figure>
@@ -522,12 +528,11 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span></p>
   <div class="shots two">
     <figure class="shot"><img src="img/agency-settings-playbook.jpg" alt="Agent playbook" loading="lazy"><figcaption><b>Playbook</b>: the agency's house rules for every AI agent run.</figcaption></figure>
-    <figure class="shot"><img src="img/agency-settings-intake.jpg" alt="Intake form link and services" loading="lazy"><figcaption><b>Intake form</b>: the public form link and which services it offers.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-settings-intake.jpg" alt="Intake form link and services" loading="lazy"><figcaption><b>Intake form</b>: the public form link and its questions.</figcaption></figure>
   </div>
   <ul>
     <li><b>Playbook</b>: house voice, rules, deliverable format and things never to do. Press <b>Save playbook</b>. A client's Brain overrides it for that client.</li>
-    <li><b>Intake form</b>: <b>Create link</b> makes the public link for new clients. <b>Copy</b> it now; it's shown only once. <b>Make a new link</b> stops the old one. Tick the "Services on the form" the client can choose from.</li>
-    <li>Submitted forms land in the "Intake queue", where our team approves or rejects them.</li>
+    <li><b>Intake form</b>: the link, questions and submissions of your client start form. See <a href="#agency-start-form">Client start form</a>.</li>
   </ul>
 </section>
 
@@ -540,6 +545,34 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Agencies see On/Off pills. A feature that's off says "Contact your account manager to add this". One that's on but missing its login shows why, with a Connect link.</li>
     <li>Our team switches features on and off and decides per tool whether the "Agency can press Run now". That is off by default.</li>
   </ul>
+</section>
+
+<section class="topic" id="agency-start-form" data-updated="2026-12-15">
+  <h3>Client start form</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
+  <p class="lede">A short public form a new client fills in. You choose the questions, share the link, and approve what comes back.</p>
+  <p class="where">Where: <b>Settings › Intake form</b></p>
+  <h4>Choose the questions</h4>
+  <ol class="steps">
+    <li>Under <b>Start form questions</b>, "Common questions" lists what every form asks. Switch <b>Show</b> off to leave a question out, or <b>Required</b> on to make the client answer it. Business name and email are marked "Always asked" and can't be changed.</li>
+    <li>Under "Your questions", press <b>Add a question</b>. Give it a label and pick a type: "Short answer", "Long answer", "Pick one" (2 to 12 options, one per line) or "Yes or no". You can add a help line and make it required. Up to 15 questions. Use the arrows to reorder, the pencil to edit, the bin to delete.</li>
+    <li>Optionally write an <b>Intro line</b>, shown at the top of the form.</li>
+    <li>Press <b>Save</b>. Nothing changes for your clients until you do. <b>Preview form</b> opens the live page.</li>
+  </ol>
+  <h4>Share the link</h4>
+  <ol class="steps">
+    <li>Under <b>Start form link</b>, press <b>Create link</b> and <b>Copy</b> it right away: it is shown only once.</li>
+    <li>Send it to your client. <b>Make a new link</b> stops the old one, and anyone using it sees "This link is no longer active."</li>
+  </ol>
+  <h4>Approve or reject a submission</h4>
+  <ol class="steps">
+    <li>New forms appear under <b>Start form submissions</b> with a "waiting" count. <b>Show answers</b> opens everything the client wrote.</li>
+    <li>Press <b>Approve</b> to create the client. Its contact details are filled in, and the other answers are saved in the client's Brain under "Start form answers" (the business description goes to the business snapshot). It doesn't create a project or send the client anything: set up services and a project from the client's page.</li>
+    <li>Press <b>Reject</b> to turn it down. The reason you type is only for your team.</li>
+    <li>If a client with the same website (or the same name, when there is no website) already exists, you get "Possible duplicate". Choose <b>Open that client</b>, or <b>Approve anyway</b> to create a second one.</li>
+    <li>"Recently reviewed" keeps the last ten, each opening to its answers.</li>
+  </ol>
+  <aside class="note">Agency staff and our team's admins and managers can approve and reject. Team members without that role can look but not change anything.</aside>
 </section>
 
 <section class="topic" id="agency-add-clients" data-updated="2026-12-11">
@@ -752,21 +785,16 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="part" id="part-client">
 <header><h2>Client view</h2><p>What the end client sees. Everything carries their agency's brand, here "MorningDove". Clients can look, never change.</p></header>
 
-<section class="topic" id="client-intake" data-updated="2026-12-11">
-  <h3>The intake form</h3>
+<section class="topic" id="client-intake" data-updated="2026-12-15">
+  <h3>The start form</h3>
   <p class="who"><span class="chip anyone">Anyone with the link</span></p>
-  <p class="lede">"Tell us about the business": a new client fills in their details and gives Google access. "It takes a few minutes. Fill in what you can; you can add the rest later."</p>
-  <div class="shots two">
-    <figure class="shot"><img src="img/client-intake.jpg" alt="Intake form, business basics" loading="lazy"><figcaption>Business basics and goals.</figcaption></figure>
-    <figure class="shot"><img src="img/client-intake-2.jpg" alt="Intake form, brand and voice" loading="lazy"><figcaption>Brand and voice, then <b>Send</b>.</figcaption></figure>
-  </div>
+  <p class="lede">A short page where a new client gives their business details. It carries the agency's logo and name, and the agency decides the questions.</p>
   <ol class="steps">
-    <li>Tick "Which services is this for?" and fill in the business basics (name, website, contact, phone, address, services).</li>
-    <li>Answer the goals, customer and competitor questions, and the brand and voice questions.</li>
-    <li>Follow the steps under "Give us access to your Google accounts". "Read access lets us track and manage results. No passwords needed."</li>
+    <li>Open the link from the agency. If the agency wrote an intro, it shows at the top.</li>
+    <li>Answer the questions. Business name and email are always needed; the agency may ask for more, such as phone, website, address, service area and goals.</li>
     <li>Press <b>Send</b>: "Thanks, we've got everything we need to get started."</li>
   </ol>
-  <p>Errors: "Please fill in the highlighted fields." A replaced link shows "This link is no longer active."</p>
+  <p>Errors: "Please fill in the highlighted fields." A replaced link shows "This link is no longer active." Access to Google accounts is asked for separately, on <a href="#client-access">the access page</a>.</p>
 </section>
 
 <section class="topic" id="client-access" data-updated="2026-12-11">
@@ -889,6 +917,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-11">
   <h3>What changed</h3>
   <ul>
+    <li><b>15 Dec 2026</b>: the client start form is now one short page. Agencies choose which questions it asks and add their own (<b>Settings › Intake form</b>), and agency staff approve submissions themselves. Approving creates the client and saves the answers in its Brain; it no longer creates a project.</li>
     <li><b>14 Dec 2026</b>: an agent's Business Profile post now names its location, so clients with several profiles can get posts on each one.</li>
     <li><b>11 Dec 2026</b>: new look for the team sign-in page. The left side now shows examples from a client report (map grid, rankings, calls and leads, AI answers), and the link to <b>Sign in with an email code</b> now says it is for agency staff and clients.</li>
     <li><b>11 Dec 2026</b>: added <b>AI visibility</b>: a monthly check of whether AI assistants recommend each client, on Analytics and in the client report.</li>
