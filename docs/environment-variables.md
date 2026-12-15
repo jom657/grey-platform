@@ -3,7 +3,7 @@
 Every env var MagnetOS reads, with what happens when it's unset. Moved out of CLAUDE.md.
 
 ```env
-AUTH_SECRET="your-secret-key"  # also signs agent run tokens for /api/agent-mcp (unset: every agent request is refused)
+AUTH_SECRET="your-secret-key"  # also signs agent run tokens for /api/agent-mcp (unset: every agent request is refused) and the one-time upload links of /api/team-mcp (unset: "File uploads aren't set up on this server.")
 DATABASE_URL="postgresql://..."
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
@@ -354,7 +354,9 @@ ANALYTICS_TEST_DATABASE_URL=""
 # One-off instead: `npm run analytics:backfill` in the container (below).
 ANALYTICS_FETCH=""
 # on = outside live, start only the agency-agent worker (portal agent chat runs). No scheduler, no
-# sender; Drive saves pass only for agent deliverables (reason "agent-deliverable"), every other
+# sender; Drive saves pass only for agent deliverables (reason "agent-deliverable") and team agent
+# uploads, notes and transcripts through /api/team-mcp (reason "agent-upload"; the transcribe worker
+# starts with the agent worker), every other
 # outbound channel stays refused. Needs Redis in production. Unset/anything else = off, and sends
 # fail with "Agents are not running right now." In live the worker always starts.
 AGENTS=""

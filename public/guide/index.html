@@ -350,6 +350,28 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 </section>
 
+<section class="topic" id="team-agent-keys" data-updated="2026-12-15">
+  <h3>Team agent keys</h3>
+  <p class="who"><span class="chip admin">Admin</span></p>
+  <p class="lede">A key lets one of our own AI agents (such as the ones in Discord) work on clients' details, notes and files. Only admins can make or revoke keys. Never give one to an agency.</p>
+  <p class="where">Where: <b>Agencies</b>, the <b>Team agent keys</b> card</p>
+  <ol class="steps">
+    <li>Click <b>New key</b>.</li>
+    <li>Type a <b>Name</b> that says who uses it (for example the agent's name).</li>
+    <li>Leave every agency unticked for a key that reaches all agencies, or tick the agencies it may work on.</li>
+    <li>Create it, then copy the key from the box that appears. It is shown once and can't be shown again: if it's lost, revoke it and make another.</li>
+    <li>To stop a key, click <b>Revoke</b> next to it. It stops working straight away. The list shows each key's agencies and when it was last used.</li>
+  </ol>
+  <h4>What an agent can do with a key</h4>
+  <ul>
+    <li>See the agencies and clients the key covers, and each client's contact details, Brain and start-form answers. Passwords are never shown.</li>
+    <li>Update a client's Brain and contact details, and create a client. Nothing is emailed and no project is made.</li>
+    <li>Upload a call recording, document or image to the client's Drive folder, and save written notes there. Recordings are turned into a text transcript the agent can read.</li>
+    <li>It can't delete anything, approve a start-form submission, or reach an agency the key doesn't cover.</li>
+  </ul>
+  <aside class="note">File uploads need the client's Drive folder to be set up, and the agency's Google login to be connected. If it isn't, the agent is told "This client's Drive folder isn't set up yet." or "This agency's Drive login needs reconnecting." Brain edits made by an agent show in the client's Brain history as "Platform team".</aside>
+</section>
+
 <section class="topic" id="team-analytics" data-updated="2026-12-11">
   <h3>Analytics</h3>
   <p class="who"><span class="chip mgr">Admin + manager</span></p>
@@ -618,6 +640,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Goals and strategy</b>: Goal, "How we'll get there", First 90 days, Months 3 to 6, Months 7 to 9, Month 12 and on, Plan started on. Press <b>Save goals</b>. The client sees this on their report.</li>
     <li><b>Brain</b>: the client's profile for the AI agents. <b>Edit</b>, or <b>Fill from website</b> to draft it.</li>
     <li><b>Onboarding</b> form answers.</li>
+    <li><b>Files</b>: recordings, documents and images your account team uploaded for this client. Each row shows the file's name, type and date, with <b>Open</b> to see it in Drive. For a recording, <b>Transcript</b> opens the written version once it's ready ("Transcribing…" while it works). It's read only: if there are none, it says "No files yet."</li>
     <li><b>Accounts</b>: Linked or Not linked per service. Agencies use <b>Change accounts</b>; the team picks accounts on the Data sources card or sends a <b>Send sign-in link</b> to the client.</li>
     <li><b>Client access</b>, <b>Report day</b> (<b>Save report day</b>), <b>Report link</b> and <b>Automations</b> (read only for agencies: "To change a setting, ask your account manager.").</li>
   </ul>
@@ -914,6 +937,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-11">
   <h3>What changed</h3>
   <ul>
+    <li><b>15 Dec 2026</b>: a client's Setup tab has a <b>Files</b> card with the recordings and documents your account team uploads for that client, with a link to each transcript. Admins on our team can make and revoke <b>Team agent keys</b> on the Agencies page.</li>
     <li><b>15 Dec 2026</b>: the client start form is now one short page. Agencies choose which questions it asks and add their own (<b>Settings › Intake form</b>), and agency staff approve submissions themselves. Approving creates the client and saves the answers in its Brain; it no longer creates a project.</li>
     <li><b>14 Dec 2026</b>: an agent's Business Profile post now names its location, so clients with several profiles can get posts on each one.</li>
     <li><b>11 Dec 2026</b>: new look for the team sign-in page. The left side now shows examples from a client report (map grid, rankings, calls and leads, AI answers), and the link to <b>Sign in with an email code</b> now says it is for agency staff and clients.</li>

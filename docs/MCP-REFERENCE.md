@@ -194,6 +194,64 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
 
+## Team agent MCP (internal)
+
+`POST /api/team-mcp` is a separate MCP endpoint used only by our own team's agents (Claude Code sessions on the agent server). It is never offered to agencies and is separate from `/api/mcp` (access keys) and `/api/agent-mcp` (run tokens). Rules: `.claude/rules/team-agent-mcp.md`. Stateless, JSON responses; `GET` answers 405.
+
+- **Auth:** `Authorization: Bearer tmk_...` only (no query string; a `/api/mcp` key does not work). A team ADMIN creates a key on `/admin/agencies` (card "Team agent keys"); it is shown once. A key reaches every agency, or only the agencies chosen when it was made. Revoking stops it on the next call.
+- **Statuses:** 401 `Unauthorized` (missing, malformed, unknown or revoked key); 429 `Too many requests` with `Retry-After` (300 calls per 10 minutes per key); 400 `Batch requests aren't supported.` (send one JSON-RPC call per request); 405 on `GET`; 500 `Internal error`.
+- **Scope:** every tool except `list_agencies` takes `agencyId` (from `list_agencies`). An agency the key doesn't cover, or that doesn't exist: `That agency isn't available to this key.` A client that doesn't exist, or belongs to another agency: `That client isn't available.` (same text for both).
+- **Tool errors** come back as a tool result with `isError`. An unexpected failure is `Something went wrong. Try again.` Validation errors name the fields (`Invalid fields: ...`, `Unknown fields: ...`), never the values.
+- **Log:** one row per call (key, tool, agency and client ids, ok, milliseconds, short error), never arguments or results; kept 180 days.
+
+| Tool | Arguments | Returns and limits |
+|---|---|---|
+| `list_agencies` | none | The key's agencies: `id`, `name`, `clients` (active count) |
+| `list_clients` | `agencyId`, `query?` (200), `status?` ACTIVE (default), ARCHIVED or ALL | Up to 200 clients: `id`, `name`, `website`, `serviceArea`, `status` |
+| `get_client` | `agencyId`, `clientId` | `facts` (id, name, website, contactName, contactEmail, phone, address, serviceArea, status), `brain` (all sections; never `credentials` or `legacy`), `driveFolder` `ready` or `not_set_up` |
+| `list_intake_submissions` | `agencyId`, `status?` PENDING, APPROVED or REJECTED | Submissions without answers (`id`, `status`, `businessName`, contact, `createdAt`, `clientAccountId`, `rejectReason`). With no status: every pending one plus the latest reviewed |
+| `get_intake_submission` | `agencyId`, `id` | One submission with its answers; `Not found.` otherwise |
+| `update_client_brain` | `agencyId`, `clientId`, `section` (key or label, 80), `mode` replace or append, `content` (1 to 8,000 characters), `expectedUpdatedAt?` | `{ changed, updatedAt }`. Same limits and refusals as the Brain API (credentials and legacy refused; a newer edit than `expectedUpdatedAt` is refused with the Brain API's text). The Brain history shows "Platform team" |
+| `update_client_details` | `agencyId`, `clientId`, `fields` (any of businessName, website, contactName, contactEmail, phone, address, serviceArea) | `{ id, name }`. `status` can't be changed; other keys: `Unknown fields: ...` |
+| `create_client` | `agencyId`, `fields` (businessName required, plus the contact fields above), `force?` | `{ id, name }`. Sends nothing and makes no project. A likely duplicate stops it: `This looks like <name> (<id>). Pass force: true to create it anyway.` |
+| `request_file_upload` | `agencyId`, `clientId`, `fileName`, `mimeType`, `sizeBytes`, `kind` recording, document, image or other | `{ fileId, uploadUrl, method: "PUT", expiresAt, how }`. See the upload flow below |
+| `save_client_note` | `agencyId`, `clientId`, `title` (1 to 200), `text` (1 to 200,000) | `{ fileId }`. Saves `<title>.txt` in the client's `Uploads/Notes` Drive folder; the same title replaces that note, never an uploaded file |
+| `list_client_files` | `agencyId`, `clientId` | Up to 100 stored files, newest first: `id`, `name`, `kind`, `mimeType`, `sizeBytes`, `createdAt`, `transcript` none, queued, done or failed |
+| `read_client_file` | `agencyId`, `clientId`, `fileId`, `offset?` | A recording: `{ state: "transcribing" }`, `{ state: "not_started" }`, `{ state: "failed", reason }`, or the transcript `{ name, state: "done", offset, text, nextOffset, totalChars }`. A text file: its text in the same page shape. Anything else: name, type, size and Drive link. A page is 50,000 characters; pass `nextOffset` as `offset` |
+| `retry_transcript` | `agencyId`, `clientId`, `fileId` | `{ state: "queued" }`. Only for a recording whose transcript failed, never started, or sat queued for over an hour |
+
+Refusal texts of the file tools:
+
+- `Not found.` (no such file for that client)
+- `fileName must be 1 to 100 characters of letters, digits, dot, dash or underscore, with no leading dot and no "..".`
+- `That file type can't be uploaded. Allowed: audio, video, PDF, Word, Excel, PowerPoint, plain text, CSV, Markdown, PNG, JPEG, WebP, GIF.`
+- `sizeBytes must be between 1 and 524288000 (500 MB).`
+- `A recording must be an audio or video file.`
+- `File uploads aren't set up on this server.` (no signing secret)
+- `File uploads are off on this server right now.` (safe mode without `AGENTS=on`, or no Drive login can serve it)
+- `This client's Drive folder isn't set up yet.`
+- `This agency's Drive login needs reconnecting.` (the agency's own login is broken; it never falls back to the shared account)
+- `Give the note a title with letters or numbers.`
+- `That file couldn't be read right now.` (Drive read failed)
+- `Only a recording whose transcript failed can be retried.`
+- `Transcription couldn't be queued. Try again.` (Redis down)
+
+**Upload flow.**
+
+1. Call `request_file_upload` with the exact size in bytes. The link is valid to start within 15 minutes and works once.
+2. Send the file with the command it returns, for example:
+
+```bash
+curl -T ./call.mp3 -H 'Content-Type: audio/mpeg' '<uploadUrl>'
+```
+
+3. `200 {"ok":true,"fileId":"..."}` means stored. The route needs no `Authorization` header: the link is the credential. Other answers: 401 `This upload link isn't valid.`; 413 `The file is larger than the size given when the link was made.` (checked before the link is used); 409 `This upload link was already used.`; 503 with one of the Drive texts above; 500 `The upload didn't finish. Ask for a new link.` A body that is longer or shorter than the declared size fails, and nothing is kept. A started upload may run up to 30 minutes.
+4. A recording is then transcribed (audio and video, split in 20-minute pieces, up to 4 hours: longer fails with `This recording is too long to transcribe.`; any other failure reads `The recording couldn't be transcribed.`). Poll `read_client_file` until `state` is `done`, then write what you learned with `update_client_brain`. The platform does not summarise.
+
+Uploads, notes and transcripts are Drive writes: outside live mode they work only when the server runs with `AGENTS=on` (and Redis for transcripts). Reads, Brain writes, detail writes and `create_client` work in plain safe mode.
+
+---
+
 ---
 
 ## Keeping this in sync
