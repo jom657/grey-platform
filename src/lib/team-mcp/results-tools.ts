@@ -21,7 +21,7 @@ type Borrowed = {
 const TOOL_NAMES = ['ads_report', 'ga4_report', 'gbp_read', 'get_client_analytics', 'get_rankings', 'gsc_query', 'list_past_work'] as const
 
 const ANALYTICS_DESCRIPTION =
-  "A client's results: leads, spend, Search Console clicks, website sessions and Business Profile actions, with the change from the period before. Use window, or startDate and endDate for a period such as last month. A value of not_connected or not_available means there is no number: say so, never call it zero. no_recent_data means nothing came in lately. A whole result of state unavailable has a reason: not connected, or it couldn't be read just now (try again later). None of these is zero."
+  "A client's results: leads, spend, Search Console clicks, website sessions and Business Profile actions, with the change from the period before. Use window, or startDate and endDate for a period such as last month. A value of not_connected or not_available means there is no number: say so, never call it zero. not_available means the platform doesn't fetch that number yet (retrying won't help). no_recent_data means nothing came in lately. A whole result of state unavailable has a reason: not connected, or it couldn't be read just now (try again later). None of these is zero."
 
 // The in-app agents can save a CSV to their working folder; this endpoint can't.
 const EXPORT_DESCRIPTION = /,? or exportCsv for up to [\d,]+ rows saved to \.\/in\/ as CSV/g
