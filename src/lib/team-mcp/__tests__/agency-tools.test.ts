@@ -67,7 +67,7 @@ describe('update_agency_info', () => {
     editPlaybookSection.mockResolvedValue({ ok: true, updatedAt: 'now', length: 10 })
     const r = await setup(onlyA).call('update_agency_info', args)
     expect(r.isError).toBeUndefined()
-    expect(editPlaybookSection).toHaveBeenCalledWith('A', 'about', 'append', 'Family run', 'Platform team')
+    expect(editPlaybookSection).toHaveBeenCalledWith('A', 'about', 'append', 'Family run', 'Platform team', undefined)
   })
   it('too_long gives the counts and is logged as playbook_refused', async () => {
     editPlaybookSection.mockResolvedValue({ ok: false, reason: 'too_long', length: 4012 })
@@ -80,6 +80,17 @@ describe('update_agency_info', () => {
     editPlaybookSection.mockResolvedValue({ ok: false, reason: 'conflict' })
     const r = await setup(onlyA).call('update_agency_info', args)
     expect(text(r)).toBe('Someone else just changed this. Read it again with get_agency and retry.')
+  })
+  it('passes expectedUpdatedAt through to the guarded edit', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: true, updatedAt: 'now', length: 3 })
+    await setup(onlyA).call('update_agency_info', { ...args, mode: 'replace', expectedUpdatedAt: '2026-12-01T00:00:00.000Z' })
+    expect(editPlaybookSection).toHaveBeenCalledWith('A', 'about', 'replace', 'Family run', 'Platform team', '2026-12-01T00:00:00.000Z')
+  })
+  it('needs_read tells the agent to read the agency first and is a plain refusal', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: false, reason: 'needs_read' })
+    const r = await setup(onlyA).call('update_agency_info', { ...args, mode: 'replace' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe("Read the agency with get_agency first and pass its playbook's updatedAt as expectedUpdatedAt.")
   })
   it('not_found is the agency refusal', async () => {
     editPlaybookSection.mockResolvedValue({ ok: false, reason: 'not_found' })

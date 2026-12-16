@@ -166,6 +166,13 @@ describe('get_client_analytics', () => {
       expect(loadClients).not.toHaveBeenCalled()
       expect(readKpis).not.toHaveBeenCalled()
     })
+    it('refuses an impossible date such as month 13 as a normal error', async () => {
+      ready()
+      const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2026-13-01', endDate: '2026-11-30' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toBe('Error: Dates must be YYYY-MM-DD.')
+      expect(readKpis).not.toHaveBeenCalled()
+    })
     it('refuses more than 400 days', async () => {
       ready()
       const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2024-01-01', endDate: '2025-06-01' })

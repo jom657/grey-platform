@@ -129,10 +129,16 @@ describe('find_client', () => {
 
   it("returns the helper's rows for the trimmed query", async () => {
     const rows = [{ clientId: 'c1', name: 'Acme', website: null, status: 'ACTIVE', agencyId: 'A', agencyName: 'Agency A' }]
-    findClientsForKey.mockResolvedValue(rows)
+    findClientsForKey.mockResolvedValue({ clients: rows, more: false })
     const r = await setup(onlyA).call('find_client', { query: '  acme ' })
-    expect(JSON.parse(text(r))).toEqual(rows)
+    expect(JSON.parse(text(r))).toEqual({ clients: rows, more: false })
     expect(findClientsForKey).toHaveBeenCalledWith(onlyA, 'acme')
+  })
+
+  it('says more: true when the helper cut the list', async () => {
+    findClientsForKey.mockResolvedValue({ clients: [], more: true })
+    const r = await setup(onlyA).call('find_client', { query: 'acme' })
+    expect(JSON.parse(text(r)).more).toBe(true)
   })
 })
 

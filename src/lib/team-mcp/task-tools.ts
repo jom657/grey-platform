@@ -2,6 +2,7 @@
 // agency-tasks helpers (tenantDb inside); order of checks is agency, client, the tasks switch, then the
 // key's actor for writes, so a foreign id gets its refusal and nothing else.
 import { z } from 'zod'
+import { NO_SECRETS } from './descriptions'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { agencyHasTasks } from '@/lib/agency-tasks/feature'
 import { AgencyTaskNotFound } from '@/lib/agency-tasks/board'
@@ -96,7 +97,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
 
   server.tool(
     'create_task',
-    "Creates a task on a client's board (the client's first non-system board and its first column unless board and column names are given). Titles can show on the client's report, so write them for the client to read. Put internal remarks in a comment. Nothing is emailed.",
+    "Creates a task on a client's board (the client's first non-system board and its first column unless board and column names are given). Titles can show on the client's report, so write them for the client to read. Leave internal remarks out; the agency can read tasks and comments. Nothing is emailed.",
     {
       agencyId,
       clientId: z.string().describe('Client id, from list_clients'),
@@ -245,7 +246,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
 
   server.tool(
     'comment_on_task',
-    "Adds a comment to a task. It is shown under the name of the admin who made this key, and the agency can read comments on its clients' tasks, so write nothing internal. Name the sender in the text only when asked. Nobody is emailed.",
+    "Adds a comment to a task. It is shown under the name of the admin who made this key, and the agency can read comments on its clients' tasks, so write nothing internal. Name the sender in the text only when asked. Nobody is emailed. " + NO_SECRETS,
     {
       agencyId,
       taskId: z.string().describe('Task id, from list_tasks'),

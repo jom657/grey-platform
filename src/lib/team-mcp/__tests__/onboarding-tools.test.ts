@@ -10,13 +10,16 @@ const AGENCIES: Record<string, { id: string; name: string; kind: string }> = {
   B: { id: 'B', name: 'Agency B', kind: 'WHITE_LABEL' },
 }
 const CLIENTS = [
-  { id: 'cA1', agencyId: 'A' },
-  { id: 'cB1', agencyId: 'B' },
+  { id: 'cA1', agencyId: 'A', status: 'ACTIVE' },
+  { id: 'cB1', agencyId: 'B', status: 'ACTIVE' },
 ]
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
     clientAccount: {
-      findFirst: async (q: { where: { id: string } }) => CLIENTS.find((c) => c.agencyId === agencyId && c.id === q.where.id) ?? null,
+      findFirst: async (q: { where: { id: string } }) => {
+        const c = CLIENTS.find((x) => x.agencyId === agencyId && x.id === q.where.id)
+        return c ? { id: c.id, status: c.status } : null
+      },
     },
   }),
 }))
@@ -183,6 +186,33 @@ describe('create_clients', () => {
     expect(JSON.stringify(spy.mock.calls)).not.toContain('private.test')
     spy.mockRestore()
   })
+  it('a row that throws leaves one server line with the tool, agency, row and error name only', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    createClientRecord.mockReset()
+    createClientRecord.mockImplementation(async () => {
+      throw Object.assign(new Error('boom secret owner20@private.test'), { code: 'P2002', name: 'PrismaClientKnownRequestError' })
+    })
+    await setup(onlyA).call('create_clients', { agencyId: 'A', clients: [{ businessName: 'Zed Corp', contactEmail: 'z@private.test' }] })
+    expect(spy).toHaveBeenCalledTimes(1)
+    const line = spy.mock.calls[0].join(' ')
+    expect(line).toContain('create_clients')
+    expect(line).toContain('A')
+    expect(line).toContain('row 1')
+    expect(line).toContain('P2002')
+    for (const leak of ['boom', 'secret', 'private.test', 'Zed']) expect(line).not.toContain(leak)
+    expect(spy.mock.calls[0].every((a) => typeof a === 'string')).toBe(true)
+    spy.mockRestore()
+  })
+  it('a plain error is logged by its name only', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    createClientRecord.mockReset()
+    createClientRecord.mockRejectedValue(new TypeError('value x@private.test'))
+    await setup(onlyA).call('create_clients', { agencyId: 'A', clients: [{ businessName: 'Q' }] })
+    const line = spy.mock.calls[0].join(' ')
+    expect(line).toContain('TypeError')
+    expect(line).not.toContain('private.test')
+    spy.mockRestore()
+  })
   it('catches a repeat inside the list because rows run one after another', async () => {
     const r = await setup(onlyA).call('create_clients', {
       agencyId: 'A',
@@ -270,6 +300,13 @@ describe('get_client_access_link', () => {
     })
     expect(r.content[0].text).not.toContain('private')
     expect(sendEmail).not.toHaveBeenCalled()
+  })
+  it('refuses an archived client and creates no link', async () => {
+    CLIENTS.push({ id: 'cA9', agencyId: 'A', status: 'ARCHIVED' })
+    const r = await setup(onlyA).call('get_client_access_link', { agencyId: 'A', clientId: 'cA9' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe("That client is archived, so its access link wouldn't work.")
+    expect(buildAccessPanel).not.toHaveBeenCalled()
   })
   it('refuses another agency client, a foreign agency and a refused actor', async () => {
     expect(text(await setup(onlyA).call('get_client_access_link', { agencyId: 'A', clientId: 'cB1' }))).toBe(TEAM_CLIENT_REFUSAL)

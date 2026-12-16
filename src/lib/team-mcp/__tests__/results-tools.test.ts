@@ -16,6 +16,7 @@ import type { RunContext } from '@/lib/agency-agents/run-context'
 type Reg = { name: string; description: string; shape: Record<string, z.ZodTypeAny> }
 const NAMES = ['ads_report', 'ga4_report', 'gbp_read', 'get_client_analytics', 'get_rankings', 'gsc_query', 'list_past_work']
 const inner = jest.fn()
+let innerResult: { content: { type: string; text: string }[]; isError?: boolean } | null = null
 
 // A fake register function: each tool has the borrowed shape (clientAccountId, exportCsv, one extra)
 // and records the context and arguments it is called with.
@@ -28,6 +29,7 @@ function fake(names: string[]) {
         { clientAccountId: z.string(), window: z.string().default('30d'), exportCsv: z.boolean().optional() },
         async (args: Record<string, unknown>) => {
           inner(name, ctx, args)
+          if (innerResult) return innerResult
           return { content: [{ type: 'text', text: 'Ask again with a smaller limit, or with exportCsv for the full list.' }] }
         },
       )
@@ -46,6 +48,7 @@ jest.mock('@/lib/agency-agents/mcp/ads-tools', () => ({
 
 import { registerTeamResultsTools } from '../results-tools'
 import { TEAM_CLIENT_REFUSAL, TEAM_AGENCY_REFUSAL, type TeamContext } from '../context'
+import { logCategoryOf } from '../log-category'
 
 const tctx: TeamContext = { key: { id: 'k', name: 'k', agencyIds: [], createdById: 'u' } }
 type Handler = (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>
@@ -60,6 +63,7 @@ function setup() {
 }
 
 beforeEach(() => {
+  innerResult = null
   inner.mockClear()
   agencyFindUnique.mockImplementation(async (q: { where: { id: string } }) =>
     q.where.id === 'A' ? { id: 'A', name: 'A', kind: 'WHITE_LABEL' } : q.where.id === 'B' ? { id: 'B', name: 'B', kind: 'HOUSE' } : null,
@@ -122,5 +126,24 @@ describe('calls', () => {
   it('strips the exportCsv hint from returned text', async () => {
     const r = await setup().handlers.ads_report({ agencyId: 'A', clientId: 'cA1' })
     expect(r.content[0].text).toBe('Ask again with a smaller limit.')
+  })
+})
+
+describe('error tagging', () => {
+  it('an error result from the borrowed tool is tagged with one fixed category and the caller still sees the text', async () => {
+    innerResult = { content: [{ type: 'text', text: 'Error: Google said: quota for client acme.com' }], isError: true }
+    const r = await setup().handlers.gsc_query({ agencyId: 'A', clientId: 'cA1' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toContain('quota for client acme.com')
+    expect(logCategoryOf(r)).toBe('results_refused')
+  })
+  it('a successful result is not tagged', async () => {
+    const r = await setup().handlers.gsc_query({ agencyId: 'A', clientId: 'cA1' })
+    expect(logCategoryOf(r)).toBeNull()
+  })
+  it('our own scope refusals are not tagged', async () => {
+    const { handlers } = setup()
+    expect(logCategoryOf(await handlers.gsc_query({ agencyId: 'A', clientId: 'cB1' }))).toBeNull()
+    expect(logCategoryOf(await handlers.gsc_query({ agencyId: 'Z', clientId: 'cA1' }))).toBeNull()
   })
 })

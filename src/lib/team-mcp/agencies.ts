@@ -2,7 +2,7 @@
 // files may not import prisma). The caller has already passed assertAgency. Selects only what a tool may
 // return: never a start-form token or hash, a login, or a connection.
 import prisma from '@/lib/prisma'
-import { agencyPlaybookSchema, type AgencyPlaybook } from '@/lib/agencies/playbook'
+import { agencyPlaybookSchema, PLAYBOOK_NO_STAMP, type AgencyPlaybook } from '@/lib/agencies/playbook'
 
 export type TeamAgencyView = {
   id: string
@@ -13,6 +13,8 @@ export type TeamAgencyView = {
   features: string[]
   hasStartFormLink: boolean
   playbook: AgencyPlaybook | null
+  /** The playbook's own updatedAt, or "none" when nothing is stored or it has no stamp; update_agency_info takes it as expectedUpdatedAt. */
+  playbookUpdatedAt: string
 }
 
 export async function readAgencyForTeam(agencyId: string): Promise<TeamAgencyView | null> {
@@ -40,5 +42,6 @@ export async function readAgencyForTeam(agencyId: string): Promise<TeamAgencyVie
     features: row.features,
     hasStartFormLink: row.intakeLink !== null,
     playbook: parsed?.success ? parsed.data : null,
+    playbookUpdatedAt: (parsed?.success ? parsed.data.updatedAt : undefined) ?? PLAYBOOK_NO_STAMP,
   }
 }

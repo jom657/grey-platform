@@ -10,6 +10,8 @@ import { registerAgentGoogleTools } from '@/lib/agency-agents/mcp/google-tools'
 import { err, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import type { RunContext } from '@/lib/agency-agents/run-context'
 import { assertAgency, assertClient, type TeamContext } from './context'
+import { OUTSIDER_TEXT } from './descriptions'
+import { withLogCategory } from './log-category'
 
 type ToolResult = { content?: { type: string; text?: string }[]; isError?: boolean }
 type Borrowed = {
@@ -19,6 +21,9 @@ type Borrowed = {
 }
 
 const TOOL_NAMES = ['ads_report', 'ga4_report', 'gbp_read', 'get_client_analytics', 'get_rankings', 'gsc_query', 'list_past_work'] as const
+
+// Tools that return text people or websites wrote (reviews, search queries).
+const OUTSIDER_TOOLS = new Set(['gbp_read', 'gsc_query'])
 
 const ANALYTICS_DESCRIPTION =
   "A client's results: leads, spend, Search Console clicks, website sessions and Business Profile actions, with the change from the period before. Use window, or startDate and endDate for a period such as last month. A value of not_connected or not_available means there is no number: say so, never call it zero. not_available means the platform doesn't fetch that number yet (retrying won't help). no_recent_data means nothing came in lately. A whole result of state unavailable has a reason: not connected, or it couldn't be read just now (try again later). None of these is zero."
@@ -62,7 +67,8 @@ export function registerTeamResultsTools(server: AgentToolServer, ctx: TeamConte
       clientId: z.string().describe('Client id, from list_clients or find_client'),
       ...rest,
     }
-    const description = name === 'get_client_analytics' ? ANALYTICS_DESCRIPTION : borrowed.description.replace(EXPORT_DESCRIPTION, '')
+    const base = name === 'get_client_analytics' ? ANALYTICS_DESCRIPTION : borrowed.description.replace(EXPORT_DESCRIPTION, '')
+    const description = OUTSIDER_TOOLS.has(name) ? `${base} ${OUTSIDER_TEXT}` : base
     const handler = async (args: Record<string, unknown>): Promise<ToolResult> => {
       const agencyId = args.agencyId as string
       const clientId = args.clientId as string
@@ -77,7 +83,9 @@ export function registerTeamResultsTools(server: AgentToolServer, ctx: TeamConte
       void _a
       void _i
       void _x
-      return cleanResult(await inner.handler({ ...innerArgs, clientAccountId: client.id }))
+      const result = cleanResult(await inner.handler({ ...innerArgs, clientAccountId: client.id }))
+      // The text may carry provider wording or the client's own: the call log keeps one fixed category.
+      return result.isError ? withLogCategory(result, 'results_refused') : result
     }
     server.tool(name, description, shape, handler as never)
   }

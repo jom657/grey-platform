@@ -19,7 +19,10 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
 
 function validDay(d: string): boolean {
-  return DAY_RE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d
+  if (!DAY_RE.test(d)) return false
+  const t = new Date(`${d}T00:00:00Z`).getTime()
+  // An impossible month such as 13 is an Invalid Date, which has no ISO string.
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d
 }
 
 /** Checks a YYYY-MM-DD range: both dates real, start <= end, end not after today (UTC), at most `maxDays` days (inclusive). */

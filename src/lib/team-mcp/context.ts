@@ -76,35 +76,66 @@ export type FoundClient = {
 }
 
 const MAX_FOUND = 20
+const MAX_WORDS = 8
+const COMPANY_SUFFIXES = new Set(['llc', 'inc', 'ltd', 'co', 'corp', 'company'])
+
+/** The spellings of one typed word that should find the same name: "joes" finds "Joe's" and "Joe\u2019s", and "Joe's" finds "Joes". */
+function wordVariants(word: string): string[] {
+  const lower = word.toLowerCase()
+  if (/['\u2019]/.test(lower)) {
+    const base = lower.replace(/['\u2019]/g, '')
+    return [...new Set([lower.replace(/\u2019/g, "'"), lower.replace(/'/g, '\u2019'), base].filter(Boolean))]
+  }
+  if (lower.length >= 3 && lower.endsWith('s')) {
+    const stem = lower.slice(0, -1)
+    return [lower, `${stem}'s`, `${stem}\u2019s`]
+  }
+  return [lower]
+}
+
+/** At most 8 words, apostrophes unified, company suffixes (llc, inc, ltd, co, corp, company) dropped while another word remains. */
+function queryWords(query: string): string[] {
+  const words = query.split(/\s+/).filter(Boolean).slice(0, MAX_WORDS).map((w) => w.toLowerCase())
+  const bare = (w: string) => w.replace(/\.+$/, '')
+  const kept = words.filter((w) => !COMPANY_SUFFIXES.has(bare(w)))
+  return kept.length > 0 ? kept : words.map(bare).filter(Boolean)
+}
 
 /**
  * Clients matching every word of `query` (in name, website or contact name) across the agencies this
  * key covers, active first. One row per client with its own agency, so the same name in two agencies
- * comes back twice. The caller trims and length-checks the query.
+ * comes back twice. Typing differences don't matter: either apostrophe, "joes" for "Joe's", a trailing
+ * "LLC"/"Inc". At most 8 words are used. It asks for one row more than the limit so `more` says whether
+ * the list was cut. The caller trims and length-checks the query.
  */
-export async function findClientsForKey(ctx: TeamContext, query: string): Promise<FoundClient[]> {
+export async function findClientsForKey(ctx: TeamContext, query: string): Promise<{ clients: FoundClient[]; more: boolean }> {
   const ids = ctx.key.agencyIds
-  const words = query.split(/\s+/).filter(Boolean)
+  const words = queryWords(query)
   const has = (field: 'businessName' | 'website' | 'contactName', word: string) => ({
     [field]: { contains: word, mode: 'insensitive' as const },
   })
   const rows = await prisma.clientAccount.findMany({
     where: {
       ...(ids.length > 0 ? { agencyId: { in: ids } } : {}),
-      AND: words.map((w) => ({ OR: [has('businessName', w), has('website', w), has('contactName', w)] })),
+      AND: words.map((w) => ({
+        OR: wordVariants(w).flatMap((v) => [has('businessName', v), has('website', v), has('contactName', v)]),
+      })),
     },
     select: { id: true, businessName: true, website: true, status: true, agencyId: true, agency: { select: { name: true } } },
     orderBy: [{ status: 'asc' }, { businessName: 'asc' }],
-    take: MAX_FOUND,
+    take: MAX_FOUND + 1,
   })
-  return rows.map((r) => ({
-    clientId: r.id,
-    name: r.businessName,
-    website: r.website,
-    status: r.status,
-    agencyId: r.agencyId,
-    agencyName: r.agency.name,
-  }))
+  return {
+    clients: rows.slice(0, MAX_FOUND).map((r) => ({
+      clientId: r.id,
+      name: r.businessName,
+      website: r.website,
+      status: r.status,
+      agencyId: r.agencyId,
+      agencyName: r.agency.name,
+    })),
+    more: rows.length > MAX_FOUND,
+  }
 }
 
 /** The person who made the key, when they are still an active ADMIN or MANAGER; otherwise TEAM_ACTOR_REFUSAL. */

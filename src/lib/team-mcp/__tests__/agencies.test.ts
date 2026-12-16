@@ -24,4 +24,13 @@ describe('readAgencyForTeam', () => {
     findUnique.mockResolvedValue(null)
     expect(await readAgencyForTeam('A')).toBeNull()
   })
+  it('shows the playbook updatedAt as playbookUpdatedAt, and "none" when there is no stamp', async () => {
+    const base = { id: 'A', name: 'A', brandName: 'B', reportEmail: null, replyToEmail: null, features: [], intakeLink: null }
+    findUnique.mockResolvedValue({ ...base, agentPlaybook: { rules: 'R', updatedAt: '2026-12-01T00:00:00.000Z' } })
+    expect((await readAgencyForTeam('A'))?.playbookUpdatedAt).toBe('2026-12-01T00:00:00.000Z')
+    findUnique.mockResolvedValue({ ...base, agentPlaybook: { rules: 'R' } })
+    expect((await readAgencyForTeam('A'))?.playbookUpdatedAt).toBe('none')
+    findUnique.mockResolvedValue({ ...base, agentPlaybook: null })
+    expect((await readAgencyForTeam('A'))?.playbookUpdatedAt).toBe('none')
+  })
 })

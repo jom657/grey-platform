@@ -1,6 +1,7 @@
 // Team agent MCP write tools (Task 5). Client data only through tenantDb(agencyId) or helpers that
 // take agencyId (ESLint bans @/lib/prisma here); every tool calls assertAgency / assertClient first.
 import { z } from 'zod'
+import { NO_SECRETS } from './descriptions'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { BrainApiError, SECTION_MAX_CHARS, updateClientAiContextSections } from '@/lib/clients/brain-api'
 import { portalClientPatchSchema } from '@/lib/clients/portal-schema'
@@ -34,7 +35,7 @@ function brainErrorText(message: string): string {
 export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext): void {
   server.tool(
     'update_client_brain',
-    "Edits one section of a client's Brain (the written profile of the business). Use this for what was learned about the business: services, voice, audience, keywords. agencyId comes from list_agencies, clientId from list_clients; pass expectedUpdatedAt from get_client to avoid overwriting a newer edit.",
+    "Edits one section of a client's Brain (the written profile of the business). Use this for what was learned about the business: services, voice, audience, keywords. agencyId comes from list_agencies, clientId from list_clients; pass expectedUpdatedAt from get_client to avoid overwriting a newer edit. " + NO_SECRETS,
     {
       agencyId,
       clientId: z.string().describe('Client id, from list_clients'),

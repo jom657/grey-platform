@@ -2,6 +2,7 @@
 // take agencyId (ESLint bans @/lib/prisma here); every tool calls assertClient first.
 // `env.baseUrl` is the app's public URL (never taken from the request).
 import { z } from 'zod'
+import { NO_SECRETS, OUTSIDER_TEXT } from './descriptions'
 import type { ClientFileKind } from '@prisma/client'
 import { err, isToolFileName, MAX_INLINE_CHARS, ok, toAgentFileName, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { uploadReplace } from '@/lib/blog/video/drive'
@@ -136,7 +137,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
 
   server.tool(
     'save_client_note',
-    "Saves text you wrote (call notes, a summary) as a .txt file in the client's Drive folder (Uploads/Notes), without an upload link. Saving again with the same title replaces that note.",
+    "Saves text you wrote (call notes, a summary) as a .txt file in the client's Drive folder (Uploads/Notes), without an upload link. Saving again with the same title replaces that note. The agency can read it. " + NO_SECRETS,
     {
       agencyId,
       clientId,
@@ -184,7 +185,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
 
   server.tool(
     'read_client_file',
-    "Reads an uploaded file. A recording returns its transcript (or its transcription state); a text file returns its text. Text comes in pages of 50,000 characters: pass nextOffset as offset for the next page. Other files return their name, type, size and Drive link.",
+    "Reads an uploaded file. A recording returns its transcript (or its transcription state); a text file returns its text. Text comes in pages of 50,000 characters: pass nextOffset as offset for the next page. Other files return their name, type, size and Drive link. " + OUTSIDER_TEXT,
     { agencyId, clientId, fileId, offset: z.number().int().min(0).optional() },
     async (args: { agencyId: string; clientId: string; fileId: string; offset?: number }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)

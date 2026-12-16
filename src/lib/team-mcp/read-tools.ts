@@ -6,6 +6,7 @@ import { readClientAiContext } from '@/lib/clients/brain-api'
 import { getSubmission, listSubmissions } from '@/lib/intake/submissions'
 import { clientDriveRootFor } from '@/lib/platform/client-drive-read'
 import { tenantDb } from '@/lib/tenant/db'
+import { OUTSIDER_TEXT } from './descriptions'
 import { assertAgency, assertClient, findClientsForKey, listAgenciesForKey, type TeamContext } from './context'
 
 const MAX_CLIENTS = 200
@@ -39,7 +40,7 @@ export function registerTeamReadTools(server: AgentToolServer, ctx: TeamContext)
 
   server.tool(
     'find_client',
-    "Finds clients by name, website or contact across every agency this key can reach. Use this first when you are given a client's name. If more than one matches, ask which one; never guess.",
+    "Finds clients by name, website or contact across every agency this key can reach. Use this first when you are given a client's name. Spelling like apostrophes, joes for Joe's and a trailing LLC or Inc doesn't matter. If more than one matches, ask which one; never guess. If nothing matches, try once more with the single most distinctive word. If an agency was named, use list_agencies then list_clients and look through them. Only then say it wasn't found and offer to add it. more: true means the list was cut; narrow the name.",
     { query: z.string().max(200).describe("Part of the client's name, website or contact name") },
     async (args: { query: string }) => {
       const q = args.query.trim()
@@ -127,7 +128,7 @@ export function registerTeamReadTools(server: AgentToolServer, ctx: TeamContext)
 
   server.tool(
     'get_intake_submission',
-    "Returns one start-form submission with all its answers. agencyId comes from list_agencies, id from list_intake_submissions.",
+    "Returns one start-form submission with all its answers. agencyId comes from list_agencies, id from list_intake_submissions. " + OUTSIDER_TEXT,
     { agencyId, id: z.string().describe('Submission id, from list_intake_submissions') },
     async (args: { agencyId: string; id: string }) => {
       const agency = await assertAgency(ctx, args.agencyId)

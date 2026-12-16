@@ -32,6 +32,11 @@ it('parseDateRange refuses reversed, future, too long and malformed', () => {
   expect(parseDateRange('2026-11-1', '2026-11-30', { maxDays: 486, today })).toEqual({ error: 'Dates must be YYYY-MM-DD.' })
   expect(parseDateRange('2026-02-30', '2026-03-01', { maxDays: 486, today })).toEqual({ error: 'Dates must be YYYY-MM-DD.' })
 })
+it('parseDateRange refuses a date whose month or day is out of range instead of throwing', () => {
+  for (const [a, b] of [['2026-13-01', '2026-11-30'], ['2026-11-01', '2026-00-10'], ['2026-11-00', '2026-11-30'], ['2026-11-01', '2026-11-32']]) {
+    expect(parseDateRange(a, b, { maxDays: 486, today })).toEqual({ error: 'Dates must be YYYY-MM-DD.' })
+  }
+})
 it('loginRefusal maps resolver errors to readable text', () => {
   expect(loginRefusal('GOOGLE_GBP', new ClientLoginError('feature_off', 'GOOGLE_GBP'))).toBe('Business Profile is off for this agency.')
   expect(loginRefusal('GOOGLE_GSC', new ClientLoginError('feature_off', 'GOOGLE_GSC'))).toBe('Analytics is off for this agency.')

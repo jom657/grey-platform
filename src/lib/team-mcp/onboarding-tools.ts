@@ -9,6 +9,7 @@ import { platformGoogleClient } from '@/lib/platform/google'
 import { approveSubmission } from '@/lib/intake/submissions'
 import { buildAccessPanel } from '@/lib/client-access/panel'
 import { agencyChecklists, onboardingMatrix, REQUIRED_SERVICES, type OnboardingService } from '@/lib/platform-health/onboarding'
+import { tenantDb } from '@/lib/tenant/db'
 import { assertAgency, assertClient, keyActor, type TeamContext } from './context'
 import { withLogCategory } from './log-category'
 import { createTeamClient, duplicateText } from './new-client'
@@ -35,6 +36,15 @@ type CreateRow = { row: number; name: string; status: 'created' | 'duplicate' | 
 function rowName(fields: Record<string, unknown>): string {
   return typeof fields.businessName === 'string' ? fields.businessName.slice(0, 255) : ''
 }
+
+/** A Prisma code (P2002) or the error's class name; never its message, stack or any value. */
+function errorKind(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && /^P\d{4}$/.test(code)) return code
+  return e instanceof Error && /^\w{1,60}$/.test(e.name) ? e.name : 'Error'
+}
+
+const ARCHIVED = "That client is archived, so its access link wouldn't work."
 
 const START_FORM_EXISTS =
   "This agency already has a start form link, and it can't be shown again. Pass replace: true to make a new one; the old link stops working."
@@ -99,8 +109,9 @@ export function registerTeamOnboardingTools(server: AgentToolServer, ctx: TeamCo
           if (res.status === 'created') rows.push({ row, name, status: 'created', clientId: res.clientId })
           else if (res.status === 'duplicate') rows.push({ row, name, status: 'duplicate', clientId: res.clientId })
           else rows.push({ row, name, status: 'invalid', reason: res.reason })
-        } catch {
-          // Nothing is logged: the error text may quote the row's values.
+        } catch (e) {
+          // The error's name or Prisma code only: its message may quote the row's values.
+          console.error(`[team-mcp] create_clients row failed: agency ${agency.id} row ${row} ${errorKind(e)}`)
           rows.push({ row, name, status: 'failed', reason: ROW_FAILED })
         }
       }
@@ -143,6 +154,8 @@ export function registerTeamOnboardingTools(server: AgentToolServer, ctx: TeamCo
       if ('error' in client) return err(client.error)
       const actor = await keyActor(ctx)
       if ('error' in actor) return err(actor.error)
+      const row = await tenantDb(args.agencyId).clientAccount.findFirst({ where: { id: client.id }, select: { status: true } })
+      if (row?.status === 'ARCHIVED') return err(ARCHIVED)
       // Reuses the open link; only makes one when there is none.
       const panel = await buildAccessPanel(args.agencyId, client.id, { issueAs: actor.userId })
       if (!panel.link) return err("A link couldn't be made. Try again.")

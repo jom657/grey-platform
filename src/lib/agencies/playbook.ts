@@ -90,16 +90,24 @@ export async function saveAgencyPlaybook(
   throw new PlaybookChangedError();
 }
 
+/** What get_agency shows (and the edit accepts) as the playbook's updatedAt when none is stored or it has no stamp. */
+export const PLAYBOOK_NO_STAMP = "none";
+
 export type EditPlaybookResult =
   | { ok: true; updatedAt: string; length: number }
   | { ok: false; reason: "too_long"; length: number }
-  | { ok: false; reason: "conflict" | "not_found" };
+  | { ok: false; reason: "conflict" | "not_found" | "needs_read" };
 
 /**
  * Change one playbook section and leave the others as stored. The write only lands if the agency row
  * is unchanged since it was read (a portal save in between loses nothing): on a lost race it re-reads
  * once and tries again, then gives up with `conflict`. A stored playbook that no longer fits the
  * schema is never overwritten.
+ *
+ * `expectedUpdatedAt` is the playbook's own `updatedAt` as the caller read it (PLAYBOOK_NO_STAMP when it
+ * had none). It is compared inside the guarded step: a different stored value is a `conflict`. Replacing a
+ * section that already has text without it is refused as `needs_read`; append and replacing an empty
+ * section work without it.
  */
 export async function editPlaybookSection(
   agencyId: string,
@@ -107,10 +115,15 @@ export async function editPlaybookSection(
   mode: "replace" | "append",
   content: string,
   by: string,
+  expectedUpdatedAt?: string,
 ): Promise<EditPlaybookResult> {
   const res = await guardedPlaybookWrite<EditPlaybookResult>(agencyId, (stored) => {
     if (stored.invalid) return { refuse: { ok: false, reason: "conflict" } };
     const existing = (stored.playbook[section] ?? "").trim();
+    if (mode === "replace" && existing && expectedUpdatedAt === undefined) return { refuse: { ok: false, reason: "needs_read" } };
+    if (expectedUpdatedAt !== undefined && (stored.playbook.updatedAt ?? PLAYBOOK_NO_STAMP) !== expectedUpdatedAt) {
+      return { refuse: { ok: false, reason: "conflict" } };
+    }
     const nextText = mode === "append" && existing ? `${existing}\n\n${content}` : content;
     if (nextText.length > PLAYBOOK_SECTION_MAX) return { refuse: { ok: false, reason: "too_long", length: nextText.length } };
     return { write: { ...stored.playbook, [section]: nextText, updatedAt: new Date().toISOString(), updatedBy: by } };

@@ -7,7 +7,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { agencyPlaybookSchema, editPlaybookSection, PLAYBOOK_SECTIONS, PlaybookChangedError, renderPlaybook, saveAgencyPlaybook } from "../playbook";
+import { agencyPlaybookSchema, editPlaybookSection, PLAYBOOK_NO_STAMP, PLAYBOOK_SECTIONS, PlaybookChangedError, renderPlaybook, saveAgencyPlaybook } from "../playbook";
 
 const findUnique = prisma.agency.findUnique as unknown as jest.Mock;
 const updateMany = prisma.agency.updateMany as unknown as jest.Mock;
@@ -115,9 +115,9 @@ describe("editPlaybookSection", () => {
     expect(updateMany.mock.calls[0][0].data.agentPlaybook.rules).toBe("Only");
   });
   it("replace overwrites", async () => {
-    findUnique.mockResolvedValue(row({ rules: "Old", voice: "Warm" }));
+    findUnique.mockResolvedValue(row({ rules: "Old", voice: "Warm", updatedAt: "2026-12-01T00:00:00.000Z" }));
     updateMany.mockResolvedValue({ count: 1 });
-    await editPlaybookSection("a1", "rules", "replace", "New", "Platform team");
+    await editPlaybookSection("a1", "rules", "replace", "New", "Platform team", "2026-12-01T00:00:00.000Z");
     const pb = updateMany.mock.calls[0][0].data.agentPlaybook;
     expect(pb.rules).toBe("New");
     expect(pb.voice).toBe("Warm");
@@ -152,5 +152,52 @@ describe("editPlaybookSection", () => {
   it("a missing agency is not_found", async () => {
     findUnique.mockResolvedValue(null);
     expect(await editPlaybookSection("a1", "about", "append", "Two", "x")).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  describe("expectedUpdatedAt", () => {
+    const STAMP = "2026-12-01T00:00:00.000Z";
+    it("replace on a section with text and no expectedUpdatedAt is refused and writes nothing", async () => {
+      findUnique.mockResolvedValue(row({ rules: "Old", updatedAt: STAMP }));
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x")).toEqual({ ok: false, reason: "needs_read" });
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+    it("a person edited after the agent read: replace is a conflict and writes nothing", async () => {
+      findUnique.mockResolvedValue(row({ rules: "Person's edit", updatedAt: "2026-12-05T00:00:00.000Z" }));
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x", STAMP)).toEqual({ ok: false, reason: "conflict" });
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+    it("a matching value lets replace write", async () => {
+      findUnique.mockResolvedValue(row({ rules: "Old", updatedAt: STAMP }));
+      updateMany.mockResolvedValue({ count: 1 });
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x", STAMP)).toMatchObject({ ok: true });
+      expect(updateMany.mock.calls[0][0].data.agentPlaybook.rules).toBe("New");
+    });
+    it("append without it works, and a stale value on append is a conflict", async () => {
+      findUnique.mockResolvedValue(row({ about: "One", updatedAt: STAMP }));
+      updateMany.mockResolvedValue({ count: 1 });
+      expect(await editPlaybookSection("a1", "about", "append", "Two", "x")).toMatchObject({ ok: true });
+      updateMany.mockClear();
+      expect(await editPlaybookSection("a1", "about", "append", "Two", "x", "2026-11-01T00:00:00.000Z")).toEqual({ ok: false, reason: "conflict" });
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+    it("replace on an empty section works without it", async () => {
+      findUnique.mockResolvedValue(row({ about: "One", updatedAt: STAMP }));
+      updateMany.mockResolvedValue({ count: 1 });
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x")).toMatchObject({ ok: true });
+    });
+    it("a stored playbook with no updatedAt is replaced by passing PLAYBOOK_NO_STAMP", async () => {
+      findUnique.mockResolvedValue(row({ rules: "Old" }));
+      updateMany.mockResolvedValue({ count: 1 });
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x")).toEqual({ ok: false, reason: "needs_read" });
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x", PLAYBOOK_NO_STAMP)).toMatchObject({ ok: true });
+    });
+    it("a lost race re-checks the stamp against the re-read playbook", async () => {
+      findUnique
+        .mockResolvedValueOnce(row({ rules: "Old", updatedAt: STAMP }, T1))
+        .mockResolvedValueOnce(row({ rules: "Person", updatedAt: "2026-12-06T00:00:00.000Z" }, T2));
+      updateMany.mockResolvedValueOnce({ count: 0 });
+      expect(await editPlaybookSection("a1", "rules", "replace", "New", "x", STAMP)).toEqual({ ok: false, reason: "conflict" });
+      expect(updateMany).toHaveBeenCalledTimes(1);
+    });
   });
 });

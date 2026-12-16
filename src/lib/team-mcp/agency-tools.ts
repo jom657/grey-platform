@@ -1,6 +1,7 @@
 // Team agent MCP agency tools (Tasks 4 and 5): read an agency, feed its playbook, create one.
 // Every tool calls assertAgency first; raw prisma lives in agencies.ts.
 import { z } from 'zod'
+import { NO_SECRETS } from './descriptions'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { editPlaybookSection, PLAYBOOK_SECTION_MAX, PLAYBOOK_SECTIONS } from '@/lib/agencies/playbook'
 import { assertAgency, TEAM_AGENCY_REFUSAL, type TeamContext } from './context'
@@ -10,6 +11,8 @@ import { withLogCategory } from './log-category'
 
 const ACTOR = 'Platform team'
 const CONFLICT = 'Someone else just changed this. Read it again with get_agency and retry.'
+
+const NEEDS_READ = "Read the agency with get_agency first and pass its playbook's updatedAt as expectedUpdatedAt."
 
 const NEXT_STEPS = [
   'Add the reply-to address in Settings',
@@ -23,7 +26,7 @@ const agencyId = z.string().describe('Agency id, from list_agencies')
 export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContext): void {
   server.tool(
     'get_agency',
-    "Reads one agency: its names, report and reply-to email, switched-on features, whether it has a client start-form link, and its playbook (about the agency, house voice, rules, deliverable format, never do) that every agent run for its clients follows.",
+    "Reads one agency: its names, report and reply-to email, switched-on features, whether it has a client start-form link, and its playbook (about the agency, house voice, rules, deliverable format, never do) that every agent run for its clients follows, and playbookUpdatedAt, the value update_agency_info needs.",
     { agencyId },
     async (args: { agencyId: string }) => {
       const agency = await assertAgency(ctx, args.agencyId)
@@ -36,17 +39,18 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
 
   server.tool(
     'update_agency_info',
-    "Saves what you were told about an agency as a whole: who they are, how they like work done, rules for all their clients. It applies to every client of that agency. The agency can read it, so never add private remarks. For one client, use update_client_brain instead.",
+    "Saves what you were told about an agency as a whole: who they are, how they like work done, rules for all their clients. It applies to every client of that agency. The agency can read it, so never add private remarks. " + NO_SECRETS + " For one client, use update_client_brain instead. Replacing a section that already has text needs expectedUpdatedAt: read the agency with get_agency first and pass playbookUpdatedAt (a value of none if it says none). If someone edited the playbook since, the call is refused and nothing is written. Appending, and replacing an empty section, work without it.",
     {
       agencyId,
       section: z.enum(PLAYBOOK_SECTIONS).describe('about = who the agency is; voice; rules; deliverableFormat; neverDo'),
       mode: z.enum(['replace', 'append']).describe('append adds to what is there; replace overwrites the section'),
       content: z.string().trim().min(1).max(PLAYBOOK_SECTION_MAX),
+      expectedUpdatedAt: z.string().optional().describe("get_agency's playbookUpdatedAt"),
     },
-    async (args: { agencyId: string; section: (typeof PLAYBOOK_SECTIONS)[number]; mode: 'replace' | 'append'; content: string }) => {
+    async (args: { agencyId: string; section: (typeof PLAYBOOK_SECTIONS)[number]; mode: 'replace' | 'append'; content: string; expectedUpdatedAt?: string }) => {
       const agency = await assertAgency(ctx, args.agencyId)
       if ('error' in agency) return err(agency.error)
-      const res = await editPlaybookSection(agency.id, args.section, args.mode, args.content.trim(), ACTOR)
+      const res = await editPlaybookSection(agency.id, args.section, args.mode, args.content.trim(), ACTOR, args.expectedUpdatedAt)
       if (res.ok) return ok({ section: args.section, mode: args.mode, length: res.length, updatedAt: res.updatedAt })
       if (res.reason === 'too_long') {
         return withLogCategory(
@@ -57,6 +61,7 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
         )
       }
       if (res.reason === 'not_found') return err(TEAM_AGENCY_REFUSAL)
+      if (res.reason === 'needs_read') return err(NEEDS_READ)
       return err(CONFLICT)
     },
   )
