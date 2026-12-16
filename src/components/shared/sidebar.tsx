@@ -715,7 +715,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
               onClick={() => setMobileOpen(false)}
               className="flex items-center min-w-0"
             >
-              <BrandLogo variant="full" size="sm" markPx={44} tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
+              <BrandLogo variant="full" size="sm" markPx={44} onDark tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
             </Link>
           </div>
           <div
@@ -753,7 +753,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
                   className="flex items-center transition-opacity hover:opacity-85"
                   aria-label="Go to dashboard"
                 >
-                  <BrandLogo variant="compact" markPx={34} />
+                  <BrandLogo variant="compact" markPx={34} onDark />
                 </Link>
               </div>
               <div className="flex shrink-0 items-center justify-center py-1.5">
@@ -780,7 +780,7 @@ export function Sidebar({ userRole, clientProjects = [], agencies = [], agencySc
                 href="/dashboard"
                 className="flex items-center min-w-0 flex-1 transition-opacity hover:opacity-85"
               >
-                <BrandLogo variant="full" size="sm" markPx={44} tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
+                <BrandLogo variant="full" size="sm" markPx={44} onDark tagline={isClient ? "CLIENT PORTAL" : "PLATFORM"} />
               </Link>
               <Tooltip>
                 <TooltipTrigger asChild>

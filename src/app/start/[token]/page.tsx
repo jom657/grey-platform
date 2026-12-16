@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { formIsUsable, loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { brandForAgency } from "@/lib/platform/brand";
+import { NEUTRAL_ICON } from "@/lib/platform/neutral-icon";
 import { IntakeForm } from "@/components/intake/IntakeForm";
 
 // Public intake form (no login). Shows the agency's brand, or a neutral one;
@@ -10,7 +11,10 @@ import { IntakeForm } from "@/components/intake/IntakeForm";
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const agency = await findAgencyByIntakeToken((await params).token);
   const usable = agency ? formIsUsable(await loadBasicIntakeForm(agency)) : false;
-  return { title: agency && usable ? brandForAgency(agency).name : "Link not active", robots: { index: false, follow: false } };
+  const robots = { index: false, follow: false };
+  if (!agency || !usable) return { title: "Link not active", robots, icons: { icon: NEUTRAL_ICON } };
+  const brand = brandForAgency(agency);
+  return { title: brand.name, robots, icons: { icon: brand.logoUrl ?? NEUTRAL_ICON } };
 }
 
 export default async function IntakePage({ params }: { params: Promise<{ token: string }> }) {

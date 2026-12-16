@@ -14,6 +14,19 @@ export interface PlatformBrand {
   supportEmail: string | null;
 }
 
+/** The platform's built-in logo files (public/): full logo for light and dark surfaces, and the square icon. */
+export interface PlatformLockup {
+  light: string;
+  dark: string;
+  mark: string;
+}
+
+const PLATFORM_LOCKUP: PlatformLockup = {
+  light: "/platform-logo-on-light.svg",
+  dark: "/platform-logo-on-dark.svg",
+  mark: "/favicon.svg",
+};
+
 const NEUTRAL_NAME = "Client Portal";
 
 function env(key: string): string | null {
@@ -29,6 +42,15 @@ export function getPlatformBrand(): PlatformBrand {
     logoDarkUrl: env("PLATFORM_LOGO_DARK_URL"),
     supportEmail: env("PLATFORM_SUPPORT_EMAIL"),
   };
+}
+
+/**
+ * The built-in logo, for the platform's own pages only. Kept apart from PlatformBrand on purpose:
+ * brandForAgency and client email fall back to PlatformBrand, and must never pick up this logo.
+ * PLATFORM_LOGO_*_URL, when set, replaces it (null here).
+ */
+export function getPlatformLockup(): PlatformLockup | null {
+  return env("PLATFORM_LOGO_LIGHT_URL") || env("PLATFORM_LOGO_DARK_URL") ? null : PLATFORM_LOCKUP;
 }
 
 export function brandForAgency(

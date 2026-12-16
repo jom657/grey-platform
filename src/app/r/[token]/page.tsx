@@ -6,6 +6,7 @@ import { NotActive } from "@/components/client-report/NotActive";
 import { loadClientLinkReport, type ClientReport } from "@/lib/reports/client-report";
 import { resolveReportLink } from "@/lib/reports/links";
 import { loadReportAnalytics } from "@/lib/reports/live-analytics";
+import { NEUTRAL_ICON } from "@/lib/platform/neutral-icon";
 
 // Public client report (no login). The token is a secret: it's never logged, and an unknown, revoked
 // or expired link all answer the same neutral page. No platform brand anywhere (title, description,
@@ -14,10 +15,6 @@ import { loadReportAnalytics } from "@/lib/reports/live-analytics";
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ month?: string | string[]; view?: string | string[]; source?: string | string[]; window?: string | string[]; print?: string | string[] }> };
-
-// Neutral blank icon, so the browser doesn't show the platform's. (src/app/favicon.ico is added by
-// Next's file convention and can't be overridden per route; see the task report.)
-const NEUTRAL_ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23334155'/%3E%3C/svg%3E";
 
 // Cached per request: generateMetadata and the page share one link lookup and one report read.
 const resolveLink = cache(async (token: string): Promise<{ agencyId: string; clientAccountId: string } | null> => {

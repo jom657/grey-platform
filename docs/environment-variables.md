@@ -24,7 +24,7 @@ OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
 PLATFORM_ENABLED_MODULES=""
 PLATFORM_NAME=""                  # neutral platform name shown to agencies
 PLATFORM_URL=""
-PLATFORM_LOGO_LIGHT_URL=""
+PLATFORM_LOGO_LIGHT_URL=""        # optional: replaces the built-in logo (public/platform-logo-on-*.svg) on platform pages
 PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
 PLATFORM_DEMO_URL=""              # landing page "Book a demo" link (booking page). Unset = mailto PLATFORM_SUPPORT_EMAIL; neither = "Sign in" becomes the main button

@@ -23,7 +23,8 @@ interface BrandLogoProps {
 
 /**
  * The platform's brand (PLATFORM_NAME / PLATFORM_LOGO_*_URL via BrandProvider).
- * With no logo configured, the mark is a neutral lettermark of the name.
+ * With no logo URL configured, platform pages show the built-in logo (`brand.lockup`); other
+ * brands get a neutral lettermark of the name.
  */
 export function BrandLogo({ variant = "full", size = "md", className, onDark, markPx, tagline }: BrandLogoProps) {
   const brand = usePlatformBrand();
@@ -42,6 +43,38 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
   const lightLogo = brand.logoLightUrl ?? brand.logoDarkUrl;
   const darkLogo = brand.logoDarkUrl ?? brand.logoLightUrl;
   const initial = brand.name.trim().charAt(0).toUpperCase() || "•";
+
+  const taglineEl = tagline && (
+    <span
+      className={cn(
+        "uppercase font-semibold tracking-[0.2em] leading-none",
+        size === "sm" ? "text-[9px]" : size === "lg" ? "text-[12px]" : "text-[10.5px]",
+        "text-foreground/55 dark:text-foreground/45"
+      )}
+      style={{ fontFamily: "var(--font-outfit, sans-serif)" }}
+    >
+      {tagline}
+    </span>
+  );
+
+  if (brand.lockup) {
+    const { light, dark, mark } = brand.lockup;
+    if (variant === "compact") {
+      // eslint-disable-next-line @next/next/no-img-element -- small static SVG
+      return <img src={mark} alt={brand.name} width={px} height={px} className={cn("shrink-0", className)} />;
+    }
+    const height = { sm: 26, md: 34, lg: 44 }[size];
+    const img = "w-auto max-w-full object-contain object-left";
+    return (
+      <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
+        {showLight && <img src={light} alt={brand.name} style={{ height }} className={cn(img, lightOnly)} />}
+        {/* eslint-disable-next-line @next/next/no-img-element -- static SVG */}
+        {showDark && <img src={dark} alt={brand.name} style={{ height }} className={cn(img, darkOnly)} />}
+        {taglineEl}
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
@@ -101,18 +134,7 @@ export function BrandLogo({ variant = "full", size = "md", className, onDark, ma
             </span>
           )}
 
-          {tagline && (
-            <span
-              className={cn(
-                "uppercase font-semibold tracking-[0.2em] leading-none",
-                size === "sm" ? "text-[9px]" : size === "lg" ? "text-[12px]" : "text-[10.5px]",
-                "text-foreground/55 dark:text-foreground/45"
-              )}
-              style={{ fontFamily: "var(--font-outfit, sans-serif)" }}
-            >
-              {tagline}
-            </span>
-          )}
+          {taglineEl}
         </div>
       )}
     </div>
