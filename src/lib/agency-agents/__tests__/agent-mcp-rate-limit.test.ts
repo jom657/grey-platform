@@ -26,4 +26,14 @@ describe('checkAgentMcpRateLimit', () => {
     expect(await checkAgentMcpRateLimit('chatB', t0)).toEqual({ ok: true })
     expect((await checkAgentMcpRateLimit('chatA', t0 + 600_001)).ok).toBe(true)
   })
+
+  it('takes an optional limit (team MCP: 300 per 10 minutes) without changing the default', async () => {
+    const t0 = 9_000_000
+    const team = { ms: 600_000, cap: 300 }
+    for (let i = 0; i < 300; i++) expect(await checkAgentMcpRateLimit('team-key:k1', t0 + i, team)).toEqual({ ok: true })
+    const r = await checkAgentMcpRateLimit('team-key:k1', t0 + 400, team)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.retryAfterSec).toBe(600)
+    expect((await checkAgentMcpRateLimit('team-key:k1', t0 + 600_001, team)).ok).toBe(true)
+  })
 })

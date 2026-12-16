@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AgencyPlaybook } from "@/lib/agencies/playbook";
 
 const FIELDS = [
+  { key: "about", label: "About the agency" },
   { key: "voice", label: "House voice" },
   { key: "rules", label: "Rules" },
   { key: "deliverableFormat", label: "Deliverable format" },
@@ -29,6 +30,7 @@ export function AgencyPlaybookCard({
   readOnly?: boolean;
 }) {
   const [values, setValues] = useState({
+    about: initial?.about ?? "",
     voice: initial?.voice ?? "",
     rules: initial?.rules ?? "",
     deliverableFormat: initial?.deliverableFormat ?? "",
@@ -39,7 +41,7 @@ export function AgencyPlaybookCard({
 
   function save() {
     start(async () => {
-      const res = host === "portal" ? await updatePortalAgencyPlaybook(values) : await updateAgencyPlaybook(agencyId, values);
+      const res = host === "portal" ? await updatePortalAgencyPlaybook(values, meta.at ?? null) : await updateAgencyPlaybook(agencyId, values, meta.at ?? null);
       if ("error" in res) {
         toast.error(res.error);
         return;

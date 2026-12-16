@@ -1,4 +1,4 @@
-import { brandForAgency, getPlatformBrand, houseBrandName } from "@/lib/platform/brand";
+import { brandForAgency, getPlatformBrand, getPlatformLockup, houseBrandName } from "@/lib/platform/brand";
 
 const ENV = { ...process.env };
 afterEach(() => {
@@ -37,6 +37,21 @@ describe("getPlatformBrand", () => {
   it("treats a blank PLATFORM_NAME as unset", () => {
     process.env.PLATFORM_NAME = "   ";
     expect(getPlatformBrand().name).toBe("Client Portal");
+  });
+});
+
+describe("getPlatformLockup (built-in logo)", () => {
+  it("is used when no logo URL is set, and never reaches agency or client brands", () => {
+    delete process.env.PLATFORM_LOGO_LIGHT_URL;
+    delete process.env.PLATFORM_LOGO_DARK_URL;
+    expect(getPlatformLockup()).not.toBeNull();
+    expect(brandForAgency(null).logoUrl).toBeNull();
+    expect(brandForAgency({ brandName: "Acme SEO", logoUrl: null }).logoUrl).toBeNull();
+  });
+
+  it("gives way to a configured logo URL", () => {
+    process.env.PLATFORM_LOGO_DARK_URL = "https://cdn.test/dark.png";
+    expect(getPlatformLockup()).toBeNull();
   });
 });
 

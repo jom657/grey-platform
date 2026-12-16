@@ -68,8 +68,11 @@ jobs:
             psql -h localhost -U postgres -d $db -c "ALTER DATABASE $db SET search_path = \"\$user\", public, extensions"
           done
 
+      # Node's default heap (about 4 GB on the runner) is too small for this repo.
       - name: Type check
         run: npx tsc --noEmit
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       # Ratchet: fails only if errors exceed .eslint-baseline.json (the errors
       # inherited from upstream MagnetOS). Lower the baseline as they are fixed.

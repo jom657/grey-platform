@@ -325,6 +325,17 @@ async function discardLeftover(
  * the edit is refused when part of it already went out (or is going out) or the kind can't discard it.
  * The edit puts the action back to PENDING with `version + 1`.
  */
+/** Keys an edit can't change: they come from propose_action's checks (a post's location, checked against the client's profiles). */
+const SERVER_FIELDS: Partial<Record<ActionKind, string[]>> = { gbp_post: ['locationId', 'locationTitle'] }
+
+function keepServerFields(kind: ActionKind, input: Record<string, unknown>, stored: Record<string, unknown> | null): Record<string, unknown> {
+  for (const key of SERVER_FIELDS[kind] ?? []) {
+    if (stored && key in stored) input[key] = stored[key]
+    else delete input[key]
+  }
+  return input
+}
+
 export async function editAction(
   agencyId: string,
   proposalId: string,
@@ -348,7 +359,7 @@ export async function editAction(
   const stored = row.payload as Record<string, unknown> | null
   const input =
     payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? { ...(payload as Record<string, unknown>), ...(stored && 'current' in stored ? { current: stored.current } : {}) }
+      ? keepServerFields(found.kind, { ...(payload as Record<string, unknown>), ...(stored && 'current' in stored ? { current: stored.current } : {}) }, stored)
       : payload
   const now = clock()
   const parsed = parseActionPayload(found.kind, input, now, { stored: true })

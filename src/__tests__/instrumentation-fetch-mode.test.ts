@@ -32,6 +32,9 @@ jest.mock("@/lib/crm/webhooks/worker", () => ({ startCrmWebhookWorker }));
 jest.mock("@/lib/provisioning/worker", () => ({ startProvisioningWorker }));
 jest.mock("@/lib/email-replies/worker", () => ({ startEmailReplyWorker }));
 jest.mock("@/lib/vault/worker", () => ({ startVaultWorker }));
+// The transcribe worker's own start (claim release, temp dirs) is covered in transcribe-worker.test.ts.
+const startTranscribeWorker = jest.fn();
+jest.mock("@/lib/team-mcp/transcribe-worker", () => ({ startTranscribeWorker }));
 const gmailSend = jest.fn();
 jest.mock("googleapis", () => ({ google: { gmail: jest.fn(() => ({ users: { messages: { send: gmailSend } } })) } }));
 
@@ -98,6 +101,7 @@ describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () =>
     expect(startProvisioningWorker).not.toHaveBeenCalled();
     expect(startEmailReplyWorker).not.toHaveBeenCalled();
     expect(startVaultWorker).not.toHaveBeenCalled();
+    expect(startTranscribeWorker).not.toHaveBeenCalled();
   });
 
   it("a send refused in off leaves no queued email or job behind", async () => {
@@ -140,6 +144,7 @@ describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () =>
     log.mockRestore();
     expect(startScheduler).toHaveBeenCalledTimes(1);
     expect(workers).toContain("analytics-fetch");
+    expect(startTranscribeWorker).toHaveBeenCalledTimes(1);
     // nightly, freshness, backfill, partition monitor, retention, month close, weekly analyze
     expect(crons.length).toBe(7);
   });

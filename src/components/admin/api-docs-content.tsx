@@ -29,7 +29,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function CodeBlock({ children }: { children: string }) {
+export function CodeBlock({ children }: { children: string }) {
   return (
     <div className="relative rounded-lg bg-zinc-950 text-zinc-100 p-4 text-sm overflow-x-auto">
       <CopyButton text={children.trim()} />
@@ -87,7 +87,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ParamTable({
+export function ParamTable({
   params,
 }: {
   params: { name: string; type: string; required: boolean; description: string }[];

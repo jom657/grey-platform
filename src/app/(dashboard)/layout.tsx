@@ -12,7 +12,7 @@ import { getAgencyScope } from "@/lib/agencies/scope";
 import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { loadCatalog } from "@/lib/onboarding/load-catalog";
 import { BrandProvider } from "@/components/shared/brand-context";
-import { getPlatformBrand } from "@/lib/platform/brand";
+import { getPlatformBrand, getPlatformLockup } from "@/lib/platform/brand";
 import { AgencyWorkspaceBanner } from "@/components/shared/AgencyWorkspaceBanner";
 import { ModulesProvider } from "@/components/shared/modules-context";
 import { enabledModuleKeys } from "@/lib/platform/modules";
@@ -74,7 +74,7 @@ export default async function DashboardLayout({
   const platform = pickBrand(getPlatformBrand());
   const brand = agencyBrand
     ? { name: agencyBrand.name, logoLightUrl: agencyBrand.logoUrl, logoDarkUrl: agencyBrand.logoUrl, houseName: agencyBrand.name }
-    : { ...platform, houseName: platform.name };
+    : { ...platform, lockup: isClientUser ? null : getPlatformLockup(), houseName: platform.name };
 
   // Loaded once (per-request cached) so every client component under the
   // dashboard can read the DB onboarding catalog via useCatalog().

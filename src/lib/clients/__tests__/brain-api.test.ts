@@ -197,4 +197,16 @@ describe('updateClientAiContextSections', () => {
     await updateClientAiContextSections('c1', [{ section: 'voiceTone', mode: 'replace', content: 'Bold' }], { by: 'Ann' })
     expect(prismaMock.clientAccount.update.mock.calls[0][0].data.brain.sectionMeta.voiceTone.by).toBe('Ann')
   })
+
+  it('stamps source "intake" when asked', async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue(row())
+    await updateClientAiContextSections('c1', [{ section: 'businessSnapshot', mode: 'append', content: 'Roofs' }], {
+      by: 'Ann',
+      source: 'intake',
+    })
+    expect(prismaMock.clientAccount.update.mock.calls[0][0].data.brain.sectionMeta.businessSnapshot).toMatchObject({
+      by: 'Ann',
+      source: 'intake',
+    })
+  })
 })

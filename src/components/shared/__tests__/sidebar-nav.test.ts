@@ -38,16 +38,16 @@ describe("agency-first sidebar (team roles)", () => {
     expect(hrefs(nav.troubleshoot)).toEqual([
       "/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/projects", "/my-tasks",
     ]);
-    expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding", "/admin/ai-usage"]);
+    expect(hrefs(nav.settings)).toEqual(["/admin/users", "/admin/settings", "/admin/whatsapp", "/admin/onboarding", "/admin/api-docs", "/admin/ai-usage"]);
     expect(nav.settings.find((i) => i.href === "/admin/onboarding")?.title).toBe("Onboarding templates");
   });
 
   it("hidden modules stay hidden for ADMIN and come back when enabled", () => {
     const off = [...hrefs(build("ADMIN").troubleshoot), ...hrefs(build("ADMIN").settings)];
-    for (const h of ["/tools/photos", "/tools/vault", "/tools/video", "/tools/seo-utils", "/admin/api-keys", "/admin/departments", "/admin/integrations/crm", "/admin/api-docs", "/templates"]) {
+    for (const h of ["/tools/photos", "/tools/vault", "/tools/video", "/tools/seo-utils", "/admin/api-keys", "/admin/departments", "/admin/integrations/crm", "/templates"]) {
       expect(off).not.toContain(h);
     }
-    const on = build("ADMIN", ["photos", "vault", "video", "seo-utils", "api-keys", "departments", "crm", "api-docs", "templates"]);
+    const on = build("ADMIN", ["photos", "vault", "video", "seo-utils", "api-keys", "departments", "crm", "templates"]);
     const all = [...hrefs(on.troubleshoot), ...hrefs(on.settings)];
     for (const h of ["/tools/photos", "/admin/api-keys", "/templates"]) expect(all).toContain(h);
   });
@@ -64,7 +64,8 @@ describe("agency-first sidebar (team roles)", () => {
         const company = build(role, [], { features });
         expect(agency.primary.map((i) => [i.title, i.href])).toEqual([["Agency view", "/portal"]]);
         expect(hrefs(agency.troubleshoot)).toEqual(hrefs(company.troubleshoot));
-        expect(hrefs(agency.settings)).toEqual(hrefs(company.settings));
+        // API docs are the team's own: not in the menu inside an agency.
+        expect(hrefs(agency.settings)).toEqual(hrefs(company.settings).filter((h) => h !== "/admin/api-docs"));
         expect(hrefs(agency.primary)).not.toContain("/analytics/clients");
       }
     }

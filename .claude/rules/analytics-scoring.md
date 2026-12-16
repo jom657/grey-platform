@@ -10,7 +10,7 @@ paths:
 
 ### KPIs (`readKpis` in `src/lib/analytics-store/read.ts`; platform, read from the analytics store)
 Six headline metrics, each carrying `{ current, prior, deltaPct }`:
-- **Paid spend** (FB Ads + Google Ads, with per-channel breakdown)
+- **Paid spend** (FB Ads + Google Ads, with per-channel breakdown). Google Ads = every Ads account's `ads_day` minus the LSA account's `LOCAL_SERVICES` campaigns, whose money is `lsa_day`'s (`googleAdsTotals`, also used by readClientRows and readChannelTotals; readCampaigns drops only those campaigns). Before the 2026-12-12 parity review the LSA account's whole `ads_day` was dropped, losing its Search spend.
 - **Leads** (GHL forms + LSA, with per-source breakdown; LSA = the client's Ads accounts listed as LSA customers, `isLsaSource`)
 - **Calls** (HighLevel call log only, never CallRail; "not available" (`calls.available: false`) until HighLevel is fetched, i.e. `OUTBOUND_MODE=live`)
 - **GA sessions** (all channels)

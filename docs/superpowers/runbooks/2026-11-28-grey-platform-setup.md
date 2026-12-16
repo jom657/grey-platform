@@ -212,6 +212,8 @@ npm run admin:create -- --email <your address> --name "<your name>"
 
 It refuses any database not named `platform_*`, creates no demo data, and upserts the user as an active ADMIN (bcrypt, cost 12, the same as sign-in). With no `ADMIN_PASSWORD` set it generates a 32-character password and prints it **once**: store it in Vaultwarden immediately. To choose the password instead, set `ADMIN_PASSWORD` for that one command (12+ characters; never pass it as an argument). Running it again for the same email resets that user's password. **Never run `npm run db:seed` on prod** (it creates `password123` admins and demo clients; the seed isn't even in the image).
 
+**Onboarding catalog.** Seed it once (it has no npm script and isn't in the image, so run it from a checkout with `DATABASE_URL` set to the `platform_prod_migrate` URL): `npx tsx prisma/seed-onboarding-catalog.ts`. Without it the client start form (`/start/<token>`) shows as not available.
+
 **9e. Logins, smoke fetch, then analytics fetching.**
 1. Sign in, create Magnet's agency data, connect Magnet's Google / Ads / Meta on its agency page (not HighLevel: switch-over only) and its clients' data sources.
 2. In the container: `npm run analytics:smoke` (optionally `-- --client <ClientAccount id>`). For one client per kind (GSC, GA4, Ads, LSA, GBP) it runs the real fetcher for one recent day and **loads nothing**; it prints the shape check, row counts and totals per source. Exit 0 = every fetched check passed; 1 = an API answered in an unexpected shape (do **not** turn fetching on); 2 = a check couldn't fetch, or nothing was connected. Compare the printed totals with each source's own UI for that day.

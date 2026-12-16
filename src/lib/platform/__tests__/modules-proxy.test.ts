@@ -18,7 +18,7 @@ describe("proxy hides modules", () => {
   });
 
   it.each(["/plan", "/agents", "/agents/skills", "/analytics/billing", "/tools/photos", "/tools/vault",
-    "/tools/video", "/tools/seo-utils", "/admin/departments", "/admin/integrations/crm", "/admin/api-keys", "/admin/api-docs"])(
+    "/tools/video", "/tools/seo-utils", "/admin/departments", "/admin/integrations/crm", "/admin/api-keys"])(
     "404s %s for an ADMIN",
     (p) => {
       delete process.env.PLATFORM_ENABLED_MODULES;
@@ -31,7 +31,7 @@ describe("proxy hides modules", () => {
     expect(run("/api/agents/chat")).toBeUndefined(); // agent chat is shared with the project AI tab, left reachable
   });
 
-  it.each(["/automations", "/tools/lsa", "/admin/users"])("passes %s", (p) => {
+  it.each(["/automations", "/tools/lsa", "/admin/users", "/admin/api-docs"])("passes %s", (p) => {
     delete process.env.PLATFORM_ENABLED_MODULES;
     expect(run(p)).toBeUndefined();
   });

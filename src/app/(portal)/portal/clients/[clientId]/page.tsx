@@ -18,6 +18,8 @@ import { MonthlyReportEditor } from "@/components/agency-workspace/MonthlyReport
 import { ClientGoalsCard } from "@/components/agency-workspace/ClientGoalsCard";
 import { ClientBrainCard } from "@/components/agency-workspace/ClientBrainCard";
 import { getPortalClientBrain } from "@/actions/portal-brain";
+import { ClientFilesCard } from "@/components/agency-workspace/ClientFilesCard";
+import { listPortalClientFiles } from "@/actions/portal-client-files";
 import { getGoals } from "@/lib/reports/goals";
 import { ClientWorkPanel } from "@/components/agency-workspace/ClientWorkPanel";
 import { loadWorkPanelData } from "@/lib/reports/work-panel-data";
@@ -101,7 +103,7 @@ export default async function PortalClientPage({
   // Only what the open tab shows (the work list also feeds the This month badge).
   // Setup's accounts card reads the linked ids above, not the analytics store.
   // The Report badge always reads last month's report, whatever tab is open.
-  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain, deliverables, agentActions] = await Promise.all([
+  const [analytics, reportTab, automations, work, reportReady, recipients, access, brain, files, deliverables, agentActions] = await Promise.all([
     tab === "results" ? getPortalClientAnalytics(me.agencyId, clientId, window, { sections: false }) : null,
     tab === "report" ? loadReportTab(me.agencyId, client.id, sp.reportMonth) : null,
     tab === "setup" ? getPortalAutomations(me.agencyId, clientId) : null,
@@ -125,6 +127,13 @@ export default async function PortalClientPage({
             unstable_rethrow(err);
             return null;
           })
+      : null,
+    // The Files card (Setup tab): what our team uploaded for this client, through the portal action. A failed read shows it empty.
+    tab === "setup"
+      ? listPortalClientFiles(client.id).catch((err: unknown) => {
+          unstable_rethrow(err);
+          return [];
+        })
       : null,
     // The agents' saved work (This month tab), through the portal action (tenantDb). Null = not loaded.
     tab === "this-month" && agentsOn
@@ -331,6 +340,7 @@ export default async function PortalClientPage({
               readOnly={!me.canWrite}
               readOnlyNote={TEAM_READ_ONLY}
             />
+            <ClientFilesCard files={files ?? []} />
             <section>
               {sectionHead(<ClipboardList className="h-4 w-4" />, "Onboarding")}
               {forms ? (

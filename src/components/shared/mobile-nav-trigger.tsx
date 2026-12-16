@@ -10,6 +10,7 @@
 import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlatformBrand } from "@/components/shared/brand-context";
+import { BrandLogo } from "@/components/shared/brand-logo";
 
 export function MobileNavTrigger() {
   const brand = usePlatformBrand();
@@ -24,7 +25,11 @@ export function MobileNavTrigger() {
       >
         <Menu className="h-5 w-5" />
       </Button>
-      <span className="truncate text-[15px] font-semibold text-sidebar-foreground">{brand.name}</span>
+      {brand.lockup ? (
+        <BrandLogo size="sm" onDark />
+      ) : (
+        <span className="truncate text-[15px] font-semibold text-sidebar-foreground">{brand.name}</span>
+      )}
     </div>
   );
 }

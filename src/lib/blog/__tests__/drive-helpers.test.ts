@@ -6,7 +6,7 @@ jest.mock("@/lib/platform/client-drive", () => ({
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { Readable } from "stream";
-import { ensureFolder, renameFolder, trashFile, uploadReplace, uploadStream, GOOGLE_DOC } from "../video/drive";
+import { downloadToFile, ensureFolder, renameFolder, trashFile, uploadReplace, uploadStream, GOOGLE_DOC } from "../video/drive";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { getClientDrive as getClientDriveImport } from "@/lib/platform/client-drive";
 
@@ -154,5 +154,24 @@ describe("the agent-deliverable reason under OUTBOUND_MODE=off", () => {
     ).rejects.toBeInstanceOf(OutboundBlockedError);
     await expect(trashFile("f", owner, { reason: "agent-deliverable" })).rejects.toBeInstanceOf(OutboundBlockedError);
     for (const fn of Object.values(files)) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe("downloadToFile", () => {
+  it("streams alt=media to the file with the outbound reason, never as a buffer", async () => {
+    const { mkdtemp, readFile, rm } = await import("fs/promises");
+    const { tmpdir } = await import("os");
+    const path = await import("path");
+    const dir = await mkdtemp(path.join(tmpdir(), "dl-test-"));
+    try {
+      files.get.mockResolvedValueOnce({ data: Readable.from([Buffer.from("ab"), Buffer.from("cd")]) });
+      const dest = path.join(dir, "out.bin");
+      await downloadToFile("F1", owner, dest, { reason: "agent-upload" });
+      expect(files.get).toHaveBeenCalledWith({ fileId: "F1", alt: "media", supportsAllDrives: true }, { responseType: "stream" });
+      expect(getClientDrive).toHaveBeenCalledWith(owner, "F1", { reason: "agent-upload" });
+      expect((await readFile(dest)).toString()).toBe("abcd");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

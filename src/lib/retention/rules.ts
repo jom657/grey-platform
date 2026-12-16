@@ -40,6 +40,7 @@ export const RETENTION_RULES: RetentionRule[] = [
   { name: "PortalRunNow", table: "PortalRunNow", action: "delete", olderThan: { column: "ranAt", days: 7 }, batch: BATCH },
   // Agent MCP tool-call log: platform-only, no FK, so it needs its own age limit.
   { name: "AgentToolCall", table: "AgentToolCall", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
+  { name: "TeamToolCall", table: "TeamToolCall", action: "delete", olderThan: { column: "createdAt", days: 180 }, batch: BATCH },
   // AI usage log: platform-only, no FK, kept 400 days.
   { name: "AiUsageEvent", table: "AiUsageEvent", action: "delete", olderThan: { column: "createdAt", days: 400 }, batch: BATCH },
   // Decided agent proposals; pending ones stay until decided or their client is deleted.
@@ -103,7 +104,7 @@ export const KEPT_FOR_GOOD: Record<string, string> = {
   ClientProjectLink: CONFIG, Skill: CONFIG, ScheduledSkill: CONFIG, AgentSkill: CONFIG, EmailTemplate: CONFIG, GhlLocation: CONFIG,
   ApprovalBoard: CONFIG, LsaAutomationConfig: CONFIG, GbpLocationLink: CONFIG, ClientConnection: CONFIG, ClientDataSource: CONFIG,
   ClientDataSourceId: "identity of a connected property: analytics rows keep its key, so it is deactivated, never deleted",
-  GbpAutomationConfig: CONFIG,
+  GbpAutomationConfig: CONFIG, TeamAgentKey: CONFIG, ClientFile: OWNED,
   PhotoAutomationConfig: CONFIG, VaultCollection: CONFIG, BlogAutomationConfig: CONFIG, YoutubeConnection: CONFIG, Agency: CONFIG,
   AgencyIntakeLink: CONFIG, AgencySignInLink: CONFIG, AgencyInvite: CONFIG, AgencyConnection: CONFIG, AgencyGoogleLogin: CONFIG, ClientReportLink: CONFIG, ClientReportNote: CONFIG, PlatformConnection: CONFIG, MetaConnection: CONFIG,
   ClientPlan: CONFIG, ClientGoals: CONFIG, ClientWorkHidden: CONFIG, ClientAccessLink: CONFIG, ClientAccessItem: CONFIG,

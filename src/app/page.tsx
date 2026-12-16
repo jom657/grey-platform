@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { auth } from "@/lib/auth";
-import { getPlatformBrand } from "@/lib/platform/brand";
+import { getPlatformBrand, getPlatformLockup } from "@/lib/platform/brand";
 import { GeoGrid } from "@/components/landing/GeoGrid";
 import { AVERAGE_AFTER } from "@/components/landing/geo-grid-data";
 import { PlayWhenVisible } from "@/components/landing/PlayWhenVisible";
@@ -166,6 +166,7 @@ export default async function Home() {
   const brand = getPlatformBrand();
   const demo = demoHref(brand.supportEmail);
   const logo = brand.logoDarkUrl ?? brand.logoLightUrl;
+  const lockup = getPlatformLockup();
   const mapRank = AVERAGE_AFTER.toFixed(1);
 
   return (
@@ -177,15 +178,22 @@ export default async function Home() {
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-in">
           <Link href="/" className="lp-logo" aria-label={`${brand.name} home`}>
-            {logo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- configured external URL
-              <img src={logo} alt="" className="lp-logo-img" />
+            {lockup ? (
+              // eslint-disable-next-line @next/next/no-img-element -- static SVG
+              <img src={lockup.dark} alt="" className="lp-logo-lockup" />
             ) : (
-              <span className="lp-logo-mark" aria-hidden="true">
-                {brand.name.trim().charAt(0).toUpperCase()}
-              </span>
+              <>
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- configured external URL
+                  <img src={logo} alt="" className="lp-logo-img" />
+                ) : (
+                  <span className="lp-logo-mark" aria-hidden="true">
+                    {brand.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span>{brand.name}</span>
+              </>
             )}
-            <span>{brand.name}</span>
           </Link>
           <nav className="lp-nav-links" aria-label="Sections">
             <a href="#report">The report</a>

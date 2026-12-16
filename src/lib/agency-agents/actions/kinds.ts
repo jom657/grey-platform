@@ -106,19 +106,24 @@ const markdown = text(1, 150_000, 'Text')
 
 // ---- payload schemas (agent input) -----------------------------------------------------------------
 
-const gbpPost = z
-  .object({
-    body: text(1, 1500, 'Text'),
-    ctaType: z.enum(CTA_TYPES, { error: `Button must be one of: ${CTA_TYPES.join(', ')}.` }).optional(),
-    ctaUrl: httpsUrl().optional(),
-    imageFile: fileName.optional(),
-    scheduledFor: scheduledFor.optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.ctaType && v.ctaType !== 'CALL' && !v.ctaUrl) {
-      ctx.addIssue({ code: 'custom', path: ['ctaUrl'], message: 'Add a link for this button.' })
-    }
-  })
+const gbpLocationId = z.string().regex(/^[0-9]{1,30}$/, { error: 'Business Profile id must be 1 to 30 digits.' })
+
+const gbpPostFields = z.object({
+  locationId: gbpLocationId.optional(),
+  body: text(1, 1500, 'Text'),
+  ctaType: z.enum(CTA_TYPES, { error: `Button must be one of: ${CTA_TYPES.join(', ')}.` }).optional(),
+  ctaUrl: httpsUrl().optional(),
+  imageFile: fileName.optional(),
+  scheduledFor: scheduledFor.optional(),
+})
+const ctaNeedsLink = (v: { ctaType?: string; ctaUrl?: string }, ctx: z.RefinementCtx) => {
+  if (v.ctaType && v.ctaType !== 'CALL' && !v.ctaUrl) {
+    ctx.addIssue({ code: 'custom', path: ['ctaUrl'], message: 'Add a link for this button.' })
+  }
+}
+const gbpPost = gbpPostFields.superRefine(ctaNeedsLink)
+/** The stored post also carries the chosen location's name, filled by propose_action from Google (never the agent). */
+const gbpPostStored = gbpPostFields.extend({ locationTitle: z.string().max(300).optional() }).superRefine(ctaNeedsLink)
 
 const gbpReviewReply = z.object({
   reviewId: z
@@ -328,7 +333,7 @@ const services = z
   })
 
 const profileBase = z.object({
-  locationId: z.string().regex(/^[0-9]{1,30}$/, { error: 'Business Profile id must be 1 to 30 digits.' }).optional(),
+  locationId: gbpLocationId.optional(),
   reason: text(1, 1000, 'Reason'),
   description: profileDescription.optional(),
   categories: profileCategories.optional(),
@@ -392,7 +397,7 @@ export type ProfileApproval = z.infer<typeof profileApprovalSchema>
 export type SchemaPair = { input: z.ZodType; stored?: z.ZodType }
 
 const SCHEMAS: Record<ActionKind, SchemaPair> = {
-  gbp_post: { input: gbpPost },
+  gbp_post: { input: gbpPost, stored: gbpPostStored },
   gbp_review_reply: { input: gbpReviewReply },
   social_post: { input: socialPost },
   wp_draft: { input: wpDraft },
@@ -404,7 +409,8 @@ const SCHEMAS: Record<ActionKind, SchemaPair> = {
 }
 
 export type ActionPayloadMap = {
-  gbp_post: z.infer<typeof gbpPost>
+  /** The stored shape (with the server-filled `locationTitle`). */
+  gbp_post: z.infer<typeof gbpPostStored>
   gbp_review_reply: z.infer<typeof gbpReviewReply>
   social_post: z.infer<typeof socialPost>
   wp_draft: z.infer<typeof wpDraft>

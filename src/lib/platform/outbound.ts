@@ -50,7 +50,9 @@ function allowlist(): Set<string> {
   );
 }
 
-export type OutboundOpts = { reason?: "agent-deliverable" };
+// "agent-deliverable": an agency agent's deliverable saved to Drive. "agent-upload": a file the team's
+// agents upload to a client's Drive through the team MCP (one-time upload links, client notes).
+export type OutboundOpts = { reason?: "agent-deliverable" | "agent-upload" };
 
 /** AGENTS=on: outside live, the agency-agent worker runs (and nothing else starts). */
 export function agentsCarveOut(): boolean {
@@ -65,8 +67,8 @@ export function agentWorkerExpected(): boolean {
 export function assertOutboundAllowed(channel: OutboundChannel, target: string, opts?: OutboundOpts): void {
   const mode = getOutboundMode();
   if (mode === "live") return;
-  // The one agent exception: a deliverable saved to Drive, with AGENTS=on. Every other channel stays refused.
-  if (channel === "drive" && opts?.reason === "agent-deliverable" && agentsCarveOut()) return;
+  // The agent exception: a deliverable or team upload saved to Drive, with AGENTS=on. Every other channel stays refused.
+  if (channel === "drive" && (opts?.reason === "agent-deliverable" || opts?.reason === "agent-upload") && agentsCarveOut()) return;
   const t = (target ?? "").trim().toLowerCase();
   if (mode === "test" && t && allowlist().has(t)) return;
   throw new OutboundBlockedError(channel, target, mode);

@@ -1,35 +1,41 @@
 import type { Metadata } from "next";
 import { findAgencyByIntakeToken } from "@/lib/intake/links";
-import { buildIntakeForm } from "@/lib/intake/form";
+import { formIsUsable, loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { brandForAgency } from "@/lib/platform/brand";
+import { NEUTRAL_ICON } from "@/lib/platform/neutral-icon";
 import { IntakeForm } from "@/components/intake/IntakeForm";
-import { intakeAccessSteps } from "@/lib/intake/access-steps";
 
 // Public intake form (no login). Shows the agency's brand, or a neutral one;
 // never the house agency's. An unknown or rotated link says so neutrally.
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const agency = await findAgencyByIntakeToken((await params).token);
-  return { title: agency ? brandForAgency(agency).name : "Link not active", robots: { index: false, follow: false } };
+  const usable = agency ? formIsUsable(await loadBasicIntakeForm(agency)) : false;
+  const robots = { index: false, follow: false };
+  if (!agency || !usable) return { title: "Link not active", robots, icons: { icon: NEUTRAL_ICON } };
+  const brand = brandForAgency(agency);
+  return { title: brand.name, robots, icons: { icon: brand.logoUrl ?? NEUTRAL_ICON } };
 }
 
 export default async function IntakePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const agency = await findAgencyByIntakeToken(token);
 
-  if (!agency) {
+  // An unknown or rotated link, or a form missing its always-asked fields (catalog not
+  // seeded or unreadable), shows the same neutral state.
+  const form = agency ? await loadBasicIntakeForm(agency) : null;
+  if (!agency || !form || !formIsUsable(form)) {
     return (
-      <div className="flex h-screen items-center justify-center bg-background px-6">
+      <div className="flex min-h-dvh items-center justify-center bg-background px-6">
         <p className="text-center text-sm text-muted-foreground">This link is no longer active.</p>
       </div>
     );
   }
 
   const brand = brandForAgency(agency);
-  const form = await buildIntakeForm(agency, []);
 
   return (
-    <div className="h-screen overflow-auto bg-background">
+    <div className="min-h-dvh bg-background">
       <header className="flex h-14 items-center gap-2.5 border-b border-border/60 px-4 sm:px-6">
         {brand.logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- agency logo is an external URL
@@ -45,9 +51,8 @@ export default async function IntakePage({ params }: { params: Promise<{ token: 
         <IntakeForm
           token={token}
           brandName={brand.name}
-          offerings={form.offerings}
-          initialGroups={form.groups}
-          accessSteps={intakeAccessSteps()}
+          intro={form.intro}
+          fields={form.fields}
         />
       </main>
     </div>

@@ -5,6 +5,7 @@ import { auth, portalAuth } from "@/lib/auth";
 import { loadSwitcherAgencies } from "@/lib/agencies/switcher-list";
 import { portalDeniedTarget } from "@/lib/agencies/portal-redirect";
 import { getAgencyBrand } from "@/lib/platform/agency-brand";
+import { NEUTRAL_ICON } from "@/lib/platform/neutral-icon";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
 import { ClientEmailNotice } from "@/components/agencies/ClientEmailNotice";
 import { agencyFeatures } from "@/lib/agencies/features";
@@ -14,8 +15,9 @@ import { loadEnabledAgents } from "@/lib/agency-agents/enabled";
 
 export async function generateMetadata(): Promise<Metadata> {
   const me = await portalAuth();
-  if (!me) return {};
-  return { title: (await getAgencyBrand(me.agencyId)).name };
+  if (!me) return { icons: { icon: NEUTRAL_ICON } };
+  const brand = await getAgencyBrand(me.agencyId);
+  return { title: brand.name, icons: { icon: brand.logoUrl ?? NEUTRAL_ICON } };
 }
 
 // Agency staff, or a team user working in the agency picked in the switcher

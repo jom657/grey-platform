@@ -3,7 +3,7 @@
 Every env var MagnetOS reads, with what happens when it's unset. Moved out of CLAUDE.md.
 
 ```env
-AUTH_SECRET="your-secret-key"  # also signs agent run tokens for /api/agent-mcp (unset: every agent request is refused)
+AUTH_SECRET="your-secret-key"  # also signs agent run tokens for /api/agent-mcp (unset: every agent request is refused) and the one-time upload links of /api/team-mcp (unset: "File uploads aren't set up on this server.")
 DATABASE_URL="postgresql://..."
 NEXTAUTH_URL="http://localhost:3000"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
@@ -19,12 +19,12 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 OUTBOUND_MODE=off
 OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
 # Modules hidden for now (menu links and a 404 from src/proxy.ts) are switched back on by key:
-# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, api-docs.
+# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, templates.
 # Unset/empty = all hidden. Registry: src/lib/platform/modules.ts.
 PLATFORM_ENABLED_MODULES=""
 PLATFORM_NAME=""                  # neutral platform name shown to agencies
 PLATFORM_URL=""
-PLATFORM_LOGO_LIGHT_URL=""
+PLATFORM_LOGO_LIGHT_URL=""        # optional: replaces the built-in logo (public/platform-logo-on-*.svg) on platform pages
 PLATFORM_LOGO_DARK_URL=""
 PLATFORM_SUPPORT_EMAIL=""
 PLATFORM_DEMO_URL=""              # landing page "Book a demo" link (booking page). Unset = mailto PLATFORM_SUPPORT_EMAIL; neither = "Sign in" becomes the main button
@@ -354,9 +354,11 @@ ANALYTICS_TEST_DATABASE_URL=""
 # One-off instead: `npm run analytics:backfill` in the container (below).
 ANALYTICS_FETCH=""
 # on = outside live, start only the agency-agent worker (portal agent chat runs). No scheduler, no
-# sender; Drive saves pass only for agent deliverables (reason "agent-deliverable"), every other
-# outbound channel stays refused. Needs Redis in production. Unset/anything else = off, and sends
-# fail with "Agents are not running right now." In live the worker always starts.
+# sender; Drive saves pass only for agent deliverables (reason "agent-deliverable") and team agent
+# uploads, notes and transcripts through /api/team-mcp (reason "agent-upload"; the transcribe worker
+# starts with the agent worker), every other outbound channel stays refused. Needs Redis in
+# production. Unset/anything else = off, and sends fail with "Agents are not running right now."
+# In live the worker always starts.
 AGENTS=""
 # Agent runs in parallel across all agencies (default 2). Per agency it is one at a time, except
 # the house agency (AGENT_HOUSE_CONCURRENT, default 3). In-process counters: single instance.

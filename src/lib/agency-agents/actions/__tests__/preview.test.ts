@@ -105,3 +105,11 @@ describe('describeAction', () => {
     expect(describeAction('gbp_post', { body: 'x' }).profile).toBeNull()
   })
 })
+
+describe('gbp_post location', () => {
+  it('shows the chosen location, by name when known', () => {
+    expect(describeAction('gbp_post', { body: 'x', locationId: '456', locationTitle: 'Acme Gutters' }).fields).toContainEqual({ label: 'Location', value: 'Acme Gutters (456)' })
+    expect(describeAction('gbp_post', { body: 'x', locationId: '456' }).fields).toContainEqual({ label: 'Location', value: '456' })
+    expect(describeAction('gbp_post', { body: 'x' }).fields.find((f) => f.label === 'Location')).toBeUndefined()
+  })
+})

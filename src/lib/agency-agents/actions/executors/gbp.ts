@@ -10,12 +10,14 @@ import { isGbpConfigured } from '@/lib/gbp/oauth'
 import { getClientGbpLocationNames } from '@/lib/gbp/linkage'
 import { NO_GBP_LOCATION, approveGbpPostWith, createGbpPostFromPayloadWith, discardGbpPostWith } from '@/lib/gbp/post-actions'
 import { postGbpReplyWith } from '@/lib/gbp/reply-actions'
+import { GBP_LOCATION_GONE as LOCATION_GONE, pickGbpLocationName } from '@/lib/gbp/location-pick'
 import { POST_IMAGE_TOO_LARGE_MESSAGE, PostImageError, savePostImage } from '@/lib/platform/post-images'
 import { loadRunFile } from '@/lib/agency-agents/run-files'
 import type { ActionCtx, ActionExecutor, ExecResult, PreflightResult } from './types'
 
 export const GBP_CONNECT = 'Connect Business Profile for this agency first.'
 export const GBP_NO_LOCATION = NO_GBP_LOCATION
+export const GBP_LOCATION_GONE = LOCATION_GONE
 export const GBP_POST_OFF = 'Posting to Business Profile is off right now.'
 export const GBP_REPLY_OFF = 'Replying on Business Profile is off right now.'
 export const GBP_POST_FAILED = 'Posting to Business Profile failed. Try again.'
@@ -82,7 +84,13 @@ async function postImage(ctx: ActionCtx<'gbp_post'>): Promise<ImageResult> {
 export const gbpPostExecutor: ActionExecutor<'gbp_post'> = {
   preflight(ctx) {
     const clientId = ctx.proposal.clientAccountId
-    return gbpPreflight(clientId, async () => (await getClientGbpLocationNames(clientId))[0] ?? null, GBP_POST_OFF)
+    const locationId = ctx.payload.locationId
+    return gbpPreflight(
+      clientId,
+      async () => pickGbpLocationName(await getClientGbpLocationNames(clientId), locationId),
+      GBP_POST_OFF,
+      locationId ? GBP_LOCATION_GONE : GBP_NO_LOCATION,
+    )
   },
 
   async execute(ctx) {
@@ -97,9 +105,11 @@ export const gbpPostExecutor: ActionExecutor<'gbp_post'> = {
         ctaUrl: ctx.payload.ctaUrl ?? null,
         image: img.image,
         scheduledFor: ctx.payload.scheduledFor ? new Date(ctx.payload.scheduledFor) : null,
+        ...(ctx.payload.locationId ? { locationId: ctx.payload.locationId } : {}),
       })
       if (!created.ok) {
-        return created.error === GBP_NO_LOCATION ? { ok: false, error: GBP_NO_LOCATION } : { ok: false, error: GBP_POST_FAILED, detail: created.error }
+        if (created.error === GBP_NO_LOCATION || created.error === GBP_LOCATION_GONE) return { ok: false, error: created.error }
+        return { ok: false, error: GBP_POST_FAILED, detail: created.error }
       }
       postId = created.postId
       await ctx.saveTarget(postId)

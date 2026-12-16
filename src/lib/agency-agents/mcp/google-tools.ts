@@ -51,10 +51,10 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
     "Reads a client's live Google Business Profile: profile (categories and their ids, hours, attributes, description, services and the service types its categories allow), recent reviews and replies, recent posts and their status, and the photo count.",
     {
       clientAccountId: clientId,
-      locationId: z.string().min(1).max(64).optional(),
-      include: z.array(z.enum(['profile', 'reviews', 'posts', 'photos'])).min(1).optional(),
-      reviewsLimit: z.number().int().min(1).max(50).optional(),
-      postsLimit: z.number().int().min(1).max(20).optional(),
+      locationId: z.string().min(1).max(64).optional().describe('Which location, when the client has several'),
+      include: z.array(z.enum(['profile', 'reviews', 'posts', 'photos'])).min(1).optional().describe('Which parts to read; all when left out'),
+      reviewsLimit: z.number().int().min(1).max(50).optional().describe('How many reviews'),
+      postsLimit: z.number().int().min(1).max(20).optional().describe('How many posts'),
     },
     async ({ clientAccountId, locationId, include, reviewsLimit, postsLimit }) => {
       const scope = await assertClientInScope(ctx, clientAccountId)
@@ -224,10 +224,10 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
     'Live Search Console data for a client: queries, pages, countries, devices or dates over a date range, with filters. Up to 250 rows inline (page with startRow), or exportCsv for up to 25,000 rows saved to ./in/ as CSV.',
     {
       clientAccountId: clientId,
-      siteUrl: z.string().min(1).max(300).optional(),
-      startDate: z.string(),
-      endDate: z.string(),
-      dimensions: z.array(z.enum(GSC_LIVE_DIMENSIONS)).max(4).optional(),
+      siteUrl: z.string().min(1).max(300).optional().describe('Which Search Console property, when the client has several'),
+      startDate: z.string().describe('First day, YYYY-MM-DD'),
+      endDate: z.string().describe('Last day, YYYY-MM-DD; not in the future'),
+      dimensions: z.array(z.enum(GSC_LIVE_DIMENSIONS)).max(4).optional().describe('What to group the rows by'),
       filters: z
         .array(
           z.object({
@@ -237,11 +237,12 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
           }),
         )
         .max(5)
-        .optional(),
-      searchType: z.enum(['web', 'image', 'video', 'news', 'discover', 'googleNews']).optional(),
-      dataState: z.enum(['final', 'all']).optional(),
-      rowLimit: z.number().int().min(1).max(250).optional(),
-      startRow: z.number().int().min(0).max(100_000).optional(),
+        .optional()
+        .describe('Only rows that match: dimension, operator and expression'),
+      searchType: z.enum(['web', 'image', 'video', 'news', 'discover', 'googleNews']).optional().describe('Kind of search result; web when left out'),
+      dataState: z.enum(['final', 'all']).optional().describe('final (the default) or all, which adds the newest, unfinished days'),
+      rowLimit: z.number().int().min(1).max(250).optional().describe('How many rows'),
+      startRow: z.number().int().min(0).max(100_000).optional().describe('Rows to skip, for the next page'),
       exportCsv: z.boolean().optional(),
     },
     async (args) => {
@@ -318,21 +319,22 @@ export function registerAgentGoogleTools(server: AgentToolServer, ctx: RunContex
     'Live Google Analytics 4 report for a client: any GA4 metrics and dimensions over a date range, with one optional filter. Up to 250 rows inline (page with offset), or exportCsv for up to 10,000 rows saved to ./in/ as CSV.',
     {
       clientAccountId: clientId,
-      propertyId: z.string().min(1).max(64).optional(),
-      startDate: z.string(),
-      endDate: z.string(),
-      metrics: z.array(ga4Name).min(1).max(10),
-      dimensions: z.array(ga4Name).max(9).default([]),
+      propertyId: z.string().min(1).max(64).optional().describe('Which Analytics property, when the client has several'),
+      startDate: z.string().describe('First day, YYYY-MM-DD'),
+      endDate: z.string().describe('Last day, YYYY-MM-DD; not in the future'),
+      metrics: z.array(ga4Name).min(1).max(10).describe('GA4 metric names, e.g. sessions'),
+      dimensions: z.array(ga4Name).max(9).default([]).describe('GA4 dimension names, e.g. pagePath'),
       filter: z
         .object({
           dimension: ga4Name,
           matchType: z.enum(['EXACT', 'CONTAINS', 'BEGINS_WITH', 'ENDS_WITH', 'FULL_REGEXP']),
           value: z.string().min(1).max(500),
         })
-        .optional(),
-      orderBy: z.object({ field: ga4Name, desc: z.boolean() }).optional(),
-      limit: z.number().int().min(1).max(250).default(100),
-      offset: z.number().int().min(0).max(100_000).default(0),
+        .optional()
+        .describe('Only rows where one dimension matches a value'),
+      orderBy: z.object({ field: ga4Name, desc: z.boolean() }).optional().describe('The metric or dimension to sort by, and whether highest first'),
+      limit: z.number().int().min(1).max(250).default(100).describe('How many rows; 100 when left out'),
+      offset: z.number().int().min(0).max(100_000).default(0).describe('Rows to skip, for the next page'),
       exportCsv: z.boolean().optional(),
     },
     async (args) => {

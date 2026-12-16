@@ -59,7 +59,10 @@ jest.mock('@/lib/analytics-store/read', () => ({
   readTrends: (...a: unknown[]) => readTrends(...a),
   readSearchAndProfile: (...a: unknown[]) => readSearch(...a),
 }))
-jest.mock('@/lib/analytics/window', () => ({ resolveWindow: (k: string) => ({ key: k, days: 30 }) }))
+jest.mock('@/lib/analytics/window', () => {
+  const actual = jest.requireActual('@/lib/analytics/window')
+  return { resolveWindow: (k: string, now?: Date, custom?: unknown) => (k === 'custom' ? actual.resolveWindow(k, now, custom) : { key: k, days: 30 }) }
+})
 const mapGrids = jest.fn()
 jest.mock('@/lib/portal/map-grids', () => ({ getPortalMapGrids: (...a: unknown[]) => mapGrids(...a) }))
 const hasGrids = jest.fn()
@@ -131,6 +134,57 @@ describe('get_client_analytics', () => {
     expect(r.kpis.spend).toBe('not_connected')
     expect(r.kpis.gscClicks).toEqual({ current: 7 })
     expect(r.trends.series).toEqual({ gscClicks: [1, 2] })
+  })
+  describe('custom dates', () => {
+    const ready = () => {
+      loadClients.mockResolvedValue([{ id: 'cM1', sources: [{ kind: 'GOOGLE_GSC' }] }])
+      readKpis.mockResolvedValue({ spend: { current: 0 }, gscClicks: { current: 7 } })
+      readTrends.mockResolvedValue({ series: { gscClicks: [1] } })
+    }
+    it('reads the given range and reports window custom with both dates', async () => {
+      ready()
+      const r = body(await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2026-11-01', endDate: '2026-11-30' }))
+      expect(readKpis.mock.calls[0][2]).toMatchObject({ currentStart: '2026-11-01', currentEnd: '2026-12-01', priorStart: '2026-10-02', priorEnd: '2026-11-01' })
+      expect(r.state).toBe('ok')
+      expect(r.window).toBe('custom')
+      expect(r.startDate).toBe('2026-11-01')
+      expect(r.endDate).toBe('2026-11-30')
+    })
+    it('needs both dates or neither', async () => {
+      ready()
+      for (const args of [{ startDate: '2026-11-01' }, { endDate: '2026-11-30' }]) {
+        const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', ...args })
+        expect(r.isError).toBe(true)
+        expect(r.content[0].text).toBe('Error: Give both startDate and endDate, or neither.')
+      }
+      expect(readKpis).not.toHaveBeenCalled()
+    })
+    it("refuses an end date in the future, with no store read", async () => {
+      ready()
+      const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2026-11-01', endDate: '2999-01-01' })
+      expect(r.content[0].text).toBe("Error: The end date can't be in the future.")
+      expect(loadClients).not.toHaveBeenCalled()
+      expect(readKpis).not.toHaveBeenCalled()
+    })
+    it('refuses an impossible date such as month 13 as a normal error', async () => {
+      ready()
+      const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2026-13-01', endDate: '2026-11-30' })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toBe('Error: Dates must be YYYY-MM-DD.')
+      expect(readKpis).not.toHaveBeenCalled()
+    })
+    it('refuses more than 400 days', async () => {
+      ready()
+      const r = await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', startDate: '2024-01-01', endDate: '2025-06-01' })
+      expect(r.content[0].text).toBe('Error: The range can be at most 400 days.')
+      expect(readKpis).not.toHaveBeenCalled()
+    })
+    it('without dates the result has no custom fields', async () => {
+      ready()
+      const r = body(await setup('agency_magnet', null).get_client_analytics({ clientAccountId: 'cM1', window: '7d' }))
+      expect(r.window).toBe('7d')
+      expect(r).not.toHaveProperty('startDate')
+    })
   })
   it('does not leak store errors', async () => {
     loadClients.mockResolvedValue([{ id: 'cM1', sources: [{ kind: 'GOOGLE_GSC' }] }])

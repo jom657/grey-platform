@@ -27,7 +27,6 @@ const HIDDEN_PATHS = [
   "/admin/departments",
   "/admin/integrations/crm",
   "/admin/api-keys",
-  "/admin/api-docs",
 ];
 const KEPT_PATHS = [
   "/automations",
@@ -39,6 +38,7 @@ const KEPT_PATHS = [
   "/admin/agencies",
   "/admin/onboarding",
   "/admin/settings",
+  "/admin/api-docs",
   "/admin/whatsapp",
   "/analytics",
   "/analytics/clients",
@@ -131,5 +131,11 @@ describe("sidebar menus", () => {
 describe("agent MCP endpoint", () => {
   it("is not hidden by the module proxy, even with every module off", () => {
     expect(hiddenModuleDecision("/api/agent-mcp", [])).toBe("pass");
+  });
+});
+
+describe("team MCP endpoint", () => {
+  it("is not hidden by the module proxy, even with every module off", () => {
+    expect(hiddenModuleDecision("/api/team-mcp", [])).toBe("pass");
   });
 });

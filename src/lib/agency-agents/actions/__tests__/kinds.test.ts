@@ -311,3 +311,24 @@ describe('gbp_profile_update', () => {
     expect(profileApprovalSchema.safeParse({ fields: ['products'] }).success).toBe(false)
   })
 })
+
+describe('gbp_post location (parity 2026-12-12)', () => {
+  it('takes an optional locationId of digits', () => {
+    expect(parseActionPayload('gbp_post', { body: 'Hi', locationId: '456' })).toMatchObject({ ok: true, data: { body: 'Hi', locationId: '456' } })
+    expect(parseActionPayload('gbp_post', { body: 'Hi', locationId: 'locations/456' })).toEqual({
+      ok: false,
+      error: 'locationId: Business Profile id must be 1 to 30 digits.',
+    })
+  })
+
+  it('locationTitle is server-filled: agent input drops it, the stored row keeps it', () => {
+    const input = parseActionPayload('gbp_post', { body: 'Hi', locationId: '456', locationTitle: 'Made up' })
+    expect(input.ok && 'locationTitle' in input.data).toBe(false)
+    const stored = parseActionPayload('gbp_post', { body: 'Hi', locationId: '456', locationTitle: 'Acme Gutters' }, new Date(), { stored: true })
+    expect(stored).toMatchObject({ ok: true, data: { locationTitle: 'Acme Gutters' } })
+  })
+
+  it('the button rule still applies to stored posts', () => {
+    expect(parseActionPayload('gbp_post', { body: 'Hi', ctaType: 'BOOK' }, new Date(), { stored: true }).ok).toBe(false)
+  })
+})

@@ -230,6 +230,8 @@ export type AgencyTaskListRow = AgencyTaskRow & {
   subprojectName: string;
   columnName: string;
   isDone: boolean;
+  /** The sub-project's "Show on client report" switch (`onReport` is the per-task flag only). */
+  boardOnReport: boolean;
 };
 
 const DAY = 86_400_000;
@@ -262,12 +264,12 @@ export async function listAgencyTasks(
   const ids = rows.map((r) => r.id);
   const [colRows, subRows, clientRows] = await Promise.all([
     db.column.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.columnId))] } }, select: { id: true, name: true, isDone: true } }),
-    db.subproject.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.subprojectId))] } }, select: { id: true, name: true } }),
+    db.subproject.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.subprojectId))] } }, select: { id: true, name: true, showOnReport: true } }),
     db.clientAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.project.clientAccountId).filter((x): x is string => !!x))] } }, select: { id: true, businessName: true } }),
   ]);
   const colById = new Map(colRows.map((c) => [c.id, c]));
   const clientById = new Map(clientRows.map((c) => [c.id, c.businessName]));
-  const subById = new Map(subRows.map((x) => [x.id, x.name]));
+  const subById = new Map(subRows.map((x) => [x.id, x]));
   const [hidden, comments, links] = ids.length
     ? await Promise.all([
         db.clientWorkHidden.findMany({ where: { kind: "TASK", refId: { in: ids } }, select: { refId: true } }),
@@ -286,7 +288,8 @@ export async function listAgencyTasks(
     clientAccountId: r.project.clientAccountId ?? "",
     clientName: clientById.get(r.project.clientAccountId ?? "") ?? "",
     subprojectId: r.subprojectId,
-    subprojectName: subById.get(r.subprojectId) ?? "",
+    subprojectName: subById.get(r.subprojectId)?.name ?? "",
+    boardOnReport: subById.get(r.subprojectId)?.showOnReport ?? false,
     columnName: colById.get(r.columnId)?.name ?? "",
     isDone: colById.get(r.columnId)?.isDone ?? false,
   }));

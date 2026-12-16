@@ -59,6 +59,7 @@ import {
   GBP_REPLY_FAILED,
   GBP_REPLY_OFF,
   IMAGE_TOO_LARGE,
+  GBP_LOCATION_GONE,
   REVIEW_HAS_REPLY,
   REVIEW_UNAVAILABLE,
   gbpPostExecutor,
@@ -413,5 +414,38 @@ describe('gbp_review_reply', () => {
     ctx.saveTarget.mockRejectedValueOnce(new Error('claim lost'))
     await expect(gbpReviewReplyExecutor.execute(ctx)).rejects.toThrow('claim lost')
     expect(postGbpReplyWith).not.toHaveBeenCalled()
+  })
+})
+
+describe('gbp_post to a chosen location (parity 2026-12-12)', () => {
+  const LOC_C2 = 'accounts/2/locations/21'
+  beforeEach(() => {
+    getClientGbpLocationNames.mockImplementation(async (id: string) => (id === 'cH' ? [LOC_H] : [LOC_C, LOC_C2]))
+  })
+
+  it('preflight checks the chosen location, not the first', async () => {
+    process.env.OUTBOUND_MODE = 'test'
+    process.env.OUTBOUND_TEST_ALLOWLIST = LOC_C2
+    expect(await gbpPostExecutor.preflight(ctxFor(CANARY, 'cC', { body: 'Hello', locationId: '21' }))).toBeNull()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await gbpPostExecutor.preflight(ctxFor(CANARY, 'cC', { body: 'Hello' }))).toEqual({ error: GBP_POST_OFF })
+    warn.mockRestore()
+  })
+
+  it('a location no longer linked to the client is refused', async () => {
+    expect(await gbpPostExecutor.preflight(ctxFor(CANARY, 'cC', { body: 'Hello', locationId: '99' }))).toEqual({ error: GBP_LOCATION_GONE })
+  })
+
+  it('execute passes the location id to the post helper', async () => {
+    seedPost('p1', 'cC', 'PUBLISHED')
+    const ctx = ctxFor(CANARY, 'cC', { body: 'Hello', locationId: '21', locationTitle: 'Second' })
+    expect((await gbpPostExecutor.execute(ctx)).ok).toBe(true)
+    expect(createGbpPostFromPayloadWith.mock.calls[0][2]).toMatchObject({ body: 'Hello', locationId: '21' })
+  })
+
+  it("the helper's gone-location error reaches staff as is", async () => {
+    createGbpPostFromPayloadWith.mockResolvedValue({ ok: false, error: GBP_LOCATION_GONE })
+    const ctx = ctxFor(CANARY, 'cC', { body: 'Hello', locationId: '21' })
+    expect(await gbpPostExecutor.execute(ctx)).toEqual({ ok: false, error: GBP_LOCATION_GONE })
   })
 })

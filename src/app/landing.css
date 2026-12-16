@@ -318,6 +318,8 @@
 .lp-logo { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 800; font-size: 19px; letter-spacing: -0.02em; }
 .lp-logo-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--lp-red), var(--lp-red-deep)); }
 .lp-logo-img { height: 34px; width: auto; max-width: 140px; object-fit: contain; }
+.lp-logo-lockup { height: 30px; width: auto; }
+@media (max-width: 639px) { .lp-logo-lockup { height: 24px; } }
 .lp-row { display: flex; align-items: center; gap: 10px; }
 .lp-good { color: var(--lp-up); }
 .lp-paper-title { margin: 0; }

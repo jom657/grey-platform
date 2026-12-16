@@ -8,6 +8,8 @@ export interface ClientBrand {
   name: string;
   logoLightUrl: string | null;
   logoDarkUrl: string | null;
+  /** The platform's own full logo (`getPlatformLockup()`). Only platform pages set it, never an agency or client one. */
+  lockup?: { light: string; dark: string; mark: string } | null;
   /** The name a screen signs with: the client's agency in the client portal, the platform name for the team. */
   houseName: string;
 }

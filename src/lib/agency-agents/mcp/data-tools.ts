@@ -9,10 +9,12 @@ import { agencyHasTasks } from '@/lib/agency-tasks/feature'
 import { listAgencyTasks } from '@/lib/agency-tasks/tasks'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { err, ok, type AgentToolServer } from './tool-kit'
+import { parseDateRange } from './live-kit'
 
 const MAX_QUERIES = 25
 const MAX_TASKS = 100
 const MAX_PAST = 50
+const MAX_CUSTOM_DAYS = 400
 const NOT_CONNECTED = "Analytics isn't connected for this client yet."
 const TEMP_UNAVAILABLE = "Analytics couldn't be read right now. Try again later."
 
@@ -25,11 +27,23 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
   server.tool(
     'get_client_analytics',
     "Returns a client's stored analytics: KPIs and trends over a window (7d, 30d or month to date). Returns state 'unavailable' with a reason when analytics isn't connected.",
-    { clientAccountId: clientId, window: z.enum(['7d', '30d', 'mtd']).default('30d') },
-    async ({ clientAccountId, window }) => {
+    {
+      clientAccountId: clientId,
+      window: z.enum(['7d', '30d', 'mtd']).default('30d').describe('Last 7 days, last 30 days (the default) or this month so far'),
+      startDate: z.string().optional().describe('YYYY-MM-DD; use with endDate instead of window'),
+      endDate: z.string().optional().describe('YYYY-MM-DD, not in the future; at most 400 days after startDate'),
+    },
+    async ({ clientAccountId, window, startDate, endDate }) => {
       const scope = await assertClientInScope(ctx, clientAccountId)
       if ('error' in scope) return err(CLIENT_SCOPE_REFUSAL)
       const win = window ?? '30d'
+      let custom: { start: string; end: string } | null = null
+      if (startDate !== undefined || endDate !== undefined) {
+        if (!startDate || !endDate) return err('Give both startDate and endDate, or neither.')
+        const parsed = parseDateRange(startDate, endDate, { maxDays: MAX_CUSTOM_DAYS })
+        if ('error' in parsed) return err(parsed.error)
+        custom = { start: parsed.startDate, end: parsed.endDate }
+      }
       const clients = await loadPortalStoreClients(agencyId, { clientId: scope.id })
       const client = clients?.find((c) => c.id === scope.id)
       if (!client) return ok({ state: 'unavailable', reason: NOT_CONNECTED })
@@ -37,7 +51,7 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
       // A source the client hasn't connected is never queried and never reads as 0.
       if (readable.sources.length === 0) return ok({ state: 'unavailable', reason: NOT_CONNECTED })
       try {
-        const range = resolveWindow(win)
+        const range = custom ? resolveWindow('custom', new Date(), custom) : resolveWindow(win)
         const { kpis, trends } = await withStore(storeAccessFor([client], { team: false }), async (q) => {
           const [kpis, trends] = await Promise.all([readKpis(q, [readable], range), readTrends(q, readable, range)])
           return { kpis, trends }
@@ -59,7 +73,7 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
         const series = Object.fromEntries(
           Object.entries((trends?.series ?? {}) as Record<string, unknown>).filter(([k]) => linked[k]),
         )
-        return ok({ state: 'ok', window: win, kpis: toPortalKpis(kpis, [readable]), trends: { ...trends, series } })
+        return ok({ state: 'ok', ...(custom ? { window: 'custom', startDate: custom.start, endDate: custom.end } : { window: win }), kpis: toPortalKpis(kpis, [readable]), trends: { ...trends, series } })
       } catch {
         return ok({ state: 'unavailable', reason: TEMP_UNAVAILABLE })
       }

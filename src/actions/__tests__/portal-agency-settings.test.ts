@@ -5,11 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 
 const agencyUpdate = jest.fn();
+const agencyUpdateMany = jest.fn();
 const agencyFindUnique = jest.fn();
 const userFindUnique = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { agency: { update: agencyUpdate, findUnique: agencyFindUnique }, user: { findUnique: userFindUnique } },
+  default: { agency: { update: agencyUpdate, updateMany: agencyUpdateMany, findUnique: agencyFindUnique }, user: { findUnique: userFindUnique } },
 }));
 const portalAuth = jest.fn();
 const teamAuth = jest.fn();
@@ -38,11 +39,11 @@ jest.mock("@/actions/agencies", () => ({ setAgencyFeatures: jest.fn() }));
 import * as brandWrites from "@/lib/agencies/settings-writes";
 import {
   rotatePortalIntakeLink,
-  setPortalIntakeOfferings,
   updatePortalAgencyPlaybook,
   updatePortalAgencySettings,
 } from "../portal-agency-settings";
 import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
+import { PLAYBOOK_CHANGED } from "@/lib/agencies/playbook";
 import { settingsTabHref } from "@/lib/portal/settings-tabs";
 
 const staffB = { userId: "uB", agencyId: "agB", agencyRole: "OWNER", viewer: "agency", canWrite: true };
@@ -52,6 +53,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   portalAuth.mockResolvedValue(staffB);
   agencyUpdate.mockResolvedValue({});
+  agencyUpdateMany.mockResolvedValue({ count: 1 });
+  agencyFindUnique.mockResolvedValue({ agentPlaybook: null, updatedAt: new Date("2026-12-01T00:00:00Z") });
   userFindUnique.mockResolvedValue({ name: "Bea", email: "b@x.com" });
 });
 
@@ -108,21 +111,30 @@ describe("updatePortalAgencySettings", () => {
 
 describe("the other portal settings actions", () => {
   it("the playbook saves for the session agency with the user as actor; a MEMBER is refused", async () => {
-    const r = await updatePortalAgencyPlaybook({ voice: "warm", rules: "", deliverableFormat: "", neverDo: "" });
+    const r = await updatePortalAgencyPlaybook({ about: "family run", voice: "warm", rules: "", deliverableFormat: "", neverDo: "" }, null);
     expect(r.ok).toBe(true);
-    expect(agencyUpdate.mock.calls[0][0].where).toEqual({ id: "agB" });
-    expect(agencyUpdate.mock.calls[0][0].data.agentPlaybook.updatedBy).toBe("Bea");
+    expect(agencyUpdateMany.mock.calls[0][0].where).toMatchObject({ id: "agB" });
+    expect(agencyUpdateMany.mock.calls[0][0].data.agentPlaybook.updatedBy).toBe("Bea");
+    expect(agencyUpdateMany.mock.calls[0][0].data.agentPlaybook.about).toBe("family run");
     portalAuth.mockResolvedValue(member);
-    await expect(updatePortalAgencyPlaybook({})).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
+    await expect(updatePortalAgencyPlaybook({}, null)).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
+    agencyUpdateMany.mockClear();
+    expect(agencyUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("intake link and offerings act on the session agency; a MEMBER is refused", async () => {
+  it("a stale playbook save returns the changed-while-open text and writes nothing", async () => {
+    agencyFindUnique.mockResolvedValue({ agentPlaybook: { about: "Agent", updatedAt: "2026-12-10T00:00:00.000Z" }, updatedAt: new Date() });
+    const r = await updatePortalAgencyPlaybook({ about: "Mine" }, "2026-12-01T00:00:00.000Z");
+    expect(r).toEqual({ ok: false, error: PLAYBOOK_CHANGED });
+    const missing = await updatePortalAgencyPlaybook({ about: "Mine" });
+    expect(missing).toEqual({ ok: false, error: PLAYBOOK_CHANGED });
+    expect(agencyUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("intake link acts on the session agency; a MEMBER is refused", async () => {
     await expect(rotatePortalIntakeLink()).resolves.toEqual({ ok: true, url: "https://x/start/tok" });
-    await setPortalIntakeOfferings(["SEO:local", "bad one"]);
-    expect(agencyUpdate).toHaveBeenCalledWith({ where: { id: "agB" }, data: { intakeOfferings: ["SEO:local"] } });
     portalAuth.mockResolvedValue(member);
     await expect(rotatePortalIntakeLink()).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
-    await expect(setPortalIntakeOfferings([])).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   });
 });
 

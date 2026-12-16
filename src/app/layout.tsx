@@ -3,8 +3,9 @@ import localFont from "next/font/local";
 import { Providers } from "@/components/providers";
 import { Toaster } from "sonner";
 import { BrandProvider } from "@/components/shared/brand-context";
-import { getPlatformBrand } from "@/lib/platform/brand";
+import { getPlatformBrand, getPlatformLockup } from "@/lib/platform/brand";
 import { isClientSurface } from "@/lib/platform/client-surface";
+import { NEUTRAL_ICON } from "@/lib/platform/neutral-icon";
 import "./globals.css";
 
 // Bundled in the repo (src/app/fonts, see its README) so a build never needs Google
@@ -36,18 +37,18 @@ const instrumentSerif = localFont({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  // Client surfaces (report links) set their own title and icons; nothing of the platform's here.
-  if (await isClientSurface()) return {};
+  // Client surfaces (report links) set their own title and icon; nothing of the platform's here.
+  if (await isClientSurface()) return { icons: { icon: NEUTRAL_ICON } };
   const brand = getPlatformBrand();
   return {
     title: brand.name,
     description: `${brand.name}: projects, clients and automations in one place`,
     icons: {
       icon: [
+        { url: "/favicon.svg", type: "image/svg+xml" },
         { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
-        { url: "/favicon-64.png", sizes: "64x64", type: "image/png" },
       ],
-      apple: "/favicon-64.png",
+      apple: "/apple-touch-icon.png",
     },
   };
 }
@@ -58,16 +59,18 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // On a client surface the brand sent to the page is blank (it would otherwise sit in the payload).
-  const { name, logoLightUrl, logoDarkUrl } = (await isClientSurface())
+  const clientSurface = await isClientSurface();
+  const { name, logoLightUrl, logoDarkUrl } = clientSurface
     ? { name: "", logoLightUrl: null, logoDarkUrl: null }
     : getPlatformBrand();
+  const lockup = clientSurface ? null : getPlatformLockup();
   return (
     <html lang="en" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${outfit.variable} antialiased`}
         suppressHydrationWarning
       >
-        <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, houseName: "" }}>
+        <BrandProvider brand={{ name, logoLightUrl, logoDarkUrl, lockup, houseName: "" }}>
           <Providers>{children}</Providers>
         </BrandProvider>
         <Toaster richColors position="top-right" />

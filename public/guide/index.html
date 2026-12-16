@@ -197,7 +197,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 11 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
+  <p class="meta">Last updated 17 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -323,6 +323,12 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Admins and managers can mark Google Ads or LSA as "Not used" for a client, so it stops counting as missing.</li>
     <li>Click an agency's name to switch to it and open its portal.</li>
   </ul>
+  <h4>Start form: common questions</h4>
+  <p class="who"><span class="chip mgr">Admin and manager</span></p>
+  <ul>
+    <li>The <b>Start form: common questions</b> card sets what every agency's client form asks. Tick the questions to include and use the arrows to reorder them, then press <b>Save</b> ("Common questions saved.").</li>
+    <li>Business name and email are marked "Always asked" and stay on. Agencies can hide the other questions or make them required, and add their own, from their <a href="#agency-start-form">Intake form</a> settings.</li>
+  </ul>
   <h4>Create an agency</h4>
   <figure class="shot"><img src="img/team-add-agency.jpg" alt="Add agency form" loading="lazy"><figcaption><b>Add agency</b> opens a one-field form.</figcaption></figure>
   <ol class="steps">
@@ -342,6 +348,28 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Platform GBP account</b> works the same way, for Business Profile only. It is tried before the platform Google account.</li>
     <li><b>AI agents for every agency</b> switches agents on platform-wide, after a confirmation "Turn on AI agents for every agency?".</li>
   </ul>
+</section>
+
+<section class="topic" id="team-agent-keys" data-updated="2026-12-15">
+  <h3>Team agent keys</h3>
+  <p class="who"><span class="chip admin">Admin</span></p>
+  <p class="lede">A key lets one of our own AI agents (such as the ones in Discord) work on clients' details, notes and files. Only admins can make or revoke keys. Never give one to an agency.</p>
+  <p class="where">Where: <b>Agencies</b>, the <b>Team agent keys</b> card</p>
+  <ol class="steps">
+    <li>Click <b>New key</b>.</li>
+    <li>Type a <b>Name</b> that says who uses it (for example the agent's name).</li>
+    <li>Leave every agency unticked for a key that reaches all agencies, or tick the agencies it may work on.</li>
+    <li>Create it, then copy the key from the box that appears. It is shown once and can't be shown again: if it's lost, revoke it and make another. The box stays open until you click <b>Done</b>, so a stray click can't lose the key.</li>
+    <li>To stop a key, click <b>Revoke</b> next to it. It stops working straight away, and so do upload links it made that haven't been used yet. The list shows each key's agencies and when it was last used.</li>
+  </ol>
+  <h4>What an agent can do with a key</h4>
+  <ul>
+    <li>See the agencies and clients the key covers, and each client's contact details, Brain and start-form answers. Passwords are never shown.</li>
+    <li>Update a client's Brain and contact details, and create a client. Nothing is emailed and no project is made.</li>
+    <li>Upload a call recording, document or image to the client's Drive folder, and save written notes there. An upload must finish within 5 minutes of starting, so a very large file needs a fast connection. Recordings are turned into a text transcript the agent can read.</li>
+    <li>It can't delete anything, approve a start-form submission, or reach an agency the key doesn't cover.</li>
+  </ul>
+  <aside class="note">File uploads need the client's Drive folder to be set up, and a Google login that can reach it: the agency's own, or else our shared account. If the agency's own login is broken it must be reconnected (the shared account isn't used instead). If something is missing, the agent is told "This client's Drive folder isn't set up yet." or "This agency's Drive login needs reconnecting." Brain edits made by an agent show in the client's Brain history as "Platform team".</aside>
 </section>
 
 <section class="topic" id="team-analytics" data-updated="2026-12-11">
@@ -520,14 +548,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-settings-other" data-updated="2026-12-11">
   <h3>Settings › Playbook and Intake form</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
-  <div class="shots two">
-    <figure class="shot"><img src="img/agency-settings-playbook.jpg" alt="Agent playbook" loading="lazy"><figcaption><b>Playbook</b>: the agency's house rules for every AI agent run.</figcaption></figure>
-    <figure class="shot"><img src="img/agency-settings-intake.jpg" alt="Intake form link and services" loading="lazy"><figcaption><b>Intake form</b>: the public form link and which services it offers.</figcaption></figure>
-  </div>
+  <figure class="shot"><img src="img/agency-settings-playbook.jpg" alt="Agent playbook" loading="lazy"><figcaption><b>Playbook</b>: the agency's house rules for every AI agent run.</figcaption></figure>
   <ul>
-    <li><b>Playbook</b>: house voice, rules, deliverable format and things never to do. Press <b>Save playbook</b>. A client's Brain overrides it for that client.</li>
-    <li><b>Intake form</b>: <b>Create link</b> makes the public link for new clients. <b>Copy</b> it now; it's shown only once. <b>Make a new link</b> stops the old one. Tick the "Services on the form" the client can choose from.</li>
-    <li>Submitted forms land in the "Intake queue", where our team approves or rejects them.</li>
+    <li><b>Playbook</b>: a short <b>About the agency</b> (who you are and how you like work done), house voice, rules, deliverable format and things never to do. Press <b>Save playbook</b>. A client's Brain overrides it for that client.</li>
+    <li><b>Intake form</b>: the link, questions and submissions of your client start form. See <a href="#agency-start-form">Client start form</a>.</li>
   </ul>
 </section>
 
@@ -540,6 +564,34 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Agencies see On/Off pills. A feature that's off says "Contact your account manager to add this". One that's on but missing its login shows why, with a Connect link.</li>
     <li>Our team switches features on and off and decides per tool whether the "Agency can press Run now". That is off by default.</li>
   </ul>
+</section>
+
+<section class="topic" id="agency-start-form" data-updated="2026-12-15">
+  <h3>Client start form</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
+  <p class="lede">A short public form a new client fills in. You choose the questions, share the link, and approve what comes back.</p>
+  <p class="where">Where: <b>Settings › Intake form</b></p>
+  <h4>Choose the questions</h4>
+  <ol class="steps">
+    <li>Under <b>Start form questions</b>, "Common questions" lists what every form asks. Switch <b>Show</b> off to leave a question out, or <b>Required</b> on to make the client answer it. Business name and email are marked "Always asked" and can't be changed.</li>
+    <li>Under "Your questions", press <b>Add a question</b>. Give it a label and pick a type: "Short answer", "Long answer", "Pick one" (2 to 12 options, one per line) or "Yes or no". You can add a help line and make it required. Up to 15 questions. Use the arrows to reorder, the pencil to edit, the bin to delete.</li>
+    <li>Optionally write an <b>Intro line</b>, shown at the top of the form.</li>
+    <li>Press <b>Save</b>. Nothing changes for your clients until you do. To see the form as your client will, open the link you copied.</li>
+  </ol>
+  <h4>Share the link</h4>
+  <ol class="steps">
+    <li>Under <b>Start form link</b>, press <b>Create link</b> and <b>Copy</b> it right away: it is shown only once.</li>
+    <li>Send it to your client. <b>Make a new link</b> stops the old one, and anyone using it sees "This link is no longer active."</li>
+  </ol>
+  <h4>Approve or reject a submission</h4>
+  <ol class="steps">
+    <li>New forms appear under <b>Start form submissions</b> with a "waiting" count. <b>Show answers</b> opens everything the client wrote.</li>
+    <li>Press <b>Approve</b> to create the client. Its contact details are filled in, and the other answers are saved in the client's Brain under "Start form answers" (the business description goes to the business snapshot). It doesn't create a project or send the client anything: set up services and a project from the client's page.</li>
+    <li>Press <b>Reject</b> to turn it down. The reason you type is only for your team.</li>
+    <li>If a client with the same website (or the same name, when there is no website) already exists, you get "Possible duplicate". Choose <b>Open that client</b>, or <b>Approve anyway</b> to create a second one.</li>
+    <li>"Recently reviewed" keeps the last ten, each opening to its answers.</li>
+  </ol>
+  <aside class="note">Agency staff and our team's admins and managers can approve and reject. Team members without that role can look but not change anything.</aside>
 </section>
 
 <section class="topic" id="agency-add-clients" data-updated="2026-12-11">
@@ -588,6 +640,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Goals and strategy</b>: Goal, "How we'll get there", First 90 days, Months 3 to 6, Months 7 to 9, Month 12 and on, Plan started on. Press <b>Save goals</b>. The client sees this on their report.</li>
     <li><b>Brain</b>: the client's profile for the AI agents. <b>Edit</b>, or <b>Fill from website</b> to draft it.</li>
     <li><b>Onboarding</b> form answers.</li>
+    <li><b>Files</b>: recordings, documents and images your account team uploaded for this client. Each row shows the file's name, type and date, with <b>Open</b> to see it in Drive. For a recording, <b>Transcript</b> opens the written version once it's ready ("Transcribing…" while it works). It's read only: if there are none, it says "No files yet."</li>
     <li><b>Accounts</b>: Linked or Not linked per service. Agencies use <b>Change accounts</b>; the team picks accounts on the Data sources card or sends a <b>Send sign-in link</b> to the client.</li>
     <li><b>Client access</b>, <b>Report day</b> (<b>Save report day</b>), <b>Report link</b> and <b>Automations</b> (read only for agencies: "To change a setting, ask your account manager.").</li>
   </ul>
@@ -732,7 +785,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <aside class="note"><b>Run now</b> is off for agency users until our team turns it on per tool ("Ask your account manager to run this."). Then it's once per client per tool per 24 hours. It's disabled on rows still in setup. If the tool's automation is off, the page says "Automatic runs are off for your plan", but review and history still work.</aside>
 </section>
 
-<section class="topic" id="agency-agents" data-updated="2026-12-11">
+<section class="topic" id="agency-agents" data-updated="2026-12-14">
   <h3>AI agents</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">SEO, Content and Ads agents that work across your clients. They propose changes; nothing goes live without your approval.</p>
@@ -741,7 +794,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Fill in each client's <b>Brain</b> first: client page › Setup › Brain, or <b>Draft Brains from websites</b> on Clients. The chat warns "Missing from Brain: …" when something is needed.</li>
     <li>Open <b>AI agents</b> for agency-wide work ("The agent asks which client when it needs one"), or <b>Chat with AI</b> on a client.</li>
     <li>Pick the agent tab (SEO, Content, Ads), press <b>New chat</b> or pick one from "Past chats", type in "Message the … agent", and <b>Send</b>. <b>Stop</b> ends a reply.</li>
-    <li>Proposed actions (Business Profile posts or updates, WordPress drafts, review replies, social posts, suggested tasks, Brain suggestions) wait under "Agent actions" on the client's This month tab. <b>Approve</b> to carry them out.</li>
+    <li>Proposed actions (Business Profile posts or updates, WordPress drafts, review replies, social posts, suggested tasks, Brain suggestions) wait under "Agent actions" on the client's This month tab. <b>Approve</b> to carry them out. For a client with more than one Business Profile, a proposed post shows which location it goes to.</li>
     <li>Documents and images agents make appear under "Saved work", with <b>Save to Drive</b>.</li>
   </ol>
   <aside class="note">Agents need the AI agents feature plus each agent switched on. When off: "AI agents are off for this agency." Past chats stay readable. <b>Fill from website</b> counts as an agent run.</aside>
@@ -752,21 +805,16 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="part" id="part-client">
 <header><h2>Client view</h2><p>What the end client sees. Everything carries their agency's brand, here "MorningDove". Clients can look, never change.</p></header>
 
-<section class="topic" id="client-intake" data-updated="2026-12-11">
-  <h3>The intake form</h3>
+<section class="topic" id="client-intake" data-updated="2026-12-15">
+  <h3>The start form</h3>
   <p class="who"><span class="chip anyone">Anyone with the link</span></p>
-  <p class="lede">"Tell us about the business": a new client fills in their details and gives Google access. "It takes a few minutes. Fill in what you can; you can add the rest later."</p>
-  <div class="shots two">
-    <figure class="shot"><img src="img/client-intake.jpg" alt="Intake form, business basics" loading="lazy"><figcaption>Business basics and goals.</figcaption></figure>
-    <figure class="shot"><img src="img/client-intake-2.jpg" alt="Intake form, brand and voice" loading="lazy"><figcaption>Brand and voice, then <b>Send</b>.</figcaption></figure>
-  </div>
+  <p class="lede">A short page where a new client gives their business details. It carries the agency's logo and name, and the agency decides the questions.</p>
   <ol class="steps">
-    <li>Tick "Which services is this for?" and fill in the business basics (name, website, contact, phone, address, services).</li>
-    <li>Answer the goals, customer and competitor questions, and the brand and voice questions.</li>
-    <li>Follow the steps under "Give us access to your Google accounts". "Read access lets us track and manage results. No passwords needed."</li>
+    <li>Open the link from the agency. If the agency wrote an intro, it shows at the top.</li>
+    <li>Answer the questions. Business name and email are always needed; the agency may ask for more, such as phone, website, address, service area and goals.</li>
     <li>Press <b>Send</b>: "Thanks, we've got everything we need to get started."</li>
   </ol>
-  <p>Errors: "Please fill in the highlighted fields." A replaced link shows "This link is no longer active."</p>
+  <p>Errors: "Please fill in the highlighted fields." A replaced link shows "This link is no longer active." Access to Google accounts is asked for separately, on <a href="#client-access">the access page</a>.</p>
 </section>
 
 <section class="topic" id="client-access" data-updated="2026-12-11">
@@ -889,6 +937,11 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-11">
   <h3>What changed</h3>
   <ul>
+    <li><b>17 Dec 2026</b>: new logo and browser tab icon on the team's screens. Agency portals and client pages show the agency's own logo in the tab, or a plain icon if it has none.</li>
+    <li><b>16 Dec 2026</b>: the Playbook has a new <b>About the agency</b> box at the top. Your account team may add to it after talking with you, so check it now and then.</li>
+    <li><b>15 Dec 2026</b>: a client's Setup tab has a <b>Files</b> card with the recordings and documents your account team uploads for that client, with a link to each transcript.</li>
+    <li><b>15 Dec 2026</b>: the client start form is now one short page. Agencies choose which questions it asks and add their own (<b>Settings › Intake form</b>), and agency staff approve submissions themselves. Approving creates the client and saves the answers in its Brain; it no longer creates a project.</li>
+    <li><b>14 Dec 2026</b>: an agent's Business Profile post now names its location, so clients with several profiles can get posts on each one.</li>
     <li><b>11 Dec 2026</b>: new look for the team sign-in page. The left side now shows examples from a client report (map grid, rankings, calls and leads, AI answers), and the link to <b>Sign in with an email code</b> now says it is for agency staff and clients.</li>
     <li><b>11 Dec 2026</b>: added <b>AI visibility</b>: a monthly check of whether AI assistants recommend each client, on Analytics and in the client report.</li>
     <li><b>11 Dec 2026</b>: added screenshots of every screen and more step-by-step detail. Agencies now get an owner: the first person invited, or whoever gets <b>Make owner</b> on Settings › Team.</li>

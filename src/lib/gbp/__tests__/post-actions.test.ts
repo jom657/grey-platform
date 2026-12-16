@@ -12,6 +12,7 @@ jest.mock("@/lib/gbp/linkage", () => ({ getClientGbpLocationNames: jest.fn() }))
 
 import { approveGbpPostWith, editGbpPostWith, discardGbpPostWith, createGbpPostFromPayloadWith } from "@/lib/gbp/post-actions";
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
+import { GBP_LOCATION_GONE } from "@/lib/gbp/location-pick";
 import { featureBlockFor } from "@/lib/agencies/features";
 import { createLocalPost } from "@/lib/gbp/api";
 import type { GbpDb } from "@/lib/gbp/config";
@@ -187,6 +188,22 @@ describe("agent posts (W3 Task 8)", () => {
       ctaType: null,
       ctaUrl: null,
     });
+  });
+
+  it("a chosen location id posts to that location", async () => {
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue({ id: "c1" });
+    (getClientGbpLocationNames as jest.Mock).mockResolvedValue([LOC, "accounts/1/locations/3"]);
+    await createGbpPostFromPayloadWith(db, "c1", { body: "Hello", locationId: "3" });
+    expect(db.gbpPost.create.mock.calls[0][0].data.locationName).toBe("accounts/1/locations/3");
+  });
+
+  it("a location id no longer linked is refused, nothing made", async () => {
+    const db = makeDb();
+    db.clientAccount.findFirst.mockResolvedValue({ id: "c1" });
+    (getClientGbpLocationNames as jest.Mock).mockResolvedValue([LOC]);
+    expect(await createGbpPostFromPayloadWith(db, "c1", { body: "Hello", locationId: "3" })).toEqual({ ok: false, error: GBP_LOCATION_GONE });
+    expect(db.gbpPost.create).not.toHaveBeenCalled();
   });
 
   it("foreign client is Not found", async () => {

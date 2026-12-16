@@ -75,6 +75,8 @@ function withClientSurfaceMark(requestHeaders: Headers, r: Response | undefined 
   return out;
 }
 
+// The team MCP upload links (/api/team-mcp/upload/<token>) skip the proxy: it would buffer the request
+// body (large recordings). That route takes no session and authorizes by its signed token alone.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/team-mcp/upload/).*)"],
 };

@@ -13,6 +13,7 @@ jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {
     throw new Error("notFound");
   }),
+  unstable_rethrow: jest.fn(),
 }));
 
 const ROWS = [
@@ -92,6 +93,10 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
   loadWorkPanelData: jest.fn(async () => ({ month: "2026-12", current: "2026-12", previous: "2026-11", dateRange: {}, items: [{ hidden: false }, { hidden: true }], more: 0, manual: [{}], plan: null })),
 }));
 
+// The Files card's read (Setup tab only).
+const listFiles = jest.fn<Promise<unknown[]>, [string]>(async () => []);
+jest.mock("@/actions/portal-client-files", () => ({ listPortalClientFiles: (id: string) => listFiles(id) }));
+
 const enabledAgents = jest.fn<Promise<string[]>, [string]>(async () => []);
 jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => enabledAgents(id) }));
 const listDeliverables = jest.fn<Promise<unknown>, [string]>(async () => []);
@@ -159,6 +164,7 @@ beforeEach(() => {
   enabledAgents.mockResolvedValue([]);
   listDeliverables.mockResolvedValue([]);
   listActions.mockResolvedValue([]);
+  listFiles.mockResolvedValue([]);
   tasksOn.mockResolvedValue(false);
   currentLink.mockResolvedValue(null);
   linkedIds.mockResolvedValue(0);
@@ -205,6 +211,17 @@ it("Setup renders accounts, report day, report link and automations, without the
   expect(getAutomations).toHaveBeenCalled();
   expect(getAnalytics).not.toHaveBeenCalled();
   expect(linkedAccounts).toHaveBeenCalledWith("agA", "a1");
+});
+
+it("the Files card's read runs only on the Setup tab", async () => {
+  const names = await render({ tab: "setup" });
+  expect(names).toContain("ClientFilesCard");
+  expect(listFiles.mock.calls).toEqual([["a1"]]);
+  listFiles.mockClear();
+  for (const tab of ["this-month", "report", "results"]) {
+    expect(await render({ tab })).not.toContain("ClientFilesCard");
+  }
+  expect(listFiles).not.toHaveBeenCalled();
 });
 
 it("agency A can't open agency B's client", async () => {

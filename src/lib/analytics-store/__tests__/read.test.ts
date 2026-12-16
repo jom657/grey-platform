@@ -253,9 +253,13 @@ describe("readKpis", () => {
   it("ad spend KPI is the sum of the three channel lines", async () => {
     const { q } = fakeQ((sql, params) => {
       if (isTotals(sql, "fb_day")) return [totalsRow(102, { cost_micros: 500_000_000 }, { cost_micros: 400_000_000 })];
-      // The LSA account's Ads rows are the same money as lsa_day: excluded by scope.
+      // The LSA account's Local Services campaigns are the same money as lsa_day: subtracted from its ads_day.
       if (isTotals(sql, "ads_day"))
-        return inScope(params, [totalsRow(203, { cost_micros: 1_000_000_000 }, { cost_micros: 800_000_000 }), totalsRow(202, { cost_micros: 200_000_000 })]);
+        return inScope(params, [
+          totalsRow(203, { cost_micros: 1_000_000_000 }, { cost_micros: 800_000_000 }),
+          totalsRow(202, { cost_micros: 200_000_000 }, { cost_micros: 100_000_000 }),
+        ]);
+      if (isTotals(sql, "ads_campaign_day")) return inScope(params, [totalsRow(202, { cost_micros: 200_000_000 }, { cost_micros: 100_000_000 })]);
       if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 5, cost_micros: 200_000_000 }, { leads: 4, cost_micros: 100_000_000 })];
       return [];
     });
@@ -265,6 +269,45 @@ describe("readKpis", () => {
     const ch = await readChannelTotals(q, clients, WIN);
     expect(ch.reduce((n, c) => n + c.spend, 0)).toBe(1700);
     expect(ch.reduce((n, c) => n + c.spendPrior, 0)).toBe(1300);
+  });
+
+  it("an LSA account that also runs Search campaigns keeps that spend (parity 2026-12-12: 942 vs 4,519)", async () => {
+    // One Ads account, listed as the client's LSA customer, running Search and Local Services.
+    const lsaAndSearch: StoreClient = { ...greyClient, lsaCustomerIds: ["1234567890"] };
+    const { q, calls } = fakeQ((sql, params) => {
+      if (isTotals(sql, "ads_day")) return inScope(params, [totalsRow(202, { cost_micros: 4_519_220_000, conversions: 20 }, { cost_micros: 3_000_000_000, conversions: 10 })]);
+      if (isTotals(sql, "ads_campaign_day")) return inScope(params, [totalsRow(202, { cost_micros: 942_240_000, conversions: 6 }, { cost_micros: 500_000_000, conversions: 2 })]);
+      if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 14, cost_micros: 942_240_000 }, { leads: 12, cost_micros: 500_000_000 })];
+      return [];
+    });
+    const k = await readKpis(q, [lsaAndSearch], WIN);
+    expect(k.spend.current).toBeCloseTo(4519.22, 2);
+    expect(k.spend.google).toBeCloseTo(3576.98, 2);
+    expect(k.spend.lsa).toBeCloseTo(942.24, 2);
+    expect(k.spend.prior).toBeCloseTo(3000, 2);
+    // Only the LSA account's Local Services campaigns are subtracted.
+    const local = calls.find((c) => isTotals(c.sql, "ads_campaign_day"));
+    expect(local?.sql).toMatch(/campaign_type = 'LOCAL_SERVICES'/);
+    expect(local?.params[1]).toEqual([202]);
+
+    const ch = await readChannelTotals(q, [lsaAndSearch], WIN);
+    expect(ch.find((c) => c.channel === "google-ads")).toMatchObject({ results: 14, resultsPrior: 8 });
+    expect(ch.reduce((n, c) => n + c.spend, 0)).toBeCloseTo(4519.22, 2);
+
+    const [row] = await readClientRows(q, [lsaAndSearch], WIN);
+    expect(row.spend).toBeCloseTo(4519.22, 2);
+  });
+
+  it("an LSA account's subtraction never goes below zero", async () => {
+    const lsaOnly: StoreClient = { ...greyClient, lsaCustomerIds: ["1234567890"] };
+    const { q } = fakeQ((sql, params) => {
+      if (isTotals(sql, "ads_day")) return inScope(params, [totalsRow(202, { cost_micros: 100_000_000 })]);
+      if (isTotals(sql, "ads_campaign_day")) return inScope(params, [totalsRow(202, { cost_micros: 120_000_000 })]);
+      if (isTotals(sql, "lsa_day")) return [totalsRow(202, { leads: 1, cost_micros: 120_000_000 })];
+      return [];
+    });
+    const k = await readKpis(q, [lsaOnly], WIN);
+    expect(k.spend).toMatchObject({ google: 0, lsa: 120, current: 120 });
   });
 
   it("a client with nothing connected runs no query and reads zero", async () => {
@@ -419,15 +462,19 @@ describe("readCampaigns", () => {
     expect(r.resultsPrior).toBeNull();
   });
 
-  it("an LSA account's campaigns are out of scope, rows from unknown sources are dropped, limit applies", async () => {
+  it("an LSA account's Search campaigns are listed, its Local Services campaigns are not; unknown sources dropped; limit applies", async () => {
     const { q, calls } = fakeQ((sql) =>
       sql.includes("ads_campaign_day") ? [adsRow({ t_source: 999, k: "999:x", t_external: "x" }), adsRow({ c_spend: 5, t_source: 203, k: "203:c1" })] : []
     );
     const out = await readCampaigns(q, [greyWithLsa], WIN, 1);
     expect(out).toHaveLength(1);
     expect(out[0].spend).toBe(5);
-    expect(calls[0].params[1]).toEqual([203]);
-    expect(calls[0].sql).toMatch(/LIMIT 1\b/);
+    const adsCall = calls.find((c) => c.sql.includes("ads_campaign_day"))!;
+    expect(adsCall.params[1]).toEqual([202, 203]);
+    // Local Services campaigns are left out only for the LSA account (202): lsa_day holds that money.
+    expect(adsCall.sql).toMatch(/campaign_type = 'LOCAL_SERVICES' AND source_id = ANY\(\$\d+::int\[\]\)/);
+    expect(adsCall.params.at(-1)).toEqual([202]);
+    expect(adsCall.sql).toMatch(/LIMIT 1\b/);
   });
 
   it("nothing connected runs no query", async () => {

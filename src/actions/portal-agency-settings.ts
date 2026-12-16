@@ -10,10 +10,9 @@ import { requirePortalWrite } from "@/lib/portal/write-guard";
 import {
   rotateIntakeLink,
   saveAgencyPlaybook,
-  setIntakeOfferings,
   updateAgencyBrandFields,
 } from "@/lib/agencies/settings-writes";
-import type { AgencyPlaybook } from "@/lib/agencies/playbook";
+import { PLAYBOOK_CHANGED, PlaybookChangedError, type AgencyPlaybook } from "@/lib/agencies/playbook";
 
 const brandSchema = z.object({
   brandName: z.string().max(200).optional(),
@@ -44,14 +43,16 @@ export async function updatePortalAgencySettings(input: unknown): Promise<{ ok: 
 
 export async function updatePortalAgencyPlaybook(
   input: unknown,
+  expectedUpdatedAt?: string | null,
 ): Promise<{ ok: true; playbook: AgencyPlaybook } | { ok: false; error: string }> {
   const gate = await requirePortalWrite();
   if (!gate.ok) return gate;
   try {
-    const playbook = await saveAgencyPlaybook(gate.me.agencyId, input, gate.me.userId);
+    const playbook = await saveAgencyPlaybook(gate.me.agencyId, input, gate.me.userId, expectedUpdatedAt);
     refresh();
     return { ok: true, playbook };
-  } catch {
+  } catch (e) {
+    if (e instanceof PlaybookChangedError) return { ok: false, error: PLAYBOOK_CHANGED };
     return { ok: false, error: "Couldn't save. Each field can be up to 4000 characters." };
   }
 }
@@ -62,12 +63,4 @@ export async function rotatePortalIntakeLink(): Promise<{ ok: true; url: string 
   const { url } = await rotateIntakeLink(gate.me.agencyId);
   refresh();
   return { ok: true, url };
-}
-
-export async function setPortalIntakeOfferings(offerings: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
-  const gate = await requirePortalWrite();
-  if (!gate.ok) return gate;
-  const r = await setIntakeOfferings(gate.me.agencyId, Array.isArray(offerings) ? offerings : []);
-  refresh();
-  return r;
 }

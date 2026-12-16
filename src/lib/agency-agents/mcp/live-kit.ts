@@ -4,20 +4,25 @@ import { ClientLoginError } from '@/lib/platform/client-login'
 import { AgencyConnectionError } from '@/lib/agencies/connections'
 import { SourceAccessError, FetchQuotaError, type SourceKind, type SourceRow } from '@/lib/analytics-store/fetch/types'
 import { Ga4QuotaExhaustedError } from '@/lib/analytics-store/fetch/rate-limit'
+import { AdsQuotaPausedError } from '@/lib/lsa/ads-api'
 
-export type LiveService = 'GOOGLE_GBP' | 'GOOGLE_GSC' | 'GOOGLE_GA'
+export type LiveService = 'GOOGLE_GBP' | 'GOOGLE_GSC' | 'GOOGLE_GA' | 'GOOGLE_ADS'
 
 export const LIVE_LABEL: Record<LiveService, string> = {
   GOOGLE_GBP: 'Business Profile',
   GOOGLE_GSC: 'Search Console',
   GOOGLE_GA: 'Google Analytics',
+  GOOGLE_ADS: 'Google Ads',
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
 
 function validDay(d: string): boolean {
-  return DAY_RE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d
+  if (!DAY_RE.test(d)) return false
+  const t = new Date(`${d}T00:00:00Z`).getTime()
+  // An impossible month such as 13 is an Invalid Date, which has no ISO string.
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d
 }
 
 /** Checks a YYYY-MM-DD range: both dates real, start <= end, end not after today (UTC), at most `maxDays` days (inclusive). */
@@ -46,7 +51,7 @@ export function loginRefusal(service: LiveService, err: unknown): string | null 
   }
   if (err instanceof AgencyConnectionError) return reconnect
   if (err instanceof SourceAccessError) return `The connected login can't read this client's ${label}. Check its access.`
-  if (err instanceof FetchQuotaError || err instanceof Ga4QuotaExhaustedError) return `${label} is busy right now. Try again later.`
+  if (err instanceof FetchQuotaError || err instanceof Ga4QuotaExhaustedError || err instanceof AdsQuotaPausedError) return `${label} is busy right now. Try again later.`
   return null
 }
 
@@ -77,6 +82,7 @@ const PICK_NOUN: Record<LiveService, string> = {
   GOOGLE_GSC: 'Search Console site',
   GOOGLE_GA: 'Google Analytics property',
   GOOGLE_GBP: 'Business Profile',
+  GOOGLE_ADS: 'Google Ads account',
 }
 
 /** The first source by default, or the one `wanted` names (normalized like stored ids); an id that is not the client's is refused. */

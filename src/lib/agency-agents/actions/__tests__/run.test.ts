@@ -510,6 +510,15 @@ describe('editAction', () => {
     )
   })
 
+  it("a post's location stays as proposed: an edit can't move it or add one (parity 2026-12-12)", async () => {
+    store.proposals = [action({ actionKind: 'gbp_post', payload: { body: 'Hi', locationId: '456', locationTitle: 'Acme Gutters' } })]
+    await editAction('agA', 'a1', 'u1', { body: 'Hi there', locationId: '999', locationTitle: 'Forged' }, 0, { now })
+    expect(parseActionPayload).toHaveBeenLastCalledWith('gbp_post', { body: 'Hi there', locationId: '456', locationTitle: 'Acme Gutters' }, NOW, { stored: true })
+    store.proposals = [action({ actionKind: 'gbp_post', payload: { body: 'Hi' } })]
+    await editAction('agA', 'a1', 'u1', { body: 'Hi there', locationId: '999' }, 0, { now })
+    expect(parseActionPayload).toHaveBeenLastCalledWith('gbp_post', { body: 'Hi there' }, NOW, { stored: true })
+  })
+
   it('edit on FAILED discards the target', async () => {
     const discardTarget = jest.fn(async () => {})
     exec = makeExecutor({ discardTarget })
