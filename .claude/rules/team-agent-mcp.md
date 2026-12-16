@@ -93,4 +93,4 @@ Scope helper first (`assertAgency` / `assertClient` before any read), data only 
 
 - A real large upload (hundreds of MB) to a real Drive folder through the upload link.
 - A real transcription run: ffmpeg in the container, memory use on a long recording, the self-hosted transcription service and the Whisper fallback.
-- The end-to-end run with a real key from a real MCP client (the runbook's Part A), including the Brain history showing "Platform team". (The tools were run once in memory against `platform_dev` with a hand-built context and no key: see the Task 7 report; the HTTP route, key check and call log were not part of that run.)
+- The end-to-end run with a real key from a real MCP client (the runbook's Part A), including the Brain history showing "Platform team". The new tools (find, results, tasks, agency info, onboarding) have only been run against mocks, not against a database.
