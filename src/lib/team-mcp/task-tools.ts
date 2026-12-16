@@ -19,6 +19,7 @@ import { withLogCategory } from './log-category'
 
 const TASKS_OFF = 'Tasks are off for this agency.'
 const TASK_REFUSAL = "That task isn't available."
+const BOARD_REFUSAL = "That client's task board isn't available. Try again."
 const BAD_DATE = 'Dates must be YYYY-MM-DD.'
 const DETAILS_NOTE = 'The task was created, but its details could not be saved.'
 const LIST_MAX = 100
@@ -37,8 +38,8 @@ function parseDay(value: string): Date | null {
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** Tool-level failures from the helpers: shown as written, or the task refusal. */
-function helperError(e: unknown) {
-  if (e instanceof AgencyTaskNotFound) return err(TASK_REFUSAL)
+function helperError(e: unknown, notFound: string = TASK_REFUSAL) {
+  if (e instanceof AgencyTaskNotFound) return err(notFound)
   if (e instanceof AgencyTaskInputError) return err(e.message)
   throw e
 }
@@ -86,7 +87,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
           dueDate: r.dueDate ? r.dueDate.toISOString().slice(0, 10) : null,
           priority: r.priority,
           isDone: r.isDone,
-          onReport: r.onReport,
+          onReport: r.onReport && r.boardOnReport,
         })),
         total: rows.length,
       })
@@ -156,7 +157,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
         }
         return ok(result)
       } catch (e) {
-        return helperError(e)
+        return helperError(e, BOARD_REFUSAL)
       }
     },
   )
@@ -244,7 +245,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
 
   server.tool(
     'comment_on_task',
-    "Adds a comment to a task, shown as from the platform team. The agency can read comments on its clients' tasks, so write nothing internal. Nobody is emailed.",
+    "Adds a comment to a task. It is shown under the name of the admin who made this key, and the agency can read comments on its clients' tasks, so write nothing internal. Name the sender in the text only when asked. Nobody is emailed.",
     {
       agencyId,
       taskId: z.string().describe('Task id, from list_tasks'),

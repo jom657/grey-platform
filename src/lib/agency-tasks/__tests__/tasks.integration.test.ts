@@ -198,7 +198,7 @@ run("agency task writes against canary data", () => {
 
     const all = await t.listAgencyTasks(A, {}, NOW);
     expect(mine(all)).toEqual([name("far"), name("late"), name("nodue"), name("today"), name("week")]);
-    expect(all.find((r) => r.id === late)).toMatchObject({ clientAccountId: aClient, columnName: "To do", isDone: false, onReport: true });
+    expect(all.find((r) => r.id === late)).toMatchObject({ clientAccountId: aClient, columnName: "To do", isDone: false, onReport: true, boardOnReport: true });
     expect(all.some((r) => r.id === foreign)).toBe(false);
     expect(mine(await t.listAgencyTasks(A, { clientAccountId: other }, NOW))).toEqual([name("nodue")]);
     expect(mine(await t.listAgencyTasks(A, { due: "overdue" }, NOW))).toEqual([name("late")]);

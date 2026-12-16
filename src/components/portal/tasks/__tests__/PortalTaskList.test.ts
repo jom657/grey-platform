@@ -38,6 +38,7 @@ function row(over: Partial<AgencyTaskListRow>): AgencyTaskListRow {
     clientName: "Acme",
     subprojectId: "s",
     subprojectName: "Agency tasks",
+    boardOnReport: true,
     columnName: "To do",
     isDone: false,
     ...over,

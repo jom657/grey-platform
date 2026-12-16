@@ -168,7 +168,7 @@ describe('scope and switches', () => {
 describe('list_tasks', () => {
   const row = (i: number) => ({
     id: `t${i}`, title: `Task ${i}`, description: 'secret', priority: 'HIGH', dueDate: new Date('2026-12-20T00:00:00Z'),
-    columnName: 'To Do', subprojectName: 'Agency tasks', clientName: 'Acme', clientAccountId: 'cA1', isDone: false, onReport: true,
+    columnName: 'To Do', subprojectName: 'Agency tasks', clientName: 'Acme', clientAccountId: 'cA1', isDone: false, onReport: true, boardOnReport: true,
   })
 
   it('maps rows, passes filters and caps at 100', async () => {
@@ -182,6 +182,16 @@ describe('list_tasks', () => {
       id: 't0', title: 'Task 0', client: 'Acme', clientId: 'cA1', board: 'Agency tasks', column: 'To Do',
       dueDate: '2026-12-20', priority: 'HIGH', isDone: false, onReport: true,
     })
+  })
+
+  it('onReport needs both the task flag and the board switch', async () => {
+    listAgencyTasks.mockResolvedValue([
+      { ...row(1), onReport: true, boardOnReport: true },
+      { ...row(2), onReport: true, boardOnReport: false },
+      { ...row(3), onReport: false, boardOnReport: true },
+    ])
+    const data = json(await setup(onlyA).call('list_tasks', { agencyId: 'A' }))
+    expect(data.tasks.map((t: { onReport: boolean }) => t.onReport)).toEqual([true, false, false])
   })
 
   it('refuses a foreign client', async () => {
@@ -254,11 +264,31 @@ describe('create_task', () => {
     expect(createAgencyTask).not.toHaveBeenCalled()
   })
 
-  it('returns an input error as written, tagged for the log', async () => {
+  it('returns an input error as written, with no log category', async () => {
     createAgencyTask.mockRejectedValue(new AgencyTaskInputError('Give the task a title'))
     const r = await call({ title: '  ' })
     expect(r.isError).toBe(true)
     expect(text(r)).toBe('Give the task a title')
+    expect(logCategoryOf(r)).toBeNull()
+  })
+
+  it('a missing board during create does not say the task is unavailable', async () => {
+    loadSubprojectBoard.mockRejectedValue(new AgencyTaskNotFound())
+    const r = await call()
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe("That client's task board isn't available. Try again.")
+    createAgencyTask.mockRejectedValue(new AgencyTaskNotFound())
+    loadSubprojectBoard.mockResolvedValue({ projectId: 'p1', subprojectId: 'sp1', columns: COLS })
+    expect(text(await call())).toBe("That client's task board isn't available. Try again.")
+  })
+
+  it('comment_on_task describes the author as the key maker, not the platform team', () => {
+    // descriptions are the second argument; checked through a capturing server
+    const descs: string[] = []
+    registerTeamTaskTools({ tool: (_n: string, d: string) => void descs.push(d) } as never, onlyA)
+    const all = descs.join(' ').toLowerCase()
+    expect(all).not.toContain('platform team')
+    expect(descs.find((d) => d.includes('Adds a comment'))).toMatch(/name of the admin who made this key/)
   })
 })
 
