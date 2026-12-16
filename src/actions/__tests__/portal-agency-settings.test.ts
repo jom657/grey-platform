@@ -107,10 +107,11 @@ describe("updatePortalAgencySettings", () => {
 
 describe("the other portal settings actions", () => {
   it("the playbook saves for the session agency with the user as actor; a MEMBER is refused", async () => {
-    const r = await updatePortalAgencyPlaybook({ voice: "warm", rules: "", deliverableFormat: "", neverDo: "" });
+    const r = await updatePortalAgencyPlaybook({ about: "family run", voice: "warm", rules: "", deliverableFormat: "", neverDo: "" });
     expect(r.ok).toBe(true);
     expect(agencyUpdate.mock.calls[0][0].where).toEqual({ id: "agB" });
     expect(agencyUpdate.mock.calls[0][0].data.agentPlaybook.updatedBy).toBe("Bea");
+    expect(agencyUpdate.mock.calls[0][0].data.agentPlaybook.about).toBe("family run");
     portalAuth.mockResolvedValue(member);
     await expect(updatePortalAgencyPlaybook({})).resolves.toEqual({ ok: false, error: TEAM_READ_ONLY });
   });

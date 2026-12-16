@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AgencyPlaybook } from "@/lib/agencies/playbook";
 
 const FIELDS = [
+  { key: "about", label: "About the agency" },
   { key: "voice", label: "House voice" },
   { key: "rules", label: "Rules" },
   { key: "deliverableFormat", label: "Deliverable format" },
@@ -29,6 +30,7 @@ export function AgencyPlaybookCard({
   readOnly?: boolean;
 }) {
   const [values, setValues] = useState({
+    about: initial?.about ?? "",
     voice: initial?.voice ?? "",
     rules: initial?.rules ?? "",
     deliverableFormat: initial?.deliverableFormat ?? "",

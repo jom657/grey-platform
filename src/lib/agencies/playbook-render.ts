@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-const text = z.string().max(4000);
+const text = z.string().max(4000); // PLAYBOOK_SECTION_MAX
 
 export const agencyPlaybookSchema = z.object({
+  about: text.optional(),
   voice: text.optional(),
   rules: text.optional(),
   deliverableFormat: text.optional(),
@@ -13,7 +14,13 @@ export const agencyPlaybookSchema = z.object({
 
 export type AgencyPlaybook = z.infer<typeof agencyPlaybookSchema>;
 
-const SECTIONS: Array<[keyof AgencyPlaybook, string]> = [
+/** The four-thousand-character text sections, in the order they are rendered. */
+export const PLAYBOOK_SECTIONS = ["about", "voice", "rules", "deliverableFormat", "neverDo"] as const;
+export type PlaybookSection = (typeof PLAYBOOK_SECTIONS)[number];
+export const PLAYBOOK_SECTION_MAX = 4000;
+
+const SECTIONS: Array<[PlaybookSection, string]> = [
+  ["about", "About the agency"],
   ["voice", "House voice"],
   ["rules", "Rules"],
   ["deliverableFormat", "Deliverable format"],

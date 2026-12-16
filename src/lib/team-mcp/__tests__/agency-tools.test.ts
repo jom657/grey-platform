@@ -1,0 +1,85 @@
+/**
+ * @jest-environment node
+ */
+jest.mock('@/lib/prisma', () => ({
+  __esModule: true,
+  default: { agency: { findUnique: async (q: { where: { id: string } }) => AGENCIES[q.where.id] ?? null } },
+}))
+const AGENCIES: Record<string, { id: string; name: string; kind: string }> = {
+  A: { id: 'A', name: 'Agency A', kind: 'WHITE_LABEL' },
+  B: { id: 'B', name: 'Agency B', kind: 'WHITE_LABEL' },
+}
+jest.mock('@/lib/tenant/db', () => ({ tenantDb: () => ({}) }))
+jest.mock('@/lib/agency-workspace/team-access', () => ({ teamMayConnectReportingLogin: jest.fn() }))
+
+const editPlaybookSection = jest.fn()
+jest.mock('@/lib/agencies/playbook', () => ({
+  PLAYBOOK_SECTIONS: ['about', 'voice', 'rules', 'deliverableFormat', 'neverDo'],
+  agencyPlaybookSchema: { safeParse: () => ({ success: false }) },
+  editPlaybookSection: (...a: unknown[]) => editPlaybookSection(...a),
+}))
+const readAgencyForTeam = jest.fn()
+jest.mock('../agencies', () => ({ readAgencyForTeam: (...a: unknown[]) => readAgencyForTeam(...a) }))
+
+import { registerTeamAgencyTools } from '../agency-tools'
+import { TEAM_AGENCY_REFUSAL, type TeamContext } from '../context'
+import { logCategoryOf } from '../log-category'
+
+type Result = { content: { text: string }[]; isError?: boolean }
+type Handler = (args: Record<string, unknown>) => Promise<Result>
+function setup(ctx: TeamContext) {
+  const tools = new Map<string, Handler>()
+  registerTeamAgencyTools({ tool: (name: string, _d: string, _s: unknown, h: Handler) => void tools.set(name, h) } as never, ctx)
+  return { call: (name: string, args: Record<string, unknown> = {}) => tools.get(name)!(args), tools }
+}
+const text = (r: Result) => r.content[0].text.replace(/^Error: /, '')
+const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
+
+beforeEach(() => {
+  jest.resetAllMocks()
+})
+
+describe('get_agency', () => {
+  it('refuses an agency outside the key and reads nothing', async () => {
+    const r = await setup(onlyA).call('get_agency', { agencyId: 'B' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe(TEAM_AGENCY_REFUSAL)
+    expect(readAgencyForTeam).not.toHaveBeenCalled()
+  })
+  it('returns the agency view', async () => {
+    readAgencyForTeam.mockResolvedValue({ id: 'A', name: 'Agency A', hasStartFormLink: true, playbook: null })
+    const r = await setup(onlyA).call('get_agency', { agencyId: 'A' })
+    expect(JSON.parse(r.content[0].text)).toMatchObject({ id: 'A', hasStartFormLink: true })
+  })
+})
+
+describe('update_agency_info', () => {
+  const args = { agencyId: 'A', section: 'about', mode: 'append', content: ' Family run ' }
+  it('refuses an agency outside the key and writes nothing', async () => {
+    const r = await setup(onlyA).call('update_agency_info', { ...args, agencyId: 'B' })
+    expect(text(r)).toBe(TEAM_AGENCY_REFUSAL)
+    expect(editPlaybookSection).not.toHaveBeenCalled()
+  })
+  it('stamps Platform team and passes the trimmed content', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: true, updatedAt: 'now', length: 10 })
+    const r = await setup(onlyA).call('update_agency_info', args)
+    expect(r.isError).toBeUndefined()
+    expect(editPlaybookSection).toHaveBeenCalledWith('A', 'about', 'append', 'Family run', 'Platform team')
+  })
+  it('too_long gives the counts and is logged as playbook_refused', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: false, reason: 'too_long', length: 4012 })
+    const r = await setup(onlyA).call('update_agency_info', args)
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe('That section can hold 4,000 characters; this would make it 4,012. Shorten it or replace the section.')
+    expect(logCategoryOf(r)).toBe('playbook_refused')
+  })
+  it('conflict says to read again', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: false, reason: 'conflict' })
+    const r = await setup(onlyA).call('update_agency_info', args)
+    expect(text(r)).toBe('Someone else just changed this. Read it again with get_agency and retry.')
+  })
+  it('not_found is the agency refusal', async () => {
+    editPlaybookSection.mockResolvedValue({ ok: false, reason: 'not_found' })
+    expect(text(await setup(onlyA).call('update_agency_info', args))).toBe(TEAM_AGENCY_REFUSAL)
+  })
+})
