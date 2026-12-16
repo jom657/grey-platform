@@ -7,6 +7,7 @@ import { logCategoryOf } from './log-category'
 import { registerTeamReadTools } from './read-tools'
 import { registerTeamWriteTools } from './write-tools'
 import { registerTeamFileTools } from './file-tools'
+import { registerTeamResultsTools } from './results-tools'
 
 const GENERIC_FAILURE = 'Something went wrong. Try again.'
 const MAX_LOG_TEXT = 200
@@ -82,6 +83,7 @@ export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): 
   } as unknown as AgentToolServer
 
   registerTeamReadTools(logged, ctx)
+  registerTeamResultsTools(logged, ctx)
   registerTeamWriteTools(logged, ctx)
   registerTeamFileTools(logged, ctx, env)
   return server

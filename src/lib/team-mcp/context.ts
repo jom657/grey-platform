@@ -28,10 +28,10 @@ export function agencyAllowed(ctx: TeamContext, agencyId: string): boolean {
 export async function assertAgency(
   ctx: TeamContext,
   agencyId: string,
-): Promise<{ id: string; name: string } | { error: string }> {
+): Promise<{ id: string; name: string; kind: string } | { error: string }> {
   if (!isId(agencyId) || !agencyAllowed(ctx, agencyId)) return { error: TEAM_AGENCY_REFUSAL }
-  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true, name: true } })
-  return agency ? { id: agency.id, name: agency.name } : { error: TEAM_AGENCY_REFUSAL }
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { id: true, name: true, kind: true } })
+  return agency ? { id: agency.id, name: agency.name, kind: agency.kind } : { error: TEAM_AGENCY_REFUSAL }
 }
 
 /** The client, when the agency passes `assertAgency` and the client is that agency's; otherwise a refusal. */

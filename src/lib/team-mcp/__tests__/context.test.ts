@@ -36,7 +36,10 @@ import {
   type TeamContext,
 } from '../context'
 
-const AGENCIES: Record<string, { id: string; name: string }> = { A: { id: 'A', name: 'Agency A' }, B: { id: 'B', name: 'Agency B' } }
+const AGENCIES: Record<string, { id: string; name: string; kind: string }> = {
+  A: { id: 'A', name: 'Agency A', kind: 'WHITE_LABEL' },
+  B: { id: 'B', name: 'Agency B', kind: 'HOUSE' },
+}
 // Clients by agency: cA1 belongs to A, cB1 to B. tenantDb(agencyId) only finds its own.
 const CLIENTS: Record<string, string> = { cA1: 'A', cB1: 'B' }
 
@@ -70,10 +73,10 @@ describe('assertAgency', () => {
     expect(await assertAgency(all, 'missing')).toEqual({ error: TEAM_AGENCY_REFUSAL })
   })
 
-  it('an all-agency key passes for A and B', async () => {
-    expect(await assertAgency(all, 'A')).toEqual({ id: 'A', name: 'Agency A' })
-    expect(await assertAgency(all, 'B')).toEqual({ id: 'B', name: 'Agency B' })
-    expect(await assertAgency(onlyA, 'A')).toEqual({ id: 'A', name: 'Agency A' })
+  it('an all-agency key passes for A and B, with the agency kind', async () => {
+    expect(await assertAgency(all, 'A')).toEqual({ id: 'A', name: 'Agency A', kind: 'WHITE_LABEL' })
+    expect(await assertAgency(all, 'B')).toEqual({ id: 'B', name: 'Agency B', kind: 'HOUSE' })
+    expect(await assertAgency(onlyA, 'A')).toEqual({ id: 'A', name: 'Agency A', kind: 'WHITE_LABEL' })
   })
 
   it.each([[''], [undefined], [null], [42], [{}]])('refuses a non-string or empty id (%p) without a query', async (bad) => {
