@@ -1,14 +1,22 @@
-// Team agent MCP agency tools (Task 4): read an agency and feed its playbook. Task 5 adds create_agency here.
+// Team agent MCP agency tools (Tasks 4 and 5): read an agency, feed its playbook, create one.
 // Every tool calls assertAgency first; raw prisma lives in agencies.ts.
 import { z } from 'zod'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { editPlaybookSection, PLAYBOOK_SECTION_MAX, PLAYBOOK_SECTIONS } from '@/lib/agencies/playbook'
 import { assertAgency, TEAM_AGENCY_REFUSAL, type TeamContext } from './context'
 import { readAgencyForTeam } from './agencies'
+import { createAgencyRecord } from '@/lib/agencies/create'
 import { withLogCategory } from './log-category'
 
 const ACTOR = 'Platform team'
 const CONFLICT = 'Someone else just changed this. Read it again with get_agency and retry.'
+
+const NEXT_STEPS = [
+  'Add the reply-to address in Settings',
+  'Invite the agency owner in Settings',
+  'Connect their Google login',
+  'Add their clients',
+]
 
 const agencyId = z.string().describe('Agency id, from list_agencies')
 
@@ -50,6 +58,23 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
       }
       if (res.reason === 'not_found') return err(TEAM_AGENCY_REFUSAL)
       return err(CONFLICT)
+    },
+  )
+
+  server.tool(
+    'create_agency',
+    "Creates a new agency (a white-label agency with the default features). It sets no reply-to address, sends no email and invites nobody; the result lists what to do next. Only a key that covers every agency can use it.",
+    {
+      name: z.string().trim().min(1).max(120),
+      brandName: z.string().trim().max(120).optional().describe('Name clients see; defaults to the agency name'),
+      reportEmail: z.string().trim().email().max(200).optional(),
+    },
+    async (args: { name: string; brandName?: string; reportEmail?: string }) => {
+      if (ctx.key.agencyIds.length > 0) return err("This key can't create agencies.")
+      const name = args.name.trim()
+      const res = await createAgencyRecord({ name, brandName: args.brandName, reportEmail: args.reportEmail })
+      if (!res.ok) return err(res.error)
+      return ok({ id: res.id, name, next: NEXT_STEPS })
     },
   )
 }

@@ -19,6 +19,8 @@ jest.mock('@/lib/agencies/playbook', () => ({
   agencyPlaybookSchema: { safeParse: () => ({ success: false }) },
   editPlaybookSection: (...a: unknown[]) => editPlaybookSection(...a),
 }))
+const createAgencyRecord = jest.fn()
+jest.mock('@/lib/agencies/create', () => ({ createAgencyRecord: (...a: unknown[]) => createAgencyRecord(...a) }))
 const readAgencyForTeam = jest.fn()
 jest.mock('../agencies', () => ({ readAgencyForTeam: (...a: unknown[]) => readAgencyForTeam(...a) }))
 
@@ -82,5 +84,36 @@ describe('update_agency_info', () => {
   it('not_found is the agency refusal', async () => {
     editPlaybookSection.mockResolvedValue({ ok: false, reason: 'not_found' })
     expect(text(await setup(onlyA).call('update_agency_info', args))).toBe(TEAM_AGENCY_REFUSAL)
+  })
+})
+
+describe('create_agency', () => {
+  const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [], createdById: 'u1' } }
+  it("refuses a key limited to some agencies and creates nothing", async () => {
+    const r = await setup(onlyA).call('create_agency', { name: 'New Co' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe("This key can't create agencies.")
+    expect(createAgencyRecord).not.toHaveBeenCalled()
+  })
+  it('creates through the shared helper and returns the fixed next steps', async () => {
+    createAgencyRecord.mockResolvedValue({ ok: true, id: 'n1' })
+    const r = await setup(all).call('create_agency', { name: ' New Co ', brandName: 'New', reportEmail: 'r@n.com' })
+    expect(createAgencyRecord).toHaveBeenCalledWith({ name: 'New Co', brandName: 'New', reportEmail: 'r@n.com' })
+    expect(JSON.parse(r.content[0].text)).toEqual({
+      id: 'n1',
+      name: 'New Co',
+      next: [
+        'Add the reply-to address in Settings',
+        'Invite the agency owner in Settings',
+        'Connect their Google login',
+        'Add their clients',
+      ],
+    })
+  })
+  it('returns the helper refusal', async () => {
+    createAgencyRecord.mockResolvedValue({ ok: false, error: 'An agency with that name already exists' })
+    const r = await setup(all).call('create_agency', { name: 'Redux' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe('An agency with that name already exists')
   })
 })

@@ -10,6 +10,7 @@ jest.mock("@/lib/prisma", () => ({
     agency: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -138,6 +139,15 @@ describe("agency records", () => {
       // New agencies start with the default feature set (cannot drift from the constant).
       features: DEFAULT_AGENCY_FEATURES,
     });
+  });
+
+  it("refuses a name that exists in another case (shared check)", async () => {
+    db.agency.findFirst.mockResolvedValueOnce({ id: "x" });
+    expect(await createAgency({ name: " kogan ", brandName: "K" })).toEqual({
+      ok: false,
+      error: "An agency with that name already exists",
+    });
+    expect(db.agency.create).not.toHaveBeenCalled();
   });
 
   it("requires a name", async () => {

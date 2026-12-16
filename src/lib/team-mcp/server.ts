@@ -10,6 +10,7 @@ import { registerTeamFileTools } from './file-tools'
 import { registerTeamResultsTools } from './results-tools'
 import { registerTeamTaskTools } from './task-tools'
 import { registerTeamAgencyTools } from './agency-tools'
+import { registerTeamOnboardingTools } from './onboarding-tools'
 
 const GENERIC_FAILURE = 'Something went wrong. Try again.'
 const MAX_LOG_TEXT = 200
@@ -89,6 +90,7 @@ export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): 
   registerTeamWriteTools(logged, ctx)
   registerTeamTaskTools(logged, ctx)
   registerTeamAgencyTools(logged, ctx)
+  registerTeamOnboardingTools(logged, ctx)
   registerTeamFileTools(logged, ctx, env)
   return server
 }

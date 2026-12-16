@@ -12,7 +12,6 @@ import { whatsappModeFor } from "@/lib/whatsapp/group-policy";
 import { pullAgencyGbpIds, pushAgencyGbpIds } from "@/lib/clients/sync-magnet";
 import {
   AGENCY_SCOPE_COOKIE,
-  DEFAULT_AGENCY_FEATURES,
   HOUSE_AGENCY_ID,
   TOOL_FEATURES,
   WHATSAPP_MODES,
@@ -23,7 +22,7 @@ import {
   type WhatsappMode,
   RUN_NOW_PERMISSIONS,
 } from "@/lib/agencies/constants";
-import { queueAgencyDriveFolder } from "@/lib/agencies/drive-folders";
+import { createAgencyRecord } from "@/lib/agencies/create";
 import { agencyMapGridSpend } from "@/lib/map-grids/spend";
 import {
   googleClientFor,
@@ -44,7 +43,6 @@ import { disconnectService, refuseMissing, saveCallrail, saveWhatsapp } from "@/
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
 import { platformGoogleClient } from "@/lib/platform/google";
 import { AGENTS_FEATURE, AGENT_FEATURE_KEYS } from "@/lib/agency-agents/features";
-import { defaultFeaturesForNewAgency } from "@/lib/agency-agents/launch";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -70,7 +68,6 @@ async function requireTeam(): Promise<void> {
   if (role !== "ADMIN" && role !== "MANAGER" && role !== "MEMBER") throw new Error("Forbidden");
 }
 
-const clean = (v: string | null | undefined): string | null => v?.trim() || null;
 /** One plain address: no display name, spaces, commas or line breaks. */
 
 /** The switcher's choice. Display only; see getAgencyScope. Null = all agencies. */
@@ -110,27 +107,9 @@ export async function createAgency(input: {
   reportEmail?: string | null;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   await requireAgencyManager();
-  const name = clean(input.name);
-  if (!name) return { ok: false, error: "Agency name is required" };
-  try {
-    const agency = await prisma.agency.create({
-      data: {
-        name,
-        brandName: clean(input.brandName) ?? name,
-        reportEmail: clean(input.reportEmail),
-        kind: "WHITE_LABEL",
-        features: await defaultFeaturesForNewAgency([...DEFAULT_AGENCY_FEATURES]),
-      },
-    });
-    queueAgencyDriveFolder(agency.id);
-    revalidatePath(PATH);
-    return { ok: true, id: agency.id };
-  } catch (e) {
-    if ((e as { code?: string }).code === "P2002") {
-      return { ok: false, error: "An agency with that name already exists" };
-    }
-    throw e;
-  }
+  const res = await createAgencyRecord({ name: input.name, brandName: input.brandName, reportEmail: input.reportEmail });
+  if (res.ok) revalidatePath(PATH);
+  return res;
 }
 
 export async function updateAgency(
