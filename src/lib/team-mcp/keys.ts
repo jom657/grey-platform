@@ -6,7 +6,7 @@ import prisma from "@/lib/prisma";
 
 export const TEAM_KEY_PREFIX = "tmk_";
 
-export type TeamKey = { id: string; name: string; agencyIds: string[] };
+export type TeamKey = { id: string; name: string; agencyIds: string[]; createdById: string };
 
 function hashKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
@@ -50,7 +50,7 @@ export async function verifyTeamKey(authorization: string | null): Promise<TeamK
   } catch {
     /* ignore */
   }
-  return { id: row.id, name: row.name, agencyIds: row.agencyIds };
+  return { id: row.id, name: row.name, agencyIds: row.agencyIds, createdById: row.createdById };
 }
 
 export async function listTeamKeys(): Promise<

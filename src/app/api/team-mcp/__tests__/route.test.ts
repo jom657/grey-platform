@@ -32,10 +32,10 @@ import { resetAgentMcpRateLimitForTests } from '@/lib/agency-agents/mcp/rate-lim
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const GOOD = 'tmk_goodkey0123456789'
-const keys: Record<string, { id: string; name: string; agencyIds: string[]; revokedAt: Date | null }> = {
-  [sha(GOOD)]: { id: 'key1', name: 'Discord', agencyIds: [], revokedAt: null },
-  [sha('tmk_flood')]: { id: 'keyFlood', name: 'Flood', agencyIds: [], revokedAt: null },
-  [sha('tmk_revoked')]: { id: 'keyR', name: 'Old', agencyIds: [], revokedAt: new Date() },
+const keys: Record<string, { id: string; name: string; agencyIds: string[]; createdById: string; revokedAt: Date | null }> = {
+  [sha(GOOD)]: { id: 'key1', name: 'Discord', agencyIds: [], createdById: 'u1', revokedAt: null },
+  [sha('tmk_flood')]: { id: 'keyFlood', name: 'Flood', agencyIds: [], createdById: 'u1', revokedAt: null },
+  [sha('tmk_revoked')]: { id: 'keyR', name: 'Old', agencyIds: [], createdById: 'u1', revokedAt: new Date() },
 }
 
 const rpc = (authorization: string | null, body: unknown = { jsonrpc: '2.0', id: 1, method: 'tools/list' }, url = 'http://localhost/api/team-mcp') =>
@@ -85,11 +85,12 @@ describe('/api/team-mcp', () => {
     expect(keyFindUnique).not.toHaveBeenCalled()
   })
 
-  it('429 with Retry-After after 300 calls per key in 10 minutes', async () => {
+  it('429 with Retry-After (at most 60) after 300 calls per key in a minute', async () => {
     for (let i = 0; i < 300; i++) expect((await POST(rpc('Bearer tmk_flood'))).status).not.toBe(429)
     const res = await POST(rpc('Bearer tmk_flood'))
     expect(res.status).toBe(429)
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(Number(res.headers.get('retry-after'))).toBeLessThanOrEqual(60)
     expect(await res.json()).toEqual({ error: 'Too many requests' })
     // Another key has its own bucket.
     expect((await POST(rpc(`Bearer ${GOOD}`))).status).not.toBe(429)

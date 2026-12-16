@@ -46,7 +46,7 @@ function setup(ctx: TeamContext) {
   return { call: (name: string, args: Record<string, unknown> = {}) => tools.get(name)!(args), tools }
 }
 const text = (r: { content: { text: string }[] }) => r.content[0].text.replace(/^Error: /, '')
-const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'] } }
+const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
 
 beforeEach(() => {
   jest.clearAllMocks()

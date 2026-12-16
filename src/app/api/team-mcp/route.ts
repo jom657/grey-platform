@@ -3,11 +3,10 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { verifyTeamKey } from '@/lib/team-mcp/keys'
 import { buildTeamMcpServer } from '@/lib/team-mcp/server'
 import { checkAgentMcpRateLimit } from '@/lib/agency-agents/mcp/rate-limit'
+import { TEAM_KEY_LIMIT } from '@/lib/team-mcp/limits'
 import { appUrl } from '@/lib/app-url'
 
 export const runtime = 'nodejs'
-
-const TEAM_MCP_LIMIT = { ms: 600_000, cap: 300 }
 
 /**
  * MCP endpoint for our team's own agents. Auth is a team agent key (`tmk_...`) in
@@ -19,7 +18,7 @@ async function handle(request: Request): Promise<Response> {
     const key = await verifyTeamKey(request.headers.get('authorization'))
     if (!key) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const limit = await checkAgentMcpRateLimit(`team-key:${key.id}`, Date.now(), TEAM_MCP_LIMIT)
+    const limit = await checkAgentMcpRateLimit(`team-key:${key.id}`, Date.now(), TEAM_KEY_LIMIT)
     if (!limit.ok) {
       return NextResponse.json(
         { error: 'Too many requests' },

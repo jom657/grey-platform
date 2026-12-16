@@ -6,7 +6,7 @@ import { readClientAiContext } from '@/lib/clients/brain-api'
 import { getSubmission, listSubmissions } from '@/lib/intake/submissions'
 import { clientDriveRootFor } from '@/lib/platform/client-drive-read'
 import { tenantDb } from '@/lib/tenant/db'
-import { assertAgency, assertClient, listAgenciesForKey, type TeamContext } from './context'
+import { assertAgency, assertClient, findClientsForKey, listAgenciesForKey, type TeamContext } from './context'
 
 const MAX_CLIENTS = 200
 /**
@@ -32,9 +32,20 @@ const agencyId = z.string().describe('Agency id, from list_agencies')
 export function registerTeamReadTools(server: AgentToolServer, ctx: TeamContext): void {
   server.tool(
     'list_agencies',
-    "Lists the agencies this key can reach, each with its id and active client count. Call this first: every other tool needs an agencyId from here.",
+    "Lists the agencies this key can reach, each with its id and active client count. Every other tool needs an agencyId from here; when you are given a client's name, find_client is the quicker start.",
     {},
     async () => ok(await listAgenciesForKey(ctx)),
+  )
+
+  server.tool(
+    'find_client',
+    "Finds clients by name, website or contact across every agency this key can reach. Use this first when you are given a client's name. If more than one matches, ask which one; never guess.",
+    { query: z.string().max(200).describe("Part of the client's name, website or contact name") },
+    async (args: { query: string }) => {
+      const q = args.query.trim()
+      if (q.length < 2) return err("Give at least 2 letters of the client's name.")
+      return ok(await findClientsForKey(ctx, q))
+    },
   )
 
   server.tool(

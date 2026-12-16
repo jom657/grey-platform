@@ -4,11 +4,14 @@
 const agencyFindUnique = jest.fn()
 const agencyFindMany = jest.fn()
 const clientGroupBy = jest.fn()
+const clientFindMany = jest.fn()
+const userFindUnique = jest.fn()
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
   default: {
     agency: { findUnique: (...a: unknown[]) => agencyFindUnique(...a), findMany: (...a: unknown[]) => agencyFindMany(...a) },
-    clientAccount: { groupBy: (...a: unknown[]) => clientGroupBy(...a) },
+    clientAccount: { groupBy: (...a: unknown[]) => clientGroupBy(...a), findMany: (...a: unknown[]) => clientFindMany(...a) },
+    user: { findUnique: (...a: unknown[]) => userFindUnique(...a) },
   },
 }))
 const tenantDbFor = jest.fn()
@@ -26,6 +29,9 @@ import {
   agencyAllowed,
   assertAgency,
   assertClient,
+  findClientsForKey,
+  keyActor,
+  TEAM_ACTOR_REFUSAL,
   listAgenciesForKey,
   type TeamContext,
 } from '../context'
@@ -34,8 +40,8 @@ const AGENCIES: Record<string, { id: string; name: string }> = { A: { id: 'A', n
 // Clients by agency: cA1 belongs to A, cB1 to B. tenantDb(agencyId) only finds its own.
 const CLIENTS: Record<string, string> = { cA1: 'A', cB1: 'B' }
 
-const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'] } }
-const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [] } }
+const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
+const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [], createdById: 'u1' } }
 
 beforeEach(() => {
   jest.resetAllMocks()
@@ -124,5 +130,64 @@ describe('listAgenciesForKey', () => {
       { id: 'B', name: 'Agency B', clients: 0 },
     ])
     expect(agencyFindMany.mock.calls[0][0].where).toBeUndefined()
+  })
+})
+
+describe('findClientsForKey', () => {
+  const row = (id: string, name: string, agencyId: string, agencyName: string) => ({
+    id, businessName: name, website: null, status: 'ACTIVE', agencyId, agency: { name: agencyName },
+  })
+
+  it('limits the query to the key\'s agencies; a key for every agency has no agency filter', async () => {
+    clientFindMany.mockResolvedValue([])
+    await findClientsForKey(onlyA, 'acme')
+    expect(clientFindMany.mock.calls[0][0].where.agencyId).toEqual({ in: ['A'] })
+    await findClientsForKey(all, 'acme')
+    expect('agencyId' in clientFindMany.mock.calls[1][0].where).toBe(false)
+  })
+
+  it('builds one AND entry per word, each an OR over name, website and contact', async () => {
+    clientFindMany.mockResolvedValue([])
+    await findClientsForKey(all, 'acme plumb')
+    const insensitive = (field: string, word: string) => ({ [field]: { contains: word, mode: 'insensitive' } })
+    expect(clientFindMany.mock.calls[0][0].where.AND).toEqual(
+      ['acme', 'plumb'].map((w) => ({
+        OR: [insensitive('businessName', w), insensitive('website', w), insensitive('contactName', w)],
+      })),
+    )
+  })
+
+  it('takes 20, active clients first, then by name', async () => {
+    clientFindMany.mockResolvedValue([])
+    await findClientsForKey(all, 'acme')
+    const q = clientFindMany.mock.calls[0][0]
+    expect(q.take).toBe(20)
+    expect(q.orderBy).toEqual([{ status: 'asc' }, { businessName: 'asc' }])
+  })
+
+  it('returns the same name in two agencies as two rows, each with its agency name', async () => {
+    clientFindMany.mockResolvedValue([row('c1', 'Acme', 'A', 'Agency A'), row('c2', 'Acme', 'B', 'Agency B')])
+    expect(await findClientsForKey(all, 'acme')).toEqual([
+      { clientId: 'c1', name: 'Acme', website: null, status: 'ACTIVE', agencyId: 'A', agencyName: 'Agency A' },
+      { clientId: 'c2', name: 'Acme', website: null, status: 'ACTIVE', agencyId: 'B', agencyName: 'Agency B' },
+    ])
+  })
+})
+
+describe('keyActor', () => {
+  it('an active ADMIN or MANAGER is the actor', async () => {
+    userFindUnique.mockResolvedValue({ role: 'ADMIN', isActive: true })
+    expect(await keyActor(all)).toEqual({ userId: 'u1' })
+    userFindUnique.mockResolvedValue({ role: 'MANAGER', isActive: true })
+    expect(await keyActor(all)).toEqual({ userId: 'u1' })
+  })
+
+  it('an inactive user, a MEMBER and a missing user are refused', async () => {
+    userFindUnique.mockResolvedValue({ role: 'ADMIN', isActive: false })
+    expect(await keyActor(all)).toEqual({ error: TEAM_ACTOR_REFUSAL })
+    userFindUnique.mockResolvedValue({ role: 'MEMBER', isActive: true })
+    expect(await keyActor(all)).toEqual({ error: TEAM_ACTOR_REFUSAL })
+    userFindUnique.mockResolvedValue(null)
+    expect(await keyActor(all)).toEqual({ error: TEAM_ACTOR_REFUSAL })
   })
 })

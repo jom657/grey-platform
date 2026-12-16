@@ -61,8 +61,10 @@ jest.mock('@/lib/tenant/db', () => ({
 }))
 
 const listAgenciesForKey = jest.fn()
+const findClientsForKey = jest.fn()
 jest.mock('../context', () => ({
   ...jest.requireActual('../context'),
+  findClientsForKey: (...a: unknown[]) => findClientsForKey(...a),
   listAgenciesForKey: (...a: unknown[]) => listAgenciesForKey(...a),
 }))
 
@@ -97,8 +99,8 @@ function setup(ctx: TeamContext) {
   return { call: (name: string, args: Record<string, unknown> = {}) => tools.get(name)!(args), tools }
 }
 const text = (r: { content: { text: string }[] }) => r.content[0].text
-const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'] } }
-const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [] } }
+const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
+const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [], createdById: 'u1' } }
 
 const SUB = {
   id: 's1', status: 'PENDING', businessName: 'New Biz', contactName: null, contactEmail: null,
@@ -111,10 +113,27 @@ beforeEach(() => {
   brainReads.length = 0
 })
 
-it('registers the five read tools', () => {
+it('registers the six read tools', () => {
   expect([...setup(all).tools.keys()].sort()).toEqual(
-    ['get_client', 'get_intake_submission', 'list_agencies', 'list_clients', 'list_intake_submissions'],
+    ['find_client', 'get_client', 'get_intake_submission', 'list_agencies', 'list_clients', 'list_intake_submissions'],
   )
+})
+
+describe('find_client', () => {
+  it('asks for at least 2 letters', async () => {
+    const r = await setup(all).call('find_client', { query: ' a ' })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain("Give at least 2 letters of the client's name.")
+    expect(findClientsForKey).not.toHaveBeenCalled()
+  })
+
+  it("returns the helper's rows for the trimmed query", async () => {
+    const rows = [{ clientId: 'c1', name: 'Acme', website: null, status: 'ACTIVE', agencyId: 'A', agencyName: 'Agency A' }]
+    findClientsForKey.mockResolvedValue(rows)
+    const r = await setup(onlyA).call('find_client', { query: '  acme ' })
+    expect(JSON.parse(text(r))).toEqual(rows)
+    expect(findClientsForKey).toHaveBeenCalledWith(onlyA, 'acme')
+  })
 })
 
 describe('list_agencies', () => {

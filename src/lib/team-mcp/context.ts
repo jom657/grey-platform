@@ -5,10 +5,13 @@
 // Raw prisma here only for the platform-only `Agency` row; client reads go through tenantDb.
 import prisma from '@/lib/prisma'
 import { tenantDb } from '@/lib/tenant/db'
+import { teamMayConnectReportingLogin } from '@/lib/agency-workspace/team-access'
 import type { TeamKey } from './keys'
 
 export const TEAM_CLIENT_REFUSAL = "That client isn't available."
 export const TEAM_AGENCY_REFUSAL = "That agency isn't available to this key."
+
+export const TEAM_ACTOR_REFUSAL = 'The person who made this key can no longer act on the platform. Make a new key.'
 
 export type TeamContext = { key: TeamKey }
 
@@ -61,4 +64,51 @@ export async function listAgenciesForKey(ctx: TeamContext): Promise<{ id: string
   })
   const byAgency = new Map(counts.map((c) => [c.agencyId, c._count._all]))
   return agencies.map((a) => ({ id: a.id, name: a.name, clients: byAgency.get(a.id) ?? 0 }))
+}
+
+export type FoundClient = {
+  clientId: string
+  name: string
+  website: string | null
+  status: string
+  agencyId: string
+  agencyName: string
+}
+
+const MAX_FOUND = 20
+
+/**
+ * Clients matching every word of `query` (in name, website or contact name) across the agencies this
+ * key covers, active first. One row per client with its own agency, so the same name in two agencies
+ * comes back twice. The caller trims and length-checks the query.
+ */
+export async function findClientsForKey(ctx: TeamContext, query: string): Promise<FoundClient[]> {
+  const ids = ctx.key.agencyIds
+  const words = query.split(/\s+/).filter(Boolean)
+  const has = (field: 'businessName' | 'website' | 'contactName', word: string) => ({
+    [field]: { contains: word, mode: 'insensitive' as const },
+  })
+  const rows = await prisma.clientAccount.findMany({
+    where: {
+      ...(ids.length > 0 ? { agencyId: { in: ids } } : {}),
+      AND: words.map((w) => ({ OR: [has('businessName', w), has('website', w), has('contactName', w)] })),
+    },
+    select: { id: true, businessName: true, website: true, status: true, agencyId: true, agency: { select: { name: true } } },
+    orderBy: [{ status: 'asc' }, { businessName: 'asc' }],
+    take: MAX_FOUND,
+  })
+  return rows.map((r) => ({
+    clientId: r.id,
+    name: r.businessName,
+    website: r.website,
+    status: r.status,
+    agencyId: r.agencyId,
+    agencyName: r.agency.name,
+  }))
+}
+
+/** The person who made the key, when they are still an active ADMIN or MANAGER; otherwise TEAM_ACTOR_REFUSAL. */
+export async function keyActor(ctx: TeamContext): Promise<{ userId: string } | { error: string }> {
+  const userId = ctx.key.createdById
+  return (await teamMayConnectReportingLogin(userId)) ? { userId } : { error: TEAM_ACTOR_REFUSAL }
 }

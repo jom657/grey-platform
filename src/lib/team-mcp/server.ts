@@ -1,7 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import prisma from '@/lib/prisma'
 import { err, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
-import type { TeamContext } from './context'
+import { agencyAllowed, type TeamContext } from './context'
+import { checkAgencyLimit } from './limits'
 import { logCategoryOf } from './log-category'
 import { registerTeamReadTools } from './read-tools'
 import { registerTeamWriteTools } from './write-tools'
@@ -41,9 +42,18 @@ export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): 
         let result: ToolResult
         let error: string | null = null
         try {
-          result = (await handler(...a)) as ToolResult
+          const limitedAgency = typeof args?.agencyId === 'string' && agencyAllowed(ctx, args.agencyId) ? args.agencyId : null
+          const limit = limitedAgency ? await checkAgencyLimit(limitedAgency) : null
+          if (limit && !limit.ok) {
+            error = 'agency_rate_limited'
+            result = err(
+              `This agency has reached its limit of 60 calls a minute. Try again in ${limit.retryAfterSec} ${limit.retryAfterSec === 1 ? 'second' : 'seconds'}.`,
+            )
+          } else {
+            result = (await handler(...a)) as ToolResult
+          }
           // Text built from the arguments is logged as its fixed category, never as text.
-          if (result?.isError) error = logCategoryOf(result) ?? resultErrorText(result)
+          if (!error && result?.isError) error = logCategoryOf(result) ?? resultErrorText(result)
         } catch (e) {
           // Thrown text may hold internals: the log row says "internal"; the message goes to the server log.
           error = 'internal'

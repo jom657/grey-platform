@@ -90,8 +90,8 @@ function setup(ctx: TeamContext) {
 }
 const text = (r: { content: { text: string }[] }) => r.content[0].text.replace(/^Error: /, '')
 const json = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text)
-const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'] } }
-const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [] } }
+const onlyA: TeamContext = { key: { id: 'k1', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
+const all: TeamContext = { key: { id: 'k2', name: 'All', agencyIds: [], createdById: 'u1' } }
 
 const upload = (over: Record<string, unknown> = {}) => ({
   agencyId: 'A', clientId: 'cA1', fileName: 'call.mp3', mimeType: 'audio/mpeg', sizeBytes: 1000, kind: 'recording', ...over,

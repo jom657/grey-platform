@@ -34,7 +34,7 @@ describe("team keys", () => {
     expect(data.keyHash).toBe(createHash("sha256").update(key).digest("hex"));
     expect("key" in data).toBe(false);
     expect(JSON.stringify(data)).not.toContain(key);
-    expect(await verifyTeamKey(`Bearer ${key}`)).toEqual({ id, name: "Hermes", agencyIds: ["a1"] });
+    expect(await verifyTeamKey(`Bearer ${key}`)).toEqual({ id, name: "Hermes", agencyIds: ["a1"], createdById: "u1" });
   });
 
   it("accepts any casing of the Bearer scheme", async () => {

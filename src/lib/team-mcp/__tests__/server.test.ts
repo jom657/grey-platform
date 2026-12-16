@@ -29,6 +29,12 @@ jest.mock('@/lib/clients/brain-api', () => ({
   updateClientAiContextSections: (...a: unknown[]) => updateBrain(...a),
 }))
 
+const checkAgencyLimit = jest.fn()
+jest.mock('../limits', () => ({
+  ...jest.requireActual('../limits'),
+  checkAgencyLimit: (...a: unknown[]) => checkAgencyLimit(...a),
+}))
+
 // Probe tools registered through the same hook as the read tools, register probe tools through the same hook so
 // the wrapper is exercised exactly as a real tool will be.
 const probe = { behaviour: 'scope' as 'scope' | 'throw' | 'longError' }
@@ -64,8 +70,8 @@ import { TEAM_AGENCY_REFUSAL } from '../context'
 import { BrainApiError } from '@/lib/clients/brain-api'
 import type { TeamContext } from '../context'
 
-const onlyA: TeamContext = { key: { id: 'keyA', name: 'A only', agencyIds: ['A'] } }
-const all: TeamContext = { key: { id: 'keyAll', name: 'All', agencyIds: [] } }
+const onlyA: TeamContext = { key: { id: 'keyA', name: 'A only', agencyIds: ['A'], createdById: 'u1' } }
+const all: TeamContext = { key: { id: 'keyAll', name: 'All', agencyIds: [], createdById: 'u1' } }
 
 async function connect(ctx: TeamContext) {
   const server = buildTeamMcpServer(ctx, { baseUrl: 'https://app.example.test' })
@@ -83,6 +89,35 @@ beforeEach(() => {
     ({ A: { id: 'A', name: 'Agency A' }, B: { id: 'B', name: 'Agency B' } })[q.where.id] ?? null,
   )
   clientFindFirst.mockResolvedValue(null)
+  checkAgencyLimit.mockResolvedValue({ ok: true })
+})
+
+describe('per-agency call limit', () => {
+  it('an agency over its limit gets the wait text, the tool body never runs, and the row says agency_rate_limited', async () => {
+    checkAgencyLimit.mockResolvedValue({ ok: false, retryAfterSec: 12 })
+    clientFindFirst.mockResolvedValue({ id: 'cA1' })
+    const client = await connect(all)
+    const r = await client.callTool({ name: 'probe_client', arguments: { agencyId: 'A', clientId: 'cA1' } })
+    expect(r.isError).toBe(true)
+    expect(JSON.stringify(r.content)).toContain('This agency has reached its limit of 60 calls a minute. Try again in 12 seconds.')
+    expect(checkAgencyLimit).toHaveBeenCalledWith('A')
+    expect(clientFindFirst).not.toHaveBeenCalled()
+    expect(toolCallCreate).toHaveBeenCalledTimes(1)
+    expect(toolCallCreate.mock.calls[0][0].data).toMatchObject({ tool: 'probe_client', agencyId: 'A', ok: false, error: 'agency_rate_limited' })
+  })
+
+  it('a tool with no agencyId never checks the limit', async () => {
+    const client = await connect(all)
+    await client.callTool({ name: 'probe_none', arguments: {} })
+    expect(checkAgencyLimit).not.toHaveBeenCalled()
+  })
+
+  it('an agency the key does not cover never checks the limit and gets the refusal', async () => {
+    const client = await connect(onlyA)
+    const r = await client.callTool({ name: 'probe_client', arguments: { agencyId: 'B', clientId: 'cB1' } })
+    expect(checkAgencyLimit).not.toHaveBeenCalled()
+    expect(JSON.stringify(r.content)).toContain(TEAM_AGENCY_REFUSAL)
+  })
 })
 
 describe('buildTeamMcpServer logging', () => {
