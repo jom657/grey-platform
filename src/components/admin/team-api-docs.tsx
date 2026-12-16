@@ -88,8 +88,8 @@ export function TeamApiDocs({ groups, endpoint, keyPerMinute, agencyPerMinute }:
             </div>
           </li>
           <li>
-            Add the <code className="rounded bg-muted px-1.5 py-0.5 text-xs">platform-assistant</code> skill, so Claude asks before it creates anything and
-            answers in short messages. The file is <code className="break-all rounded bg-muted px-1.5 py-0.5 text-xs">docs/agent-skills/platform-assistant/SKILL.md</code> in
+            Add the <code className="rounded bg-muted px-1.5 py-0.5 text-xs">reporting</code> skill, then start a message with <strong>/reporting</strong> (or <strong>reporting:</strong> in Discord). Claude then uses only these
+            tools, asks before it creates anything, and answers in short messages. The file is <code className="break-all rounded bg-muted px-1.5 py-0.5 text-xs">docs/agent-skills/reporting/SKILL.md</code> in
             the code.
           </li>
         </ol>

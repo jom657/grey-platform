@@ -11,7 +11,7 @@ Anything in `<angle brackets>` is a value you fill in. Never paste a real key in
 | | Now | After this change |
 |---|---|---|
 | How the Discord agents know a client | `discord-bridge` answers from local `~/clients` folders | The same. Nothing existing changes |
-| Platform access | None | One named agent also has the platform tools (find clients, results, tasks, Brain, agency info, onboarding, files, transcripts) and the `platform-assistant` skill |
+| Platform access | None | One named agent also has the platform tools (find clients, results, tasks, Brain, agency info, onboarding, files, transcripts) and the `reporting` skill |
 | What it can reach | Nothing in the platform | The agencies its key covers (one canary agency while testing); each tool checks the agency first |
 | Where the key lives | n/a | In that agent's project-scope MCP entry on the agent server, as an `Authorization: Bearer` header |
 | `~/clients` | Read by `discord-bridge` | Untouched. Nothing is copied from it into the platform |
@@ -91,7 +91,7 @@ The change is one MCP server entry for one agent. It is opt-in: only the agent i
    ```
 
    `<APP_URL>` is the platform's public address (the same origin the upload links will carry). Project scope writes a `.mcp.json` in that folder; do not commit the key. If the key must stay out of the file, use the header expansion form your Claude Code version supports (to confirm on the agent server).
-3. Install the skill: copy `docs/agent-skills/platform-assistant/SKILL.md` into that agent's skills folder (`.claude/skills/platform-assistant/SKILL.md` in its working folder; the sidecar repo's shared library if it should be shared later). Keep the agent in private channels or direct messages only: it can read and change client data and make access links, so it must not sit in a channel agencies or clients can see.
+3. Install the skill: copy `docs/agent-skills/reporting/SKILL.md` into that agent's skills folder (`.claude/skills/reporting/SKILL.md` in its working folder; the sidecar repo's shared library if it should be shared later). Keep the agent in private channels or direct messages only: it can read and change client data and make access links, so it must not sit in a channel agencies or clients can see.
 4. Restart only that agent's session. Ask it to run `list_agencies`; it should list only the agencies the key covers.
 5. Leave `discord-bridge` and every `~/clients` folder as they are. Do not copy anything from `~/clients` into the platform.
 6. Widen the key's agencies later by making a new key and revoking the old one (a key's agency list is set when it is created).
