@@ -6,6 +6,8 @@ paths:
   - "src/actions/portal-client-files.ts"
   - "src/components/agency-workspace/ClientFilesCard.tsx"
   - "src/components/admin/agencies/TeamAgentKeysCard.tsx"
+  - "src/components/admin/team-api-docs.tsx"
+  - "src/app/(dashboard)/admin/(admin-only)/api-docs/**"
 ---
 
 # Team agent MCP (`/api/team-mcp`)
@@ -85,9 +87,17 @@ Uploads, notes and transcripts are Drive writes with `reason: "agent-upload"` (`
 - **Safe mode:** see above; every Drive write uses `agent-upload`.
 - **Data:** no MagnetOS data and nothing from the agent server's `~/clients` folder is read or copied. Tests use two agencies (cross-agency refusal) in `src/lib/team-mcp/__tests__/` and `src/app/api/team-mcp/__tests__/`.
 
+## API docs page (Settings → API Docs)
+
+- `/admin/api-docs`, our team's ADMINs only (`(admin-only)` layout plus the page's own check); agency staff and clients are fenced out in `src/proxy.ts`, and the menu link is left out while the team works inside an agency. Never link it from the portal or write about it in `public/guide` (that page is public).
+- The tool list is built from the real tools: `tool-groups.ts` (`TEAM_TOOL_GROUPS`) is the one list that `server.ts` registers and `describe.ts` (`describeTeamTools`) turns into names, texts, arguments and limits. Nothing to edit on the page when a tool changes. A new `register...Tools` file goes in `TEAM_TOOL_GROUPS`, never straight into `server.ts`.
+- `src/components/admin/team-api-docs.tsx` holds the only hand-written parts (how to connect, the limits list, the HTTP answers). Change it when the route's answers or the sign-in change; the call numbers come from `limits.ts`.
+- The older REST API and `/api/mcp` docs (`api-docs-content.tsx`) are hand-written and show as a second tab only when the `api-keys` module is on.
+- Tests: `describe.test.ts` (page = live server, every argument explained, every argument in `docs/MCP-REFERENCE.md`) and `src/components/admin/__tests__/api-docs-coverage.test.ts` (every `/api/ext` endpoint and `/api/mcp` tool is documented, no endpoint that is gone, and the HTTP answers match the route).
+
 ## Adding a tool
 
-Scope helper first (`assertAgency` / `assertClient` before any read), data only through `tenantDb(agencyId)` (no `@/lib/prisma` in a `*-tools.ts` file), validation errors that name fields and never echo values, a two-agency test (agency B's client under agency A's id is refused), an `OUTBOUND_MODE=off` refusal test if it writes to Drive, and update `docs/MCP-REFERENCE.md` (the tool-list test fails until you do, and counts 35: change it with the tool). One row in the call log comes free from the wrapper in `server.ts`.
+Give every argument a `.describe()` (the API docs page shows it and a test requires it). Scope helper first (`assertAgency` / `assertClient` before any read), data only through `tenantDb(agencyId)` (no `@/lib/prisma` in a `*-tools.ts` file), validation errors that name fields and never echo values, a two-agency test (agency B's client under agency A's id is refused), an `OUTBOUND_MODE=off` refusal test if it writes to Drive, and update `docs/MCP-REFERENCE.md` (the tool-list test fails until you do, and counts 35: change it with the tool). One row in the call log comes free from the wrapper in `server.ts`.
 
 ## Not verified yet
 

@@ -58,8 +58,8 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
     {
       agencyId,
       clientId: z.string().optional().describe('Only this client, from list_clients'),
-      due: z.enum(['overdue', 'week', 'none']).optional(),
-      includeDone: z.boolean().optional(),
+      due: z.enum(['overdue', 'week', 'none']).optional().describe('Only overdue tasks, tasks due within a week, or tasks with no due date'),
+      includeDone: z.boolean().optional().describe('Also tasks finished in the last 30 days'),
     },
     async (args: { agencyId: string; clientId?: string; due?: 'overdue' | 'week' | 'none'; includeDone?: boolean }) => {
       const agency = await assertAgency(ctx, args.agencyId)
@@ -101,10 +101,10 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
     {
       agencyId,
       clientId: z.string().describe('Client id, from list_clients'),
-      title: z.string().max(200),
-      description: z.string().max(5000).optional(),
+      title: z.string().max(200).describe('Task title, written for the client to read'),
+      description: z.string().max(5000).optional().describe('Details of the task; the agency can read them'),
       dueDate: dueDate.optional(),
-      priority: priority.optional(),
+      priority: priority.optional().describe('How urgent the task is'),
       column: z.string().optional().describe('Column name, e.g. In Progress'),
       board: z.string().optional().describe('Board name; the error lists the names'),
     },
@@ -169,10 +169,10 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
     {
       agencyId,
       taskId: z.string().describe('Task id, from list_tasks'),
-      title: z.string().max(200).optional(),
-      description: z.string().max(5000).nullable().optional(),
-      dueDate: dueDate.nullable().optional(),
-      priority: priority.optional(),
+      title: z.string().max(200).optional().describe('New title, written for the client to read'),
+      description: z.string().max(5000).nullable().optional().describe('New details; null clears them'),
+      dueDate: dueDate.nullable().optional().describe('Due date as YYYY-MM-DD; null clears it'),
+      priority: priority.optional().describe('How urgent the task is'),
     },
     async (args: {
       agencyId: string
@@ -250,7 +250,7 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
     {
       agencyId,
       taskId: z.string().describe('Task id, from list_tasks'),
-      text: z.string().max(5000),
+      text: z.string().max(5000).describe('The comment; the agency can read it'),
     },
     async (args: { agencyId: string; taskId: string; text: string }) => {
       const agency = await assertAgency(ctx, args.agencyId)

@@ -112,7 +112,7 @@ export function registerTeamReadTools(server: AgentToolServer, ctx: TeamContext)
   server.tool(
     'list_intake_submissions',
     "Lists an agency's start-form submissions (id, business name, contact, status, date) without their answers; pass status to filter. With no status you get every pending one plus the latest reviewed. agencyId comes from list_agencies.",
-    { agencyId, status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional() },
+    { agencyId, status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional().describe('Only this status; when left out, all pending ones plus the latest reviewed') },
     async (args: { agencyId: string; status?: 'PENDING' | 'APPROVED' | 'REJECTED' }) => {
       const agency = await assertAgency(ctx, args.agencyId)
       if ('error' in agency) return err(agency.error)

@@ -177,7 +177,8 @@ export function buildSidebarNav({
           { title: "Departments", href: "/admin/departments", icon: Building2 },
           { title: "GHL Integration", href: "/admin/integrations/crm", icon: Plug },
           { title: "API Keys", href: "/admin/api-keys", icon: Key },
-          { title: "API Docs", href: "/admin/api-docs", icon: BookOpen },
+          // Team only (Jom, 2026-12-17): not in the menu while working inside one agency.
+          ...(!agencyView ? [{ title: "API Docs", href: "/admin/api-docs", icon: BookOpen }] : []),
           ...(!isWhiteLabelView ? [{ title: "Billing", href: "/analytics/billing", icon: CreditCard }] : []),
         ]
       : []),

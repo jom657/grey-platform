@@ -92,7 +92,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
       fileName: z.string().describe('1 to 100 characters of letters, digits, dot, dash or underscore; no leading dot'),
       mimeType: z.string().describe('e.g. audio/mpeg, video/mp4, application/pdf, text/plain, image/png'),
       sizeBytes: z.number().int().describe('Exact file size in bytes (max 500 MB)'),
-      kind: z.enum(['recording', 'document', 'image', 'other']),
+      kind: z.enum(['recording', 'document', 'image', 'other']).describe('Audio and video always count as a recording'),
     },
     async (args: { agencyId: string; clientId: string; fileName: string; mimeType: string; sizeBytes: number; kind: keyof typeof KINDS }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)
@@ -142,7 +142,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
       agencyId,
       clientId,
       title: z.string().min(1).max(200).describe('Becomes the file name'),
-      text: z.string().min(1).max(NOTE_MAX_CHARS),
+      text: z.string().min(1).max(NOTE_MAX_CHARS).describe('The note itself'),
     },
     async (args: { agencyId: string; clientId: string; title: string; text: string }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)
@@ -186,7 +186,7 @@ export function registerTeamFileTools(server: AgentToolServer, ctx: TeamContext,
   server.tool(
     'read_client_file',
     "Reads an uploaded file. A recording returns its transcript (or its transcription state); a text file returns its text. Text comes in pages of 50,000 characters: pass nextOffset as offset for the next page. Other files return their name, type, size and Drive link. " + OUTSIDER_TEXT,
-    { agencyId, clientId, fileId, offset: z.number().int().min(0).optional() },
+    { agencyId, clientId, fileId, offset: z.number().int().min(0).optional().describe('Where to start in a long text: the nextOffset of the last page') },
     async (args: { agencyId: string; clientId: string; fileId: string; offset?: number }) => {
       const client = await assertClient(ctx, args.agencyId, args.clientId)
       if ('error' in client) return err(client.error)

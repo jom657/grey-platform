@@ -44,7 +44,7 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
       agencyId,
       section: z.enum(PLAYBOOK_SECTIONS).describe('about = who the agency is; voice; rules; deliverableFormat; neverDo'),
       mode: z.enum(['replace', 'append']).describe('append adds to what is there; replace overwrites the section'),
-      content: z.string().trim().min(1).max(PLAYBOOK_SECTION_MAX),
+      content: z.string().trim().min(1).max(PLAYBOOK_SECTION_MAX).describe('The text to save; the agency can read it'),
       expectedUpdatedAt: z.string().optional().describe("get_agency's playbookUpdatedAt"),
     },
     async (args: { agencyId: string; section: (typeof PLAYBOOK_SECTIONS)[number]; mode: 'replace' | 'append'; content: string; expectedUpdatedAt?: string }) => {
@@ -70,9 +70,9 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
     'create_agency',
     "Creates a new agency (a white-label agency with the default features). It sets no reply-to address, sends no email and invites nobody; the result lists what to do next. Only a key that covers every agency can use it.",
     {
-      name: z.string().trim().min(1).max(120),
+      name: z.string().trim().min(1).max(120).describe('The agency\'s name'),
       brandName: z.string().trim().max(120).optional().describe('Name clients see; defaults to the agency name'),
-      reportEmail: z.string().trim().email().max(200).optional(),
+      reportEmail: z.string().trim().email().max(200).optional().describe('Where the agency gets its reports'),
     },
     async (args: { name: string; brandName?: string; reportEmail?: string }) => {
       if (ctx.key.agencyIds.length > 0) return err("This key can't create agencies.")

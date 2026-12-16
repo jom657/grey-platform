@@ -97,6 +97,8 @@ Each file lists the code paths it loads for. Read it before working on that feat
 
 When you add a feature, add its section to a rules file with `paths:` frontmatter (or a new file) and one row here. If it changes what a user sees or clicks, also update the user guide `public/guide/index.html` (served at `/guide` with no login; only the team sidebar links it; written for non-technical readers; how-to comment at the top of the file) and add a line to its "What changed" list. Keep each rules file under 40,000 characters (past that, Claude only gets the start of it).
 
+**API changes always update the API docs (Jom, 2026-12-17).** When you add, change or remove an endpoint or tool in `/api/team-mcp`, `/api/mcp` or `/api/ext`, update its docs in the same change. Settings → API Docs builds the team tools from the code (give every argument a `.describe()`); the older API's page (`src/components/admin/api-docs-content.tsx`) and `docs/MCP-REFERENCE.md` are edited by hand. Tests fail when something is missing. API docs are for our team only: never in the agency portal, a client page or the public guide.
+
 ## Conventions
 
 - Path alias `@/*` → `src/*`.

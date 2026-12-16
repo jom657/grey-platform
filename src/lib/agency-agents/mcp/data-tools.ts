@@ -29,7 +29,7 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
     "Returns a client's stored analytics: KPIs and trends over a window (7d, 30d or month to date). Returns state 'unavailable' with a reason when analytics isn't connected.",
     {
       clientAccountId: clientId,
-      window: z.enum(['7d', '30d', 'mtd']).default('30d'),
+      window: z.enum(['7d', '30d', 'mtd']).default('30d').describe('Last 7 days, last 30 days (the default) or this month so far'),
       startDate: z.string().optional().describe('YYYY-MM-DD; use with endDate instead of window'),
       endDate: z.string().optional().describe('YYYY-MM-DD, not in the future; at most 400 days after startDate'),
     },

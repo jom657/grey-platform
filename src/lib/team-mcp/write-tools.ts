@@ -15,8 +15,8 @@ const detailsSchema = portalClientPatchSchema.omit({ status: true })
 
 const brainShape = {
   section: z.string().min(1).max(80).describe('Section key or label, e.g. voiceTone, or a custom section name'),
-  mode: z.enum(['replace', 'append']),
-  content: z.string().min(1).max(SECTION_MAX_CHARS),
+  mode: z.enum(['replace', 'append']).describe('append adds to what is there; replace overwrites the section'),
+  content: z.string().min(1).max(SECTION_MAX_CHARS).describe('The text to save'),
 }
 const brainSchema = z.object(brainShape)
 

@@ -24,11 +24,11 @@ export function registerAgentAdsTools(server: AgentToolServer, ctx: RunContext):
     `Live Google Ads data for a client's account over a date range. Reports: ${reportList}. Money is in the account's currency (cost, average_cpc, cost_per_conversion, budget amount), already converted from micros. Up to 250 rows inline (largest spend first), or exportCsv for up to 10,000 rows saved to ./in/ as CSV.`,
     {
       clientAccountId: z.string().min(1).max(64),
-      customerId: z.string().min(1).max(32).optional(),
-      report: z.enum(ADS_REPORTS),
-      startDate: z.string(),
-      endDate: z.string(),
-      limit: z.number().int().min(1).max(250).default(100),
+      customerId: z.string().min(1).max(32).optional().describe('Which Google Ads account, when the client has several'),
+      report: z.enum(ADS_REPORTS).describe('Which report'),
+      startDate: z.string().describe('First day, YYYY-MM-DD'),
+      endDate: z.string().describe('Last day, YYYY-MM-DD; not in the future'),
+      limit: z.number().int().min(1).max(250).default(100).describe('How many rows; 100 when left out'),
       exportCsv: z.boolean().optional(),
     },
     async (args) => {

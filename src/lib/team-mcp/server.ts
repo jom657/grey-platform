@@ -4,13 +4,7 @@ import { err, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { agencyAllowed, type TeamContext } from './context'
 import { checkAgencyLimit } from './limits'
 import { logCategoryOf } from './log-category'
-import { registerTeamReadTools } from './read-tools'
-import { registerTeamWriteTools } from './write-tools'
-import { registerTeamFileTools } from './file-tools'
-import { registerTeamResultsTools } from './results-tools'
-import { registerTeamTaskTools } from './task-tools'
-import { registerTeamAgencyTools } from './agency-tools'
-import { registerTeamOnboardingTools } from './onboarding-tools'
+import { TEAM_TOOL_GROUPS } from './tool-groups'
 
 const GENERIC_FAILURE = 'Something went wrong. Try again.'
 const MAX_LOG_TEXT = 200
@@ -85,12 +79,6 @@ export function buildTeamMcpServer(ctx: TeamContext, env: { baseUrl: string }): 
     },
   } as unknown as AgentToolServer
 
-  registerTeamReadTools(logged, ctx)
-  registerTeamResultsTools(logged, ctx)
-  registerTeamWriteTools(logged, ctx)
-  registerTeamTaskTools(logged, ctx)
-  registerTeamAgencyTools(logged, ctx)
-  registerTeamOnboardingTools(logged, ctx)
-  registerTeamFileTools(logged, ctx, env)
+  for (const group of TEAM_TOOL_GROUPS) group.register(logged, ctx, env)
   return server
 }

@@ -27,7 +27,6 @@ const HIDDEN_PATHS = [
   "/admin/departments",
   "/admin/integrations/crm",
   "/admin/api-keys",
-  "/admin/api-docs",
 ];
 const KEPT_PATHS = [
   "/automations",
@@ -39,6 +38,7 @@ const KEPT_PATHS = [
   "/admin/agencies",
   "/admin/onboarding",
   "/admin/settings",
+  "/admin/api-docs",
   "/admin/whatsapp",
   "/analytics",
   "/analytics/clients",

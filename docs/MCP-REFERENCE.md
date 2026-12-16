@@ -282,6 +282,8 @@ Uploads, notes and transcripts are Drive writes: outside live mode they work onl
 
 ## Keeping this in sync
 
-When you add or remove an MCP tool, update **three** places so they never drift:
+**Team agent tools (`/api/team-mcp`):** Settings → API Docs is built from the tools themselves (`src/lib/team-mcp/describe.ts`), so it needs no edit. Update the table above; tests fail when a tool or an argument is missing from it.
+
+**Older `/api/mcp` tools:** when you add or remove one, update **three** places so they never drift (a test checks the docs page):
 `src/app/api/mcp/route.ts` (or `src/lib/crm/mcp-tools.ts` for `ghl_*`), the count + grid in
 `src/components/admin/api-docs-content.tsx`, and this file.
