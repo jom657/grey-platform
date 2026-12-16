@@ -3,16 +3,14 @@
 import { z } from 'zod'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { BrainApiError, SECTION_MAX_CHARS, updateClientAiContextSections } from '@/lib/clients/brain-api'
-import { createClientRecord } from '@/lib/clients/create'
-import { portalClientCreateSchema, portalClientPatchSchema } from '@/lib/clients/portal-schema'
+import { portalClientPatchSchema } from '@/lib/clients/portal-schema'
 import { applyClientAccountPatch } from '@/lib/clients/update'
-import { findDuplicateClient } from '@/lib/intake/submissions'
 import { assertAgency, assertClient, type TeamContext } from './context'
 import { withLogCategory } from './log-category'
+import { badFields, createTeamClient, duplicateText } from './new-client'
 
 // `status` and `agencyId` can never be set through these tools.
 const detailsSchema = portalClientPatchSchema.omit({ status: true })
-const createSchema = portalClientCreateSchema.omit({ status: true })
 
 const brainShape = {
   section: z.string().min(1).max(80).describe('Section key or label, e.g. voiceTone, or a custom section name'),
@@ -31,12 +29,6 @@ function unknownKeys(fields: Record<string, unknown>, allowed: object): string[]
 /** brain-api's texts name the /api/mcp read tool; here the Brain is read with get_client. */
 function brainErrorText(message: string): string {
   return message.replace(/\bget_client_ai_context\b/g, 'get_client')
-}
-
-/** Field names only, never the submitted values. */
-function badFields(error: z.ZodError): string {
-  const names = [...new Set(error.issues.map((i) => i.path.join('.') || 'fields'))]
-  return `Invalid fields: ${names.join(', ')}`
 }
 
 export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext): void {
@@ -108,21 +100,13 @@ export function registerTeamWriteTools(server: AgentToolServer, ctx: TeamContext
     async (args: { agencyId: string; fields: Record<string, unknown>; force?: boolean }) => {
       const agency = await assertAgency(ctx, args.agencyId)
       if ('error' in agency) return err(agency.error)
-      const unknown = unknownKeys(args.fields, createSchema.shape)
-      if (unknown.length > 0) return withLogCategory(err(`Unknown fields: ${unknown.join(', ')}`), 'unknown_fields')
-      const parsed = createSchema.safeParse(args.fields)
-      if (!parsed.success) return err(badFields(parsed.error))
-      if (!args.force) {
-        const dup = await findDuplicateClient(agency.id, { website: parsed.data.website, businessName: parsed.data.businessName })
-        if (dup) {
-          return withLogCategory(
-            err(`This looks like ${dup.name} (${dup.clientAccountId}). Pass force: true to create it anyway.`),
-            'duplicate_client',
-          )
-        }
+      const res = await createTeamClient(agency.id, args.fields, { force: args.force })
+      if (res.status === 'invalid') {
+        const out = err(res.reason)
+        return res.category ? withLogCategory(out, res.category) : out
       }
-      const row = await createClientRecord({ ...parsed.data, agencyId: agency.id }, { syncMagnet: false })
-      return ok({ id: row.id, name: row.businessName })
+      if (res.status === 'duplicate') return withLogCategory(err(duplicateText(res)), 'duplicate_client')
+      return ok({ id: res.clientId, name: res.name })
     },
   )
 }
