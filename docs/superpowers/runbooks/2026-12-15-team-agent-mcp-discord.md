@@ -11,7 +11,7 @@ Anything in `<angle brackets>` is a value you fill in. Never paste a real key in
 | | Now | After this change |
 |---|---|---|
 | How the Discord agents know a client | `discord-bridge` answers from local `~/clients` folders | The same. Nothing existing changes |
-| Platform access | None | One named agent also has the platform tools (clients, Brain, details, files, transcripts) |
+| Platform access | None | One named agent also has the platform tools (find clients, results, tasks, Brain, agency info, onboarding, files, transcripts) and the `platform-assistant` skill |
 | What it can reach | Nothing in the platform | The agencies its key covers (one canary agency while testing); each tool checks the agency first |
 | Where the key lives | n/a | In that agent's project-scope MCP entry on the agent server, as an `Authorization: Bearer` header |
 | `~/clients` | Read by `discord-bridge` | Untouched. Nothing is copied from it into the platform |
@@ -28,7 +28,7 @@ What needs what:
 
 | Needs | Steps it covers |
 |---|---|
-| Plain safe mode (`OUTBOUND_MODE=off`, nothing else) | `list_agencies`, `list_clients`, `get_client`, `update_client_brain`, `update_client_details`, the cross-agency refusal |
+| Plain safe mode (`OUTBOUND_MODE=off`, nothing else) | Everything except the file steps below: finding, results, tasks, Brain, details, agency info, onboarding, the cross-agency refusal |
 | `AGENTS=on`, Redis running, and the client's Drive folder set up (the client's agency has a Drive login, or the grey account is connected) | `request_file_upload` + upload, `save_client_note`, `list_client_files`, a transcript from `read_client_file`. ffmpeg and a transcription provider must be available for the transcript |
 
 Without `AGENTS=on`, `request_file_upload` and `save_client_note` answer "File uploads are off on this server right now." That is correct safe-mode behaviour, not a fault.
@@ -58,9 +58,24 @@ Without `AGENTS=on`, `request_file_upload` and `save_client_note` answer "File u
    | The portal client page, Setup tab, **Files** card | The uploaded file, and the Transcript link for a recording |
    | `get_client` with a **second agency's client id** under the canary agency's `agencyId` | "That client isn't available." |
    | `get_client` with the second agency's own `agencyId` | "That agency isn't available to this key." (the key is limited to the canary agency) |
+   | `find_client` with part of a canary client's name | That client with its agency name and ids. A name that exists only in another agency finds nothing |
+   | `get_client_analytics` for a client (try `window` 30d, then `startDate` / `endDate` for last month) | Numbers, or `not_connected` / `not_available` for a source that isn't linked (a fine answer: never zero) |
+   | `get_rankings`, `gsc_query`, `ga4_report`, `gbp_read`, `ads_report`, `list_past_work` for a client | Data, or a plain "not connected" style refusal. Nothing mentions CSV |
+   | `create_task` for a client (give a title, a due date and a priority) | `{ id, board, column, onReport }`. The task shows on the client's board in the portal (Projects). Creator and later comments show the name of the admin who made the key |
+   | `list_tasks` for that client | The task, with `onReport`. On a board whose "show on report" is off, `onReport` is `false` |
+   | `update_task` (new title), `move_task` (to Done), `comment_on_task` | `{ id }`, `{ id, column }`, `{ id }`. The task moves and completes; the comment appears in the portal under that admin's name. No email arrives |
+   | `get_agency` for the canary agency | Names, features, `hasStartFormLink`, and the playbook (never a link) |
+   | `update_agency_info` (`append` a short harmless line to `about`, then `replace` it back) | `{ section, mode, length, updatedAt }`. The line shows in the agency's playbook; check the playbook is back as it was |
+   | `create_clients` with three rows, one of them the same business twice | `created: 2, skipped: 1`; the repeat is `duplicate`. Nothing is emailed. Remove the test clients afterwards in the platform |
+   | `get_client_access_link` for one of them | A link, and `done` / `offered` counts. Asking again returns the same link |
+   | `get_onboarding_status` for the canary agency | The setup checklist and the clients still missing a connection |
+   | `get_start_form_link` for an agency that already has a link | Refused with "already has a start form link". Don't pass `replace` unless you mean to cancel the old link |
+   | `create_agency_sign_in_link` | A link that works once for 7 days. Skip this step if you don't want to cancel an earlier link |
+   | `create_agency` | Refused, "This key can't create agencies." (your key covers one agency). It works only with a key that covers every agency; try it on `platform_dev` only |
 
-5. Back on `/admin/agencies`, click **Revoke** on the key. Run `list_agencies` again: the call is refused with 401.
-6. Remove the local entry: `claude mcp remove team-agents-local`.
+5. Check the limits: run `list_clients` more than 60 times in a minute on the canary agency (a short loop is fine); the call after the 60th answers "This agency has reached its limit of 60 calls a minute. Try again in N seconds." Wait a minute and it works again.
+6. Back on `/admin/agencies`, click **Revoke** on the key. Run `list_agencies` again: the call is refused with 401.
+7. Remove the local entry: `claude mcp remove team-agents-local`.
 
 Not yet confirmed by anyone: a large upload (hundreds of MB) to a real Drive folder, a long real transcription run (ffmpeg, memory), and this whole sequence with a real key. Report anything that differs from the table before going on to Part B.
 
@@ -68,7 +83,7 @@ Not yet confirmed by anyone: a large upload (hundreds of MB) to a real Drive fol
 
 The change is one MCP server entry for one agent. It is opt-in: only the agent it is added to gets the tools.
 
-1. On `/admin/agencies`, create a key for that agent. Name it after the agent. Limit it to the agencies it should work on (start with one canary agency; empty means every agency). Copy the key once into the agent server's secret store, not into any repo.
+1. On `/admin/agencies`, create a key for that agent. Name it after the agent. For the phone-chat agent that adds agencies and finds clients across all of them, use a key with **no agency list** (every agency): `create_agency` and `find_client` across agencies need it. To test first, limit a key to one canary agency (the agent then can't create agencies). Copy the key once into the agent server's secret store, not into any repo. The key's creator is the person shown as the author of every task and comment the agent writes, and the agency sees that name: create it as the admin who should be named, and make a new key if that person leaves.
 2. On the agent server, in the working folder of the one agent that will use it, add the entry at **project scope**:
 
    ```
@@ -76,10 +91,11 @@ The change is one MCP server entry for one agent. It is opt-in: only the agent i
    ```
 
    `<APP_URL>` is the platform's public address (the same origin the upload links will carry). Project scope writes a `.mcp.json` in that folder; do not commit the key. If the key must stay out of the file, use the header expansion form your Claude Code version supports (to confirm on the agent server).
-3. Restart only that agent's session. Ask it to run `list_agencies`; it should list only the agencies the key covers.
-4. Leave `discord-bridge` and every `~/clients` folder as they are. Do not copy anything from `~/clients` into the platform.
-5. Widen the key's agencies later by making a new key and revoking the old one (a key's agency list is set when it is created).
-6. A follow-up skill for the shared library ("client intake from a call": upload the recording, wait for the transcript, propose Brain entries in Discord, then write them) is separate work in the sidecar repo.
+3. Install the skill: copy `docs/agent-skills/platform-assistant/SKILL.md` into that agent's skills folder (`.claude/skills/platform-assistant/SKILL.md` in its working folder; the sidecar repo's shared library if it should be shared later). Keep the agent in private channels or direct messages only: it can read and change client data and make access links, so it must not sit in a channel agencies or clients can see.
+4. Restart only that agent's session. Ask it to run `list_agencies`; it should list only the agencies the key covers.
+5. Leave `discord-bridge` and every `~/clients` folder as they are. Do not copy anything from `~/clients` into the platform.
+6. Widen the key's agencies later by making a new key and revoking the old one (a key's agency list is set when it is created).
+7. A follow-up skill for the shared library ("client intake from a call": upload the recording, wait for the transcript, propose Brain entries in Discord, then write them) is separate work in the sidecar repo.
 
 ## Part C: remove it
 
