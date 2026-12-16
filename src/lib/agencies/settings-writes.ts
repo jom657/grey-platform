@@ -102,9 +102,14 @@ export async function updateAgencyBrandFields(
 export type AgencyPlaybookInput = unknown;
 
 /** Validate and save the agent playbook, recording who saved it. Throws when the input is invalid (callers turn that into a message). */
-export async function saveAgencyPlaybook(agencyId: string, input: AgencyPlaybookInput, actorUserId: string): Promise<AgencyPlaybook> {
+export async function saveAgencyPlaybook(
+  agencyId: string,
+  input: AgencyPlaybookInput,
+  actorUserId: string,
+  expectedUpdatedAt?: string | null,
+): Promise<AgencyPlaybook> {
   const user = await prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true, email: true } });
-  return savePlaybookRow(agencyId, input, user?.name || user?.email || "Team");
+  return savePlaybookRow(agencyId, input, user?.name || user?.email || "Team", expectedUpdatedAt);
 }
 
 export async function rotateIntakeLink(agencyId: string): Promise<{ url: string }> {

@@ -7,7 +7,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { agencyPlaybookSchema, editPlaybookSection, PLAYBOOK_SECTIONS, renderPlaybook, saveAgencyPlaybook } from "../playbook";
+import { agencyPlaybookSchema, editPlaybookSection, PLAYBOOK_SECTIONS, PlaybookChangedError, renderPlaybook, saveAgencyPlaybook } from "../playbook";
 
 const findUnique = prisma.agency.findUnique as unknown as jest.Mock;
 const updateMany = prisma.agency.updateMany as unknown as jest.Mock;
@@ -45,10 +45,54 @@ describe("about section", () => {
   it("lists the sections", () => {
     expect([...PLAYBOOK_SECTIONS]).toEqual(["about", "voice", "rules", "deliverableFormat", "neverDo"]);
   });
-  it("saveAgencyPlaybook keeps about", async () => {
-    const r = await saveAgencyPlaybook("a1", { about: "Family run" }, "Bea");
-    expect(r.about).toBe("Family run");
-    expect(update.mock.calls[0][0].data.agentPlaybook.about).toBe("Family run");
+});
+
+describe("saveAgencyPlaybook (stale-save guard)", () => {
+  const row = (agentPlaybook: unknown, updatedAt = T1) => ({ agentPlaybook, updatedAt });
+  const stored = { about: "Agent text", updatedAt: "2026-12-10T00:00:00.000Z", updatedBy: "Platform team" };
+  const input = { about: "Mine", voice: "Warm" };
+
+  it("a matching token saves, keeps about, and writes with the row's updatedAt", async () => {
+    findUnique.mockResolvedValue(row(stored));
+    updateMany.mockResolvedValue({ count: 1 });
+    const r = await saveAgencyPlaybook("a1", input, "Bea", stored.updatedAt);
+    expect(r.about).toBe("Mine");
+    expect(updateMany.mock.calls[0][0].where).toEqual({ id: "a1", updatedAt: T1 });
+    expect(updateMany.mock.calls[0][0].data.agentPlaybook).toMatchObject({ about: "Mine", voice: "Warm", updatedBy: "Bea" });
+  });
+  it("a stale token is refused and nothing is written", async () => {
+    findUnique.mockResolvedValue(row(stored));
+    await expect(saveAgencyPlaybook("a1", input, "Bea", "2026-12-01T00:00:00.000Z")).rejects.toBeInstanceOf(PlaybookChangedError);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+  it("nothing stored yet saves with a null token", async () => {
+    findUnique.mockResolvedValue(row(null));
+    updateMany.mockResolvedValue({ count: 1 });
+    await expect(saveAgencyPlaybook("a1", input, "Bea", null)).resolves.toMatchObject({ about: "Mine" });
+  });
+  it("a missing token with a stored playbook is refused", async () => {
+    findUnique.mockResolvedValue(row(stored));
+    await expect(saveAgencyPlaybook("a1", input, "Bea")).rejects.toBeInstanceOf(PlaybookChangedError);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+  it("a lost race on an unrelated agency change succeeds on retry", async () => {
+    findUnique.mockResolvedValueOnce(row(stored, T1)).mockResolvedValueOnce(row(stored, T2));
+    updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    await expect(saveAgencyPlaybook("a1", input, "Bea", stored.updatedAt)).resolves.toBeDefined();
+    expect(updateMany.mock.calls[1][0].where).toEqual({ id: "a1", updatedAt: T2 });
+  });
+  it("a lost race where the agent wrote is refused", async () => {
+    findUnique
+      .mockResolvedValueOnce(row(stored, T1))
+      .mockResolvedValueOnce(row({ ...stored, about: "Agent again", updatedAt: "2026-12-11T00:00:00.000Z" }, T2));
+    updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(saveAgencyPlaybook("a1", input, "Bea", stored.updatedAt)).rejects.toBeInstanceOf(PlaybookChangedError);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+  it("stored data that fails the schema may be replaced by the card", async () => {
+    findUnique.mockResolvedValue(row({ rules: "a".repeat(5000) }));
+    updateMany.mockResolvedValue({ count: 1 });
+    await expect(saveAgencyPlaybook("a1", input, "Bea", null)).resolves.toMatchObject({ about: "Mine" });
   });
 });
 

@@ -41,7 +41,7 @@ export function AgencyPlaybookCard({
 
   function save() {
     start(async () => {
-      const res = host === "portal" ? await updatePortalAgencyPlaybook(values) : await updateAgencyPlaybook(agencyId, values);
+      const res = host === "portal" ? await updatePortalAgencyPlaybook(values, meta.at ?? null) : await updateAgencyPlaybook(agencyId, values, meta.at ?? null);
       if ("error" in res) {
         toast.error(res.error);
         return;

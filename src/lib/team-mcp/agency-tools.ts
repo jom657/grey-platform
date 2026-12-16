@@ -2,14 +2,13 @@
 // Every tool calls assertAgency first; raw prisma lives in agencies.ts.
 import { z } from 'zod'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
-import { editPlaybookSection, PLAYBOOK_SECTIONS } from '@/lib/agencies/playbook'
+import { editPlaybookSection, PLAYBOOK_SECTION_MAX, PLAYBOOK_SECTIONS } from '@/lib/agencies/playbook'
 import { assertAgency, TEAM_AGENCY_REFUSAL, type TeamContext } from './context'
 import { readAgencyForTeam } from './agencies'
 import { withLogCategory } from './log-category'
 
 const ACTOR = 'Platform team'
 const CONFLICT = 'Someone else just changed this. Read it again with get_agency and retry.'
-const MAX_SECTION = 4000
 
 const agencyId = z.string().describe('Agency id, from list_agencies')
 
@@ -34,7 +33,7 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
       agencyId,
       section: z.enum(PLAYBOOK_SECTIONS).describe('about = who the agency is; voice; rules; deliverableFormat; neverDo'),
       mode: z.enum(['replace', 'append']).describe('append adds to what is there; replace overwrites the section'),
-      content: z.string().trim().min(1).max(MAX_SECTION),
+      content: z.string().trim().min(1).max(PLAYBOOK_SECTION_MAX),
     },
     async (args: { agencyId: string; section: (typeof PLAYBOOK_SECTIONS)[number]; mode: 'replace' | 'append'; content: string }) => {
       const agency = await assertAgency(ctx, args.agencyId)
@@ -44,7 +43,7 @@ export function registerTeamAgencyTools(server: AgentToolServer, ctx: TeamContex
       if (res.reason === 'too_long') {
         return withLogCategory(
           err(
-            `That section can hold ${MAX_SECTION.toLocaleString('en-US')} characters; this would make it ${res.length.toLocaleString('en-US')}. Shorten it or replace the section.`,
+            `That section can hold ${PLAYBOOK_SECTION_MAX.toLocaleString('en-US')} characters; this would make it ${res.length.toLocaleString('en-US')}. Shorten it or replace the section.`,
           ),
           'playbook_refused',
         )

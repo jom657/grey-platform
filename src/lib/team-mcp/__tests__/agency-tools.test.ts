@@ -14,6 +14,7 @@ jest.mock('@/lib/agency-workspace/team-access', () => ({ teamMayConnectReporting
 
 const editPlaybookSection = jest.fn()
 jest.mock('@/lib/agencies/playbook', () => ({
+  PLAYBOOK_SECTION_MAX: 4000,
   PLAYBOOK_SECTIONS: ['about', 'voice', 'rules', 'deliverableFormat', 'neverDo'],
   agencyPlaybookSchema: { safeParse: () => ({ success: false }) },
   editPlaybookSection: (...a: unknown[]) => editPlaybookSection(...a),
