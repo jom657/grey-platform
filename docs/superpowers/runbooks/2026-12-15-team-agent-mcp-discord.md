@@ -1,6 +1,6 @@
 # Team agent MCP: Discord agent hand-over
 
-**Nothing in this runbook has been done.** No key exists, nothing has been changed on the agent server, and no Discord agent has been given the platform tools. Every step below waits for Jom's approval. Part A is a check Jom runs himself before anything touches the agent server.
+**Status (2026-12-17): set up on one Discord agent, mm-agent.** It has the platform tools through the connector on our Claude account (Part B, step 2, option A), the `reporting` skill and the `CLAUDE.md` section (step 4). `reporting: list the agencies you can reach` answers with the platform's agencies. Not tried there yet: results for a connected client, tasks, Brain edits, uploads. Adding another agent still needs Jom's go-ahead.
 
 Design: `docs/superpowers/specs/2026-12-15-basic-intake-and-team-agent-mcp-design.md` (Part 2, section 5.8). Code and rules: `.claude/rules/team-agent-mcp.md`. Tool list and refusal texts: `docs/MCP-REFERENCE.md`, "Team agent MCP (internal)".
 
@@ -13,10 +13,10 @@ Anything in `<angle brackets>` is a value you fill in. Never paste a real key in
 | How the Discord agents know a client | `discord-bridge` answers from local `~/clients` folders | The same. Nothing existing changes |
 | Platform access | None | One named agent also has the platform tools (find clients, results, tasks, Brain, agency info, onboarding, files, transcripts) and the `reporting` skill |
 | What it can reach | Nothing in the platform | The agencies its key covers (one canary agency while testing); each tool checks the agency first |
-| Where the key lives | n/a | In that agent's project-scope MCP entry on the agent server, as an `Authorization: Bearer` header |
+| Where the key lives | n/a | In the connector on the Claude account, or in that agent's project-scope MCP entry on the agent server, as an `Authorization: Bearer` header |
 | `~/clients` | Read by `discord-bridge` | Untouched. Nothing is copied from it into the platform |
-| Other agents | Unchanged | Unchanged (opt-in per agent) |
-| To undo | n/a | Revoke the key and remove the one entry (Part C) |
+| Other agents | Unchanged | Not set up for it, but agents on the same Claude account can have the tools when the connector is used (Part B, step 2) |
+| To undo | n/a | Revoke the key, then remove the connection, the skill and the `CLAUDE.md` section (Part C) |
 
 ## Part A: check it on your own machine first (Jom)
 
@@ -81,27 +81,47 @@ Not yet confirmed by anyone: a large upload (hundreds of MB) to a real Drive fol
 
 ## Part B: the agent server change (only after Part A, and only with Jom's go-ahead)
 
-The change is one MCP server entry for one agent. It is opt-in: only the agent it is added to gets the tools.
+The change is a connection, a skill and a short `CLAUDE.md` section for one agent. With option B below only that agent gets the tools; with option A every agent on the same Claude account can.
 
 1. On `/admin/agencies`, create a key for that agent. Name it after the agent. For the phone-chat agent that adds agencies and finds clients across all of them, use a key with **no agency list** (every agency): `create_agency` and `find_client` across agencies need it. To test first, limit a key to one canary agency (the agent then can't create agencies). Copy the key once into the agent server's secret store, not into any repo. The key's creator is the person shown as the author of every task and comment the agent writes, and the agency sees that name: create it as the admin who should be named, and make a new key if that person leaves.
-2. On the agent server, in the working folder of the one agent that will use it, add the entry at **project scope**:
+2. Connect it, one of two ways. First ask the agent "Do you have a tool called `find_client`, and which MCP server is it from?"; if it has one, skip this step.
+
+   **Option A: the connector on the Claude account** (what mm-agent uses). In Claude on the web, add a custom connector with `<APP_URL>/api/team-mcp`, API key sent as `Authorization: Bearer`. It shows up as "claude.ai Reporting MCP". Every agent signed in with that Claude account can get these tools, not just one.
+
+   **Option B: one agent only.** In that agent's working folder on the agent server, add the entry at **project scope**:
 
    ```
    claude mcp add --scope project --transport http team-agents <APP_URL>/api/team-mcp --header "Authorization: Bearer <key>"
    ```
 
-   `<APP_URL>` is the platform's public address (the same origin the upload links will carry). Project scope writes a `.mcp.json` in that folder; do not commit the key. If the key must stay out of the file, use the header expansion form your Claude Code version supports (to confirm on the agent server).
+   `<APP_URL>` is the platform's public address (the same origin the upload links will carry). Project scope writes a `.mcp.json` in that folder; do not commit the key. If the key must stay out of the file, use the header expansion form your Claude Code version supports (to confirm on the agent server). The agent may ask to approve the new server the first time it starts.
 3. Install the skill: copy `docs/agent-skills/reporting/SKILL.md` into that agent's skills folder (`.claude/skills/reporting/SKILL.md` in its working folder; the sidecar repo's shared library if it should be shared later). Keep the agent in private channels or direct messages only: it can read and change client data and make access links, so it must not sit in a channel agencies or clients can see.
-4. Restart only that agent's session. Ask it to run `list_agencies`; it should list only the agencies the key covers.
-5. Leave `discord-bridge` and every `~/clients` folder as they are. Do not copy anything from `~/clients` into the platform.
-6. Widen the key's agencies later by making a new key and revoking the old one (a key's agency list is set when it is created).
-7. A follow-up skill for the shared library ("client intake from a call": upload the recording, wait for the transcript, propose Brain entries in Discord, then write them) is separate work in the sidecar repo.
+4. Add this section to the end of the `CLAUDE.md` in that agent's working folder, keeping everything already in it. Don't skip it: the skill alone didn't start on mm-agent, which has many other skills and the MagnetOS tools. If the server is called something other than "claude.ai Reporting MCP" (option B: `team-agents`), use that name.
+
+   ```
+   ## Reporting platform
+   When a message starts with "reporting:" or "/reporting", load the "reporting" skill first, then follow it. Use only the "claude.ai Reporting MCP" tools for that request, never MagnetOS. Start the answer with "Reporting:". All other messages work as before.
+   ```
+5. Restart only that agent's session, once it is idle (skills and connections load at the start of a session). Then send `reporting: list the agencies you can reach`.
+
+   | Answer | What it means |
+   |---|---|
+   | Starts with "Reporting:" and lists agencies with client counts | It works. Check the list is what the key covers |
+   | Lists "Magnet Marketing (id agency_magnet, kind HOUSE)" | It used MagnetOS. Check steps 3 and 4, then restart. Don't ask it to add or change anything until this is fixed |
+   | Lists agents or sessions | The skill didn't start. Check step 4, then restart |
+   | "I can't reach the reporting platform right now." | The skill works, the connection doesn't. Check step 2 |
+
+   In Discord, people type `reporting:` (a leading `/` can be taken as a Discord command). Messages without it keep using MagnetOS.
+6. Leave `discord-bridge` and every `~/clients` folder as they are. Do not copy anything from `~/clients` into the platform.
+7. Widen the key's agencies later by making a new key and revoking the old one (a key's agency list is set when it is created).
+8. A follow-up skill for the shared library ("client intake from a call": upload the recording, wait for the transcript, propose Brain entries in Discord, then write them) is separate work in the sidecar repo.
 
 ## Part C: remove it
 
 1. On `/admin/agencies`, click **Revoke** on the agent's key. It stops working on the next call.
-2. On the agent server, remove the entry in that agent's folder: `claude mcp remove team-agents --scope project` (or delete the `team-agents` block from its `.mcp.json`), and restart that session.
-3. Nothing else needs undoing: `discord-bridge` and `~/clients` were never changed. Notes and files already uploaded stay in the clients' Drive folders and in their Files card.
+2. Remove the connection. Connector: delete it in Claude on the web. Project entry: on the agent server, remove it in that agent's folder: `claude mcp remove team-agents --scope project` (or delete the `team-agents` block from its `.mcp.json`).
+3. Delete `.claude/skills/reporting` and the "Reporting platform" section of `CLAUDE.md` in that agent's folder, and restart that session.
+4. Nothing else needs undoing: `discord-bridge` and `~/clients` were never changed. Notes and files already uploaded stay in the clients' Drive folders and in their Files card.
 
 ## Production notes
 

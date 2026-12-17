@@ -1,6 +1,6 @@
 ---
 name: reporting
-description: Work on agencies, clients, tasks and results in the new reporting platform (reporting.ceo), for someone chatting from a phone. Use ONLY when the message starts with "/reporting" or "reporting:", or names the reporting platform, Reporting MCP or reporting.ceo. Not for normal client, task or results requests that don't name it.
+description: Use ONLY when the message starts with "/reporting" or "reporting:", or names the reporting platform, Reporting MCP or reporting.ceo. Load it before answering such a message. Work on agencies (the marketing companies on the platform, not AI agents), their clients, tasks and results in the new platform, for someone chatting from a phone. Not for normal client, task or results requests that don't name it.
 argument-hint: what you need, e.g. how did Acme do last month
 ---
 
@@ -15,6 +15,7 @@ The request: $ARGUMENTS
 - Use only the tools of the server called **Reporting MCP** (it may be called `team-agents`). It is the one that has `find_client` and `get_onboarding_status`.
 - Another connected system has tools with the same names (`list_agencies`, `create_task`, `list_tasks`, `update_task` and others). Before every call, check the tool belongs to Reporting MCP. Never use the other system's tools for a reporting request, not even to look something up or when a Reporting tool fails.
 - If Reporting MCP isn't connected, stop and say: "I can't reach the reporting platform right now." Never fall back to another system or guess.
+- "Agencies" means the marketing companies on the platform, never AI agents or sessions. "List the agencies" is a `list_agencies` call on Reporting MCP.
 - Start every answer with **Reporting:** so the person can see which system it came from.
 - This covers the request and the replies that continue it. A new request that doesn't name reporting is handled the way you normally do, without this skill.
 
