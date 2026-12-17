@@ -13,7 +13,10 @@ const CLIENTS: Row[] = [
   { id: 'cB1', agencyId: 'agB' },
 ]
 const calls: { model: string; agencyId: string; args: Record<string, unknown> }[] = []
-const DELIVERABLES = [{ id: 'd1', kind: 'BLOG_POST', title: 'T', agentKey: 'content', createdAt: new Date('2026-12-01'), body: 'SECRET BODY' }]
+const DELIVERABLES = [
+  { id: 'd1', access: 'AGENCY', kind: 'BLOG_POST', title: 'T', agentKey: 'content', createdAt: new Date('2026-12-01'), body: 'SECRET BODY' },
+  { id: 'dT', access: 'TEAM', kind: 'PLAN', title: 'Our own plan', agentKey: 'assistant', createdAt: new Date('2026-11-30'), body: 'SECRET BODY' },
+]
 const POSTS = [{ title: 'P', wpUrl: 'https://x.test/p', publishedAt: new Date('2026-11-01') }]
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
@@ -24,7 +27,8 @@ jest.mock('@/lib/tenant/db', () => ({
     agentDeliverable: {
       findMany: (args: Record<string, unknown>) => {
         calls.push({ model: 'agentDeliverable', agencyId, args })
-        return Promise.resolve(DELIVERABLES)
+        const { access } = args.where as { access?: string }
+        return Promise.resolve(DELIVERABLES.filter((d) => !access || d.access === access))
       },
     },
     blogPost: {
@@ -77,10 +81,10 @@ import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 
 type Result = { content: { text: string }[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
-function setup(agencyId: string, clientAccountId: string | null) {
+function setup(agencyId: string, clientAccountId: string | null, access: RunContext['token']['access'] = 'AGENCY') {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'seo', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'assistant', access, exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agency_magnet' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentDataTools({ tool: (n: string, _d: string, _s: unknown, h: Handler) => { handlers[n] = h } } as never, ctx)
@@ -256,7 +260,16 @@ describe('list_past_work', () => {
     expect(res.content[0].text).not.toContain('SECRET BODY')
     const d = calls.find((c) => c.model === 'agentDeliverable')!
     expect(d.args.take).toBe(50)
-    expect(d.args.where).toEqual({ clientAccountId: 'cM1' })
+    expect(d.args.where).toEqual({ clientAccountId: 'cM1', access: 'AGENCY' })
     expect(calls.find((c) => c.model === 'blogPost')!.args.where).toEqual({ clientAccountId: 'cM1', status: 'PUBLISHED' })
+  })
+  it('list_past_work: an AGENCY run gets AGENCY deliverables only; a TEAM run gets both', async () => {
+    for (const [agencyId, client] of [['agency_magnet', 'cM1'], ['agB', 'cB1']]) {
+      const agency = await setup(agencyId, null).list_past_work({ clientAccountId: client })
+      expect(body(agency).deliverables.map((d: { id: string }) => d.id)).toEqual(['d1'])
+      expect(agency.content[0].text).not.toContain('Our own plan')
+      const team = body(await setup(agencyId, null, 'TEAM').list_past_work({ clientAccountId: client }))
+      expect(team.deliverables.map((d: { id: string }) => d.id)).toEqual(['d1', 'dT'])
+    }
   })
 })

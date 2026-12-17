@@ -53,10 +53,9 @@ function fakeDb(agencyId: string) {
 const tenantDb = jest.fn((agencyId: string) => fakeDb(agencyId))
 jest.mock('@/lib/tenant/db', () => ({ tenantDb: (id: string) => tenantDb(id) }))
 
-const featureBlockFor = jest.fn()
-jest.mock('@/lib/agencies/features', () => ({
-  featureBlockFor: (...a: unknown[]) => featureBlockFor(...a),
-}))
+const ALL_ON = { kind: 'WHITE_LABEL', features: ['tool:agents', 'tool:gbp'] }
+const loadAgency = jest.fn()
+jest.mock('@/lib/prisma', () => ({ __esModule: true, default: { agency: { findUnique: (...a: unknown[]) => loadAgency(...a) } } }))
 
 jest.mock('../kinds', () => {
   const actual = jest.requireActual('../kinds')
@@ -120,6 +119,7 @@ function action(over: Row = {}): Row {
     chatId: 'chat1',
     messageId: 'm1',
     agentKey: 'content',
+    access: 'AGENCY',
     kind: 'ACTION',
     actionKind: 'wp_draft',
     payload: { type: 'post', title: 'Roof repair costs', markdown: '# Costs\n\nText.' },
@@ -152,9 +152,9 @@ beforeEach(() => {
     { id: 'c2', status: 'ARCHIVED' },
     { id: 'c3', status: 'ACTIVE' },
   ]
-  featureBlockFor.mockImplementation(async () => {
+  loadAgency.mockImplementation(async () => {
     calls.order.push('feature')
-    return null
+    return ALL_ON
   })
 })
 
@@ -175,7 +175,7 @@ describe('approveAction', () => {
       error: null,
     })
     expect(row().finishedAt).toEqual(NOW)
-    expect(featureBlockFor).toHaveBeenCalledWith('c1', ['tool:agents'], 'AI agents')
+    expect(loadAgency).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'agA' } }))
     expect(parseActionPayload).toHaveBeenCalledWith('wp_draft', expect.any(Object), NOW, { stored: true })
     const ctx = (exec.execute as jest.Mock).mock.calls[0][0]
     expect(ctx).toMatchObject({
@@ -201,12 +201,12 @@ describe('approveAction', () => {
 
   it('approve after an edit refuses', async () => {
     // The edit lands between the read (version 0) and the claim.
-    featureBlockFor.mockImplementationOnce(async () => {
+    loadAgency.mockImplementationOnce(async () => {
       expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'New title', markdown: 'New text.' }, 0, { now })).toEqual({
         ok: true,
         version: 1,
       })
-      return null
+      return ALL_ON
     })
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: APPROVE_CHANGED, status: 'PENDING' })
     expect(exec.preflight).not.toHaveBeenCalled()
@@ -221,7 +221,7 @@ describe('approveAction', () => {
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: APPROVE_CHANGED, status: 'PENDING' })
     expect(await approveAction('agA', 'a1', 'u1', Number.NaN, undefined, deps())).toMatchObject({ error: APPROVE_CHANGED })
     expect(row()).toMatchObject({ status: 'PENDING', version: 1, attempts: 0, decidedById: null })
-    expect(featureBlockFor).not.toHaveBeenCalled()
+    expect(loadAgency).not.toHaveBeenCalled()
     expect(exec.preflight).not.toHaveBeenCalled()
     expect(exec.execute).not.toHaveBeenCalled()
 
@@ -363,14 +363,32 @@ describe('approveAction', () => {
 
   it('feature off refuses without a claim', async () => {
     store.proposals = [action({ actionKind: 'gbp_post', payload: { body: 'Spring offer.' } })]
-    featureBlockFor.mockResolvedValueOnce("Acme doesn't have Business Profile turned on, so this can't run for its clients.")
+    loadAgency.mockResolvedValueOnce({ ...ALL_ON, features: ['tool:agents'] })
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({
       ok: false,
       error: 'Business Profile is off for this agency.',
       status: 'PENDING',
     })
-    expect(featureBlockFor).toHaveBeenCalledWith('c1', ['tool:gbp'], 'Business Profile')
     expect(row()).toMatchObject({ status: 'PENDING', attempts: 0 })
+    expect(exec.preflight).not.toHaveBeenCalled()
+  })
+
+  it('approving a TEAM wp_draft works without tool:agents; an AGENCY one is refused', async () => {
+    store.proposals = [action({ id: 'a1', access: 'AGENCY' }), action({ id: 'a2', access: 'TEAM' })]
+    loadAgency.mockResolvedValue({ ...ALL_ON, features: [] })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({
+      ok: false,
+      error: 'AI agents are off for this agency.',
+      status: 'PENDING',
+    })
+    expect(exec.preflight).not.toHaveBeenCalled()
+    expect(await approveAction('agA', 'a2', 'u1', 0, undefined, deps())).toMatchObject({ ok: true, status: 'DONE' })
+  })
+
+  it('a TEAM gbp_post still needs tool:gbp', async () => {
+    store.proposals = [action({ access: 'TEAM', actionKind: 'gbp_post', payload: { body: 'Spring offer.' } })]
+    loadAgency.mockResolvedValue({ ...ALL_ON, features: ['tool:agents'] })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toMatchObject({ ok: false, error: 'Business Profile is off for this agency.' })
     expect(exec.preflight).not.toHaveBeenCalled()
   })
 
@@ -384,7 +402,7 @@ describe('approveAction', () => {
     store.proposals = [action({ actionKind: 'seo_fix' })]
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: NOT_AVAILABLE, status: 'PENDING' })
     expect(NOT_AVAILABLE).toBe("This kind of action isn't available yet.")
-    expect(featureBlockFor).not.toHaveBeenCalled()
+    expect(loadAgency).not.toHaveBeenCalled()
     expect(row()).toMatchObject({ status: 'PENDING', attempts: 0 })
   })
 
@@ -403,7 +421,7 @@ describe('approveAction', () => {
     })
     exec = makeExecutor({ approvalSchema: z.object({ fields: z.array(z.string()).min(1) }), checkApproval })
     store.proposals = [action({ clientAccountId: 'c2', payload: { type: 'post', title: '' } })]
-    featureBlockFor.mockResolvedValueOnce('off')
+    loadAgency.mockResolvedValueOnce({ ...ALL_ON, features: [] })
     expect((await approveAction('agA', 'a1', 'u1', 0, { fields: ['x'] }, deps())).ok).toBe(false)
     expect(parseActionPayload).not.toHaveBeenCalled()
 
@@ -759,9 +777,9 @@ describe('wentLiveAt', () => {
 
   it('an attempt that finished between this read and this claim keeps its time too', async () => {
     const first = at(-MIN)
-    featureBlockFor.mockImplementationOnce(async () => {
+    loadAgency.mockImplementationOnce(async () => {
       row().wentLiveAt = first
-      return null
+      return ALL_ON
     })
     exec = partly()
     await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
@@ -812,7 +830,7 @@ describe('two agencies', () => {
     expect(tenantDb).not.toHaveBeenCalledWith('agA')
 
     expect(JSON.stringify(store.proposals)).toBe(before)
-    for (const fn of [exec.preflight, exec.execute, discardTarget, cancelScheduled, featureBlockFor]) expect(fn).not.toHaveBeenCalled()
+    for (const fn of [exec.preflight, exec.execute, discardTarget, cancelScheduled, loadAgency]) expect(fn).not.toHaveBeenCalled()
 
     // Agency A, on its own row, gets through.
     expect(await dismissAction('agA', 'a1', 'uA', d)).toEqual({ ok: true })

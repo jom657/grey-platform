@@ -23,7 +23,7 @@ describe('upload tokens', () => {
     const swapped = Buffer.from(Buffer.from(payload, 'base64url').toString().replace('f1', 'f2')).toString('base64url')
     expect(swapped).not.toBe(payload)
     expect(verifyUploadToken(`${swapped}.${sig}`, 1000)).toBeNull()
-    expect(verifyUploadToken(signAgentRunToken({ agencyId: 'A', clientAccountId: 'c1', chatId: 'x', agentKey: 'seo' }, { now: 0 })!, 1000)).toBeNull()
+    expect(verifyUploadToken(signAgentRunToken({ agencyId: 'A', clientAccountId: 'c1', chatId: 'x', agentKey: 'assistant', access: 'TEAM' }, { now: 0 })!, 1000)).toBeNull()
   })
 
   it('is refused as an agent run token (the reverse purpose check)', () => {

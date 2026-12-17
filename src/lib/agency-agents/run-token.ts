@@ -5,6 +5,7 @@
 // minutes out. A valid token is not enough on its own: the MCP route also
 // re-checks the agency's feature flags on every request.
 import { createHmac, timingSafeEqual } from "crypto";
+import type { AgentAccess } from "@prisma/client";
 import { AGENT_KEYS, type AgentKey } from "@/lib/agency-agents/brain-profile";
 
 export const AGENT_RUN_TOKEN_MAX_TTL_SECONDS = 1800;
@@ -16,6 +17,8 @@ export type AgentRunToken = {
   clientAccountId: string | null;
   chatId: string;
   agentKey: AgentKey;
+  /** The chat's access level: what the run's tools may see, and the level of the work they make. */
+  access: AgentAccess;
   exp: number;
 };
 
@@ -41,6 +44,7 @@ export function signAgentRunToken(
       clientAccountId: p.clientAccountId,
       chatId: p.chatId,
       agentKey: p.agentKey,
+      access: p.access,
       exp,
     }),
   ).toString("base64url");
@@ -64,6 +68,9 @@ export function verifyAgentRunToken(token: string | null | undefined, now: numbe
     if (o.clientAccountId !== null && (typeof o.clientAccountId !== "string" || !o.clientAccountId)) return null;
     if (typeof o.chatId !== "string" || !o.chatId) return null;
     if (typeof o.agentKey !== "string" || !(AGENT_KEYS as readonly string[]).includes(o.agentKey)) return null;
+    // Missing only on a token signed before tokens carried the level: the agency's own, which sees less.
+    const access = o.access === undefined ? "AGENCY" : o.access;
+    if (access !== "AGENCY" && access !== "TEAM") return null;
     if (typeof o.exp !== "number" || o.exp <= now) return null;
     // Verify-side cap (60 s skew): a token signed with a longer life than we ever issue is refused.
     if (o.exp - now > AGENT_RUN_TOKEN_MAX_TTL_SECONDS * 1000 + 60_000) return null;
@@ -72,6 +79,7 @@ export function verifyAgentRunToken(token: string | null | undefined, now: numbe
       clientAccountId: o.clientAccountId,
       chatId: o.chatId,
       agentKey: o.agentKey as AgentKey,
+      access,
       exp: o.exp,
     };
   } catch {

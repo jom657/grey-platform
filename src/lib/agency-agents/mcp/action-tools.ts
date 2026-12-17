@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { tenantDb } from '@/lib/tenant/db'
-import { agencyFeatures, agencyHasFeature } from '@/lib/agencies/features'
+import { agencyFeatures } from '@/lib/agencies/features'
+import { actionFeatureBlock } from '@/lib/agency-agents/features'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
-import { ACTION_FEATURE, ACTION_FEATURE_LABEL, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
-import { isActionKind, parseActionPayload } from '@/lib/agency-agents/actions/kinds'
+import { isActionKind, parseActionPayload, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
 import { seoFixDraftErrors, type SeoFixActionInput } from '@/lib/seo-autopilot/fix-actions'
 import { categoryServiceTypes, findCategories, fullLocationName, getLocationProfile, listClientLocations } from '@/lib/gbp/api'
 import {
@@ -16,6 +16,7 @@ import {
   type ProfileValues,
 } from '@/lib/gbp/profile-patch'
 import type { GbpLocationProfile } from '@/lib/gbp/types'
+import { runSees } from '@/lib/agency-agents/visibility'
 import { err, ok, type AgentToolServer } from './tool-kit'
 import { clientSources, loginRefusal, pickSource } from './live-kit'
 
@@ -231,9 +232,8 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
       if (!isActionKind(kind)) return err('Unknown kind.')
 
       const features = await agencyFeatures(token.agencyId)
-      if (!agencyHasFeature({ kind: ctx.agency.kind, features }, ACTION_FEATURE[kind])) {
-        return err(`${ACTION_FEATURE_LABEL[kind]} is off for this agency.`)
-      }
+      const blocked = actionFeatureBlock({ kind: ctx.agency.kind, features }, kind, token.access)
+      if (blocked) return err(blocked)
 
       const tdb = db()
       if (kind === 'gbp_review_reply') {
@@ -262,7 +262,7 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
       }
       if (kind === 'gbp_profile_update') {
         const open = await tdb.agentProposal.findFirst({
-          where: { clientAccountId: scope.id, kind: 'ACTION', actionKind: 'gbp_profile_update', status: { in: OPEN_STATUSES } },
+          where: { clientAccountId: scope.id, ...runSees(token.access), kind: 'ACTION', actionKind: 'gbp_profile_update', status: { in: OPEN_STATUSES } },
           select: { id: true },
         })
         if (open) return err(PROFILE_OPEN)
@@ -277,12 +277,12 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
 
       // Rows of the run in progress: no message yet, made since the running reply started (the window chat-run links).
       const running = await tdb.agentChatMessage.findFirst({
-        where: { chatId: token.chatId, role: 'ASSISTANT', status: 'RUNNING' },
+        where: { chatId: token.chatId, chat: runSees(token.access), role: 'ASSISTANT', status: 'RUNNING' },
         select: { startedAt: true },
       })
       const since = running?.startedAt ?? new Date(Date.now() - NO_RUN_WINDOW_MS)
       const used = await tdb.agentProposal.count({
-        where: { chatId: token.chatId, kind: 'ACTION', messageId: null, createdAt: { gte: since } },
+        where: { chatId: token.chatId, ...runSees(token.access), kind: 'ACTION', messageId: null, createdAt: { gte: since } },
       })
       if (used >= MAX_ACTIONS_PER_RUN) return err(TOO_MANY)
 
@@ -293,6 +293,7 @@ export function registerAgentActionTools(server: AgentToolServer, ctx: RunContex
           payload,
           chatId: token.chatId,
           agentKey: token.agentKey,
+          access: token.access,
           clientAccountId: scope.id,
         },
         select: { id: true },

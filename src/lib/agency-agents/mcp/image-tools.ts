@@ -6,6 +6,7 @@ import { ImageProviderError } from '@/lib/agents/image-gen/types'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
 import { IMAGE_CAP_REACHED, releaseAgentImage, reserveAgentImage } from '@/lib/agency-agents/usage'
 import { nextImageName, resolveAgentImageModel } from '@/lib/agency-agents/images'
+import { runSees } from '@/lib/agency-agents/visibility'
 import { err, fileResult, type AgentFile as ToolFile, type AgentToolServer } from './tool-kit'
 
 export const IMAGE_REFUSED = "The image couldn't be made from that prompt. Try different wording."
@@ -54,11 +55,11 @@ export function registerAgentImageTools(server: AgentToolServer, ctx: RunContext
       const db = tenantDb(agencyId)
       // The chat's running reply owns the file; an `agent:try` chat has none, and the file is still returned.
       const message = await db.agentChatMessage.findFirst({
-        where: { chatId: token.chatId, role: 'ASSISTANT', status: 'RUNNING' },
+        where: { chatId: token.chatId, chat: runSees(token.access), role: 'ASSISTANT', status: 'RUNNING' },
         select: { id: true },
       })
       const taken = message
-        ? (await db.agentFile.findMany({ where: { chatId: token.chatId, messageId: message.id }, select: { name: true } })).map((f) => f.name)
+        ? (await db.agentFile.findMany({ where: { chatId: token.chatId, chat: runSees(token.access), messageId: message.id }, select: { name: true } })).map((f) => f.name)
         : []
       const fileName = nextImageName(taken, name, ext, new Date())
       if (message) {

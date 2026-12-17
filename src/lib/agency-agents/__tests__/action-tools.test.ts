@@ -1,7 +1,8 @@
 /**
  * @jest-environment node
  */
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }))
+const agencyFindUnique = jest.fn()
+jest.mock('@/lib/prisma', () => ({ __esModule: true, default: { agency: { findUnique: (...a: unknown[]) => agencyFindUnique(...a) } } }))
 
 type Row = { id: string; agencyId: string }
 const CLIENTS: Row[] = [
@@ -12,10 +13,12 @@ const CLIENTS: Row[] = [
 const REVIEWS = [{ reviewId: 'revA', clientAccountId: 'cA1' }]
 const writes: { agencyId: string; data: Record<string, unknown> }[] = []
 const countArgs: Record<string, unknown>[] = []
-let existing = 0
+/** Unlinked actions of the run in progress, by level. */
+let existing = { AGENCY: 0, TEAM: 0 }
+let chatAccess = 'AGENCY'
 let running: { startedAt: Date | null } | null = { startedAt: new Date('2026-12-10T10:00:00Z') }
 const SOURCES: Record<string, string[]> = { cA1: ['123'], cA2: ['123', '456'] }
-let openProfileUpdate: Record<string, unknown> | null = null
+let openProfileUpdate: { id: string; access: string } | null = null
 const openArgs: Record<string, unknown>[] = []
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
@@ -29,7 +32,16 @@ jest.mock('@/lib/tenant/db', () => ({
           REVIEWS.find((r) => r.reviewId === args.where.reviewId && r.clientAccountId === args.where.clientAccountId) ?? null,
         ),
     },
-    agentChatMessage: { findFirst: () => Promise.resolve(running) },
+    agentChatMessage: {
+      findFirst: (args: { where: { chat?: { access?: string } } }) =>
+        Promise.resolve(!args.where.chat?.access || args.where.chat.access === chatAccess ? running : null),
+    },
+    agentDeliverable: {
+      create: (args: { data: Record<string, unknown> }) => {
+        writes.push({ agencyId, data: args.data })
+        return Promise.resolve({ id: 'del1' })
+      },
+    },
     clientDataSourceId: {
       findMany: (args: { where: { dataSource: { clientAccountId: string } } }) =>
         Promise.resolve(
@@ -41,11 +53,12 @@ jest.mock('@/lib/tenant/db', () => ({
     agentProposal: {
       findFirst: (args: Record<string, unknown>) => {
         openArgs.push(args)
-        return Promise.resolve(openProfileUpdate)
+        const { access } = args.where as { access?: string }
+        return Promise.resolve(openProfileUpdate && (!access || access === openProfileUpdate.access) ? openProfileUpdate : null)
       },
       count: (args: Record<string, unknown>) => {
         countArgs.push(args)
-        return Promise.resolve(existing)
+        return Promise.resolve((args.where as { access?: string }).access === 'AGENCY' ? existing.AGENCY : existing.AGENCY + existing.TEAM)
       },
       create: (args: { data: Record<string, unknown> }) => {
         writes.push({ agencyId, data: args.data })
@@ -90,14 +103,16 @@ const seoFixDraftErrors = jest.fn()
 jest.mock('@/lib/seo-autopilot/fix-actions', () => ({ seoFixDraftErrors: (...a: unknown[]) => seoFixDraftErrors(...a) }))
 
 import { registerAgentActionTools } from '../mcp/action-tools'
-import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
+import { registerAgentProposeTools } from '../mcp/propose-tools'
+import { CLIENT_SCOPE_REFUSAL, loadRunContext, type RunContext } from '../run-context'
 
 type Result = { content: { text: string }[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
-function setup(agencyId: string) {
+type Access = RunContext['token']['access']
+function setup(agencyId: string, access: Access = 'AGENCY') {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId: null, chatId: 'chat1', agentKey: 'seo', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId: null, chatId: 'chat1', agentKey: 'assistant', access, exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agA' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentActionTools({ tool: (n: string, _d: string, _s: unknown, h: Handler) => { handlers[n] = h } } as never, ctx)
@@ -108,7 +123,8 @@ const body = (r: Result) => JSON.parse(r.content[0].text)
 beforeEach(() => {
   writes.length = 0
   countArgs.length = 0
-  existing = 0
+  existing = { AGENCY: 0, TEAM: 0 }
+  chatAccess = 'AGENCY'
   running = { startedAt: new Date('2026-12-10T10:00:00Z') }
   features.mockReset().mockResolvedValue(['tool:gbp', 'tool:content', 'tool:agents'])
   mockLive.mockReset()
@@ -170,22 +186,80 @@ it('saves PENDING with actionKind and the parsed payload', async () => {
     actionKind: 'gbp_post',
     payload: { body: 'Hello' },
     chatId: 'chat1',
-    agentKey: 'seo',
+    agentKey: 'assistant',
+    access: 'AGENCY',
     clientAccountId: 'cA1',
   })
 })
 
 it('26th action in one run refused, counting only unlinked rows since the reply started', async () => {
-  existing = 25
+  existing.AGENCY = 25
   const r = await setup('agA')(post)
   expect(r.isError).toBe(true)
   expect(r.content[0].text).toContain('Too many actions in one reply.')
   expect(writes).toHaveLength(0)
   expect(countArgs[0]).toEqual({
-    where: { chatId: 'chat1', kind: 'ACTION', messageId: null, createdAt: { gte: new Date('2026-12-10T10:00:00Z') } },
+    where: { chatId: 'chat1', access: 'AGENCY', kind: 'ACTION', messageId: null, createdAt: { gte: new Date('2026-12-10T10:00:00Z') } },
   })
-  existing = 24
+  existing.AGENCY = 24
   expect((await setup('agA')(post)).isError).toBeUndefined()
+})
+
+it("the 25 limit counts only what the run can see", async () => {
+  existing = { AGENCY: 24, TEAM: 24 }
+  expect((await setup('agB')({ ...post, clientAccountId: 'cB1' })).isError).toBeUndefined()
+  expect((await setup('agB', 'TEAM')({ ...post, clientAccountId: 'cB1' })).content[0].text).toContain('Too many actions in one reply.')
+})
+
+it.each(['AGENCY', 'TEAM'] as const)('the limit starts at the running reply of a %s chat; an AGENCY run never reads one of a TEAM chat', async (access) => {
+  chatAccess = access
+  const since = () => (countArgs.pop()!.where as { createdAt: { gte: Date } }).createdAt.gte
+  await setup('agA', access)(post)
+  expect(since()).toEqual(new Date('2026-12-10T10:00:00Z'))
+  if (access === 'TEAM') {
+    await setup('agA')(post)
+    expect(since()).not.toEqual(new Date('2026-12-10T10:00:00Z'))
+  }
+})
+
+describe('the access level', () => {
+  const draft = { clientAccountId: 'cB1', kind: 'wp_draft', payload: { type: 'post', title: 'T', markdown: 'M' } }
+
+  it.each(['AGENCY', 'TEAM'] as const)('an action gets the access of its run token: %s', async (access) => {
+    await setup('agB', access)({ ...draft, access: access === 'TEAM' ? 'AGENCY' : 'TEAM' })
+    expect(writes.map((w) => w.data.access)).toEqual([access])
+  })
+
+  it('a TEAM run on an agency without tool:agents runs, and can save a deliverable, a draft action and a Brain update', async () => {
+    features.mockResolvedValue([])
+    agencyFindUnique.mockResolvedValue({ id: 'agB', kind: 'WHITE_LABEL', name: 'B', features: [] })
+    const token = { agencyId: 'agB', clientAccountId: null, chatId: 'chat1', agentKey: 'assistant' as const, exp: Date.now() + 60000 }
+    expect(await loadRunContext({ ...token, access: 'AGENCY' })).toEqual({ error: 'AI agents are off for this agency.', status: 403 })
+
+    const ctx = await loadRunContext({ ...token, access: 'TEAM' })
+    if ('error' in ctx) throw new Error(ctx.error)
+    const handlers: Record<string, Handler> = {}
+    const server = { tool: (n: string, _d: string, _s: unknown, h: Handler) => { handlers[n] = h } } as never
+    registerAgentActionTools(server, ctx)
+    registerAgentProposeTools(server, ctx)
+    expect((await handlers.propose_deliverable({ clientAccountId: 'cB1', kind: 'plan', title: 'T', body: 'B' })).isError).toBeUndefined()
+    expect((await handlers.propose_action(draft)).isError).toBeUndefined()
+    expect((await handlers.propose_brain_update({ clientAccountId: 'cB1', section: 'voiceTone', mode: 'append', text: 'x', reason: 'y' })).isError).toBeUndefined()
+    expect(writes.map((w) => w.data.access)).toEqual(['TEAM', 'TEAM', 'TEAM'])
+  })
+
+  it('an AGENCY draft is refused without tool:agents', async () => {
+    features.mockResolvedValue([])
+    expect((await setup('agB')(draft)).content[0].text).toBe('Error: AI agents are off for this agency.')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('a TEAM gbp_post is refused when tool:gbp is off', async () => {
+    features.mockResolvedValue(['tool:agents'])
+    const r = await setup('agB', 'TEAM')({ ...post, clientAccountId: 'cB1' })
+    expect(r.content[0].text).toBe('Error: Business Profile is off for this agency.')
+    expect(writes).toHaveLength(0)
+  })
 })
 
 it('with no running reply a recent window is used', async () => {
@@ -274,8 +348,8 @@ describe('gbp_profile_update', () => {
   const NAMES: Record<string, string> = { [ROOFING]: 'Roofing contractor', [GUTTER]: 'Gutter cleaning service', [SIDING]: 'Siding contractor' }
   const categoriesOf = (ids: string[]) => ids.filter((id) => NAMES[id]).map((id) => ({ id, name: NAMES[id], serviceTypes: TYPES[id] }))
   const reason = 'The description is thin.'
-  const call = (payload: Record<string, unknown>, clientAccountId = 'cA1', agency = 'agA') =>
-    setup(agency)({ clientAccountId, kind: 'gbp_profile_update', payload: { reason, ...payload } })
+  const call = (payload: Record<string, unknown>, clientAccountId = 'cA1', agency = 'agA', access: Access = 'AGENCY') =>
+    setup(agency, access)({ clientAccountId, kind: 'gbp_profile_update', payload: { reason, ...payload } })
   const names = () => gbpCalls.map((c) => c.name)
 
   beforeEach(() => {
@@ -425,15 +499,23 @@ describe('gbp_profile_update', () => {
   })
 
   it('a second open profile update for the client is refused', async () => {
-    openProfileUpdate = { id: 'older' }
+    openProfileUpdate = { id: 'older', access: 'AGENCY' }
     const r = await call({ description: 'New text' })
     expect(r.content[0].text).toBe('Error: This client already has a Business Profile update waiting. Approve or dismiss it first.')
     expect(openArgs[0]).toEqual({
-      where: { clientAccountId: 'cA1', kind: 'ACTION', actionKind: 'gbp_profile_update', status: { in: ['PENDING', 'RUNNING', 'FAILED'] } },
+      where: { clientAccountId: 'cA1', access: 'AGENCY', kind: 'ACTION', actionKind: 'gbp_profile_update', status: { in: ['PENDING', 'RUNNING', 'FAILED'] } },
       select: { id: true },
     })
     expect(gbpCalls).toEqual([])
     expect(writes).toHaveLength(0)
+  })
+
+  it('Business Profile "already waiting": an AGENCY run ignores TEAM work; a TEAM run sees both', async () => {
+    const waiting = async (access: Access) => (await call({ description: 'New text' }, 'cA1', 'agA', access)).isError === true
+    openProfileUpdate = { id: 'older', access: 'TEAM' }
+    expect([await waiting('AGENCY'), await waiting('TEAM')]).toEqual([false, true])
+    openProfileUpdate = { id: 'older', access: 'AGENCY' }
+    expect([await waiting('AGENCY'), await waiting('TEAM')]).toEqual([true, true])
   })
 
   it("the note says products aren't included", async () => {

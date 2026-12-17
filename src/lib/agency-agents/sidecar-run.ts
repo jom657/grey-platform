@@ -2,15 +2,16 @@
 // send the prompt and a run token, relay the SSE frames, return what the `done` frame carries.
 // Take the result and session id ONLY from `done`: a resume that falls back to a fresh session
 // forwards the failed attempt's own system/init and an error `result` frame first.
+import type { AgentAccess } from "@prisma/client";
 import { sidecarPost, sidecarRefusal } from "@/lib/agents/skills/sidecar-request";
 import { parseSseFrames } from "@/lib/agents/skills/sidecar";
 import { isAgentFileName } from "@/lib/agency-agents/file-name";
 
 export type AgentChannel = "edge" | "stable";
 
-/** The house agency runs on the edge channel, every other agency on stable. */
-export function agentChannelFor(agency: { kind: string }): AgentChannel {
-  return agency.kind === "HOUSE" ? "edge" : "stable";
+/** Our team's chats run on the edge channel, agencies' (the house agency's too) on stable: the sidecar refuses AGENCY on edge. */
+export function agentChannelFor(access: AgentAccess): AgentChannel {
+  return access === "TEAM" ? "edge" : "stable";
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -67,7 +68,8 @@ export async function runAgencyAgent(o: {
   runId: string;
   agencyId: string;
   chatId: string;
-  agentKey: "seo" | "content" | "ads";
+  agentKey: "assistant";
+  access: AgentAccess;
   channel: AgentChannel;
   prompt: string;
   resume?: { sessionId: string; prompt: string };
@@ -101,6 +103,7 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
       agencyId: o.agencyId,
       chatId: o.chatId,
       agentKey: o.agentKey,
+      access: o.access,
       channel: o.channel,
       prompt: o.prompt,
       ...(o.resume ? { resume: o.resume } : {}),

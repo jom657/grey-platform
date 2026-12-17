@@ -1,9 +1,8 @@
 import type { AgentAccess, Prisma } from '@prisma/client'
 import { tenantDb, type TenantDb } from '@/lib/tenant/db'
-import { featureBlockFor } from '@/lib/agencies/features'
+import prisma from '@/lib/prisma'
+import { actionFeatureBlock } from '@/lib/agency-agents/features'
 import {
-  ACTION_FEATURE,
-  ACTION_FEATURE_LABEL,
   SCHEDULE_FAR,
   SCHEDULE_PAST,
   isActionKind,
@@ -19,7 +18,8 @@ import type { ActionCtx, ActionExecutor, ExecResult } from './executors/types'
  * dismiss, cancel a schedule, and the 15-minute stale sweep.
  *
  * Approve runs inline. Guards, in order (the portal action has already done requirePortalWrite, the
- * row through tenantDb and agentAccessBlock): status and executor exist, the feature key, the client is
+ * row through tenantDb and agentAccessBlock): status and executor exist, the kind's feature at
+ * the row's own access level (actionFeatureBlock), the client is
  * ACTIVE, the stored payload still parses (schedule window included), the approval options parse, then
  * the claim PENDING|FAILED → RUNNING on the version the card showed, the executor's preflight, the
  * executor. Every refusal before the claim leaves the row unchanged. Stored errors are fixed public
@@ -74,6 +74,7 @@ const ACTION_SELECT = {
   chatId: true,
   messageId: true,
   agentKey: true,
+  access: true,
   actionKind: true,
   payload: true,
   status: true,
@@ -242,9 +243,11 @@ export async function approveAction(
   if (!found?.executor) return refuse(NOT_AVAILABLE, row.status)
   const { kind, executor } = found
 
-  if (await featureBlockFor(row.clientAccountId, [ACTION_FEATURE[kind]], ACTION_FEATURE_LABEL[kind])) {
-    return refuse(`${ACTION_FEATURE_LABEL[kind]} is off for this agency.`, row.status)
-  }
+  // Agency is platform-only, so raw prisma; the row above proved the agency.
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } })
+  if (!agency) return refuse(NOT_FOUND)
+  const blocked = actionFeatureBlock(agency, kind, row.access)
+  if (blocked) return refuse(blocked, row.status)
   const client = await db.clientAccount.findFirst({ where: { id: row.clientAccountId, status: 'ACTIVE' }, select: { id: true } })
   if (!client) return refuse(CLIENT_INACTIVE, row.status)
 

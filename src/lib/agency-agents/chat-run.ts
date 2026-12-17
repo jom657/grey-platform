@@ -4,7 +4,8 @@
 import prisma from '@/lib/prisma'
 import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
 import { chatChannel, condenseFrame, RUN_STOPPED, WAITING_STATUS, type ChatEvent } from '@/lib/agency-agents/chat-events'
-import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from '@/lib/agency-agents/features'
+import { ASSISTANT_KEY } from '@/lib/agency-agents/brain-profile'
+import { agentAccessBlock } from '@/lib/agency-agents/features'
 import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
 import { mimeTypeFor } from '@/lib/agency-agents/run-files'
@@ -14,6 +15,7 @@ import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-u
 import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
+const BUSY = 'The agent is busy right now. Please try again in a minute.'
 export const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
 const TIMED_OUT = 'The agent took too long and was stopped.'
 const GENERIC = 'Something went wrong. Please try again.'
@@ -24,7 +26,11 @@ export function publicAgentError(err: unknown): string {
   console.error('[agent-chat] run failed:', err)
   const msg = err instanceof Error ? err.message : ''
   const name = (err as { name?: unknown } | null)?.name
-  if (msg.startsWith('This chat is already running')) return ALREADY_RUNNING
+  // The sidecar's final errors inside the stream arrive in its own words (its src/workbench/server.ts);
+  // a refusal before the stream has sidecarRefusal's text.
+  const text = msg.toLowerCase()
+  if (text === 'chat already running' || text.startsWith('this chat is already running')) return ALREADY_RUNNING
+  if (text === 'agent workbench busy') return BUSY
   if (
     msg.startsWith("The agent runner isn't configured") ||
     msg.startsWith('Agent MCP URL not configured') ||
@@ -124,10 +130,6 @@ function usageColumns(u: RunUsage | null) {
   }
 }
 
-function isRunnable(agentKey: string): agentKey is RunnableAgentKey {
-  return (RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey)
-}
-
 export async function runChatMessage(
   messageId: string,
   deps: { run?: typeof runAgencyAgent; now?: () => Date } = {},
@@ -161,9 +163,12 @@ export async function runChatMessage(
     })
     if (failed.count > 0) send({ type: 'error', message: error })
   }
-  const agentKey = chat.agentKey
-  if (!isRunnable(agentKey)) return fail(NOT_RUNNABLE)
-  const blocked = agentAccessBlock(agency, agentKey) ?? (await agentRunCapBlock(agency.id))
+  // Old SEO, Content and Ads chats run with the one agent too; Sonic was never available.
+  if (chat.agentKey === 'sonic') return fail(NOT_RUNNABLE)
+  const agentKey = ASSISTANT_KEY
+  // The chat's own level decides, whoever sent the message. The monthly cap is the agency's.
+  const { access } = chat
+  const blocked = agentAccessBlock(agency, access) ?? (access === 'AGENCY' ? await agentRunCapBlock(agency.id) : null)
   if (blocked) return fail(blocked)
 
   const startedAt = now()
@@ -223,7 +228,7 @@ export async function runChatMessage(
     const prompt = `${intro}\n\n${buildTranscript(earlier, newText)}`
 
     const runToken = signAgentRunToken(
-      { agencyId: agency.id, clientAccountId: chat.clientAccountId ?? null, chatId: chat.id, agentKey },
+      { agencyId: agency.id, clientAccountId: chat.clientAccountId ?? null, chatId: chat.id, agentKey, access },
       { ttlSeconds: 1800 },
     )
     if (!runToken) throw new Error('Run token unavailable (AUTH_SECRET is unset)')
@@ -233,7 +238,8 @@ export async function runChatMessage(
       agencyId: agency.id,
       chatId: chat.id,
       agentKey,
-      channel: agentChannelFor(agency),
+      access,
+      channel: agentChannelFor(access),
       prompt,
       ...(chat.sidecarSessionId ? { resume: { sessionId: chat.sidecarSessionId, prompt: newText } } : {}),
       runToken,

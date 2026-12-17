@@ -19,18 +19,20 @@
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { cp, lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   MCP_SERVER,
   agentArgs,
+  folderIdFor,
   isJsonContentType,
   isLocalHost,
   isSharedSkillName,
   outFiles,
   parseRequest,
   readSharedSkills,
+  readSkillsFrom,
   redactor,
   sseFrame,
   windowsCommand,
@@ -68,8 +70,18 @@ async function prepareRunFolder(r: AgentRequest, sidecarDir: string) {
     if (!ok) throw new SetupError(`shared skill ${name} is not available`);
   }
 
-  const runDir = join(tmpdir(), "agent-runs", r.agencyId, r.chatId);
-  const configDir = join(tmpdir(), "agent-runs-config", r.agencyId);
+  // The agents it borrows skills from, and the text that tells the agent whose run this is.
+  const borrowed = readSkillsFrom(agentMd);
+  for (const name of borrowed) {
+    const ok = isSharedSkillName(name) && (await exists(join(agentsDir, name, "AGENT.md")));
+    if (!ok) throw new SetupError(`agent ${name}, whose skills it uses, is not available`);
+  }
+  const accessText = await readFile(join(agentDir, "access", r.access === "TEAM" ? "team.md" : "agency.md"), "utf8").catch(() => null);
+  if (accessText === null) throw new SetupError("agent not available for this access level");
+
+  const folderId = folderIdFor(r);
+  const runDir = join(tmpdir(), "agent-runs", folderId, r.chatId);
+  const configDir = join(tmpdir(), "agent-runs-config", folderId);
   const outDir = join(runDir, "out");
   const homeDir = join(runDir, "home");
   const mcpConfigPath = join(configDir, `run-${r.runId}.mcp.json`);
@@ -77,16 +89,18 @@ async function prepareRunFolder(r: AgentRequest, sidecarDir: string) {
   await rm(runDir, { recursive: true, force: true });
   await mkdir(join(runDir, ".claude", "skills"), { recursive: true });
   await mkdir(configDir, { recursive: true });
-  await writeFile(join(runDir, "CLAUDE.md"), agentMd);
+  await writeFile(join(runDir, "CLAUDE.md"), `${agentMd}\n\n${accessText}`);
   await writeFile(join(runDir, ".claude", "settings.json"), JSON.stringify(agentSettings(), null, 2));
-  if (await exists(join(agentDir, ".claude", "skills"))) {
-    await copySkills(join(agentDir, ".claude", "skills"), join(runDir, ".claude", "skills"));
-  }
-  for (const name of sharedNames) {
+  // Its own skills, then the borrowed agents', then the shared ones. The first skill of a name wins.
+  const copySkill = async (from: string, name: string) => {
     const dest = join(runDir, ".claude", "skills", name);
-    if (await exists(dest)) continue; // an agent skill of the same name wins
-    await copySkills(join(agentsDir, "shared", name), dest);
+    if (!(await exists(dest))) await copySkills(from, dest);
+  };
+  for (const agent of [r.agentKey, ...borrowed]) {
+    const skillsDir = join(agentsDir, agent, ".claude", "skills");
+    for (const name of await readdir(skillsDir).catch(() => [])) await copySkill(join(skillsDir, name), name);
   }
+  for (const name of sharedNames) await copySkill(join(agentsDir, "shared", name), name);
   await mkdir(outDir);
   await mkdir(homeDir);
   // The run token goes only into this per-run file, removed when the run ends.

@@ -22,23 +22,11 @@ const NOT_FOR_A_VIEWER: Record<string, string> = {
   'lib/agency-agents/queue.ts': 'fails a queued reply by its message id; no viewer',
   'lib/agency-agents/worker.ts': 'picks up a queued reply by its message id; no viewer',
   'lib/agency-agents/chat-run.ts': 'runs one reply, in the worker; no viewer',
-  'lib/agency-agents/mcp/image-tools.ts': "a run's tool: only the files of its own chat",
   'lib/agency-agents/mcp/propose-tools.ts': "a run's tool: only creates work",
   'lib/retention/rules.ts': 'nightly deletion of old rows; returns no row to anyone',
   'lib/tenant/db.ts': 'tenantDb itself: names AgentChat to scope it to the agency; callers add the viewer',
   'lib/tenant/model-paths.ts': 'the map of models to their agency; reads nothing',
 }
-
-/**
- * Run tools that read work beyond their own chat. They need runSees(), and can't have it until the
- * run token carries the access level (one-agent plan 2, Task 5). Task 5 must empty this list.
- */
-const UNTIL_RUN_TOKEN_HAS_ACCESS: Record<string, string> = {
-  'lib/agency-agents/mcp/action-tools.ts': 'the "already waiting" check on Business Profile updates',
-  'lib/agency-agents/mcp/data-tools.ts': 'list_past_work',
-}
-
-const LISTED = { ...NOT_FOR_A_VIEWER, ...UNTIL_RUN_TOKEN_HAS_ACCESS }
 
 /**
  * Who may import (values, not types) the modules that read or act on rows. All but chat-read trust
@@ -184,8 +172,8 @@ function problems(file: string, src: string): string[] {
   const out: string[] = []
 
   if (file !== `${VISIBILITY}.ts` && namesModel(sf)) {
-    if (!filtered && !(file in LISTED)) out.push('names an agent model without calling a filter from visibility.ts')
-    if (filtered && file in LISTED) out.push('is on a reason list but uses the filter now: take it off')
+    if (!filtered && !(file in NOT_FOR_A_VIEWER)) out.push('names an agent model without calling a filter from visibility.ts')
+    if (filtered && file in NOT_FOR_A_VIEWER) out.push('is on a reason list but uses the filter now: take it off')
   }
 
   if (file !== `${VISIBILITY}.ts` && file !== `${CHAT_READ}.ts`) {
@@ -239,7 +227,7 @@ describe('agent chats and work in the repo', () => {
 
   it('the lists hold no file that no longer needs its place', () => {
     const naming = files.filter((f) => namesModel(parse(f, read(f))))
-    expect(Object.keys(LISTED).filter((f) => !naming.includes(f))).toEqual([])
+    expect(Object.keys(NOT_FOR_A_VIEWER).filter((f) => !naming.includes(f))).toEqual([])
     for (const [module, allowed] of Object.entries(IMPORTERS)) {
       expect([module, allowed.filter((f) => !valueImports(f, parse(f, read(f))).some((i) => i.module === module))]).toEqual([module, []])
     }

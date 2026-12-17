@@ -2,6 +2,7 @@
 // tsc and jest cover them. Same limits as the sidecar's collectOutFiles.
 import { readdir, open } from "node:fs/promises";
 import { join } from "node:path";
+import type { AgentAccess } from "@prisma/client";
 import { isAgentFileName } from "./file-name";
 
 const MAX_FILE = 5 * 1024 * 1024;
@@ -61,21 +62,21 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 // Mirrors the sidecar: run tokens under 32 characters are refused.
 const MIN_TOKEN = 32;
-const AGENTS = ["seo", "content", "ads"];
+const TEAM_SUFFIX = "-team";
 const MODELS = ["haiku", "sonnet", "opus"];
 const MAX_PROMPT = 200_000;
 const SHARED_NAME = /^[a-z0-9-]+$/;
 
-/** The sidecar's `sharedSkills: [a, b]` front-matter list (src/agent/front-matter.ts): inline list only, [] when absent. */
-export function readSharedSkills(agentMd: string): string[] {
+/** One `key: [a, b]` list of the sidecar's front matter (src/agent/front-matter.ts): inline list only, [] when absent. */
+function readList(agentMd: string, key: "sharedSkills" | "skillsFrom"): string[] {
   const lines = agentMd.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/);
   if (lines[0]?.trimEnd() !== "---") return [];
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i].trimEnd();
     if (line === "---") return [];
-    const m = /^sharedSkills:[ \t]*\[(.*)\]$/.exec(line);
-    if (m) {
-      return m[1]
+    const m = /^(\w+):[ \t]*\[(.*)\]$/.exec(line);
+    if (m?.[1] === key) {
+      return m[2]
         .split(",")
         .map((s) => s.trim().replace(/^(["'])(.*)\1$/, "$2"))
         .filter((s) => s !== "");
@@ -84,7 +85,12 @@ export function readSharedSkills(agentMd: string): string[] {
   return [];
 }
 
-/** True for a shared skill name the sidecar accepts. */
+export const readSharedSkills = (agentMd: string): string[] => readList(agentMd, "sharedSkills");
+
+/** The agents whose skills this one borrows. */
+export const readSkillsFrom = (agentMd: string): string[] => readList(agentMd, "skillsFrom");
+
+/** True for a shared skill or borrowed agent name the sidecar accepts. */
 export const isSharedSkillName = (name: string): boolean => SHARED_NAME.test(name);
 
 const HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -109,12 +115,23 @@ export type AgentRequest = {
   runId: string;
   agencyId: string;
   chatId: string;
-  agentKey: string;
+  agentKey: "assistant";
+  access: AgentAccess;
   prompt: string;
   resume?: { sessionId: string; prompt: string };
   model?: string;
   mcp: { url: string; token: string };
 };
+
+/** The folder name of a run's files and sessions, like the sidecar's: our team's are kept apart from the agency's. */
+export const folderIdFor = (r: Pick<AgentRequest, "agencyId" | "access">): string =>
+  r.access === "TEAM" ? `${r.agencyId}${TEAM_SUFFIX}` : r.agencyId;
+
+/** The dev scripts' `--access agency|team`, the agency's level by default. Null for anything else. */
+export function accessArg(value: string | undefined): AgentAccess | null {
+  if (value === undefined || value === "agency") return "AGENCY";
+  return value === "team" ? "TEAM" : null;
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= MAX_PROMPT;
@@ -124,7 +141,11 @@ export function parseRequest(body: unknown): AgentRequest | string {
   for (const f of ["runId", "agencyId", "chatId"]) {
     if (typeof body[f] !== "string" || !ID.test(body[f] as string)) return `invalid ${f}`;
   }
-  if (typeof body.agentKey !== "string" || !AGENTS.includes(body.agentKey)) return "invalid agentKey";
+  if ((body.agencyId as string).toLowerCase().endsWith(TEAM_SUFFIX)) return "invalid agencyId";
+  if (body.agentKey !== "assistant") return "invalid agentKey";
+  const { access, channel } = body;
+  if (access !== "AGENCY" && access !== "TEAM") return "invalid access";
+  if (channel !== "stable" && !(channel === "edge" && access === "TEAM")) return "invalid channel";
   if (!text(body.prompt)) return "invalid prompt";
   let resume: AgentRequest["resume"];
   if (body.resume !== undefined) {
@@ -149,6 +170,7 @@ export function parseRequest(body: unknown): AgentRequest | string {
     agencyId: body.agencyId as string,
     chatId: body.chatId as string,
     agentKey: body.agentKey,
+    access,
     prompt: body.prompt,
     ...(resume ? { resume } : {}),
     ...(typeof body.model === "string" ? { model: body.model } : {}),

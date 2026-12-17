@@ -53,7 +53,7 @@ const descriptions: string[] = []
 function setup(agencyId: string, clientAccountId: string | null) {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'seo', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'assistant', access: 'AGENCY', exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agency_magnet' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentKeywordTools({ tool: (n: string, d: string, _s: unknown, h: Handler) => { handlers[n] = h; descriptions.push(d) } } as never, ctx)

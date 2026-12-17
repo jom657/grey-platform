@@ -192,7 +192,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 `gbp_profile_update` is checked against the live profile when proposed (names turned into ids, services against the profile's categories' service types, fields that already match dropped, "Nothing would change" if none are left) and only one can be open per client. The result lists the fields that would change. Products can't be changed through Google's API: put them in `manualSteps` and tell staff in the answer to add them in Business Profile by hand.
 
-Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
+Local testing: `npm run agent:token -- --agency <id> [--client <id>] [--access agency|team]` prints a token and a `--mcp-config` snippet (team only).
 
 ## Team agent MCP (internal)
 

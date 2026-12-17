@@ -75,9 +75,10 @@ function message(over: Record<string, unknown> = {}, chatOver: Record<string, un
       id: 'c1',
       agencyId: 'a1',
       clientAccountId: 'cl1',
-      agentKey: 'seo',
+      agentKey: 'assistant',
+      access: 'AGENCY',
       sidecarSessionId: null,
-      agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents', 'agent:seo'] },
+      agency: { id: 'a1', kind: 'WHITE_LABEL', features: ['tool:agents'] },
       clientAccount: { businessName: 'Acme Plumbing' },
       ...chatOver,
     },
@@ -168,8 +169,7 @@ describe('runChatMessage', () => {
     expect(args.runId).toBe('m2')
     expect(args.chatId).toBe('c1')
     expect(args.agencyId).toBe('a1')
-    expect(args.agentKey).toBe('seo')
-    expect(args.channel).toBe('stable')
+    expect(args.agentKey).toBe('assistant')
     expect(args.runToken).toBe('run-token')
     expect(args.signal).toBeInstanceOf(AbortSignal)
     expect(args.resume).toBeUndefined()
@@ -185,7 +185,7 @@ describe('runChatMessage', () => {
     })
     expect(recordAgentRun).toHaveBeenCalledWith('a1', 0)
     expect(signAgentRunToken).toHaveBeenCalledWith(
-      { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'seo' },
+      { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'assistant', access: 'AGENCY' },
       { ttlSeconds: 1800 },
     )
     // Streamed text is saved while the run goes (at most every 2 s).
@@ -237,17 +237,60 @@ describe('runChatMessage', () => {
 
   it('fails without running when the agent is off for the agency', async () => {
     msgFindUnique.mockResolvedValue(
-      message({}, { agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents'] } }),
+      message({}, { agency: { id: 'a1', kind: 'WHITE_LABEL', features: [] } }),
     )
     const run = jest.fn()
     await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
     expect(run).not.toHaveBeenCalled()
     expect(recordAgentRun).not.toHaveBeenCalled()
-    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'This agent is off for this agency.' })
+    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'AI agents are off for this agency.' })
     expect(broadcastRunEvent).toHaveBeenCalledWith('agent-chat:c1', {
       type: 'error',
-      message: 'This agent is off for this agency.',
+      message: 'AI agents are off for this agency.',
     })
+  })
+
+  // What one run was started with: the sidecar call, its token and its usage event.
+  async function started(chat: Record<string, unknown>) {
+    msgFindUnique.mockResolvedValue(message({}, chat))
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.({ type: 'result', total_cost_usd: 0.1, num_turns: 1, usage: { input_tokens: 10, output_tokens: 5 } })
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).toHaveBeenCalledTimes(1)
+    return { args: run.mock.calls[0][0], token: signAgentRunToken.mock.calls[0][0], usage: recordAiUsage.mock.calls[0][0] }
+  }
+
+  it.each(['seo', 'content', 'ads'])('an old "%s" chat runs as assistant', async (agentKey) => {
+    const { args, token, usage } = await started({ agentKey })
+    expect([args.agentKey, token.agentKey, usage.agentKey]).toEqual(['assistant', 'assistant', 'assistant'])
+    // The chat keeps its old key.
+    expect(writes()).not.toContain('agentKey')
+  })
+
+  it.each([
+    ['AGENCY', 'WHITE_LABEL', 'stable'],
+    ['AGENCY', 'HOUSE', 'stable'],
+    ['TEAM', 'WHITE_LABEL', 'edge'],
+    ['TEAM', 'HOUSE', 'edge'],
+  ])("a %s chat of a %s agency runs at the chat's level, on %s", async (access, kind, channel) => {
+    const { args, token } = await started({ access, agency: { id: 'a1', kind, features: ['tool:agents'] } })
+    expect([args.access, token.access, args.channel]).toEqual([access, access, channel])
+  })
+
+  it('a TEAM chat runs when AI agents are off for the agency', async () => {
+    const { args } = await started({ access: 'TEAM', agency: { id: 'a1', kind: 'WHITE_LABEL', features: [] } })
+    expect(args.access).toBe('TEAM')
+  })
+
+  it("the prompt doesn't mention the level", async () => {
+    for (const clientAccountId of ['cl1', null]) {
+      const { args } = await started({ access: 'AGENCY', clientAccountId })
+      expect(args.prompt).not.toMatch(/\bteam\b|access level/i)
+      signAgentRunToken.mockClear()
+      recordAiUsage.mockClear()
+    }
   })
 
   it('fails without running when the agent is not runnable (Sonic)', async () => {
@@ -267,6 +310,12 @@ describe('runChatMessage', () => {
       status: 'FAILED',
       error: "Your agency has used this month's agent runs.",
     })
+  })
+
+  it('a TEAM chat runs when the monthly cap is reached', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    await started({ access: 'TEAM' })
+    expect(finalUpdate().data.status).toBe('DONE')
   })
 
   it('fails a refused run only while it is still QUEUED', async () => {
@@ -466,7 +515,11 @@ describe('publicAgentError', () => {
   })
 
   it.each([
+    // Before the stream: sidecarRefusal's text for a 409. In the stream: the sidecar's own words.
     ['This chat is already running', 'This chat is already running.'],
+    ['chat already running', 'This chat is already running.'],
+    ['agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
+    ['Agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
     ["The agent runner isn't configured", "The agent runner isn't available right now. Please try again later."],
     ['Agent MCP URL not configured', "The agent runner isn't available right now. Please try again later."],
     [
@@ -584,7 +637,7 @@ describe('runChatMessage usage', () => {
     expect(done.data.costUsd).toBeCloseTo(0.3)
     expect(recordAiUsage).toHaveBeenCalledTimes(1)
     const [ctx, usage] = recordAiUsage.mock.calls[0]
-    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'seo', chatMessageId: 'm2' })
+    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'assistant', chatMessageId: 'm2' })
     expect(usage).toMatchObject({ inputTokens: 300, outputTokens: 75 })
   })
 

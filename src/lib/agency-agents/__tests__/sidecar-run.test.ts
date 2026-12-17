@@ -18,7 +18,8 @@ const base = {
   runId: "r1",
   agencyId: "a1",
   chatId: "c1",
-  agentKey: "seo" as const,
+  agentKey: "assistant" as const,
+  access: "AGENCY" as const,
   channel: "stable" as const,
   prompt: "hi",
   runToken: "tok",
@@ -35,9 +36,9 @@ afterAll(() => {
 });
 
 describe("agentChannelFor", () => {
-  it("maps HOUSE to edge and others to stable", () => {
-    expect(agentChannelFor({ kind: "HOUSE" })).toBe("edge");
-    expect(agentChannelFor({ kind: "AGENCY" })).toBe("stable");
+  it("gives our team edge and every agency stable", () => {
+    expect(agentChannelFor("TEAM")).toBe("edge");
+    expect(agentChannelFor("AGENCY")).toBe("stable");
   });
 });
 
@@ -91,7 +92,8 @@ describe("runAgencyAgent", () => {
       runId: "r1",
       agencyId: "a1",
       chatId: "c1",
-      agentKey: "seo",
+      agentKey: "assistant",
+      access: "AGENCY",
       channel: "stable",
       prompt: "hi",
       resume: { sessionId: "s0", prompt: "again" },
@@ -100,6 +102,15 @@ describe("runAgencyAgent", () => {
     });
     expect(opts.timeoutMs).toBe(AGENT_SIDECAR_TIMEOUT_MS);
     expect(AGENT_SIDECAR_TIMEOUT_MS).toBe(1_500_000);
+  });
+
+  it.each([
+    ["AGENCY", "stable"],
+    ["TEAM", "edge"],
+  ] as const)("the body carries access %s with its channel", async (access, channel) => {
+    post.mockResolvedValue(streamRes(sse([{ type: "done", runId: "r1", result: "ok", sessionId: "s", files: [], skipped: [] }])));
+    await runAgencyAgent({ ...base, access, channel: agentChannelFor(access) });
+    expect(post.mock.calls[0][1]).toMatchObject({ agentKey: "assistant", access, channel });
   });
 
   it("returns done's fields and calls onFrame for every frame", async () => {
