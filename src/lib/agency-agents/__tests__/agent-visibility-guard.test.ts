@@ -2,6 +2,7 @@
 // Our team's own agent chats and work must never reach an agency. This test reads the source (as
 // TypeScript sees it, so comments and strings can't fool it) and fails when:
 // - a file names one of the five agent models and never calls a filter from ../visibility,
+// - a run's tool (mcp/*) does anything but create on one without runSees() in that call's own `where`,
 // - a file imports the loaders or the engine that work on such rows and isn't listed for it,
 // - a portal action or route finds its row without the filter,
 // - a file other than chat-read.ts uses liveTeamWork, the exception for our team's live work.
@@ -22,7 +23,6 @@ const NOT_FOR_A_VIEWER: Record<string, string> = {
   'lib/agency-agents/queue.ts': 'fails a queued reply by its message id; no viewer',
   'lib/agency-agents/worker.ts': 'picks up a queued reply by its message id; no viewer',
   'lib/agency-agents/chat-run.ts': 'runs one reply, in the worker; no viewer',
-  'lib/agency-agents/mcp/propose-tools.ts': "a run's tool: only creates work",
   'lib/retention/rules.ts': 'nightly deletion of old rows; returns no row to anyone',
   'lib/tenant/db.ts': 'tenantDb itself: names AgentChat to scope it to the agency; callers add the viewer',
   'lib/tenant/model-paths.ts': 'the map of models to their agency; reads nothing',
@@ -60,6 +60,7 @@ const ENTRIES = [
 
 const VISIBILITY = 'lib/agency-agents/visibility'
 const CHAT_READ = 'lib/agency-agents/chat-read'
+const RUN_TOOLS = 'lib/agency-agents/mcp/'
 const FILTERS = ['visibleWork', 'visibleInChat', 'runSees']
 /** Lets TEAM rows through, so it isn't a filter: only chat-read.ts may use it, which then checks each is really out. */
 const LIVE_TEAM = 'liveTeamWork'
@@ -80,12 +81,13 @@ const MODEL = /^agent(?:Chat|ChatMessage|File|Deliverable|Proposal)s?$/
 const TABLE = /(?:^|")Agent(?:Chat|ChatMessage|File|Deliverable|Proposal)(?:"|$)/
 
 /** Names a model (db.agentChat, db["agentChat"], the relation agentChats) or its table in a string (raw SQL). */
-const namesModel = (node: ts.Node) =>
-  some(node, (n) => {
-    if (ts.isIdentifier(n)) return MODEL.test(n.text)
-    const text = ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n) ? n.text : null
-    return text !== null && (MODEL.test(text) || TABLE.test(text))
-  })
+const namesModel = (node: ts.Node) => some(node, isModelName)
+
+function isModelName(n: ts.Node): n is ts.Identifier | ts.LiteralLikeNode {
+  if (ts.isIdentifier(n)) return MODEL.test(n.text)
+  const text = ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n) ? n.text : null
+  return text !== null && (MODEL.test(text) || TABLE.test(text))
+}
 
 type Import = { module: string; names: Map<string, string> }
 
@@ -124,6 +126,23 @@ const localNames = (imports: Import[], module: string, functions: string[]) =>
 
 const calls = (node: ts.Node, names: Set<string>) =>
   some(node, (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && names.has(n.expression.text))
+
+/** In a run's tool: every mention of a model that isn't a create, or a call with runSees() in its own `where`. */
+function unfilteredReads(sf: ts.SourceFile, runSees: Set<string>): string[] {
+  const out: string[] = []
+  some(sf, (n) => {
+    if (!isModelName(n)) return false
+    const method = n.parent.parent // db.agentChat.findMany
+    const call = method?.parent
+    const called = ts.isPropertyAccessExpression(method) && method.expression === n.parent && ts.isCallExpression(call) && call.expression === method
+    const args = called ? call.arguments[0] : undefined
+    const where = args && ts.isObjectLiteralExpression(args) ? args.properties.find((p) => p.name?.getText(sf) === 'where') : undefined
+    const ok = called && (method.name.text.startsWith('create') || (!!where && calls(where, runSees)))
+    if (!ok) out.push(`line ${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${n.text} without runSees() in its where`)
+    return false
+  })
+  return out
+}
 
 type Fn = { name: string; node: ts.Node | null }
 
@@ -171,7 +190,9 @@ function problems(file: string, src: string): string[] {
   const filtered = calls(sf, filters)
   const out: string[] = []
 
-  if (file !== `${VISIBILITY}.ts` && namesModel(sf)) {
+  if (file.startsWith(RUN_TOOLS)) {
+    out.push(...unfilteredReads(sf, localNames(imports, VISIBILITY, ['runSees'])))
+  } else if (file !== `${VISIBILITY}.ts` && namesModel(sf)) {
     if (!filtered && !(file in NOT_FOR_A_VIEWER)) out.push('names an agent model without calling a filter from visibility.ts')
     if (filtered && file in NOT_FOR_A_VIEWER) out.push('is on a reason list but uses the filter now: take it off')
   }
@@ -310,6 +331,37 @@ describe('the guard', () => {
       expect(problems(NEW, `import { visibleWork as v } from '${from}'\nexport const ok = (db: any, me: any) => db.agentChat.findMany({ where: v(me) })`)).toEqual([])
     },
   )
+
+  describe("a run's tool", () => {
+    const TOOL = 'lib/agency-agents/mcp/new-tools.ts'
+    const HEAD = "import { runSees as sees, visibleWork } from '@/lib/agency-agents/visibility'\ndeclare const db: any, token: any\n"
+    const OK = 'export const a = db.agentProposal.count({ where: { chatId: 1, ...sees(token.access) } })\n'
+
+    it('needs the filter in the where of each read, not once per file', () => {
+      expect(problems(TOOL, HEAD + OK + "export const b = db.agentFile.findMany({ where: { chat: sees(token.access) } })")).toEqual([])
+      expect(problems(TOOL, HEAD + OK + "export const b = db.agentFile.findMany({ where: { chatId: 1 } })")).toEqual(['line 4: agentFile without runSees() in its where'])
+    })
+
+    it.each([
+      'db.agentChat.findFirst({ where: visibleWork(token) })',
+      "db['agentChat'].findFirst({ where: {} })",
+      'db.agentChat.findMany()',
+      'db.agentChat.findMany({ orderBy: sees(token.access) })',
+      'db.agentChat.findMany(sees(token.access))',
+      'db.agentChat.aggregate({ _count: true })',
+      "db.agentChat.groupBy({ by: ['access'] })",
+      'db.agentChat.updateMany({ where: { id: 1 }, data: sees(token.access) })',
+      'db.agentChat.deleteMany({})',
+      'db.agentChat',
+      'db.clientAccount.findMany({ include: { agentChat: true } })',
+    ])('refuses %s next to a filtered read', (code) => {
+      expect(problems(TOOL, `${HEAD}${OK}export const b = ${code}`)).toEqual(['line 4: agentChat without runSees() in its where'])
+    })
+
+    it('may create without the filter', () => {
+      expect(problems(TOOL, 'export const a = (db: any) => db.agentProposal.create({ data: {} })')).toEqual([])
+    })
+  })
 
   it('accepts the filter only from visibility.ts itself', () => {
     expect(problems(NEW, `import { visibleWork } from './visibility'\nexport const x = (db: any) => db.agentChat.findMany({ where: visibleWork(1) })`)).toEqual(UNFILTERED)

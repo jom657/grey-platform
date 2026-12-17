@@ -27,7 +27,7 @@ Spec: `docs/superpowers/specs/2026-12-08-agency-agents-design.md` §5.5. Plan 2 
 
 ## Run token (`src/lib/agency-agents/run-token.ts`)
 
-- Payload `{ agencyId, clientAccountId | null, chatId, agentKey, access, exp }` (no `access` = AGENCY), signed HMAC-SHA256 with `AUTH_SECRET` and the purpose tag `agency-agent-run` (so it can't be replayed as another signed value). `exp` is epoch ms, at most 30 minutes out (`AGENT_RUN_TOKEN_MAX_TTL_SECONDS` = 1800).
+- Payload `{ agencyId, clientAccountId | null, chatId, agentKey, access, exp }` (no `access` = refused), signed HMAC-SHA256 with `AUTH_SECRET` and the purpose tag `agency-agent-run` (so it can't be replayed as another signed value). `exp` is epoch ms, at most 30 minutes out (`AGENT_RUN_TOKEN_MAX_TTL_SECONDS` = 1800).
 - `signAgentRunToken` returns `null` when `AUTH_SECRET` is unset; `verifyAgentRunToken` returns `null` for expired, tampered, wrong-purpose or malformed tokens.
 - Sent only as `Authorization: Bearer <token>`. No query string or cookie.
 - Dev: `npm run agent:token -- --agency <id> [--client <id>] [--access agency|team] [--chat <id>]` prints a token and a `--mcp-config` JSON for `claude -p`. Team only; refuses unless `DATABASE_URL` is a `platform_*` database.

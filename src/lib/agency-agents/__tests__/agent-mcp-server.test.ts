@@ -136,6 +136,10 @@ describe('/api/agent-mcp route', () => {
   const sign = (over: Partial<Parameters<typeof signAgentRunToken>[0]> = {}, opts?: Parameters<typeof signAgentRunToken>[1]) =>
     signAgentRunToken({ agencyId: 'agency_magnet', clientAccountId: null, chatId: 'chatR', agentKey: 'assistant', access: 'AGENCY', ...over }, opts)!
 
+  it('401 for a token without an access level, signed before the deploy', async () => {
+    expect((await POST(rpc(sign({ access: undefined })))).status).toBe(401)
+  })
+
   it('401 with no token, a tampered token, an expired token or a query-string token', async () => {
     expect((await POST(rpc(null))).status).toBe(401)
     const t = sign()

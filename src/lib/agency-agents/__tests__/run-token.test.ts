@@ -56,13 +56,8 @@ it("carries the access level", () => {
   expect(verifyAgentRunToken(t, NOW)).toEqual({ ...base, access: "TEAM", exp: NOW + 1_800_000 });
 });
 
-it("a token without access, in flight during the deploy, counts as AGENCY", () => {
-  const { access: _access, ...old } = base;
-  void _access;
-  expect(verifyAgentRunToken(signRaw({ ...old, agentKey: "seo" }), NOW)).toEqual({ ...old, agentKey: "seo", access: "AGENCY", exp: NOW + 1000 });
-});
-
-it.each(["ADMIN", "team", "", null, 1, ["TEAM"]])("refuses a token with access %p", (access) => {
+// undefined: no access at all, like a token signed before tokens carried it. Its chat may be our team's.
+it.each([undefined, "ADMIN", "team", "", null, 1, ["TEAM"]])("refuses a token with access %p", (access) => {
   expect(verifyAgentRunToken(signRaw({ ...base, access }), NOW)).toBeNull();
 });
 
