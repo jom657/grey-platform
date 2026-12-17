@@ -21,12 +21,20 @@ import { isScheduleNote } from '@/lib/agency-agents/actions/executors/types'
 import { failStaleActions } from '@/lib/agency-agents/actions/run'
 import { resolveSocialRoute } from '@/lib/blog/social-posts'
 
-export type ChatSummary = {
+/**
+ * Whose chat or work a row is. Only present for the platform team; the key is left out entirely for
+ * agency users (`accessForTeam`).
+ */
+type ForTeam = { access?: AgentAccess }
+
+function accessForTeam(me: PortalContext, access: AgentAccess): ForTeam {
+  return me.viewer === 'team' ? { access } : {}
+}
+
+export type ChatSummary = ForTeam & {
   id: string
   title: string
   agentKey: AgentKey
-  /** Whose chat it is. Always AGENCY for an agency user, who never gets a TEAM chat. */
-  access: AgentAccess
   clientAccountId: string | null
   updatedAt: string
 }
@@ -36,7 +44,7 @@ export type FileView = { id: string; name: string; size: number }
 /** A large run file the sidecar keeps for 7 days; staff can save it to Drive until then. */
 export type LargeFileView = { name: string; size: number; expiresAt: string; expired: boolean; driveUrl: string | null }
 
-export type DeliverableView = {
+export type DeliverableView = ForTeam & {
   id: string
   kind: string
   title: string
@@ -63,7 +71,7 @@ export type ProposalView = {
 export type ActionStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED' | 'DISMISSED'
 
 /** An agent action (W3) as its card shows it. Built only by `toActionViews`. */
-export type ActionView = {
+export type ActionView = ForTeam & {
   id: string
   actionKind: ActionKind
   status: ActionStatus
@@ -121,11 +129,10 @@ export type ChatMessageView = {
   usage: ReplyUsageView | null
 }
 
-export type ChatView = {
+export type ChatView = ForTeam & {
   chat: ChatSummary
   messages: ChatMessageView[]
   running: boolean
-  access: AgentAccess
   /** May this viewer send and stop in this chat? */
   canWrite: boolean
   /** May this viewer approve, save or dismiss the work in it? */
@@ -152,20 +159,16 @@ export function chatTitleFrom(text: string): string {
   return Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 60).join('') || NEW_CHAT_TITLE
 }
 
-export function toChatSummary(c: {
-  id: string
-  title: string
-  agentKey: string
-  access: AgentAccess
-  clientAccountId: string | null
-  updatedAt: Date
-}): ChatSummary {
+export function toChatSummary(
+  c: { id: string; title: string; agentKey: string; access: AgentAccess; clientAccountId: string | null; updatedAt: Date },
+  me: PortalContext,
+): ChatSummary {
   return {
     id: c.id,
     title: c.title,
     // Only createAgentChat makes chats, so this is the assistant or one of the old agents.
     agentKey: c.agentKey as AgentKey,
-    access: c.access,
+    ...accessForTeam(me, c.access),
     clientAccountId: c.clientAccountId,
     updatedAt: c.updatedAt.toISOString(),
   }
@@ -234,6 +237,7 @@ const DELIVERABLE_SELECT = {
   title: true,
   body: true,
   clientAccountId: true,
+  access: true,
   files: true,
   driveFileId: true,
   wordpressPostId: true,
@@ -248,6 +252,7 @@ type DeliverableRow = {
   title: string
   body: string
   clientAccountId: string
+  access: AgentAccess
   files: unknown
   driveFileId: string | null
   wordpressPostId: string | null
@@ -260,7 +265,7 @@ type DeliverableRow = {
  * Deliverable rows as views. `files` holds the names the agent gave; each is matched to the file
  * the run stored (same reply, same name). Names with no stored file are left out.
  */
-async function toDeliverableViews(db: TenantDb, rows: DeliverableRow[]): Promise<DeliverableView[]> {
+async function toDeliverableViews(db: TenantDb, rows: DeliverableRow[], me: PortalContext): Promise<DeliverableView[]> {
   if (rows.length === 0) return []
   const messageIds = unique(rows.map((r) => r.messageId).filter((id): id is string => !!id))
   const [stored, wordpress] = await Promise.all([
@@ -283,6 +288,7 @@ async function toDeliverableViews(db: TenantDb, rows: DeliverableRow[]): Promise
       kind: r.kind,
       title: r.title,
       body: r.body,
+      ...accessForTeam(me, r.access),
       clientAccountId: r.clientAccountId,
       clientName: r.clientAccount?.businessName || UNNAMED_CLIENT,
       files,
@@ -370,6 +376,7 @@ const ACTION_ROW_SELECT = {
   chatId: true,
   messageId: true,
   agentKey: true,
+  access: true,
   actionKind: true,
   payload: true,
   status: true,
@@ -392,6 +399,7 @@ export type ActionRow = {
   chatId: string
   messageId: string | null
   agentKey: string
+  access: AgentAccess
   actionKind: string | null
   payload: unknown
   status: string
@@ -566,7 +574,7 @@ export async function isLiveTeamImage(db: TenantDb, fileId: string, me: PortalCo
  * (`gbp_review_reply`), one for the image files the payloads name (`imageFileIds`), one for the
  * last DONE profile update of each client with a profile update on screen, and the executors for
  * `canCancel`. Rows of a kind or status this build doesn't know are left out.
- * `errorDetail` is set only for the team. A `LiveTeamRow` becomes the reduced read-only card.
+ * `errorDetail` and `access` are set only for the team. A `LiveTeamRow` becomes the reduced read-only card.
  */
 async function toActionViews(db: TenantDb, rows: (ActionRow | LiveTeamRow)[], me: PortalContext): Promise<ActionView[]> {
   const known = rows.flatMap((r) =>
@@ -623,6 +631,7 @@ async function toActionViews(db: TenantDb, rows: (ActionRow | LiveTeamRow)[], me
     }
     const view: ActionView = {
       ...shared,
+      ...accessForTeam(me, r.access),
       status: r.status as ActionStatus,
       payload: r.data,
       agentKey: r.agentKey,
@@ -697,7 +706,7 @@ export async function loadClientDeliverables(db: TenantDb, clientAccountId: stri
     take: 50,
     select: DELIVERABLE_SELECT,
   })
-  return toDeliverableViews(db, rows as DeliverableRow[])
+  return toDeliverableViews(db, rows as DeliverableRow[], me)
 }
 
 type UsageRow = {
@@ -796,7 +805,7 @@ export async function loadChatView(db: TenantDb, chatId: string, me: PortalConte
   const suggestions = proposalRows.filter((p): p is ProposalRow & ActionRow & { kind: 'BRAIN_UPDATE' | 'TASK' } => p.kind !== 'ACTION')
   const actionRows = proposalRows.filter((p) => p.kind === 'ACTION')
   const [deliverableViews, actionViews] = await Promise.all([
-    toDeliverableViews(db, deliverables as DeliverableRow[]),
+    toDeliverableViews(db, deliverables as DeliverableRow[], me),
     toActionViews(db, actionRows, me),
   ])
   const deliverableMessage = new Map((deliverables as DeliverableRow[]).map((d) => [d.id, d.messageId]))
@@ -820,10 +829,10 @@ export async function loadChatView(db: TenantDb, chatId: string, me: PortalConte
 
   const agentKey = chat.agentKey as AgentKey
   return {
-    chat: toChatSummary(chat),
+    chat: toChatSummary(chat, me),
     messages,
     running: rows.some((m) => m.status === 'QUEUED' || m.status === 'RUNNING'),
-    access: chat.access,
+    ...accessForTeam(me, chat.access),
     canWrite: canWriteInChat(me, chat.access),
     canAct: me.canWrite,
     missingBrain:

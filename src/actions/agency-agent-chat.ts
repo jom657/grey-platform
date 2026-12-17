@@ -77,7 +77,7 @@ export async function listAgentChats(input: { clientAccountId: string | null }):
     take: CHATS_LISTED,
     select: { id: true, title: true, agentKey: true, access: true, clientAccountId: true, updatedAt: true },
   });
-  return rows.map(toChatSummary);
+  return rows.map((c) => toChatSummary(c, me));
 }
 
 /** Starts an empty chat; the first send names it. Its level comes from the viewer, never from the input. */

@@ -6,8 +6,10 @@ import {
   chatTag,
   composerState,
   fileSizeLabel,
+  isTeamOnly,
   kindLabel,
   newLiveRun,
+  replyPlaceholder,
   shouldReload,
   type LiveRun,
 } from '../chat-state'
@@ -133,12 +135,27 @@ describe('RUN_POLL_MS', () => {
   })
 })
 
+describe('isTeamOnly', () => {
+  it("is true only for our team's own work; a missing level is not it", () => {
+    expect([isTeamOnly('TEAM'), isTeamOnly('AGENCY'), isTeamOnly(undefined)]).toEqual([true, false, false])
+  })
+})
+
+describe('replyPlaceholder', () => {
+  it('a queued reply waits its turn, a running one works', () => {
+    expect(replyPlaceholder('QUEUED')).toBe('Waiting its turn…')
+    expect(replyPlaceholder('RUNNING')).toBe('Working…')
+  })
+})
+
 describe('chatTag', () => {
   it("tags each chat for our team, and never for an agency user", () => {
     expect(chatTag('team', 'TEAM')).toBe('Team only')
     expect(chatTag('team', 'AGENCY')).toBe('Agency')
     expect(chatTag('agency', 'AGENCY')).toBeNull()
     expect(chatTag('agency', 'TEAM')).toBeNull()
+    expect(chatTag('agency', undefined)).toBeNull()
+    expect(chatTag('team', undefined)).toBeNull()
   })
 })
 
@@ -172,19 +189,24 @@ describe('composerState', () => {
     expect(composerState({ ...manager, chat: { access: 'AGENCY' } })).toEqual({ canSend: true, note: AGENCY_LINE })
   })
 
+  it("an agency user's chats come without a level and work as before", () => {
+    expect(composerState({ ...agency, chat: {} })).toEqual({ canSend: true, note: null })
+    expect(composerState({ ...agency, chat: { canWrite: true } })).toEqual({ canSend: true, note: null })
+    expect(composerState({ ...agency, chat: { canWrite: false } })).toEqual({ canSend: false, note: null })
+  })
+
   it('what the server says about a loaded chat wins', () => {
     expect(composerState({ ...manager, chat: { access: 'TEAM', canWrite: false } })).toEqual({ canSend: false, note: null })
   })
 })
 
 describe('cardRights', () => {
-  it('an admin or manager acts; only a team only chat mentions Drive', () => {
-    expect(cardRights({ access: 'TEAM', canWrite: true, canAct: true })).toEqual({ canWrite: true, needsApproval: false, teamChat: true })
-    expect(cardRights({ access: 'AGENCY', canWrite: true, canAct: true })).toEqual({ canWrite: true, needsApproval: false, teamChat: false })
+  it('an admin or manager acts', () => {
+    expect(cardRights({ canWrite: true, canAct: true })).toEqual({ canWrite: true, needsApproval: false })
   })
 
   it('a member needs an approval in a chat they can write in, and just reads an agency chat', () => {
-    expect(cardRights({ access: 'TEAM', canWrite: true, canAct: false })).toEqual({ canWrite: false, needsApproval: true, teamChat: true })
-    expect(cardRights({ access: 'AGENCY', canWrite: false, canAct: false })).toEqual({ canWrite: false, needsApproval: false, teamChat: false })
+    expect(cardRights({ canWrite: true, canAct: false })).toEqual({ canWrite: false, needsApproval: true })
+    expect(cardRights({ canWrite: false, canAct: false })).toEqual({ canWrite: false, needsApproval: false })
   })
 })

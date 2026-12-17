@@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { saveAgentDeliverableToDrive, sendAgentDeliverableToWordPress } from '@/actions/agency-agent-work'
 import type { DeliverableView } from '@/lib/agency-agents/chat-read'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
-import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, fileSizeLabel, kindLabel, type CardRights } from './chat-state'
+import { cn } from '@/lib/utils'
+import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, fileSizeLabel, isTeamOnly, kindLabel, type CardRights } from './chat-state'
 import { Markdown } from './Markdown'
 
 const PREVIEW_CHARS = 600
@@ -21,7 +22,13 @@ const FAILED = 'Something went wrong. Please try again.'
 
 export const CHIP = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset'
 
-export function DeliverableCard({ d, canWrite, needsApproval = false, teamChat = false }: { d: DeliverableView } & CardRights) {
+/** Whose chat or work it is (`chatTag`), in our team's chat list and on the client page. Nothing for an agency user. */
+export function ChatTag({ tag, className }: { tag: string | null; className?: string }) {
+  return tag && <span className={cn(CHIP, 'shrink-0 bg-muted text-muted-foreground ring-border', className)}>{tag}</span>
+}
+
+/** `tag` says whose work it is; a chat leaves it out, as the line above its composer says it. */
+export function DeliverableCard({ d, canWrite, needsApproval = false, tag = null }: { d: DeliverableView; tag?: string | null } & CardRights) {
   const [expanded, setExpanded] = useState(false)
   const [driveUrl, setDriveUrl] = useState(d.driveUrl)
   const [busy, setBusy] = useState<'drive' | 'wordpress' | null>(null)
@@ -79,6 +86,7 @@ export function DeliverableCard({ d, canWrite, needsApproval = false, teamChat =
       <div className="flex flex-wrap items-center gap-2">
         <span className={`${CHIP} bg-primary/10 text-primary ring-primary/25`}>{kindLabel(d.kind)}</span>
         <span className="text-xs text-muted-foreground">{d.clientName}</span>
+        <ChatTag tag={tag} className="ml-auto" />
       </div>
       <h4 className="mt-2 flex items-start gap-2 text-sm font-semibold tracking-tight text-foreground">
         <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -113,7 +121,7 @@ export function DeliverableCard({ d, canWrite, needsApproval = false, teamChat =
             </a>
           </Button>
         ) : (
-          <SaveToDriveButton block={readOnly} busy={busy === 'drive'} disabled={off} teamChat={teamChat} onClick={saveToDrive} />
+          <SaveToDriveButton block={readOnly} busy={busy === 'drive'} disabled={off} teamOnly={isTeamOnly(d.access)} onClick={saveToDrive} />
         )}
         {wordpressKind && (
           <WriteButton
@@ -165,15 +173,15 @@ export function WriteButton({
   )
 }
 
-/** Save to Drive; in a team only chat it says under the button who can open the file then. */
+/** Save to Drive; for our team's private work it says under the button who can open the file then. */
 export function SaveToDriveButton({
-  teamChat,
+  teamOnly,
   ...button
 }: {
   block: string | null
   busy: boolean
   disabled: boolean
-  teamChat: boolean
+  teamOnly: boolean
   onClick: () => void
 }) {
   return (
@@ -181,7 +189,7 @@ export function SaveToDriveButton({
       <WriteButton {...button}>
         <UploadCloud /> Save to Drive
       </WriteButton>
-      {teamChat && <span className="text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</span>}
+      {teamOnly && <span className="text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</span>}
     </div>
   )
 }

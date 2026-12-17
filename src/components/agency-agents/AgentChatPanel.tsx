@@ -26,14 +26,16 @@ import {
   cardRights,
   chatTag,
   composerState,
+  isTeamOnly,
   newLiveRun,
+  replyPlaceholder,
   shouldReload,
   type AgentViewer,
   type CardRights,
   type LiveRun,
 } from './chat-state'
 import { ActionCard } from './ActionCard'
-import { CHIP, DeliverableCard, FileLinks } from './DeliverableCard'
+import { ChatTag, DeliverableCard, FileLinks } from './DeliverableCard'
 import { LargeFileList } from './LargeFileRow'
 import { Markdown } from './Markdown'
 import { ProposalCard } from './ProposalCard'
@@ -344,7 +346,7 @@ export function AgentChatPanel({
                 <SelectItem
                   key={c.id}
                   value={c.id}
-                  aside={tag && <span className={cn(CHIP, 'ml-auto shrink-0 bg-muted text-muted-foreground ring-border')}>{tag}</span>}
+                  aside={tag && <ChatTag tag={tag} className="ml-auto" />}
                 >
                   <span className="block max-w-[min(60vw,24rem)] truncate">{c.title}</span>
                 </SelectItem>
@@ -392,7 +394,7 @@ export function AgentChatPanel({
           </div>
         ) : (
           messages.map((m) => (
-            <MessageRow key={m.id} m={m} live={live} canStop={canSend} rights={rights} clientChat={!!clientAccountId} stopping={stopping} onStop={stop} />
+            <MessageRow key={m.id} m={m} live={live} canStop={canSend} rights={rights} teamOnly={isTeamOnly(view?.access)} clientChat={!!clientAccountId} stopping={stopping} onStop={stop} />
           ))
         )}
       </div>
@@ -432,6 +434,7 @@ function MessageRow({
   live,
   canStop,
   rights,
+  teamOnly,
   clientChat,
   stopping,
   onStop,
@@ -440,6 +443,8 @@ function MessageRow({
   live: LiveRun | null
   canStop: boolean
   rights: CardRights
+  /** The chat is our team's own. */
+  teamOnly: boolean
   clientChat: boolean
   stopping: boolean
   onStop: () => void
@@ -456,7 +461,7 @@ function MessageRow({
   const following = active && live?.messageId === m.id
   const text = following && live.text.length > m.content.length ? live.text : m.content
   const statusLine =
-    (following ? live.statusLine : null) ?? m.statusLines.at(-1) ?? (m.status === 'QUEUED' ? 'Waiting to start…' : 'Working…')
+    (following ? live.statusLine : null) ?? m.statusLines.at(-1) ?? replyPlaceholder(m.status)
   const failed = m.status !== null && ENDED_WITH_ERROR.includes(m.status)
 
   return (
@@ -479,7 +484,7 @@ function MessageRow({
         {failed && <p className={cn('text-xs text-bad', text && 'mt-2')}>{m.error || 'The agent stopped before finishing. Please try again.'}</p>}
         {m.files.length > 0 && <FileLinks files={m.files} />}
       </div>
-      {m.largeFiles.length > 0 && <LargeFileList messageId={m.id} files={m.largeFiles} clientChat={clientChat} {...rights} />}
+      {m.largeFiles.length > 0 && <LargeFileList messageId={m.id} files={m.largeFiles} teamOnly={teamOnly} clientChat={clientChat} {...rights} />}
       {m.usage && m.status !== null && ['DONE', 'STOPPED', 'FAILED'].includes(m.status) && <UsageLine usage={m.usage} />}
       {m.deliverables.map((d) => (
         <DeliverableCard key={d.id} d={d} {...rights} />

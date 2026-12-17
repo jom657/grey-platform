@@ -26,11 +26,13 @@ export function LargeFileRow({
   file,
   canWrite,
   needsApproval = false,
-  teamChat = false,
+  teamOnly,
   clientChat,
 }: {
   messageId: string
   file: LargeFileView
+  /** The chat is our team's own. */
+  teamOnly: boolean
   clientChat: boolean
 } & CardRights) {
   const [driveUrl, setDriveUrl] = useState(file.driveUrl)
@@ -73,7 +75,7 @@ export function LargeFileRow({
           </a>
         </Button>
       ) : (
-        <SaveToDriveButton block={block} busy={busy} disabled={!canWrite || busy} teamChat={teamChat && !block} onClick={save} />
+        <SaveToDriveButton block={block} busy={busy} disabled={!canWrite || busy} teamOnly={teamOnly && !block} onClick={save} />
       )}
     </li>
   )
@@ -83,11 +85,13 @@ export function LargeFileRow({
 export function LargeFileList({
   messageId,
   files,
+  teamOnly,
   clientChat,
   ...rights
 }: {
   messageId: string
   files: LargeFileView[]
+  teamOnly: boolean
   clientChat: boolean
 } & CardRights) {
   return (
@@ -95,7 +99,7 @@ export function LargeFileList({
       <p className="px-1 pb-2 text-xs font-medium text-muted-foreground">Large files</p>
       <ul className="space-y-2">
         {files.map((f) => (
-          <LargeFileRow key={f.name} messageId={messageId} file={f} clientChat={clientChat} {...rights} />
+          <LargeFileRow key={f.name} messageId={messageId} file={f} teamOnly={teamOnly} clientChat={clientChat} {...rights} />
         ))}
       </ul>
       {rights.needsApproval && clientChat && files.some((f) => !f.driveUrl && !f.expired) && (

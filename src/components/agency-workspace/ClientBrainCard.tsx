@@ -59,7 +59,7 @@ export function ClientBrainCard({
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="text-sm font-medium text-foreground">{AGENT_LABELS[ASSISTANT_KEY]}</span>
         {missing.length === 0 ? (
-          <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-xs font-medium text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:text-emerald-400">
+          <span className="rounded-full bg-[var(--good-soft)] px-2 py-0.5 text-xs font-medium text-good ring-1 ring-inset ring-current/25">
             Has what it needs
           </span>
         ) : (
@@ -68,7 +68,7 @@ export function ClientBrainCard({
             {missing.map((m) => (
               <span
                 key={m.key}
-                className="rounded-full bg-amber-500/12 px-2 py-0.5 text-xs font-medium text-amber-600 ring-1 ring-inset ring-amber-500/25 dark:text-amber-400"
+                className="rounded-full bg-[var(--warn-soft)] px-2 py-0.5 text-xs font-medium text-warn ring-1 ring-inset ring-current/25"
               >
                 {m.label}
               </span>

@@ -448,6 +448,14 @@ describe('action reads (portal)', () => {
       expect(await getAgentAction('tStuck')).toMatchObject({ id: 'tStuck', status: 'FAILED', error: STALE_ACTION_ERROR })
     })
 
+    it("only our team is told whose action it is, on the page and on one card", async () => {
+      for (const a of [...((await listClientActions('cA')) as ActionView[]), (await getAgentAction('own')) as ActionView]) expect('access' in a).toBe(false)
+      portalAuth.mockResolvedValue(memberInA)
+      const list = (await listClientActions('cA')) as ActionView[]
+      expect(Object.fromEntries(list.map((a) => [a.id, a.access]))).toEqual({ own: 'AGENCY', tOpen: 'TEAM', tDone: 'TEAM', tStuck: 'TEAM' })
+      expect(((await getAgentAction('tOpen')) as ActionView).access).toBe('TEAM')
+    })
+
     it("a team profile update dates the agency's own card once it is live, not before", async () => {
       const profile = (over: Row) =>
         action({ actionKind: 'gbp_profile_update', payload: { reason: 'r', description: 'New', current: { locationTitle: 'Acme', before: { description: 'Old' } } }, ...over })

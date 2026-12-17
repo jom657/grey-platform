@@ -144,7 +144,8 @@ export default async function PortalClientPage({
           })
       : null,
     // The AI agent's proposed actions (This month tab, above the saved work), through the portal action. Null = not loaded.
-    tab === "this-month" && agentOn
+    // An agency with its AI agents off still sees what our team did (filtered below).
+    tab === "this-month" && (agentOn || !team)
       ? listClientActions(client.id)
           .then((r) => ("error" in r ? null : r))
           .catch((err: unknown) => {
@@ -153,6 +154,8 @@ export default async function PortalClientPage({
           })
       : null,
   ]);
+  // With the agents off only our team's finished work is left, taken out here so nothing else reaches the browser.
+  const shownActions = agentOn ? agentActions : (agentActions ?? []).filter((a) => a.byAccountTeam);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const mapGridsCanRunNow = mapGridsOn ? await portalMayRunNow(me, "map-grids") : false;
   const [mapGrids, mapGridLocations] = mapGridsOn
@@ -258,8 +261,10 @@ export default async function PortalClientPage({
             tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
             readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
           />
-          {agentOn && <ClientActionsCard actions={agentActions} canWrite={me.canWrite} />}
-          {agentOn && <ClientDeliverablesCard deliverables={deliverables} canWrite={me.canWrite} />}
+          {(agentOn || !!shownActions?.length) && (
+            <ClientActionsCard actions={shownActions} canWrite={me.canWrite} viewer={me.viewer} accountTeamOnly={!agentOn} />
+          )}
+          {agentOn && <ClientDeliverablesCard deliverables={deliverables} canWrite={me.canWrite} viewer={me.viewer} />}
         </div>
       )}
 

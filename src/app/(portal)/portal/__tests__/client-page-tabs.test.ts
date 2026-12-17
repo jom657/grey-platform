@@ -498,13 +498,48 @@ describe("AI agent", () => {
     expect(member).toMatchObject({ actions: null, canWrite: false });
   });
 
-  it("no actions without the agent, or on another tab", async () => {
-    allDone();
-    const names = await render({ tab: "this-month" });
-    expect(names).not.toContain("ClientActionsCard");
-    expect(listActions).not.toHaveBeenCalled();
+  it("actions load only on This month, with the agent or without", async () => {
+    await render({ tab: "setup" });
     agentAvailable.mockResolvedValue(true);
     await render({ tab: "setup" });
     expect(listActions).not.toHaveBeenCalled();
+  });
+
+  describe("an agency with AI agents off", () => {
+    const own = { id: "own", byAccountTeam: false };
+    const byTeam = { id: "team", byAccountTeam: true };
+    const cards = async () => propsOf(await renderTree({ tab: "this-month" }), "ClientActionsCard");
+
+    it("no work of our team's: no card, also when the read is refused or fails", async () => {
+      expect(await cards()).toEqual([]);
+      listActions.mockResolvedValue([own]);
+      expect(await cards()).toEqual([]);
+      listActions.mockResolvedValue({ error: "Not found." });
+      expect(await cards()).toEqual([]);
+      listActions.mockRejectedValue(new Error("db down"));
+      expect(await cards()).toEqual([]);
+    });
+
+    it("our team's live work shows, without any of the agency's own old actions", async () => {
+      listActions.mockResolvedValue([own, byTeam]);
+      const tree = await renderTree({ tab: "this-month" });
+      expect(propsOf(tree, "ClientActionsCard")).toEqual([{ actions: [byTeam], canWrite: true, viewer: "agency", accountTeamOnly: true }]);
+      const names = componentNames(tree);
+      expect(names).not.toContain("ClientDeliverablesCard");
+      expect(names).not.toContain("ClientAgentsButton");
+      expect(listDeliverables).not.toHaveBeenCalled();
+    });
+  });
+
+  it("the cards know who is looking, and with the agent on they hold every action", async () => {
+    agentAvailable.mockResolvedValue(true);
+    const all = [{ id: "own", byAccountTeam: false }, { id: "team", byAccountTeam: true }];
+    listActions.mockResolvedValue(all);
+    for (const me of [owner, { ...owner, viewer: "team", teamRole: "MANAGER" }]) {
+      portalAuth.mockResolvedValue(me);
+      const tree = await renderTree({ tab: "this-month" });
+      expect(propsOf(tree, "ClientActionsCard")[0]).toMatchObject({ actions: all, viewer: me.viewer, accountTeamOnly: false });
+      expect(propsOf(tree, "ClientDeliverablesCard")[0].viewer).toBe(me.viewer);
+    }
   });
 });

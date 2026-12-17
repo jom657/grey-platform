@@ -503,6 +503,18 @@ describe("listAgentChats", () => {
     expect(list.map((c) => [c.id, c.access])).toEqual([["chatA", "AGENCY"], ["chatT", "TEAM"]]);
   });
 
+  it("an agency user's list and open chat carry no `access` key at all", async () => {
+    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", access: "AGENCY", kind: "PLAN", title: "P", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: "r1", createdAt: new Date() });
+    db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "", status: "DONE", toolEvents: [], createdAt: new Date() });
+    const read = async () => JSON.stringify([await listAgentChats({ clientAccountId: "cA" }), await getAgentChat("chatA"), await listClientDeliverables("cA")]);
+    const mine = await read();
+    expect(mine).toContain('"d1"');
+    expect(mine).not.toMatch(/"access"|"AGENCY"|"TEAM"/);
+    portalAuth.mockResolvedValue(memberInA);
+    // Two chats listed, the open chat's own two, its saved work, and the client's saved work.
+    expect((await read()).match(/"access"/g)).toHaveLength(6);
+  });
+
   it("newer team chats don't push the agency's own chats off its list of 30", async () => {
     for (let i = 0; i < 40; i++) chat({ id: `team${i}`, access: "TEAM", updatedAt: new Date(Date.now() + 1000) });
     expect(await ids("cA")).toEqual(["chatA"]);
@@ -567,7 +579,7 @@ describe("getAgentChat", () => {
     wpConfigs.push({ clientAccountId: "cA", wpSiteUrl: "https://acme.test", wpUsername: "admin" });
 
     const view = (await getAgentChat("chatA")) as ChatView;
-    expect(view.chat).toMatchObject({ id: "chatA", agentKey: "assistant", access: "AGENCY", clientAccountId: "cA" });
+    expect(view.chat).toMatchObject({ id: "chatA", agentKey: "assistant", clientAccountId: "cA" });
     expect(view.canWrite).toBe(true);
     expect(view.missingBrain.length).toBeGreaterThan(0);
     const [user, reply] = view.messages;
@@ -590,7 +602,7 @@ describe("getAgentChat", () => {
       const { access, canWrite, canAct } = (await getAgentChat(id)) as ChatView;
       return { access, canWrite, canAct };
     };
-    expect(await flags(staffA, "chatA")).toEqual({ access: "AGENCY", canWrite: true, canAct: true });
+    expect(await flags(staffA, "chatA")).toEqual({ access: undefined, canWrite: true, canAct: true });
     for (const me of [adminInA, managerInA]) {
       expect(await flags(me, "chatA")).toEqual({ access: "AGENCY", canWrite: true, canAct: true });
       expect(await flags(me, "chatT")).toEqual({ access: "TEAM", canWrite: true, canAct: true });

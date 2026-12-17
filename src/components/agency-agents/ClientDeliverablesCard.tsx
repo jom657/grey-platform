@@ -3,9 +3,18 @@
 // the list couldn't be read; the card says so instead of failing the page.
 import { Bot } from 'lucide-react'
 import type { DeliverableView } from '@/lib/agency-agents/chat-read'
+import { chatTag, type AgentViewer } from './chat-state'
 import { DeliverableCard } from './DeliverableCard'
 
-export function ClientDeliverablesCard({ deliverables, canWrite }: { deliverables: DeliverableView[] | null; canWrite: boolean }) {
+export function ClientDeliverablesCard({
+  deliverables,
+  canWrite,
+  viewer,
+}: {
+  deliverables: DeliverableView[] | null
+  canWrite: boolean
+  viewer: AgentViewer
+}) {
   return (
     <section className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-center gap-2.5">
@@ -28,7 +37,7 @@ export function ClientDeliverablesCard({ deliverables, canWrite }: { deliverable
       ) : (
         <div className="mt-4 space-y-3">
           {deliverables.map((d) => (
-            <DeliverableCard key={d.id} d={d} canWrite={canWrite} />
+            <DeliverableCard key={d.id} d={d} canWrite={canWrite} tag={chatTag(viewer, d.access)} />
           ))}
         </div>
       )}

@@ -19,8 +19,8 @@ import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
 import { ACTION_BODY_PREVIEW_CHARS, ACTION_KIND_LABELS, ACTION_POLL_MS, actionButtons, actionChip, type ChipTone } from './action-state'
 import { ActionEditDialog } from './ActionEditDialog'
-import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, type CardRights } from './chat-state'
-import { CHIP } from './DeliverableCard'
+import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, isTeamOnly, type CardRights } from './chat-state'
+import { CHIP, ChatTag } from './DeliverableCard'
 import { ProfileResultList, ProfileUpdateBody } from './ProfileUpdateBody'
 
 const FAILED = 'Something went wrong. Please try again.'
@@ -83,7 +83,8 @@ function safeLink(url: string | null): string | null {
   return url && url.startsWith('https://') ? url : null
 }
 
-export function ActionCard({ action, canWrite, needsApproval = false, teamChat = false }: { action: ActionView } & CardRights) {
+/** `tag` says whose work it is; a chat leaves it out, as the line above its composer says it. */
+export function ActionCard({ action, canWrite, needsApproval = false, tag = null }: { action: ActionView; tag?: string | null } & CardRights) {
   const [v, setV] = useState(action)
   const [busy, setBusy] = useState<'approve' | 'dismiss' | 'cancel' | null>(null)
   const [editing, setEditing] = useState(false)
@@ -157,9 +158,12 @@ export function ActionCard({ action, canWrite, needsApproval = false, teamChat =
       <div className="flex flex-wrap items-center gap-2">
         <span className={`${CHIP} bg-primary/10 text-primary ring-primary/25`}>{ACTION_KIND_LABELS[v.actionKind]}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">{v.clientName}</span>
-        <span className={cn(CHIP, 'ml-auto', TONE_CLASS[chip.tone])}>
-          {v.status === 'RUNNING' && <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />}
-          {chip.label}
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ChatTag tag={tag} />
+          <span className={cn(CHIP, TONE_CLASS[chip.tone])}>
+            {v.status === 'RUNNING' && <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />}
+            {chip.label}
+          </span>
         </span>
       </div>
 
@@ -287,7 +291,7 @@ export function ActionCard({ action, canWrite, needsApproval = false, teamChat =
           {!canWrite && <span className="text-xs text-muted-foreground">{needsApproval ? NEEDS_APPROVAL : TEAM_READ_ONLY}</span>}
         </div>
       )}
-      {teamChat && shown.approve && DRIVE_KINDS.includes(v.actionKind) && <p className="mt-2 text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</p>}
+      {isTeamOnly(v.access) && shown.approve && DRIVE_KINDS.includes(v.actionKind) && <p className="mt-2 text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</p>}
 
       {editing && <ActionEditDialog action={v} open={editing} onOpenChange={setEditing} onSaved={() => void refresh()} />}
     </div>
