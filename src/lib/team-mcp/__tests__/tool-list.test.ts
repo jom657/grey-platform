@@ -50,7 +50,7 @@ describe('team tool list', () => {
   })
 
   it('every tool name the skill mentions is a real tool', async () => {
-    const skill = readFileSync(path.join(process.cwd(), 'docs/agent-skills/platform-assistant/SKILL.md'), 'utf8')
+    const skill = readFileSync(path.join(process.cwd(), 'docs/agent-skills/reporting/SKILL.md'), 'utf8')
     // Argument and value names that appear in backticks but are not tools.
     const notTools = new Set(['force', 'replace', 'window', 'startDate', 'endDate', 'expectedUpdatedAt', 'onReport', 'not_connected', 'not_available', 'no_recent_data', 'team_agents'])
     const names = new Set([...skill.matchAll(/`([a-z]+(?:_[a-z0-9]+)+)`/g)].map((m) => m[1]).filter((n) => !notTools.has(n)))
@@ -104,7 +104,7 @@ describe('team tool list', () => {
 })
 
 describe('the skill', () => {
-  const skill = () => readFileSync(path.join(process.cwd(), 'docs/agent-skills/platform-assistant/SKILL.md'), 'utf8')
+  const skill = () => readFileSync(path.join(process.cwd(), 'docs/agent-skills/reporting/SKILL.md'), 'utf8')
   it('does not tell the agent to put internal remarks in a comment, and says to leave them out', () => {
     expect(skill()).not.toMatch(/internal remarks in a comment/)
     expect(skill()).toContain('Leave internal remarks out; the agency can read tasks and comments.')
@@ -114,6 +114,12 @@ describe('the skill', () => {
   })
   it('does not claim update_agency_info checks by itself', () => {
     expect(skill()).not.toContain('checks by itself')
+  })
+  it('starts only when reporting is named, and never uses another system\'s tools', () => {
+    const description = skill().match(/^description: (.+)$/m)?.[1] ?? ''
+    expect(description).toContain('Use ONLY when the message starts with "/reporting" or "reporting:"')
+    expect(skill()).toContain("Never use the other system's tools for a reporting request")
+    expect(skill()).toContain('Never fall back to another system')
   })
   it('wraps every link it shows in angle brackets', () => {
     expect(skill()).toMatch(/<\.\.\.>|angle brackets/)
