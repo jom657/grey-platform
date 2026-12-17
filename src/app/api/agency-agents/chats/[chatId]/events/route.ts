@@ -3,6 +3,7 @@ import { portalAuth } from "@/lib/auth";
 import { tenantDb } from "@/lib/tenant/db";
 import { subscribeRun, unsubscribeRun, type RunSink } from "@/lib/agents/skills/run-broadcaster";
 import { chatChannel, type ChatEvent } from "@/lib/agency-agents/chat-events";
+import { visibleWork } from "@/lib/agency-agents/visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,9 @@ function notFound() {
 
 // SSE stream of one agent chat's events (Plan 5, Task 5), for agency staff and the team working in
 // that agency's portal (read-only viewers included). The chat is looked up through
-// tenantDb(portal agency): another agency's chat and a missing one both 404. The first event is a
+// tenantDb(portal agency) and the viewer's filter: another agency's chat, our team's own chat (for an
+// agency user) and a missing one all 404. Checked once, when the stream opens: a chat's level never
+// changes after it is created. The first event is a
 // snapshot of the latest reply, then the run's events; a `: ping` comment every 25 s keeps proxies
 // from closing the connection. In-memory broadcaster kept on globalThis (Next loads separate module
 // copies for the worker and this route): relies on both running in one process (single Railway
@@ -26,7 +29,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ chatId: string
   if (!chatId) return notFound();
 
   const db = tenantDb(me.agencyId);
-  const chat = await db.agentChat.findFirst({ where: { id: chatId }, select: { id: true } });
+  const chat = await db.agentChat.findFirst({ where: { id: chatId, ...visibleWork(me) }, select: { id: true } });
   if (!chat) return notFound();
 
   // Subscribe before reading the snapshot, holding events until the snapshot is sent, so a

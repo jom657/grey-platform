@@ -1,11 +1,14 @@
 // What the agent chat screens read (Plan 5, Task 5): the view types and the loaders behind the
 // chat actions. Every loader takes the caller's tenantDb(agencyId), so it only ever sees that
-// agency's chats, messages, files and work. File bytes (AgentFile.data) are never selected.
+// agency's chats, messages, files and work, and filters by the viewer (visibility.ts), so an agency user
+// never gets our team's own chats or work. File bytes (AgentFile.data) are never selected.
+import type { AgentAccess } from '@prisma/client'
+import type { PortalContext } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
 import { chatChannel } from '@/lib/agency-agents/chat-events'
-import { AGENT_LABELS, missingForAgent } from '@/lib/agency-agents/brain-profile'
-import type { RunnableAgentKey } from '@/lib/agency-agents/features'
+import { AGENT_LABELS, missingForAgent, type AgentKey } from '@/lib/agency-agents/brain-profile'
+import { canWriteInChat, visibleWork } from '@/lib/agency-agents/visibility'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
 import { newTokens } from '@/lib/ai-usage/usage'
@@ -19,7 +22,9 @@ import { resolveSocialRoute } from '@/lib/blog/social-posts'
 export type ChatSummary = {
   id: string
   title: string
-  agentKey: RunnableAgentKey
+  agentKey: AgentKey
+  /** Whose chat it is. Always AGENCY for an agency user, who never gets a TEAM chat. */
+  access: AgentAccess
   clientAccountId: string | null
   updatedAt: string
 }
@@ -115,7 +120,11 @@ export type ChatView = {
   chat: ChatSummary
   messages: ChatMessageView[]
   running: boolean
+  access: AgentAccess
+  /** May this viewer send and stop in this chat? */
   canWrite: boolean
+  /** May this viewer approve, save or dismiss the work in it? */
+  canAct: boolean
   missingBrain: string[]
 }
 
@@ -139,14 +148,16 @@ export function toChatSummary(c: {
   id: string
   title: string
   agentKey: string
+  access: AgentAccess
   clientAccountId: string | null
   updatedAt: Date
 }): ChatSummary {
   return {
     id: c.id,
     title: c.title,
-    // Chats are only created for runnable agents (createAgentChat refuses the others).
-    agentKey: c.agentKey as RunnableAgentKey,
+    // Only createAgentChat makes chats, so this is the assistant or one of the old agents.
+    agentKey: c.agentKey as AgentKey,
+    access: c.access,
     clientAccountId: c.clientAccountId,
     updatedAt: c.updatedAt.toISOString(),
   }
@@ -376,6 +387,9 @@ export type ActionRow = {
   clientAccount: { businessName: string | null } | null
 }
 
+/** What `visibleWork(me)` gives: the viewer's filter on work. */
+type Visible = ReturnType<typeof visibleWork>
+
 type Via = NonNullable<DescribeExtras['via']>
 
 function payloadObject(p: unknown): Record<string, unknown> {
@@ -437,10 +451,10 @@ async function cancellableActions(db: TenantDb, rows: { id: string; kind: Action
   return new Set(ids.filter((id): id is string => id !== null))
 }
 
-/** The newest DONE Business Profile update's finish time per client (one read). */
-async function lastProfileUpdates(db: TenantDb, clientIds: string[]): Promise<Map<string, string>> {
+/** The finish time of the newest DONE Business Profile update the viewer may see, per client (one read). */
+async function lastProfileUpdates(db: TenantDb, clientIds: string[], visible: Visible): Promise<Map<string, string>> {
   const rows = (await db.agentProposal.findMany({
-    where: { clientAccountId: { in: clientIds }, kind: 'ACTION', actionKind: 'gbp_profile_update', status: 'DONE' },
+    where: { clientAccountId: { in: clientIds }, kind: 'ACTION', actionKind: 'gbp_profile_update', status: 'DONE', ...visible },
     orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
     distinct: ['clientAccountId'],
     select: { clientAccountId: true, finishedAt: true },
@@ -457,7 +471,7 @@ async function lastProfileUpdates(db: TenantDb, clientIds: string[]): Promise<Ma
  * `canCancel`. Rows of a kind or status this build doesn't know are left out.
  * `errorDetail` is set only for the team. `now` is the read's clock.
  */
-export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { team: boolean; now: Date }): Promise<ActionView[]> {
+export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { team: boolean; visible: Visible; now: Date }): Promise<ActionView[]> {
   const known = rows.flatMap((r) =>
     r.actionKind && isActionKind(r.actionKind) && ACTION_STATUSES.includes(r.status)
       ? [{ ...r, kind: r.actionKind, data: payloadObject(r.payload) }]
@@ -492,7 +506,7 @@ export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { tea
       : Promise.resolve([] as { id: string; name: string; messageId: string }[]),
     socialClients.length ? socialVias(db, socialClients) : Promise.resolve(new Map<string, Via>()),
     cancellableActions(db, known),
-    profileClients.length ? lastProfileUpdates(db, profileClients) : Promise.resolve(new Map<string, string>()),
+    profileClients.length ? lastProfileUpdates(db, profileClients, opts.visible) : Promise.resolve(new Map<string, string>()),
   ])
 
   return known.map((r) => {
@@ -529,49 +543,57 @@ export async function toActionViews(db: TenantDb, rows: ActionRow[], opts: { tea
 
 /**
  * The client's agent actions: the open ones (waiting, running, failed) first, then the latest 30
- * decided ones, each newest first. RUNNING actions stuck for 15 minutes are failed first.
+ * decided ones, each newest first. Only those the viewer may see (`visible`). RUNNING actions stuck for 15 minutes are failed first.
  */
 export async function loadClientActions(
   db: TenantDb,
   clientAccountId: string,
-  opts: { team: boolean; now?: Date },
+  opts: { team: boolean; visible: Visible; now?: Date },
 ): Promise<ActionView[]> {
   const now = opts.now ?? new Date()
-  await failStaleActions(db, { clientAccountId }, now)
+  await failStaleActions(db, { clientAccountId, ...opts.visible }, now)
   const newestFirst = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
   const [open, decided] = await Promise.all([
     db.agentProposal.findMany({
-      where: { clientAccountId, kind: 'ACTION', status: { in: [...OPEN_ACTION_STATUSES] } },
+      where: { clientAccountId, kind: 'ACTION', status: { in: [...OPEN_ACTION_STATUSES] }, ...opts.visible },
       orderBy: newestFirst,
       take: OPEN_ACTIONS_SHOWN,
       select: ACTION_ROW_SELECT,
     }),
     db.agentProposal.findMany({
-      where: { clientAccountId, kind: 'ACTION', status: { in: [...DECIDED_ACTION_STATUSES] } },
+      where: { clientAccountId, kind: 'ACTION', status: { in: [...DECIDED_ACTION_STATUSES] }, ...opts.visible },
       orderBy: newestFirst,
       take: DECIDED_ACTIONS_SHOWN,
       select: ACTION_ROW_SELECT,
     }),
   ])
-  return toActionViews(db, [...open, ...decided] as ActionRow[], { team: opts.team, now })
+  return toActionViews(db, [...open, ...decided] as ActionRow[], { team: opts.team, visible: opts.visible, now })
 }
 
-/** One agent action, or null when it isn't this agency's (or isn't an action). A stuck RUNNING one is failed first. */
-export async function loadAgentAction(db: TenantDb, id: string, opts: { team: boolean; now?: Date }): Promise<ActionView | null> {
+/**
+ * One agent action, or null when the viewer may not see it (`visible`), it isn't this agency's or it isn't
+ * an action. A stuck RUNNING one is failed first.
+ */
+export async function loadAgentAction(
+  db: TenantDb,
+  id: string,
+  opts: { team: boolean; visible: Visible; now?: Date },
+): Promise<ActionView | null> {
   const now = opts.now ?? new Date()
-  const found = await db.agentProposal.findFirst({ where: { id, kind: 'ACTION' }, select: { chatId: true } })
+  const where = { id, kind: 'ACTION' as const, ...opts.visible }
+  const found = await db.agentProposal.findFirst({ where, select: { chatId: true } })
   if (!found) return null
   await failStaleActions(db, { chatId: found.chatId }, now)
-  const row = await db.agentProposal.findFirst({ where: { id, kind: 'ACTION' }, select: ACTION_ROW_SELECT })
+  const row = await db.agentProposal.findFirst({ where, select: ACTION_ROW_SELECT })
   if (!row) return null
-  const [view] = await toActionViews(db, [row as ActionRow], { team: opts.team, now })
+  const [view] = await toActionViews(db, [row as ActionRow], { team: opts.team, visible: opts.visible, now })
   return view ?? null
 }
 
-/** The client's latest 50 deliverables, newest first. */
-export async function loadClientDeliverables(db: TenantDb, clientAccountId: string): Promise<DeliverableView[]> {
+/** The client's latest 50 deliverables the viewer may see (`visible`), newest first. */
+export async function loadClientDeliverables(db: TenantDb, clientAccountId: string, visible: Visible): Promise<DeliverableView[]> {
   const rows = await db.agentDeliverable.findMany({
-    where: { clientAccountId },
+    where: { clientAccountId, ...visible },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50,
     select: DELIVERABLE_SELECT,
@@ -610,17 +632,16 @@ export function toUsageView(r: UsageRow, showCost: boolean): ReplyUsageView | nu
 }
 
 /**
- * One chat as the chat panel shows it, or null when it isn't this agency's. `team` (the platform team
- * viewer) adds each failed action's raw `errorDetail`. Agent actions RUNNING for 15 minutes are failed first.
+ * One chat as the chat panel shows it to this viewer, or null when they may not see it or it isn't this
+ * agency's. The team also gets each reply's cost and each failed action's raw `errorDetail`. Agent
+ * actions RUNNING for 15 minutes are failed first.
  */
-export async function loadChatView(
-  db: TenantDb,
-  chatId: string,
-  opts: { canWrite: boolean; showCost: boolean; team?: boolean },
-): Promise<ChatView | null> {
+export async function loadChatView(db: TenantDb, chatId: string, me: PortalContext): Promise<ChatView | null> {
+  const team = me.viewer === 'team'
+  const visible = visibleWork(me)
   const chat = await db.agentChat.findFirst({
-    where: { id: chatId },
-    select: { id: true, title: true, agentKey: true, clientAccountId: true, updatedAt: true },
+    where: { id: chatId, ...visible },
+    select: { id: true, title: true, agentKey: true, access: true, clientAccountId: true, updatedAt: true },
   })
   if (!chat) return null
   const now = new Date()
@@ -656,14 +677,14 @@ export async function loadChatView(
       : Promise.resolve([] as { id: string; name: string; size: number; messageId: string }[]),
     replyIds.length
       ? db.agentDeliverable.findMany({
-          where: { chatId, messageId: { in: replyIds } },
+          where: { chatId, messageId: { in: replyIds }, ...visible },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: DELIVERABLE_SELECT,
         })
       : Promise.resolve([]),
     replyIds.length
       ? db.agentProposal.findMany({
-          where: { chatId, messageId: { in: replyIds } },
+          where: { chatId, messageId: { in: replyIds }, ...visible },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           // Brain and task suggestions read id, kind, payload, status, client and reply; actions read all of it.
           select: ACTION_ROW_SELECT,
@@ -678,7 +699,7 @@ export async function loadChatView(
   const actionRows = proposalRows.filter((p) => p.kind === 'ACTION')
   const [deliverableViews, actionViews] = await Promise.all([
     toDeliverableViews(db, deliverables as DeliverableRow[]),
-    toActionViews(db, actionRows, { team: opts.team === true, now }),
+    toActionViews(db, actionRows, { team, visible, now }),
   ])
   const deliverableMessage = new Map((deliverables as DeliverableRow[]).map((d) => [d.id, d.messageId]))
   const actionMessage = new Map(actionRows.map((a) => [a.id, a.messageId]))
@@ -696,15 +717,17 @@ export async function loadChatView(
     deliverables: deliverableViews.filter((d) => deliverableMessage.get(d.id) === m.id),
     proposals: suggestions.filter((p) => p.messageId === m.id).map(toProposalView),
     actions: actionViews.filter((a) => actionMessage.get(a.id) === m.id),
-    usage: m.role === 'ASSISTANT' ? toUsageView(m, opts.showCost) : null,
+    usage: m.role === 'ASSISTANT' ? toUsageView(m, team) : null,
   }))
 
-  const agentKey = chat.agentKey as RunnableAgentKey
+  const agentKey = chat.agentKey as AgentKey
   return {
     chat: toChatSummary(chat),
     messages,
     running: rows.some((m) => m.status === 'QUEUED' || m.status === 'RUNNING'),
-    canWrite: opts.canWrite,
+    access: chat.access,
+    canWrite: canWriteInChat(me, chat.access),
+    canAct: me.canWrite,
     missingBrain:
       chat.clientAccountId && agentKey in AGENT_LABELS ? missingForAgent(client?.brain ?? null, agentKey).map((m) => m.label) : [],
   }

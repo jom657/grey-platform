@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { portalAuth } from "@/lib/auth";
 import { tenantDb } from "@/lib/tenant/db";
+import { visibleInChat } from "@/lib/agency-agents/visibility";
 import { isAgentFileName } from "@/lib/agency-agents/mcp/propose-tools";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +26,8 @@ function attachmentDisposition(name: string, kind: "attachment" | "inline" = "at
 
 // Downloads one file an agency agent run stored (Plan 5, Task 6), for agency staff and the team
 // working in that agency's portal (read-only viewers included). The file is found through
-// tenantDb(portal agency), via its chat: another agency's file, a missing one and a CLIENT session
-// (portalAuth() is null) all 404. An attachment, never sniffed or cached; only `?inline=1` on a stored png, jpeg
+// tenantDb(portal agency) and the viewer's filter, via its chat: another agency's file, a file of our
+// team's own chat (for an agency user), a missing one and a CLIENT session (portalAuth() is null) all 404. An attachment, never sniffed or cached; only `?inline=1` on a stored png, jpeg
 // or webp is shown inline (so the chat can preview an image the agent made).
 export async function GET(req: Request, ctx: { params: Promise<{ fileId: string }> }) {
   const me = await portalAuth();
@@ -35,7 +36,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ fileId: string 
   if (!fileId) return notFound();
 
   const file = await tenantDb(me.agencyId).agentFile.findFirst({
-    where: { id: fileId },
+    where: { id: fileId, ...visibleInChat(me) },
     select: { name: true, mimeType: true, data: true },
   });
   if (!file) return notFound();

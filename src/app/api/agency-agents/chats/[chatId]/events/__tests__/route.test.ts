@@ -22,10 +22,13 @@ jest.mock("@/lib/agents/skills/run-broadcaster", () => {
 
 // Runs while the route reads the snapshot (to broadcast "between the read and the subscribe").
 let duringSnapshotRead: () => void = () => {};
-// A tenantDb that only knows agency A's chat "chatA" and its latest reply.
+// A tenantDb that only knows agency A's chats, "chatA" and our team's own "chatT", and their latest reply.
+const CHATS: Record<string, unknown>[] = [{ id: "chatA", access: "AGENCY" }, { id: "chatT", access: "TEAM" }];
 const tenantDb = jest.fn((agencyId: string) => ({
   agentChat: {
-    findFirst: jest.fn(async (a: { where: { id: string } }) => (agencyId === "A" && a.where.id === "chatA" ? { id: "chatA" } : null)),
+    findFirst: jest.fn(async (a: { where: Record<string, unknown> }) =>
+      agencyId === "A" ? (CHATS.find((c) => Object.entries(a.where).every(([k, v]) => c[k] === v)) ?? null) : null,
+    ),
   },
   agentChatMessage: {
     findFirst: jest.fn(async () => {
@@ -42,6 +45,8 @@ import { broadcastRunEvent } from "@/lib/agents/skills/run-broadcaster";
 const ctx = (chatId: string) => ({ params: Promise.resolve({ chatId }) });
 const staffA = { viewer: "agency", userId: "uA", agencyId: "A", agencyRole: "STAFF", canWrite: true };
 const staffB = { viewer: "agency", userId: "uB", agencyId: "B", agencyRole: "STAFF", canWrite: true };
+const adminInA = { viewer: "team", userId: "t2", agencyId: "A", teamRole: "ADMIN", canWrite: true };
+const memberInA = { viewer: "team", userId: "t1", agencyId: "A", teamRole: "MEMBER", canWrite: false };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -63,6 +68,29 @@ describe("GET /api/agency-agents/chats/[chatId]/events", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Not found" });
     expect(tenantDb).toHaveBeenCalledWith("B");
+  });
+
+  it("404s for a team chat of the agency's own, whatever the request says, and subscribes nothing", async () => {
+    portalAuth.mockResolvedValue(staffA);
+    for (const url of ["http://x", "http://x?access=TEAM&viewer=team"]) {
+      const res = await GET(new Request(url), ctx("chatT"));
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "Not found" });
+    }
+    portalAuth.mockResolvedValue(staffB);
+    expect((await GET(new Request("http://x"), ctx("chatT"))).status).toBe(404);
+    expect(subscribeSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens both levels for our team, a MEMBER included", async () => {
+    for (const me of [adminInA, memberInA]) {
+      portalAuth.mockResolvedValue(me);
+      for (const id of ["chatA", "chatT"]) {
+        const res = await GET(new Request("http://x"), ctx(id));
+        expect(res.status).toBe(200);
+        await res.body!.cancel();
+      }
+    }
   });
 
   it("streams a snapshot first, then the chat's events, and unsubscribes on cancel", async () => {

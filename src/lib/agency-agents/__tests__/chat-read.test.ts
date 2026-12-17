@@ -40,7 +40,8 @@ function matches(row: Row, where: Where | undefined): boolean {
       if (c.in) return c.in.includes(v)
       if (c.lt) return v instanceof Date && v.getTime() < c.lt.getTime()
       if ('not' in c) return v !== c.not
-      return true
+      // Never ignore a filter this fake doesn't know: a dropped filter must show up as a failure.
+      throw new Error(`The fake tenantDb doesn't know the filter on ${k}`)
     }
     return val(v) === val(cond)
   })
@@ -103,6 +104,8 @@ import { loadChatView, loadClientActions, toLargeFileViews, type ActionView } fr
 import { getAgentAction, listClientActions } from '@/actions/agency-agent-chat'
 import { STALE_ACTION_ERROR } from '../actions/run'
 import { tenantDb } from '@/lib/tenant/db'
+import { visibleWork } from '../visibility'
+import type { PortalContext } from '@/lib/auth'
 
 const SHA = 'e'.repeat(64)
 const FINISHED = new Date('2026-12-09T10:00:00Z')
@@ -143,6 +146,7 @@ function action(over: Row): Row {
     chatId: 'chatA',
     messageId: 'r1',
     agentKey: 'content',
+    access: 'AGENCY',
     kind: 'ACTION',
     actionKind: 'gbp_post',
     payload: { body: 'Winter tune-ups are 20% off.', scheduledFor: SOON, imageFile: 'post.png' },
@@ -163,8 +167,8 @@ function seed() {
   for (const m of MODELS) db[m] = []
   db.clientAccount.push({ id: 'cA', agencyId: 'A', businessName: 'Acme Plumbing', brain: null })
   db.clientAccount.push({ id: 'cB', agencyId: 'B', businessName: 'Bravo Roofing', brain: null })
-  db.agentChat.push({ id: 'chatA', agencyId: 'A', clientAccountId: 'cA', agentKey: 'content', title: 't', updatedAt: at(1) })
-  db.agentChat.push({ id: 'chatB', agencyId: 'B', clientAccountId: 'cB', agentKey: 'content', title: 't', updatedAt: at(1) })
+  db.agentChat.push({ id: 'chatA', agencyId: 'A', clientAccountId: 'cA', agentKey: 'content', access: 'AGENCY', title: 't', updatedAt: at(1) })
+  db.agentChat.push({ id: 'chatB', agencyId: 'B', clientAccountId: 'cB', agentKey: 'content', access: 'AGENCY', title: 't', updatedAt: at(1) })
   const msg = (id: string, chatId: string, role: string, minAgo: number) => ({
     id, chatId, role, content: role === 'USER' ? 'Draft a post' : 'Here it is', status: role === 'USER' ? null : 'DONE',
     error: null, toolEvents: [], createdAt: at(minAgo), startedAt: null, finishedAt: at(minAgo), largeFiles: [],
@@ -174,12 +178,14 @@ function seed() {
   db.agentChatMessage.push(msg('rB', 'chatB', 'ASSISTANT', 9))
 }
 
-const staffA = { viewer: 'agency', userId: 'uA', agencyId: 'A', agencyRole: 'STAFF', canWrite: true }
+const staffA: PortalContext = { viewer: 'agency', userId: 'uA', agencyId: 'A', agencyRole: 'STAFF', canWrite: true }
 const staffB = { viewer: 'agency', userId: 'uB', agencyId: 'B', agencyRole: 'STAFF', canWrite: true }
 const memberInA = { viewer: 'team', userId: 'm1', agencyId: 'A', teamRole: 'MEMBER', canWrite: false }
 
 const view = (agencyId: string, chatId: string, team = false) =>
-  loadChatView(tenantDb(agencyId) as never, chatId, { canWrite: true, showCost: team, team })
+  loadChatView(tenantDb(agencyId) as never, chatId, { ...(team ? memberInA : staffA), agencyId } as PortalContext)
+const clientActions = (agencyId: string, clientAccountId: string) =>
+  loadClientActions(tenantDb(agencyId) as never, clientAccountId, { team: false, visible: visibleWork(staffA) })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -189,7 +195,7 @@ beforeEach(() => {
 
 describe('action cards in the chat view', () => {
   it('actions attach to their reply and leave proposals', async () => {
-    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', messageId: 'r1', agentKey: 'content', kind: 'BRAIN_UPDATE', payload: { section: 'voiceTone', mode: 'append', text: 'Friendly' }, status: 'PENDING', createdAt: at(8) })
+    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', messageId: 'r1', agentKey: 'content', access: 'AGENCY', kind: 'BRAIN_UPDATE', payload: { section: 'voiceTone', mode: 'append', text: 'Friendly' }, status: 'PENDING', createdAt: at(8) })
     db.agentProposal.push(action({ id: 'a1', version: 2 }))
     const v = await view('A', 'chatA')
     const reply = v!.messages.find((m) => m.id === 'r1')!
@@ -267,6 +273,12 @@ describe('action cards in the chat view', () => {
     expect(await view('B', 'chatA')).toBeNull()
   })
 
+  it("gives an agency user nothing for our team's own chat, and the team the chat", async () => {
+    db.agentChat[0].access = 'TEAM'
+    expect(await view('A', 'chatA')).toBeNull()
+    expect(await view('A', 'chatA', true)).toMatchObject({ access: 'TEAM', chat: { id: 'chatA', access: 'TEAM' } })
+  })
+
   it('shows the review being answered', async () => {
     db.gbpReviewRecord.push({ id: 'g1', reviewId: 'rev1', clientAccountId: 'cA', reviewer: 'Pat', starRating: 4, comment: 'Quick and tidy.' })
     db.agentProposal.push(action({ id: 'a1', actionKind: 'gbp_review_reply', payload: { reviewId: 'rev1', text: 'Thanks, Pat!' } }))
@@ -301,8 +313,8 @@ describe('loadClientActions', () => {
     db.agentProposal.push(action({ id: 'fail', status: 'FAILED', createdAt: at(20) }))
     db.agentProposal.push(action({ id: 'run', status: 'RUNNING', startedAt: at(1), createdAt: at(1) }))
     for (let i = 0; i < 35; i++) db.agentProposal.push(action({ id: `old${i}`, status: 'DONE', createdAt: at(100 + i) }))
-    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', kind: 'TASK', payload: {}, status: 'PENDING', createdAt: at(1) })
-    const list = await loadClientActions(tenantDb('A') as never, 'cA', { team: false })
+    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', access: 'AGENCY', kind: 'TASK', payload: {}, status: 'PENDING', createdAt: at(1) })
+    const list = await clientActions('A', 'cA')
     expect(list.slice(0, 3).map((a) => a.id)).toEqual(['run', 'fail', 'pend'])
     expect(list.slice(3, 5).map((a) => a.id)).toEqual(['dis', 'done1'])
     expect(list).toHaveLength(33)
@@ -318,7 +330,7 @@ describe('loadClientActions', () => {
     db.agentProposal.push(action({ id: 'post', createdAt: at(1) }))
     // Agency B's done profile update on its own client never leaks into agency A's cards.
     db.agentProposal.push(profile({ id: 'bDone', clientAccountId: 'cB', chatId: 'chatB', messageId: 'rB', status: 'DONE', finishedAt: at(1) }))
-    const list = await loadClientActions(tenantDb('A') as never, 'cA', { team: false })
+    const list = await clientActions('A', 'cA')
     const byId = (id: string) => list.find((a) => a.id === id)!
     expect(byId('pend').lastProfileUpdateAt).toBe(at(60 * 24 * 10).toISOString())
     expect(byId('pend').preview.profile?.fields).toEqual(['description'])
@@ -327,7 +339,7 @@ describe('loadClientActions', () => {
 
   it('fails stale RUNNING actions first', async () => {
     db.agentProposal.push(action({ id: 'a1', status: 'RUNNING', startedAt: at(16) }))
-    const [a] = await loadClientActions(tenantDb('A') as never, 'cA', { team: false })
+    const [a] = await clientActions('A', 'cA')
     expect(a).toMatchObject({ id: 'a1', status: 'FAILED', error: STALE_ACTION_ERROR })
   })
 })
@@ -347,7 +359,7 @@ describe('action reads (portal)', () => {
   })
 
   it('getAgentAction gives a non-action proposal Not found', async () => {
-    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', kind: 'TASK', payload: {}, status: 'PENDING', createdAt: at(1) })
+    db.agentProposal.push({ id: 'p1', clientAccountId: 'cA', chatId: 'chatA', access: 'AGENCY', kind: 'TASK', payload: {}, status: 'PENDING', createdAt: at(1) })
     expect(await getAgentAction('p1')).toEqual({ error: 'Not found.' })
   })
 
@@ -361,6 +373,54 @@ describe('action reads (portal)', () => {
     portalAuth.mockResolvedValue(staffA)
     const agency = (await getAgentAction('a1')) as ActionView
     expect('errorDetail' in agency).toBe(false)
+  })
+
+  describe('team actions', () => {
+    beforeEach(() => {
+      db.agentProposal.push(action({ id: 'own', createdAt: at(60) }))
+      db.agentProposal.push(action({ id: 'tOpen', access: 'TEAM' }))
+      db.agentProposal.push(action({ id: 'tDone', access: 'TEAM', status: 'DONE' }))
+      db.agentProposal.push(action({ id: 'tStuck', access: 'TEAM', status: 'RUNNING', startedAt: at(20) }))
+    })
+
+    it('an agency user gets "Not found." for one of their own agency, and it is left untouched', async () => {
+      const before = structuredClone(db)
+      for (const id of ['tOpen', 'tDone', 'tStuck']) expect(await getAgentAction(id)).toEqual({ error: 'Not found.' })
+      expect(((await listClientActions('cA')) as ActionView[]).map((a) => a.id)).toEqual(['own'])
+      expect(db).toEqual(before)
+    })
+
+    it('agency B gets "Not found." for them', async () => {
+      portalAuth.mockResolvedValue(staffB)
+      for (const id of ['own', 'tOpen']) expect(await getAgentAction(id)).toEqual({ error: 'Not found.' })
+    })
+
+    it('the level comes from the viewer: input cannot set it', async () => {
+      const loose = getAgentAction as (id: unknown, extra?: unknown) => Promise<unknown>
+      expect(await loose('tOpen', { team: true, access: 'TEAM' })).toEqual({ error: 'Not found.' })
+      expect(await loose({ not: 'x' })).toEqual({ error: 'Not found.' })
+    })
+
+    it('newer team actions don\'t push the agency\'s own off its lists', async () => {
+      db.agentProposal.push(action({ id: 'ownDone', status: 'DONE', createdAt: at(90) }))
+      for (let i = 0; i < 110; i++) db.agentProposal.push(action({ id: `t${i}`, access: 'TEAM' }), action({ id: `td${i}`, access: 'TEAM', status: 'DONE' }))
+      expect(((await listClientActions('cA')) as ActionView[]).map((a) => a.id)).toEqual(['own', 'ownDone'])
+    })
+
+    it('every team viewer gets both levels, a MEMBER included', async () => {
+      portalAuth.mockResolvedValue(memberInA)
+      expect(((await listClientActions('cA')) as ActionView[]).map((a) => a.id).sort()).toEqual(['own', 'tDone', 'tOpen', 'tStuck'])
+      expect(await getAgentAction('tStuck')).toMatchObject({ id: 'tStuck', status: 'FAILED', error: STALE_ACTION_ERROR })
+    })
+
+    it('a team profile update doesn\'t date the agency\'s own card', async () => {
+      const profile = (over: Row) =>
+        action({ actionKind: 'gbp_profile_update', payload: { reason: 'r', description: 'New', current: { locationTitle: 'Acme', before: { description: 'Old' } } }, ...over })
+      db.agentProposal.push(profile({ id: 'ownProfile' }), profile({ id: 'teamProfile', access: 'TEAM', status: 'DONE', finishedAt: at(60) }))
+      expect(((await getAgentAction('ownProfile')) as ActionView).lastProfileUpdateAt).toBeNull()
+      portalAuth.mockResolvedValue(memberInA)
+      expect(((await getAgentAction('ownProfile')) as ActionView).lastProfileUpdateAt).toBe(at(60).toISOString())
+    })
   })
 
   it("listClientActions refuses another agency's client and a signed-out viewer", async () => {

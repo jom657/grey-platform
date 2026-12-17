@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { AgentAccess, Prisma } from '@prisma/client'
 import { tenantDb, type TenantDb } from '@/lib/tenant/db'
 import { featureBlockFor } from '@/lib/agencies/features'
 import {
@@ -173,13 +173,14 @@ function parseApproval(
 /** RUNNING actions started more than 15 minutes ago become FAILED with the check-first text. */
 export async function failStaleActions(
   db: TenantDb,
-  where: { chatId?: string; clientAccountId?: string },
+  where: { chatId?: string; clientAccountId?: string; access?: AgentAccess },
   now: Date = new Date(),
 ): Promise<number> {
   const res = await db.agentProposal.updateMany({
     where: {
       ...(where.chatId !== undefined ? { chatId: where.chatId } : {}),
       ...(where.clientAccountId !== undefined ? { clientAccountId: where.clientAccountId } : {}),
+      ...(where.access !== undefined ? { access: where.access } : {}),
       kind: 'ACTION',
       status: 'RUNNING',
       startedAt: { lt: new Date(now.getTime() - STALE_ACTION_MS) },
