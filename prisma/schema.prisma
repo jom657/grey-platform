@@ -3157,6 +3157,7 @@ model AgencyIntakeLink {
   agencyId  String    @unique
   agency    Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   tokenHash String    @unique
+  tokenEnc  String? // encrypted token, so the link can be copied again; null on links made before 2026-12-17
   createdAt DateTime  @default(now())
   rotatedAt DateTime?
 }

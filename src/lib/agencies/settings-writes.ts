@@ -8,7 +8,7 @@ import { reconcileAfterFix } from "@/lib/platform-health/after-fix";
 import { saveAgencyPlaybook as savePlaybookRow, type AgencyPlaybook } from "@/lib/agencies/playbook";
 import { rotateIntakeLink as rotateLink } from "@/lib/intake/links";
 import { randomBytes } from "crypto";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadIntakeCatalog } from "@/lib/intake/catalog";
 import {
   ALWAYS_REQUIRED,
   MAX_CUSTOM_QUESTIONS,
@@ -163,7 +163,7 @@ function intakeFormErrorText(
 export async function setIntakeFormConfig(agencyId: string, input: IntakeFormInput): Promise<SettingsResult> {
   const [row, catalog] = await Promise.all([
     prisma.agency.findUnique({ where: { id: agencyId }, select: { intakeForm: true } }),
-    loadCatalog(),
+    loadIntakeCatalog(),
   ]);
   if (!row) return { ok: false, error: "Not found" };
   const storedIds = new Set(parseAgencyIntakeForm(row.intakeForm).custom.map((q) => q.id));
