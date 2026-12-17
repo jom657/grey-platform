@@ -12,7 +12,7 @@ paths:
 
 Design: `docs/superpowers/specs/2026-12-17-one-agent-two-access-levels-design.md` §4-5. Plans: `docs/superpowers/plans/2026-12-17-one-agent-*.md`. Where this file and the design differ, this file (the code) is right. Run tokens, tools, actions and the chat in general: `agency-agents.md`.
 
-There is one agent, key `assistant` (label "AI agent"), for every agency. The old keys `sonic`, `seo`, `content` and `ads` stay in `AGENT_KEYS` only because old chats and work carry them. New chats are always `assistant`.
+There is one agent, key `assistant` (label "AI agent"), for every agency. The old keys `sonic`, `seo`, `content` and `ads` stay in `AGENT_KEYS` only because old chats and work carry them. New chats are always `assistant`. An old `seo`, `content` or `ads` chat runs as `assistant`; an old `sonic` chat never runs and isn't listed.
 
 ## The two levels
 
@@ -25,7 +25,7 @@ There is one agent, key `assistant` (label "AI agent"), for every agency. The ol
 | Who writes | Agency users with write rights, our ADMIN / MANAGER | Our ADMIN, MANAGER and MEMBER |
 | Who approves (approve, edit, dismiss, save to Drive, WordPress, Brain) | Agency staff, our ADMIN / MANAGER | Our ADMIN / MANAGER only; a MEMBER sees "An admin or manager needs to approve this." |
 | Skills channel | `stable` (reviewed skills only) | `edge` (drafts too) |
-| Needs `tool:agents` | Yes (`agentAccessBlock`) | No; the house agency passes too |
+| Needs `tool:agents` | Yes (`agentAccessBlock`); the house agency passes without it | No |
 | Monthly run, image and data caps | The agency's | None, and it uses none of the agency's allowance |
 | Run place | One per agency | `teamRunMax()` over all agencies |
 | Switches for a kind's own tool (Business Profile, Content, SEO Fixes) | Apply | Apply (`actionFeatureBlock`) |
@@ -41,7 +41,7 @@ If our ADMIN writes in an AGENCY chat, the run is still AGENCY. The chat's level
 ## What an agency sees of our team's live work
 
 The one exception: an action of ours that went live shows on the client page as a read-only card, chip "Done by your account team".
-- `AgentProposal.wentLiveAt` is set when the change really goes out (GBP post PUBLISHED; platform social post PUBLISHED or PARTIAL, or PUBLISHING with a channel already PUBLISHED; HighLevel post SCHEDULED or PUBLISHED; never while the post's own `scheduledFor` is in the future). What shows follows `wentLiveAt`, not the status, so a partly sent post that failed afterwards still shows. Dismissing a partly sent social post leaves it PARTIAL and linked.
+- `AgentProposal.wentLiveAt` is set when the change really goes out (GBP post PUBLISHED; platform social post PUBLISHED or PARTIAL, or PUBLISHING with a channel already PUBLISHED; HighLevel post SCHEDULED or PUBLISHED). For a scheduled post it holds the scheduled time, which can be in the future, so every read filters on `wentLiveAt` <= now: nothing shows before then. What shows follows `wentLiveAt`, not the status, so a partly sent post that failed afterwards still shows. Dismissing a partly sent social post leaves it PARTIAL and linked.
 - Read through `liveTeamWork`, only for `kind ACTION`, with `holds` re-checking the post is out. The view is `byAccountTeam: true`, status DONE, `payload: {}`, no error, no `access`, no Edit, Dismiss, Publish, Undo or chat link (refused on the server too). A profile update lists only the fields ticked on approval. The preview is built from the published post row.
 - Shown even when the agency's agents switch is off: the client page then reads "Changes by your account team" and holds only these cards.
 - Not shown: drafts, WordPress drafts, Drive saves, deliverables, chats.
@@ -60,7 +60,9 @@ The one exception: an action of ours that went live shows on the client page as 
 
 ## Usage and limits
 
-- Source `agent-chat-team` (`TEAM_CHAT_SOURCE`) for a TEAM run's tokens. The agency's usage report leaves it out (`ai-usage/report.ts`); the platform AI usage page shows it.
+- Source `agent-chat-team` (`TEAM_CHAT_SOURCE`) for a TEAM run's tokens. The agency's usage report leaves out every source in `TEAM_SOURCES` (`ai-usage/report.ts`); the platform AI usage page shows them.
+- Brain fills ("Fill from website") follow the viewer's level too: our team's need no `tool:agents`, have no cap, count no run and use source `brain-fill-team` (`TEAM_FILL_SOURCE`), from `portal-brain.ts` and from the team's own actions in `clients.ts` (which the portal's client page and Clients table use for our ADMIN / MANAGER). A MEMBER can't fill.
+- A run the sidecar refuses before it starts (any HTTP error answer, or busy, no free slot, already running, not available, not configured) is given back to the agency's count (`releaseAgentRun`, in the month it was counted). A run that started and then failed stays counted. Only the sidecar's 400 "agent not available" shows "This agent isn't available yet."; any other 400 is a bug in our request and keeps the generic text.
 - A TEAM run adds no row to `AgentUsage` for runs or seconds and has no cap. Its images and keyword spend go to `teamImages` and `teamDataSpendUsd`; `agentUsageSummary` (what agencies read) leaves them out and `teamAgentUsage` returns them to team viewers only (`AgentUsageCard`). Usage recorded for team chats before the deploy stays in the agency's numbers until the month ends.
 - The monthly run cap check in `sendAgentMessage` and `chat-run` follows the stored level (AGENCY only). The keyword and search cache stays shared per agency.
 

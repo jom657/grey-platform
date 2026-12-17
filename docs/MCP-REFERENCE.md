@@ -172,7 +172,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
 | `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
 | `propose_action` | Proposes one typed action (GBP post or review reply, Business Profile content update, social post, WordPress draft, SEO fix, Drive save, Google Doc) for staff to approve; saved as PENDING, nothing runs until approved; needs the kind's feature key; at most 25 per reply. A Business Profile update (`gbp_profile_update`) is checked against the live profile (category names to ids, services against the categories' service types, unchanged fields dropped), one open per client; products stay a manual step |
-| `generate_image` | Makes one image from a prompt (aspect ratio and file name optional) and returns it as a file the runner saves to `./in/`; name it in `propose_action` or `propose_deliverable`. Counted per agency per UTC month against the image cap (default 100; the house agency has none); at the cap it answers "Your agency has used this month's images." |
+| `generate_image` | Makes one image from a prompt (aspect ratio and file name optional) and returns it as a file the runner saves to `./in/`; name it in `propose_action` or `propose_deliverable`. Counted per agency per UTC month against the image cap (default 100; the house agency has none; our team's own runs have none and count apart, in `teamImages`); at the cap it answers "Your agency has used this month's images." |
 
 ### `propose_action` kinds
 
