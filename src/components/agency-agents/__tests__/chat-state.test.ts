@@ -2,6 +2,9 @@ import {
   RUN_POLL_MS,
   activeReply,
   applyChatEvent,
+  cardRights,
+  chatTag,
+  composerState,
   fileSizeLabel,
   kindLabel,
   newLiveRun,
@@ -127,5 +130,61 @@ describe('activeReply', () => {
 describe('RUN_POLL_MS', () => {
   it('polls a live run about every 12 seconds', () => {
     expect(RUN_POLL_MS).toBe(12_000)
+  })
+})
+
+describe('chatTag', () => {
+  it("tags each chat for our team, and never for an agency user", () => {
+    expect(chatTag('team', 'TEAM')).toBe('Team only')
+    expect(chatTag('team', 'AGENCY')).toBe('Agency')
+    expect(chatTag('agency', 'AGENCY')).toBeNull()
+    expect(chatTag('agency', 'TEAM')).toBeNull()
+  })
+})
+
+describe('composerState', () => {
+  const agency = { viewer: 'agency' as const, canWrite: true }
+  const manager = { viewer: 'team' as const, canWrite: true }
+  const member = { viewer: 'team' as const, canWrite: false }
+  const TEAM_LINE = 'Only your team can see this chat.'
+  const AGENCY_LINE = 'The agency can see this chat.'
+
+  it("a new chat: our team's is team only, members included; an agency user reads no line", () => {
+    expect(composerState({ ...manager, chat: null })).toEqual({ canSend: true, note: TEAM_LINE })
+    expect(composerState({ ...member, chat: null })).toEqual({ canSend: true, note: TEAM_LINE })
+    expect(composerState({ ...agency, chat: null })).toEqual({ canSend: true, note: null })
+  })
+
+  it('a team only chat says so', () => {
+    expect(composerState({ ...manager, chat: { access: 'TEAM', canWrite: true } })).toEqual({ canSend: true, note: TEAM_LINE })
+    expect(composerState({ ...member, chat: { access: 'TEAM', canWrite: true } })).toEqual({ canSend: true, note: TEAM_LINE })
+  })
+
+  it("an agency's chat warns an admin or manager; a member reads it and can't send", () => {
+    expect(composerState({ ...manager, chat: { access: 'AGENCY', canWrite: true } })).toEqual({ canSend: true, note: AGENCY_LINE })
+    expect(composerState({ ...member, chat: { access: 'AGENCY', canWrite: false } })).toEqual({ canSend: false, note: null })
+    expect(composerState({ ...agency, chat: { access: 'AGENCY', canWrite: true } })).toEqual({ canSend: true, note: null })
+  })
+
+  it("a chat picked from the list and not loaded yet follows its level", () => {
+    expect(composerState({ ...member, chat: { access: 'AGENCY' } }).canSend).toBe(false)
+    expect(composerState({ ...member, chat: { access: 'TEAM' } }).canSend).toBe(true)
+    expect(composerState({ ...manager, chat: { access: 'AGENCY' } })).toEqual({ canSend: true, note: AGENCY_LINE })
+  })
+
+  it('what the server says about a loaded chat wins', () => {
+    expect(composerState({ ...manager, chat: { access: 'TEAM', canWrite: false } })).toEqual({ canSend: false, note: null })
+  })
+})
+
+describe('cardRights', () => {
+  it('an admin or manager acts; only a team only chat mentions Drive', () => {
+    expect(cardRights({ access: 'TEAM', canWrite: true, canAct: true })).toEqual({ canWrite: true, needsApproval: false, teamChat: true })
+    expect(cardRights({ access: 'AGENCY', canWrite: true, canAct: true })).toEqual({ canWrite: true, needsApproval: false, teamChat: false })
+  })
+
+  it('a member needs an approval in a chat they can write in, and just reads an agency chat', () => {
+    expect(cardRights({ access: 'TEAM', canWrite: true, canAct: false })).toEqual({ canWrite: false, needsApproval: true, teamChat: true })
+    expect(cardRights({ access: 'AGENCY', canWrite: false, canAct: false })).toEqual({ canWrite: false, needsApproval: false, teamChat: false })
   })
 })

@@ -1,4 +1,4 @@
-// "Saved work" at the end of the client page's This month tab: what the AI agents saved for this
+// "Saved work" at the end of the client page's This month tab: what the AI agent saved for this
 // client (listClientDeliverables, newest first), each as a DeliverableCard. `deliverables` null =
 // the list couldn't be read; the card says so instead of failing the page.
 import { Bot } from 'lucide-react'
@@ -14,7 +14,7 @@ export function ClientDeliverablesCard({ deliverables, canWrite }: { deliverable
         </div>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Saved work</h2>
-          <p className="text-xs text-muted-foreground">What your AI agents saved for this client.</p>
+          <p className="text-xs text-muted-foreground">What the AI agent saved for this client.</p>
         </div>
       </div>
       {deliverables === null ? (
@@ -23,7 +23,7 @@ export function ClientDeliverablesCard({ deliverables, canWrite }: { deliverable
         </p>
       ) : deliverables.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          Nothing saved yet. Work your agents save for this client shows here.
+          Nothing saved yet. Work the agent saves for this client shows here.
         </p>
       ) : (
         <div className="mt-4 space-y-3">

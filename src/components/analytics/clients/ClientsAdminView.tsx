@@ -39,7 +39,7 @@ import { ClientEditSheet } from "./ClientEditSheet";
 import { ClientBrainSheet } from "./ClientBrainSheet";
 import { AgentChatSheet } from "@/components/agency-agents/AgentChatSheet";
 import type { ClientAccountWithProject } from "@/actions/clients";
-import type { RunnableAgentKey } from "@/lib/agency-agents/features";
+import type { AgentViewer } from "@/components/agency-agents/chat-state";
 import { clientIntegrations } from "@/lib/clients/integrations";
 
 type StatusFilter = "all" | "active" | "archived";
@@ -57,6 +57,7 @@ export function ClientsAdminView({
   agencies = [],
   defaultAgencyId = null,
   host = "team",
+  viewer = host === "team" ? "team" : "agency",
   readOnly = false,
   inPortal = false,
   aiAgents = {},
@@ -66,12 +67,14 @@ export function ClientsAdminView({
   agencies?: { id: string; name: string; kind: "HOUSE" | "WHITE_LABEL" }[];
   defaultAgencyId?: string | null;
   host?: ClientsHost;
+  /** Who is looking, for the AI agent's chat. Pass "team" for a team user on the agency's table (`host` "portal"). */
+  viewer?: AgentViewer;
   /** A read-only team MEMBER in the agency's portal: no New client or Add from Google (their writes go through requirePortalWrite, which refuses them). */
   readOnly?: boolean;
   /** The team's table inside the agency's portal: client rows open the portal client page. */
   inPortal?: boolean;
-  /** The AI agents each agency can run, by agency id (enabledAgents, computed on the server). None anywhere hides "Chat with AI". */
-  aiAgents?: Record<string, RunnableAgentKey[]>;
+  /** Whether this viewer has the AI agent, by agency id (agentAvailable, computed on the server). Off everywhere hides "Chat with AI". */
+  aiAgents?: Record<string, boolean>;
 }) {
   const portal = host === "portal";
   const router = useRouter();
@@ -107,8 +110,7 @@ export function ClientsAdminView({
   const [aiCtxClient, setAiCtxClient] = useState<ClientAccountWithProject | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatClient, setChatClient] = useState<ClientAccountWithProject | null>(null);
-  const chatAgents = chatClient ? (aiAgents[chatClient.agencyId] ?? []) : [];
-  const anyAgents = Object.values(aiAgents).some((keys) => keys.length > 0);
+  const anyAgent = Object.values(aiAgents).some(Boolean);
 
   const refresh = () => startTransition(() => router.refresh());
 
@@ -205,7 +207,7 @@ export function ClientsAdminView({
   // In the portal (the agency's own table, or the team's inside it) the chat opens here. The team's
   // all-agencies table opens the client page in that agency's portal, which opens the chat.
   const onChatWithAi = (c: ClientAccountWithProject) => {
-    if (!(aiAgents[c.agencyId]?.length)) {
+    if (!aiAgents[c.agencyId]) {
       toast.message("AI agents are off for this agency.");
       return;
     }
@@ -362,7 +364,7 @@ export function ClientsAdminView({
           clients={filtered}
           onEdit={onEdit}
           onEditAiContext={onEditAiContext}
-          onChatWithAi={anyAgents ? onChatWithAi : undefined}
+          onChatWithAi={anyAgent ? onChatWithAi : undefined}
           host={host}
           inPortal={inPortal}
           selectedIds={bulkAllowed ? picked : undefined}
@@ -433,7 +435,8 @@ export function ClientsAdminView({
           onOpenChange={setChatOpen}
           clientAccountId={chatClient.id}
           businessName={chatClient.businessName}
-          agents={chatAgents}
+          available={aiAgents[chatClient.agencyId] ?? false}
+          viewer={viewer}
           canWrite={!readOnly}
         />
       )}

@@ -1,6 +1,6 @@
-// "Agent actions" on the client page's This month tab, above the saved work: what the AI agents
+// "Agent actions" on the client page's This month tab, above the saved work: what the AI agent
 // proposed to do for this client (listClientActions: waiting, running and failed first, then the
-// latest decided), each as an ActionCard. `actions` null = the list couldn't be read; the card says
+// latest decided; for an agency also our team's finished work, read-only), each as an ActionCard. `actions` null = the list couldn't be read; the card says
 // so instead of failing the page.
 import { Zap } from 'lucide-react'
 import type { ActionView } from '@/lib/agency-agents/chat-read'
@@ -16,7 +16,7 @@ export function ClientActionsCard({ actions, canWrite }: { actions: ActionView[]
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Agent actions</h2>
-          <p className="text-xs text-muted-foreground">What your AI agents want to do for this client. Nothing runs until it is approved.</p>
+          <p className="text-xs text-muted-foreground">What the AI agent wants to do for this client. Nothing runs until it is approved.</p>
         </div>
         {waiting > 0 && (
           <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--warn-soft)] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-warn ring-1 ring-inset ring-current/25">
@@ -30,7 +30,7 @@ export function ClientActionsCard({ actions, canWrite }: { actions: ActionView[]
         </p>
       ) : actions.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          No actions yet. When an agent proposes a post, a reply or a fix for this client, it waits here for approval.
+          No actions yet. When the agent proposes a post, a reply or a fix for this client, it waits here for approval.
         </p>
       ) : (
         <div className="mt-4 space-y-3">

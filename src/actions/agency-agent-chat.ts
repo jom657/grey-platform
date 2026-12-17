@@ -36,7 +36,7 @@ import { agentAccessBlock } from "@/lib/agency-agents/features";
 import { enqueueAgentRun } from "@/lib/agency-agents/queue";
 import { abortRun } from "@/lib/agency-agents/run-registry";
 import { agencyDataSpend } from "@/lib/agency-agents/data-spend";
-import { agentRunCapBlock, agentUsageSummary, usageMonth } from "@/lib/agency-agents/usage";
+import { agentRunCapBlock, agentUsageSummary, teamAgentUsage, usageMonth } from "@/lib/agency-agents/usage";
 import { accessFor, canWriteInChat, visibleWork } from "@/lib/agency-agents/visibility";
 import { agencyUsageReport, withoutCost, type AgencyUsageReport, type AgencyUsageView } from "@/lib/ai-usage/report";
 
@@ -104,7 +104,7 @@ export async function createAgentChat(input: { clientAccountId: string | null })
   return { chatId: chat.id };
 }
 
-/** One chat with its messages and the work each reply made. A run stuck for 30 minutes is failed first. */
+/** One chat with its messages and the work each reply made. A stuck reply is failed first (failStaleRuns). */
 export async function getAgentChat(chatId: string): Promise<Result<ChatView>> {
   const me = await portalAuth();
   if (!me) return { error: SIGN_IN };
@@ -137,7 +137,7 @@ export async function sendAgentMessage(input: { chatId: string; text: string }):
   const blocked = (await agentBlock(agencyId, chat.access)) ?? (chat.access === "AGENCY" ? await agentRunCapBlock(agencyId) : null);
   if (blocked) return { error: blocked };
 
-  // A reply whose run died (stuck for 30 minutes) mustn't keep the chat busy.
+  // A reply whose run died, or that waited too long, mustn't keep the chat busy.
   await failStaleRuns(db, chat.id);
   const queued = await db.$transaction(async (tx) => {
     // Touching the chat first locks its row until commit, so two sends to one chat take turns and
@@ -167,7 +167,7 @@ export async function sendAgentMessage(input: { chatId: string; text: string }):
   try {
     await enqueueAgentRun(queued);
   } catch (e) {
-    // The reply stays QUEUED and is failed as stale after 30 minutes; the queue logs its own errors.
+    // The reply stays QUEUED and is failed as stale after 2 hours; the queue logs its own errors.
     console.error("[agent-chat] enqueue failed:", e);
   }
   return { messageId: queued };
@@ -257,15 +257,18 @@ export async function getAgentUsage(): Promise<
     report: AgencyUsageReport | AgencyUsageView;
     /** Team viewers only: keyword data dollars this month and the cap (null: no cap). */
     dataSpend?: { usd: number; capUsd: number | null };
+    /** Team viewers only: what our team's own chats used on this agency this month. */
+    teamUse?: { images: number; dataUsd: number };
   }>
 > {
   const me = await portalAuth();
   if (!me) return { error: SIGN_IN };
   const team = me.viewer === "team";
-  const [summary, report, dataSpend] = await Promise.all([
+  const [summary, report, dataSpend, teamUse] = await Promise.all([
     agentUsageSummary(me.agencyId),
     agencyUsageReport(me.agencyId, usageMonth()),
     team ? agencyDataSpend(me.agencyId) : undefined,
+    team ? teamAgentUsage(me.agencyId) : undefined,
   ]);
-  return { ...summary, report: team ? report : withoutCost(report), ...(dataSpend ? { dataSpend } : {}) };
+  return { ...summary, report: team ? report : withoutCost(report), ...(dataSpend ? { dataSpend } : {}), ...(teamUse ? { teamUse } : {}) };
 }

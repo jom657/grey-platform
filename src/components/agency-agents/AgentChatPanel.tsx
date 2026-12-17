@@ -1,10 +1,11 @@
 'use client'
 
-// One agent's chat for one client (or the whole agency, clientAccountId null): past chats, the
+// The AI agent's chats for one client (or the whole agency, clientAccountId null): past chats, the
 // messages with the work each reply made, and the composer. A run's progress comes from the chat's
 // event stream (/api/agency-agents/chats/<id>/events); when the run ends the chat is reloaded, so
 // the saved reply and its files, large files, deliverables, proposals and action cards replace the live text. While a run is
-// live the chat is also re-read every RUN_POLL_MS, so a missed event never leaves a spinner.
+// live the chat is also re-read every RUN_POLL_MS, so a missed event never leaves a spinner. What the
+// viewer may do comes from the chat (canWrite, canAct); only our team reads whose chat it is.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import Link from 'next/link'
 import { Loader2, Plus, Send, Sparkles, Square } from 'lucide-react'
@@ -13,16 +14,26 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createAgentChat, getAgentChat, listAgentChats, sendAgentMessage, stopAgentRun } from '@/actions/agency-agent-chat'
-import { AGENT_LABELS } from '@/lib/agency-agents/brain-profile'
 import type { ChatEvent } from '@/lib/agency-agents/chat-events'
 import type { ChatMessageView, ChatSummary, ChatView } from '@/lib/agency-agents/chat-read'
-import type { RunnableAgentKey } from '@/lib/agency-agents/features'
 import { formatCost, formatDuration, formatTokens } from '@/lib/ai-usage/format'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
-import { RUN_POLL_MS, activeReply, applyChatEvent, newLiveRun, shouldReload, type LiveRun } from './chat-state'
+import {
+  RUN_POLL_MS,
+  activeReply,
+  applyChatEvent,
+  cardRights,
+  chatTag,
+  composerState,
+  newLiveRun,
+  shouldReload,
+  type AgentViewer,
+  type CardRights,
+  type LiveRun,
+} from './chat-state'
 import { ActionCard } from './ActionCard'
-import { DeliverableCard, FileLinks } from './DeliverableCard'
+import { CHIP, DeliverableCard, FileLinks } from './DeliverableCard'
 import { LargeFileList } from './LargeFileRow'
 import { Markdown } from './Markdown'
 import { ProposalCard } from './ProposalCard'
@@ -40,11 +51,12 @@ function isError<T extends object>(r: Result<T>): r is { error: string } {
 
 export function AgentChatPanel({
   clientAccountId,
-  agentKey,
+  viewer,
   canWrite,
 }: {
   clientAccountId: string | null
-  agentKey: RunnableAgentKey
+  viewer: AgentViewer
+  /** The viewer's own right to change things; false for a team MEMBER, who still writes in team only chats. */
   canWrite: boolean
 }) {
   const [chats, setChats] = useState<ChatSummary[]>([])
@@ -71,13 +83,13 @@ export function AgentChatPanel({
 
   const refreshList = useCallback(async () => {
     try {
-      const res = await listAgentChats({ clientAccountId, agentKey })
+      const res = await listAgentChats({ clientAccountId })
       if (isError(res)) toast.error(res.error)
       else setChats(res)
     } catch {
       toast.error(FAILED)
     }
-  }, [clientAccountId, agentKey])
+  }, [clientAccountId])
 
   // Shows a loaded chat (still the one on screen) and, while its reply is queued or running,
   // follows the run's stream.
@@ -165,13 +177,13 @@ export function AgentChatPanel({
     }
   }, [ended, closeStream, loadChat, refreshList])
 
-  // First load for this client and agent: the latest chat opens, if there is one.
+  // First load for this client: the latest chat opens, if there is one.
   useEffect(() => {
     let cancelled = false
     void (async () => {
       let res: Result<ChatSummary[]>
       try {
-        res = await listAgentChats({ clientAccountId, agentKey })
+        res = await listAgentChats({ clientAccountId })
       } catch {
         if (!cancelled) {
           toast.error(FAILED)
@@ -197,7 +209,7 @@ export function AgentChatPanel({
       currentChat.current = null
       closeStream()
     }
-  }, [clientAccountId, agentKey, loadChat, closeStream])
+  }, [clientAccountId, loadChat, closeStream])
 
   // Keep the newest message in view (only the sheet's message list scrolls).
   const messageCount = view?.messages.length ?? 0
@@ -228,7 +240,10 @@ export function AgentChatPanel({
   }
 
   const running = !!view?.running || (!!live && !live.ended)
-  const composerOff = !canWrite || running || sending || loading
+  // Until a picked chat is loaded, its level comes from the list. One that is in neither was just created here.
+  const { canSend, note } = composerState({ viewer, canWrite, chat: view ?? chats.find((c) => c.id === chatId) ?? null })
+  const canStart = composerState({ viewer, canWrite, chat: null }).canSend
+  const composerOff = !canSend || running || sending || loading
 
   // Safety net: while a run is live, re-read the chat every RUN_POLL_MS and show it once the reply
   // is no longer queued or running, so a missed `done` / `error` event never leaves a spinner.
@@ -262,7 +277,7 @@ export function AgentChatPanel({
     try {
       let id = chatId
       if (!id) {
-        const created = await createAgentChat({ clientAccountId, agentKey })
+        const created = await createAgentChat({ clientAccountId })
         if (isError(created)) {
           toast.error(created.error)
           return
@@ -311,9 +326,9 @@ export function AgentChatPanel({
     }
   }
 
-  const label = AGENT_LABELS[agentKey]
   const missing = view?.missingBrain ?? []
   const messages = view?.messages ?? []
+  const rights = view ? cardRights(view) : { canWrite: false }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -323,11 +338,18 @@ export function AgentChatPanel({
             <SelectValue placeholder={chats.length ? 'Past chats' : 'No past chats'} />
           </SelectTrigger>
           <SelectContent>
-            {chats.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                <span className="truncate">{c.title}</span>
-              </SelectItem>
-            ))}
+            {chats.map((c) => {
+              const tag = chatTag(viewer, c.access)
+              return (
+                <SelectItem
+                  key={c.id}
+                  value={c.id}
+                  aside={tag && <span className={cn(CHIP, 'ml-auto shrink-0 bg-muted text-muted-foreground ring-border')}>{tag}</span>}
+                >
+                  <span className="block max-w-[min(60vw,24rem)] truncate">{c.title}</span>
+                </SelectItem>
+              )
+            })}
           </SelectContent>
         </Select>
         <Button
@@ -335,8 +357,8 @@ export function AgentChatPanel({
           size="sm"
           variant="outline"
           onClick={newChat}
-          disabled={!canWrite || (chatId === null && !view)}
-          title={canWrite ? undefined : TEAM_READ_ONLY}
+          disabled={!canStart || (chatId === null && !view)}
+          title={canStart ? undefined : TEAM_READ_ONLY}
         >
           <Plus /> New chat
         </Button>
@@ -363,36 +385,43 @@ export function AgentChatPanel({
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
               <Sparkles className="h-5 w-5" aria-hidden />
             </span>
-            <p className="text-sm font-semibold text-foreground">Chat with the {label} agent</p>
+            <p className="text-sm font-semibold text-foreground">Chat with the AI agent</p>
             <p className="max-w-sm text-xs text-muted-foreground">
               {clientAccountId ? 'Ask for a draft, an audit or a plan for this client.' : 'Ask about any of your clients.'}
             </p>
           </div>
         ) : (
           messages.map((m) => (
-            <MessageRow key={m.id} m={m} live={live} canWrite={canWrite} clientChat={!!clientAccountId} stopping={stopping} onStop={stop} />
+            <MessageRow key={m.id} m={m} live={live} canStop={canSend} rights={rights} clientChat={!!clientAccountId} stopping={stopping} onStop={stop} />
           ))
         )}
       </div>
 
       <div className="border-t border-border px-4 py-3">
-        <div className="flex items-end gap-2">
-          <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            disabled={composerOff}
-            maxLength={8000}
-            rows={2}
-            placeholder={canWrite ? `Message the ${label} agent…` : TEAM_READ_ONLY}
-            aria-label={`Message the ${label} agent`}
-            className="max-h-48 min-h-[44px] resize-none"
-          />
-          <Button type="button" onClick={() => void send()} disabled={composerOff || !draft.trim()} aria-label="Send">
-            {sending ? <Loader2 className="animate-spin" /> : <Send />}
-          </Button>
-        </div>
-        {!canWrite && <p className="mt-1.5 text-xs text-muted-foreground">{TEAM_READ_ONLY}</p>}
+        {!canSend ? (
+          <p className="text-xs text-muted-foreground">{TEAM_READ_ONLY}</p>
+        ) : (
+          <>
+            {/* Not while the first chat is still being found: the line would name the wrong readers. */}
+            {note && !(loading && !chatId) && <p className="mb-2 text-xs text-muted-foreground">{note}</p>}
+            <div className="flex items-end gap-2">
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKeyDown}
+                disabled={composerOff}
+                maxLength={8000}
+                rows={2}
+                placeholder="Message the AI agent…"
+                aria-label="Message the AI agent"
+                className="max-h-48 min-h-[44px] resize-none"
+              />
+              <Button type="button" onClick={() => void send()} disabled={composerOff || !draft.trim()} aria-label="Send">
+                {sending ? <Loader2 className="animate-spin" /> : <Send />}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
@@ -401,14 +430,16 @@ export function AgentChatPanel({
 function MessageRow({
   m,
   live,
-  canWrite,
+  canStop,
+  rights,
   clientChat,
   stopping,
   onStop,
 }: {
   m: ChatMessageView
   live: LiveRun | null
-  canWrite: boolean
+  canStop: boolean
+  rights: CardRights
   clientChat: boolean
   stopping: boolean
   onStop: () => void
@@ -438,7 +469,7 @@ function MessageRow({
             <span className="min-w-0 flex-1 truncate" aria-live="polite">
               {statusLine}
             </span>
-            {canWrite && (
+            {canStop && (
               <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={onStop} disabled={stopping}>
                 <Square className="h-3 w-3" /> Stop
               </Button>
@@ -448,16 +479,16 @@ function MessageRow({
         {failed && <p className={cn('text-xs text-bad', text && 'mt-2')}>{m.error || 'The agent stopped before finishing. Please try again.'}</p>}
         {m.files.length > 0 && <FileLinks files={m.files} />}
       </div>
-      {m.largeFiles.length > 0 && <LargeFileList messageId={m.id} files={m.largeFiles} canWrite={canWrite} clientChat={clientChat} />}
+      {m.largeFiles.length > 0 && <LargeFileList messageId={m.id} files={m.largeFiles} clientChat={clientChat} {...rights} />}
       {m.usage && m.status !== null && ['DONE', 'STOPPED', 'FAILED'].includes(m.status) && <UsageLine usage={m.usage} />}
       {m.deliverables.map((d) => (
-        <DeliverableCard key={d.id} d={d} canWrite={canWrite} />
+        <DeliverableCard key={d.id} d={d} {...rights} />
       ))}
       {m.proposals.map((p) => (
-        <ProposalCard key={p.id} p={p} canWrite={canWrite} />
+        <ProposalCard key={p.id} p={p} {...rights} />
       ))}
       {m.actions.map((a) => (
-        <ActionCard key={`${a.id}:${a.version}:${a.status}`} action={a} canWrite={canWrite} />
+        <ActionCard key={`${a.id}:${a.version}:${a.status}`} action={a} {...rights} />
       ))}
     </div>
   )

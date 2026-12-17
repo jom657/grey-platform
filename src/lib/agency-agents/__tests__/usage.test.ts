@@ -20,7 +20,7 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, reserveAgentImage, usageMonth } from '../usage'
+import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, reserveAgentImage, teamAgentUsage, usageMonth } from '../usage'
 
 const MSG = "Your agency has used this month's agent runs."
 const NOW = new Date('2026-12-09T10:00:00Z')
@@ -210,5 +210,11 @@ describe('images of a TEAM run', () => {
   it("the summary an agency reads has only the agency's own numbers", async () => {
     table.set('a', '2026-12', { runs: 2, images: 1, teamImages: 40, teamDataSpendUsd: 9 })
     expect(await agentUsageSummary('a', NOW)).toEqual({ runs: 2, cap: 200, images: 1, imageCap: 5 })
+  })
+
+  it("our team's own use is read apart, in cents; 0 in a month without any", async () => {
+    table.set('a', '2026-12', { images: 1, dataSpendUsd: 5, teamImages: 4, teamDataSpendUsd: 1.2049 })
+    expect(await teamAgentUsage('a', NOW)).toEqual({ images: 4, dataUsd: 1.2 })
+    expect(await teamAgentUsage('b', NOW)).toEqual({ images: 0, dataUsd: 0 })
   })
 })

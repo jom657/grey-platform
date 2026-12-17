@@ -144,3 +144,12 @@ export async function agentUsageSummary(
   ])
   return { runs: row?.runs ?? 0, cap, images: row?.images ?? 0, imageCap }
 }
+
+/** Our team's own images and keyword data dollars (cents) on this agency this month. For team viewers only. */
+export async function teamAgentUsage(agencyId: string, now: Date = new Date()): Promise<{ images: number; dataUsd: number }> {
+  const row = await prisma.agentUsage.findUnique({
+    where: { agencyId_month: { agencyId, month: usageMonth(now) } },
+    select: { teamImages: true, teamDataSpendUsd: true },
+  })
+  return { images: row?.teamImages ?? 0, dataUsd: Math.round((row?.teamDataSpendUsd ?? 0) * 100) / 100 }
+}

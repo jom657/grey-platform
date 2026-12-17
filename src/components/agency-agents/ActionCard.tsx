@@ -4,7 +4,8 @@
 // WordPress draft, an SEO fix, a Drive file or a Google Doc. Nothing runs until staff approve it here.
 // Staff approve, edit or dismiss it; a done scheduled post can have its schedule cancelled. Every
 // button is a write the server checks again (requirePortalWrite, the agent switch, the feature, the
-// client, the payload); a read-only viewer sees them disabled. Refusals are shown exactly as returned.
+// client, the payload); a read-only viewer sees them disabled. Our team's finished work, as an agency
+// sees it (byAccountTeam), has none. Refusals are shown exactly as returned.
 // While the action runs, the card re-reads it every ACTION_POLL_MS.
 import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { CalendarClock, Check, ExternalLink, Loader2, Pencil, Star, X, XCircle, Zap } from 'lucide-react'
@@ -18,6 +19,7 @@ import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
 import { ACTION_BODY_PREVIEW_CHARS, ACTION_KIND_LABELS, ACTION_POLL_MS, actionButtons, actionChip, type ChipTone } from './action-state'
 import { ActionEditDialog } from './ActionEditDialog'
+import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, type CardRights } from './chat-state'
 import { CHIP } from './DeliverableCard'
 import { ProfileResultList, ProfileUpdateBody } from './ProfileUpdateBody'
 
@@ -49,6 +51,9 @@ const APPROVE_BODIES: Partial<Record<ActionKind, ComponentType<ApproveBodyProps>
   gbp_profile_update: ProfileUpdateBody,
 }
 
+/** Kinds that put a file in the client's Drive when approved. */
+const DRIVE_KINDS: readonly ActionKind[] = ['drive_save', 'google_doc']
+
 type Result<T> = T | { error: string }
 
 /** A refusal has no id (an ActionView has an `error` key of its own). */
@@ -78,7 +83,7 @@ function safeLink(url: string | null): string | null {
   return url && url.startsWith('https://') ? url : null
 }
 
-export function ActionCard({ action, canWrite }: { action: ActionView; canWrite: boolean }) {
+export function ActionCard({ action, canWrite, needsApproval = false, teamChat = false }: { action: ActionView } & CardRights) {
   const [v, setV] = useState(action)
   const [busy, setBusy] = useState<'approve' | 'dismiss' | 'cancel' | null>(null)
   const [editing, setEditing] = useState(false)
@@ -140,12 +145,12 @@ export function ActionCard({ action, canWrite }: { action: ActionView; canWrite:
   }
 
   const p = v.preview
-  const chip = actionChip(v.status)
+  const chip = actionChip(v)
   const body = p.body ?? ''
   const long = body.length > ACTION_BODY_PREVIEW_CHARS
   const bodyShown = expanded || !long ? body : `${body.slice(0, ACTION_BODY_PREVIEW_CHARS).trimEnd()}…`
   const resultLink = safeLink(v.resultUrl)
-  const block = canWrite ? undefined : TEAM_READ_ONLY
+  const block = canWrite || needsApproval ? undefined : TEAM_READ_ONLY
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -279,9 +284,10 @@ export function ActionCard({ action, canWrite }: { action: ActionView; canWrite:
               {busy === 'cancel' ? <Loader2 className="animate-spin" /> : <XCircle />} Cancel scheduled post
             </Button>
           )}
-          {!canWrite && <span className="text-xs text-muted-foreground">{TEAM_READ_ONLY}</span>}
+          {!canWrite && <span className="text-xs text-muted-foreground">{needsApproval ? NEEDS_APPROVAL : TEAM_READ_ONLY}</span>}
         </div>
       )}
+      {teamChat && shown.approve && DRIVE_KINDS.includes(v.actionKind) && <p className="mt-2 text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</p>}
 
       {editing && <ActionEditDialog action={v} open={editing} onOpenChange={setEditing} onSaved={() => void refresh()} />}
     </div>

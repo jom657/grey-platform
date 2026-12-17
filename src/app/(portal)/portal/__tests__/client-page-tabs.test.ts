@@ -97,8 +97,8 @@ jest.mock("@/lib/reports/work-panel-data", () => ({
 const listFiles = jest.fn<Promise<unknown[]>, [string]>(async () => []);
 jest.mock("@/actions/portal-client-files", () => ({ listPortalClientFiles: (id: string) => listFiles(id) }));
 
-const enabledAgents = jest.fn<Promise<string[]>, [string]>(async () => []);
-jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => enabledAgents(id) }));
+const agentAvailable = jest.fn<Promise<boolean>, [string, string]>(async () => false);
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadAgentAvailable: (id: string, viewer: string) => agentAvailable(id, viewer) }));
 const listDeliverables = jest.fn<Promise<unknown>, [string]>(async () => []);
 const listActions = jest.fn<Promise<unknown>, [string]>(async () => []);
 jest.mock("@/actions/agency-agent-chat", () => ({
@@ -161,7 +161,7 @@ function allDone() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  enabledAgents.mockResolvedValue([]);
+  agentAvailable.mockResolvedValue(false);
   listDeliverables.mockResolvedValue([]);
   listActions.mockResolvedValue([]);
   listFiles.mockResolvedValue([]);
@@ -440,8 +440,8 @@ describe("map grid business picker (Results tab, map grids on)", () => {
   });
 });
 
-describe("AI agents", () => {
-  it("with no agent on: no AI agents button and no saved work", async () => {
+describe("AI agent", () => {
+  it("without the agent: no AI agent button and no saved work", async () => {
     allDone();
     const names = await render({ tab: "this-month" });
     expect(names).not.toContain("ClientAgentsButton");
@@ -449,20 +449,21 @@ describe("AI agents", () => {
     expect(listDeliverables).not.toHaveBeenCalled();
   });
 
-  it("with agents on: the header button (open at load only for agents=1) and saved work on This month", async () => {
-    enabledAgents.mockResolvedValue(["seo", "content"]);
+  it("with the agent: the header button (open at load only for agents=1) and saved work on This month", async () => {
+    agentAvailable.mockResolvedValue(true);
     const D = [{ id: "d1" }];
     listDeliverables.mockResolvedValue(D);
     const tree = await renderTree({ tab: "this-month", agents: "1" });
     const button = propsOf(tree, "ClientAgentsButton")[0];
-    expect(button).toMatchObject({ clientAccountId: "a1", agents: ["seo", "content"], canWrite: true, initialOpen: true });
+    expect(button).toMatchObject({ clientAccountId: "a1", viewer: "agency", canWrite: true, initialOpen: true });
+    expect(agentAvailable).toHaveBeenCalledWith("agA", "agency");
     expect(propsOf(tree, "ClientDeliverablesCard")[0]).toMatchObject({ deliverables: D, canWrite: true });
     expect(listDeliverables).toHaveBeenCalledWith("a1");
     expect(propsOf(await renderTree({ tab: "this-month", agents: "yes" }), "ClientAgentsButton")[0].initialOpen).toBe(false);
   });
 
   it("saved work loads only on This month; a refused read shows the card's unavailable state", async () => {
-    enabledAgents.mockResolvedValue(["seo"]);
+    agentAvailable.mockResolvedValue(true);
     await render({ tab: "setup" });
     expect(listDeliverables).not.toHaveBeenCalled();
     listDeliverables.mockResolvedValue({ error: "Not found." });
@@ -471,15 +472,16 @@ describe("AI agents", () => {
   });
 
   it("a read-only team MEMBER gets the button and saved work with canWrite false", async () => {
-    enabledAgents.mockResolvedValue(["seo"]);
+    agentAvailable.mockResolvedValue(true);
     portalAuth.mockResolvedValue({ viewer: "team", userId: "mb1", agencyId: "agA", teamRole: "MEMBER", canWrite: false });
     const tree = await renderTree({ tab: "this-month" });
-    expect(propsOf(tree, "ClientAgentsButton")[0].canWrite).toBe(false);
+    expect(agentAvailable).toHaveBeenCalledWith("agA", "team");
+    expect(propsOf(tree, "ClientAgentsButton")[0]).toMatchObject({ viewer: "team", canWrite: false });
     expect(propsOf(tree, "ClientDeliverablesCard")[0].canWrite).toBe(false);
   });
 
-  it("ClientActionsCard renders when agents are on", async () => {
-    enabledAgents.mockResolvedValue(["content"]);
+  it("ClientActionsCard renders with the agent", async () => {
+    agentAvailable.mockResolvedValue(true);
     const A = [{ id: "a1" }];
     listActions.mockResolvedValue(A);
     const tree = await renderTree({ tab: "this-month" });
@@ -496,12 +498,12 @@ describe("AI agents", () => {
     expect(member).toMatchObject({ actions: null, canWrite: false });
   });
 
-  it("hidden when off", async () => {
+  it("no actions without the agent, or on another tab", async () => {
     allDone();
     const names = await render({ tab: "this-month" });
     expect(names).not.toContain("ClientActionsCard");
     expect(listActions).not.toHaveBeenCalled();
-    enabledAgents.mockResolvedValue(["seo"]);
+    agentAvailable.mockResolvedValue(true);
     await render({ tab: "setup" });
     expect(listActions).not.toHaveBeenCalled();
   });

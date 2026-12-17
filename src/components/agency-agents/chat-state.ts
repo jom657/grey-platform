@@ -1,6 +1,8 @@
 // Pure helpers behind the agent chat panel (Plan 5, Task 7): the live state of one run as its
-// stream events arrive, and small labels. No React, no server code, so Jest tests them directly.
+// stream events arrive, what each viewer reads and may do in a chat, and small labels. No React, no
+// server code, so Jest tests them directly.
 import type { ChatEvent } from '@/lib/agency-agents/chat-events'
+import type { ChatSummary, ChatView } from '@/lib/agency-agents/chat-read'
 
 /** What the panel shows for the reply that is running, built from the chat's stream. */
 export type LiveRun = {
@@ -69,6 +71,55 @@ export function activeReply<M extends { id: string; role: string; status: string
 /** True once the run ended: the panel then reloads the chat for the saved reply and its work. */
 export function shouldReload(run: LiveRun): boolean {
   return run.ended !== null
+}
+
+/** Who is looking at the screen. An agency user never reads that our team's own chats exist. */
+export type AgentViewer = 'agency' | 'team'
+
+type ChatAccess = ChatSummary['access']
+
+/** The tag on a chat in our team's list; null for an agency user. */
+export function chatTag(viewer: AgentViewer, access: ChatAccess): string | null {
+  if (viewer !== 'team') return null
+  return access === 'TEAM' ? 'Team only' : 'Agency'
+}
+
+/**
+ * Whether this viewer may send in the chat on screen, and the line above the composer that tells our
+ * team who reads it. `chat` null is a new chat, which for our team is always team only. `canWrite` in
+ * it is the server's answer, missing until the chat is loaded; until then the level decides, by the
+ * same rule as canWriteInChat (visibility.ts). The server checks every send itself.
+ */
+export function composerState(input: {
+  viewer: AgentViewer
+  /** The viewer's own right to change things (false for a team MEMBER). */
+  canWrite: boolean
+  chat: { access: ChatAccess; canWrite?: boolean } | null
+}): { canSend: boolean; note: string | null } {
+  const team = input.viewer === 'team'
+  const access = input.chat?.access ?? (team ? 'TEAM' : 'AGENCY')
+  const canSend = input.chat?.canWrite ?? (input.canWrite || (team && access === 'TEAM'))
+  if (!team || !canSend) return { canSend, note: null }
+  return { canSend, note: access === 'TEAM' ? 'Only your team can see this chat.' : 'The agency can see this chat.' }
+}
+
+/** Shown once on a card whose buttons are off for a team MEMBER in a chat they can write in. */
+export const NEEDS_APPROVAL = 'An admin or manager needs to approve this.'
+
+/** Shown in a team only chat where saving puts the file in the client's Drive. */
+export const AGENCY_CAN_OPEN = 'The agency can open this file.'
+
+/** What the cards under a reply need to know about the chat they are in. */
+export type CardRights = {
+  canWrite: boolean
+  /** The viewer may write in the chat but not act on its work (a team MEMBER in a team only chat). */
+  needsApproval?: boolean
+  /** The card is in one of our team's own chats. */
+  teamChat?: boolean
+}
+
+export function cardRights(v: Pick<ChatView, 'access' | 'canWrite' | 'canAct'>): Required<CardRights> {
+  return { canWrite: v.canAct, needsApproval: v.canWrite && !v.canAct, teamChat: v.access === 'TEAM' }
 }
 
 /** A file size for people: "512 B", "3.4 KB", "2.5 MB". */

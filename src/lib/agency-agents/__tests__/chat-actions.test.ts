@@ -27,9 +27,11 @@ const enqueueAgentRun = jest.fn();
 jest.mock("@/lib/agency-agents/queue", () => ({ enqueueAgentRun: (...a: unknown[]) => enqueueAgentRun(...a) }));
 const agentRunCapBlock = jest.fn();
 const agentUsageSummary = jest.fn();
+const teamAgentUsage = jest.fn();
 jest.mock("@/lib/agency-agents/usage", () => ({
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
   agentUsageSummary: (...a: unknown[]) => agentUsageSummary(...a),
+  teamAgentUsage: (...a: unknown[]) => teamAgentUsage(...a),
   usageMonth: () => "2026-12",
 }));
 const agencyDataSpend = jest.fn();
@@ -176,7 +178,7 @@ import {
 } from "@/actions/agency-agent-chat";
 import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 import { registerRun, unregisterRun } from "@/lib/agency-agents/run-registry";
-import { STALE_RUN_ERROR, chatTitleFrom } from "@/lib/agency-agents/chat-read";
+import { STALE_QUEUED_ERROR, STALE_RUN_ERROR, chatTitleFrom } from "@/lib/agency-agents/chat-read";
 import type { ChatView, DeliverableView } from "@/lib/agency-agents/chat-read";
 
 const staffB = { viewer: "agency", userId: "uB", agencyId: "B", agencyRole: "STAFF", canWrite: true };
@@ -313,11 +315,26 @@ describe("sendAgentMessage happy path", () => {
     expect(db.agentChat[0].title).toBe("First topic");
   });
 
-  it("fails a reply stuck for over 30 minutes instead of refusing the send", async () => {
+  it("fails a reply running for over 30 minutes instead of refusing the send", async () => {
     const old = new Date(Date.now() - 31 * 60 * 1000);
-    db.agentChatMessage.push({ id: "stuck", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    db.agentChatMessage.push({ id: "stuck", chatId: "chatA", role: "ASSISTANT", status: "RUNNING", startedAt: old, createdAt: old });
     expect(isError(await sendAgentMessage({ chatId: "chatA", text: "Try again" }))).toBe(false);
     expect(db.agentChatMessage[0]).toMatchObject({ status: "FAILED", error: STALE_RUN_ERROR });
+  });
+
+  it("a reply still waiting its turn after 31 minutes keeps its place", async () => {
+    const old = new Date(Date.now() - 31 * 60 * 1000);
+    db.agentChatMessage.push({ id: "waiting", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    expect(await sendAgentMessage({ chatId: "chatA", text: "Try again" })).toEqual({ error: "This chat is already running." });
+    expect(db.agentChatMessage).toHaveLength(1);
+    expect(db.agentChatMessage[0]).toMatchObject({ status: "QUEUED" });
+  });
+
+  it("fails a reply that waited over 2 hours instead of refusing the send", async () => {
+    const old = new Date(Date.now() - 121 * 60 * 1000);
+    db.agentChatMessage.push({ id: "waited", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    expect(isError(await sendAgentMessage({ chatId: "chatA", text: "Try again" }))).toBe(false);
+    expect(db.agentChatMessage[0]).toMatchObject({ status: "FAILED", error: STALE_QUEUED_ERROR });
   });
 
   it("lets a team MANAGER send in the agency's portal", async () => {
@@ -335,8 +352,8 @@ describe("who may reach a chat", () => {
 
   describe.each(ACTIONS)("%s", (name, call) => {
     beforeEach(() => {
-      // Each chat has a reply that died 31 minutes ago, so any bookkeeping on a refused chat shows.
-      const old = new Date(Date.now() - 31 * 60 * 1000);
+      // Each chat has a reply that has waited too long, so any bookkeeping on a refused chat shows.
+      const old = new Date(Date.now() - 121 * 60 * 1000);
       for (const chatId of ["chatA", "chatB", "chatT"]) {
         db.agentChatMessage.push({ id: `r-${chatId}`, chatId, role: "ASSISTANT", content: "", status: "QUEUED", toolEvents: [], createdAt: old });
       }
@@ -518,6 +535,20 @@ describe("getAgentChat", () => {
     expect(view.messages[1]).toMatchObject({ id: "r1", status: "FAILED", error: STALE_RUN_ERROR });
   });
 
+  it("fails a reply still QUEUED after 2 hours with its own text, and tells an open screen", async () => {
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+    db.agentChatMessage.push({ id: "q1", chatId: "chatA", role: "ASSISTANT", content: "", status: "QUEUED", toolEvents: [], createdAt: at(119) });
+    expect(((await getAgentChat("chatA")) as ChatView).running).toBe(true);
+    expect(broadcast).not.toHaveBeenCalled();
+    db.agentChatMessage[0].createdAt = at(121);
+    const view = (await getAgentChat("chatA")) as ChatView;
+    const error = "The agent didn't get to this message in time. Please send it again.";
+    expect(view.running).toBe(false);
+    expect(view.messages[0]).toMatchObject({ status: "FAILED", error });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(broadcast).toHaveBeenCalledWith(expect.stringContaining("chatA"), { type: "error", message: error });
+  });
+
   it("leaves a 5-minute-old RUNNING reply running", async () => {
     const recent = new Date(Date.now() - 5 * 60 * 1000);
     db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "", status: "RUNNING", startedAt: recent, toolEvents: [], createdAt: recent });
@@ -683,9 +714,21 @@ describe("getAgentUsage", () => {
     agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
     agencyUsageReport.mockResolvedValue(report);
     agencyDataSpend.mockClear();
+    teamAgentUsage.mockClear();
     const r = await getAgentUsage();
     expect(r).not.toHaveProperty("dataSpend");
+    expect(r).not.toHaveProperty("teamUse");
     expect(JSON.stringify(r)).not.toContain("capUsd");
     expect(agencyDataSpend).not.toHaveBeenCalled();
+    expect(teamAgentUsage).not.toHaveBeenCalled();
+  });
+
+  it("gives a team viewer our team's own use on this agency", async () => {
+    agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
+    agencyUsageReport.mockResolvedValue(report);
+    portalAuth.mockResolvedValue(memberInA);
+    teamAgentUsage.mockResolvedValue({ images: 4, dataUsd: 1.2 });
+    expect(await getAgentUsage()).toMatchObject({ teamUse: { images: 4, dataUsd: 1.2 } });
+    expect(teamAgentUsage).toHaveBeenCalledWith("A");
   });
 });

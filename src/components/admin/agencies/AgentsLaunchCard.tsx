@@ -23,8 +23,8 @@ const FAILED = "Something went wrong. Please try again.";
 
 /**
  * The AI agents launch switch (ADMIN only; setAgentsLaunched checks it again). On: every agency,
- * and every agency made later, gets the AI agents keys. Off: new agencies stop getting them;
- * agencies keep the keys they have (switch those off on each agency's features).
+ * and every agency made later, gets the AI agents key. Off: new agencies stop getting it;
+ * agencies keep the key they have (switch it off on each agency's features).
  */
 export function AgentsLaunchCard({ launched }: { launched: boolean }) {
   const router = useRouter();
@@ -55,8 +55,8 @@ export function AgentsLaunchCard({ launched }: { launched: boolean }) {
         title="AI agents for every agency"
         subtitle={
           launched
-            ? "On: every agency has the AI agents, and new agencies get them too."
-            : "Off: only agencies switched on in their features have AI agents."
+            ? "On: every agency has the AI agent, and new agencies get it too."
+            : "Off: only agencies switched on in their features have the AI agent."
         }
         action={
           <Switch
@@ -72,9 +72,9 @@ export function AgentsLaunchCard({ launched }: { launched: boolean }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Turn on AI agents for every agency?</AlertDialogTitle>
             <AlertDialogDescription>
-              The AI agents keys are added to every agency, so their staff can chat with the SEO, Content and Ads
-              agents. New agencies get them too. Turning this off later doesn&apos;t remove the keys: switch them off
-              on each agency&apos;s features.
+              AI agents are switched on for every agency, so their staff can chat with the AI agent. New agencies get
+              it too. Turning this off later doesn&apos;t switch it off for the agencies that have it: do that in each
+              agency&apos;s features.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

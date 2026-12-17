@@ -136,6 +136,9 @@ export type ChatView = {
 export const NEW_CHAT_TITLE = 'New chat'
 export const STALE_RUN_MS = 30 * 60 * 1000
 export const STALE_RUN_ERROR = 'The agent stopped before finishing. Please try again.'
+/** Longer than a run: a reply may wait its turn behind other runs. */
+export const STALE_QUEUED_MS = 2 * 60 * 60 * 1000
+export const STALE_QUEUED_ERROR = "The agent didn't get to this message in time. Please send it again."
 export const ACTIVE_RUN_STATUSES = ['QUEUED', 'RUNNING'] as const
 
 const MESSAGES_SHOWN = 200
@@ -169,25 +172,29 @@ export function toChatSummary(c: {
 }
 
 /**
- * Marks a reply QUEUED or RUNNING for over 30 minutes FAILED (its run died: a restart, a lost job),
- * so the chat doesn't stay busy forever. Conditional on the status, so a run that finishes at the
- * same moment keeps its result. Tells an open stream. Returns how many it marked.
+ * Marks a reply RUNNING for over 30 minutes FAILED (its run died: a restart, a lost job), and one
+ * still QUEUED after 2 hours, so the chat doesn't stay busy forever. Conditional on the status, so a
+ * run that starts or finishes at the same moment keeps its result. Tells an open stream. Returns how
+ * many it marked.
  */
 export async function failStaleRuns(db: TenantDb, chatId: string, now: Date = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - STALE_RUN_MS)
-  const res = await db.agentChatMessage.updateMany({
+  const runCutoff = new Date(now.getTime() - STALE_RUN_MS)
+  const queuedCutoff = new Date(now.getTime() - STALE_QUEUED_MS)
+  const ran = await db.agentChatMessage.updateMany({
     where: {
       chatId,
-      OR: [
-        { status: 'QUEUED', createdAt: { lt: cutoff } },
-        { status: 'RUNNING', startedAt: { lt: cutoff } },
-        { status: 'RUNNING', startedAt: null, createdAt: { lt: cutoff } },
-      ],
+      status: 'RUNNING',
+      OR: [{ startedAt: { lt: runCutoff } }, { startedAt: null, createdAt: { lt: runCutoff } }],
     },
     data: { status: 'FAILED', error: STALE_RUN_ERROR, finishedAt: now },
   })
-  if (res.count > 0) broadcastRunEvent(chatChannel(chatId), { type: 'error', message: STALE_RUN_ERROR })
-  return res.count
+  const waited = await db.agentChatMessage.updateMany({
+    where: { chatId, status: 'QUEUED', createdAt: { lt: queuedCutoff } },
+    data: { status: 'FAILED', error: STALE_QUEUED_ERROR, finishedAt: now },
+  })
+  if (ran.count > 0) broadcastRunEvent(chatChannel(chatId), { type: 'error', message: STALE_RUN_ERROR })
+  if (waited.count > 0) broadcastRunEvent(chatChannel(chatId), { type: 'error', message: STALE_QUEUED_ERROR })
+  return ran.count + waited.count
 }
 
 function stringList(v: unknown): string[] {

@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { saveAgentDeliverableToDrive, sendAgentDeliverableToWordPress } from '@/actions/agency-agent-work'
 import type { DeliverableView } from '@/lib/agency-agents/chat-read'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
-import { fileSizeLabel, kindLabel } from './chat-state'
+import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, fileSizeLabel, kindLabel, type CardRights } from './chat-state'
 import { Markdown } from './Markdown'
 
 const PREVIEW_CHARS = 600
@@ -21,7 +21,7 @@ const FAILED = 'Something went wrong. Please try again.'
 
 export const CHIP = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset'
 
-export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite: boolean }) {
+export function DeliverableCard({ d, canWrite, needsApproval = false, teamChat = false }: { d: DeliverableView } & CardRights) {
   const [expanded, setExpanded] = useState(false)
   const [driveUrl, setDriveUrl] = useState(d.driveUrl)
   const [busy, setBusy] = useState<'drive' | 'wordpress' | null>(null)
@@ -70,7 +70,9 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
     }
   }
 
-  const wordpressBlock = !canWrite ? TEAM_READ_ONLY : !d.canWordPress ? NO_WORDPRESS : null
+  // Why a button is off: one line on the card when an approval is missing, else a tooltip on the button.
+  const readOnly = canWrite || needsApproval ? null : TEAM_READ_ONLY
+  const off = !canWrite || busy !== null
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -100,7 +102,7 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
 
       {d.files.length > 0 && <FileLinks files={d.files} />}
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-start gap-2">
         <Button type="button" size="sm" variant="outline" onClick={copy}>
           <Copy /> Copy
         </Button>
@@ -111,16 +113,20 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
             </a>
           </Button>
         ) : (
-          <WriteButton block={canWrite ? null : TEAM_READ_ONLY} busy={busy === 'drive'} disabled={busy !== null} onClick={saveToDrive}>
-            <UploadCloud /> Save to Drive
-          </WriteButton>
+          <SaveToDriveButton block={readOnly} busy={busy === 'drive'} disabled={off} teamChat={teamChat} onClick={saveToDrive} />
         )}
         {wordpressKind && (
-          <WriteButton block={wordpressBlock} busy={busy === 'wordpress'} disabled={busy !== null} onClick={sendToWordPress}>
+          <WriteButton
+            block={readOnly ?? (canWrite && !d.canWordPress ? NO_WORDPRESS : null)}
+            busy={busy === 'wordpress'}
+            disabled={off}
+            onClick={sendToWordPress}
+          >
             <Send /> Send to WordPress
           </WriteButton>
         )}
       </div>
+      {needsApproval && (!driveUrl || wordpressKind) && <p className="mt-2 text-xs text-muted-foreground">{NEEDS_APPROVAL}</p>}
     </div>
   )
 }
@@ -156,6 +162,27 @@ export function WriteButton({
       </TooltipTrigger>
       <TooltipContent>{block}</TooltipContent>
     </Tooltip>
+  )
+}
+
+/** Save to Drive; in a team only chat it says under the button who can open the file then. */
+export function SaveToDriveButton({
+  teamChat,
+  ...button
+}: {
+  block: string | null
+  busy: boolean
+  disabled: boolean
+  teamChat: boolean
+  onClick: () => void
+}) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <WriteButton {...button}>
+        <UploadCloud /> Save to Drive
+      </WriteButton>
+      {teamChat && <span className="text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</span>}
+    </div>
   )
 }
 

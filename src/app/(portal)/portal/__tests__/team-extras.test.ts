@@ -30,8 +30,8 @@ jest.mock("@/actions/clients", () => ({ listClientAccounts: () => listClientAcco
 const AGENCIES = [{ id: "agA", name: "A", kind: "WHITE_LABEL" }];
 const listAgencies = jest.fn(async () => AGENCIES);
 jest.mock("@/actions/agencies", () => ({ listAgencies: () => listAgencies() }));
-const loadEnabledAgents = jest.fn<Promise<string[]>, [string]>(async () => ["seo", "ads"]);
-jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => loadEnabledAgents(id) }));
+const loadAgentAvailable = jest.fn<Promise<boolean>, [string, string]>(async () => true);
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadAgentAvailable: (id: string, viewer: string) => loadAgentAvailable(id, viewer) }));
 
 const AGENCY = { id: "agA", name: "A" };
 const LOGINS = [{ id: "l1", accountEmail: "a@x.com", status: "CONNECTED" }];
@@ -114,15 +114,17 @@ const home = (sp: Record<string, string> = {}) => PortalHome({ searchParams: Pro
 
 describe("Chat with AI on the Clients table", () => {
   it.each([
-    ["agency staff", owner],
-    ["a team MANAGER", manager],
-    ["a team MEMBER", member],
-  ])("%s get this agency's enabled agents, keyed by its id", async (_who, me) => {
+    ["agency staff", owner, { host: "portal", viewer: undefined }],
+    ["a team MANAGER", manager, { host: "team" }],
+    // On the agency's own table, so the chat must be told it is our team looking.
+    ["a team MEMBER", member, { host: "portal", viewer: "team" }],
+  ])("%s get this agency's AI agent, keyed by its id", async (_who, me, props) => {
     portalAuth.mockResolvedValue(me);
     const views = propsOf(await home(), "ClientsAdminView");
     expect(views).toHaveLength(1);
-    expect(views[0].aiAgents).toEqual({ agA: ["seo", "ads"] });
-    expect(loadEnabledAgents).toHaveBeenCalledWith("agA");
+    expect(views[0].aiAgents).toEqual({ agA: true });
+    expect(loadAgentAvailable).toHaveBeenCalledWith("agA", me.viewer);
+    for (const [k, v] of Object.entries(props)) expect([k, views[0][k]]).toEqual([k, v]);
   });
 });
 
@@ -194,7 +196,7 @@ describe("Clients page", () => {
     portalAuth.mockResolvedValue(owner);
     const tree = (await home({ view: "board" })) as ReactElement<Record<string, unknown>>;
     expect((tree.type as { name: string }).name).toBe("ClientsAdminView");
-    expect(tree.props).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: ["seo", "ads"] } });
+    expect(tree.props).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: true } });
     expect(loadTeamClientsExtras).not.toHaveBeenCalled();
     expect(listClientAccounts).not.toHaveBeenCalled();
     expect(listAgencies).not.toHaveBeenCalled();
@@ -206,7 +208,7 @@ describe("Clients page", () => {
     const tree = await home();
     expect(loadBrokenOwnLogins).toHaveBeenCalledWith("agA", "agency");
     expect(propsOf(tree, "ReconnectLoginsNotice")[0]).toEqual({ services: ["GOOGLE_GBP"] });
-    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: ["seo", "ads"] } });
+    expect(propsOf(tree, "ClientsAdminView")[0]).toEqual({ host: "portal", clients: PORTAL_ROWS, aiAgents: { agA: true } });
     const { reconnectLines } = jest.requireActual("@/components/portal/ReconnectLoginsNotice");
     expect(reconnectLines(["GOOGLE_GBP"])).toEqual([
       {
