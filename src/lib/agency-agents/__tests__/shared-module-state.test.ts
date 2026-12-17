@@ -41,12 +41,15 @@ describe('module state shared across module copies', () => {
     expect(worker.abortRun('shared-msg')).toBe(false)
   })
 
-  it('agency slots are shared between copies of the registry', () => {
+  it('run places are shared between copies of the registry, at both levels', () => {
     const [one, two] = loadTwice<Registry>('@/lib/agency-agents/run-registry')
-    expect(one.acquireAgencySlot('agency-shared', false)).toBe(true)
-    expect(two.acquireAgencySlot('agency-shared', false)).toBe(false)
-    two.releaseAgencySlot('agency-shared')
-    expect(one.acquireAgencySlot('agency-shared', false)).toBe(true)
-    one.releaseAgencySlot('agency-shared')
+    for (const access of ['AGENCY', 'TEAM'] as const) {
+      const slot = { agencyId: 'agency-shared', access }
+      expect(one.acquireRunSlot(slot)).toBe(true)
+      expect(two.acquireRunSlot(slot)).toBe(false)
+      two.releaseRunSlot(slot)
+      expect(one.acquireRunSlot(slot)).toBe(true)
+      one.releaseRunSlot(slot)
+    }
   })
 })

@@ -1,14 +1,14 @@
 // In-process bookkeeping for agent chat runs: the abort controller of each running message (so
-// Stop can cancel it) and how many runs each agency has going. Kept on globalThis: Next loads
+// Stop can cancel it) and the run places in use. Kept on globalThis: Next loads
 // separate copies of this module for instrumentation (the worker that registers runs) and server
 // actions (Stop), so plain module state wouldn't be shared between them. One process only: with
-// more than one replica, Stop and the per-agency limit would only see this process's runs.
+// more than one replica, Stop and the run places would only see this process's runs.
+import type { AgentAccess } from '@prisma/client'
 
-type Shared = { runs: Map<string, AbortController>; agencySlots: Map<string, number> }
+type Shared = { runs: Map<string, AbortController>; agencyRuns: Set<string>; teamRuns: number }
 const g = globalThis as typeof globalThis & { __agencyAgentRuns?: Shared }
-const shared = (g.__agencyAgentRuns ??= { runs: new Map(), agencySlots: new Map() })
+const shared = (g.__agencyAgentRuns ??= { runs: new Map(), agencyRuns: new Set(), teamRuns: 0 })
 const runs = shared.runs
-const agencySlots = shared.agencySlots
 
 /** A fresh abort controller for this message's run. Replaces any earlier one. */
 export function registerRun(messageId: string): AbortController {
@@ -29,22 +29,36 @@ export function unregisterRun(messageId: string): void {
   runs.delete(messageId)
 }
 
-function houseLimit(): number {
-  const n = Number.parseInt(process.env.AGENT_HOUSE_CONCURRENT ?? '', 10)
-  return Number.isFinite(n) && n >= 1 ? n : 3
+/** Agent runs in parallel over all agencies: AGENT_MAX_CONCURRENT, default 2. */
+export function maxConcurrentRuns(): number {
+  const n = Number.parseInt(process.env.AGENT_MAX_CONCURRENT ?? '', 10)
+  return Number.isFinite(n) && n >= 1 ? n : 2
 }
 
-/** Takes one of the agency's run slots: 1 at a time, the house agency AGENT_HOUSE_CONCURRENT (default 3). */
-export function acquireAgencySlot(agencyId: string, isHouse: boolean): boolean {
-  const limit = isHouse ? houseLimit() : 1
-  const used = agencySlots.get(agencyId) ?? 0
-  if (used >= limit) return false
-  agencySlots.set(agencyId, used + 1)
+/** How many of those our team's runs may take: all but one, so they never fill every place (the sidecar's rule too). */
+export function teamRunMax(): number {
+  return Math.max(1, maxConcurrentRuns() - 1)
+}
+
+type RunSlot = { agencyId: string; access: AgentAccess }
+
+/**
+ * Takes a run place, or returns false when none is free: one AGENCY run per agency, and `teamRunMax()`
+ * TEAM runs over all agencies together. Neither level takes the other's place.
+ */
+export function acquireRunSlot({ agencyId, access }: RunSlot): boolean {
+  if (access === 'TEAM') {
+    if (shared.teamRuns >= teamRunMax()) return false
+    shared.teamRuns++
+    return true
+  }
+  if (shared.agencyRuns.has(agencyId)) return false
+  shared.agencyRuns.add(agencyId)
   return true
 }
 
-export function releaseAgencySlot(agencyId: string): void {
-  const used = agencySlots.get(agencyId) ?? 0
-  if (used <= 1) agencySlots.delete(agencyId)
-  else agencySlots.set(agencyId, used - 1)
+/** Frees a place taken with the same agency and level. */
+export function releaseRunSlot({ agencyId, access }: RunSlot): void {
+  if (access === 'TEAM') shared.teamRuns = Math.max(0, shared.teamRuns - 1)
+  else shared.agencyRuns.delete(agencyId)
 }

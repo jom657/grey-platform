@@ -43,19 +43,22 @@ jest.mock('@/lib/agency-agents/images', () => ({
 // A fake monthly counter with the same atomic conditional reserve as the real helper.
 const used: Record<string, number> = {}
 const CAPS: Record<string, number | null> = { agA: null, agB: 100 } // agA is the house agency
-const reserve = jest.fn(async (id: string) => {
+type Level = 'AGENCY' | 'TEAM'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the level and time are asserted from the calls
+const reserve = jest.fn(async (id: string, _access: Level, _now?: Date) => {
   const cap = CAPS[id]
   if (cap !== null && (used[id] ?? 0) >= cap) return false
   used[id] = (used[id] ?? 0) + 1
   return true
 })
-const release = jest.fn(async (id: string) => {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- same
+const release = jest.fn(async (id: string, _access: Level, _now?: Date) => {
   used[id] = Math.max(0, (used[id] ?? 0) - 1)
 })
 jest.mock('@/lib/agency-agents/usage', () => ({
   IMAGE_CAP_REACHED: "Your agency has used this month's images.",
-  reserveAgentImage: (id: string) => reserve(id),
-  releaseAgentImage: (id: string) => release(id),
+  reserveAgentImage: (...a: Parameters<typeof reserve>) => reserve(...a),
+  releaseAgentImage: (...a: Parameters<typeof release>) => release(...a),
 }))
 
 import sharp from 'sharp'
@@ -114,10 +117,26 @@ describe('generate_image', () => {
     generateImage.mockRejectedValue(new Error('upstream said: secret provider text'))
     const r = await setup('agB')({ clientAccountId: 'cB1', prompt: 'a roof' })
     expect(r.content[0].text).toBe(`Error: ${IMAGE_UNAVAILABLE}`)
-    expect(release).toHaveBeenCalledWith('agB')
+    expect(release).toHaveBeenCalledTimes(1)
     expect(used.agB).toBe(0)
     expect(JSON.stringify(r)).not.toContain('secret provider text')
     expect(created).toHaveLength(0)
+  })
+
+  it.each(['AGENCY', 'TEAM'] as const)('a failed image of level %s is given back at that level, on the month it was reserved in', async (access) => {
+    const at = new Date('2026-12-31T23:59:59Z')
+    jest.useFakeTimers({ now: at, doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      generateImage.mockImplementation(async () => {
+        jest.setSystemTime(new Date('2027-01-01T00:00:30Z'))
+        throw new Error('down')
+      })
+      await setup('agB', access)({ clientAccountId: 'cB1', prompt: 'a roof' })
+      expect(reserve.mock.calls).toEqual([['agB', access, at]])
+      expect(release.mock.calls).toEqual([['agB', access, at]])
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('a provider refusal gets the wording text; a 400 without a safety code does not', async () => {

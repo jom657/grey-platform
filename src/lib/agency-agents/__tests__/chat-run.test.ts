@@ -312,10 +312,14 @@ describe('runChatMessage', () => {
     })
   })
 
-  it('a TEAM chat runs when the monthly cap is reached', async () => {
+  it('a TEAM run starts when the agency has used all its runs', async () => {
     agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
     await started({ access: 'TEAM' })
     expect(finalUpdate().data.status).toBe('DONE')
+  })
+
+  it('usage source is agent-chat-team for TEAM', async () => {
+    expect((await started({ access: 'TEAM' })).usage).toMatchObject({ source: 'agent-chat-team', agencyId: 'a1', clientAccountId: 'cl1' })
   })
 
   it('fails a refused run only while it is still QUEUED', async () => {
@@ -590,22 +594,65 @@ describe('run registry', () => {
     expect(registry.abortRun('r1')).toBe(false)
   })
 
-  it('gives other agencies one slot and the house agency AGENT_HOUSE_CONCURRENT', () => {
-    expect(registry.acquireAgencySlot('a', false)).toBe(true)
-    expect(registry.acquireAgencySlot('a', false)).toBe(false)
-    registry.releaseAgencySlot('a')
-    expect(registry.acquireAgencySlot('a', false)).toBe(true)
-    registry.releaseAgencySlot('a')
+  describe('run places', () => {
+    const saved = process.env.AGENT_MAX_CONCURRENT
+    afterEach(() => {
+      if (saved === undefined) delete process.env.AGENT_MAX_CONCURRENT
+      else process.env.AGENT_MAX_CONCURRENT = saved
+    })
+    const agencyRun = (agencyId: string) => ({ agencyId, access: 'AGENCY' as const })
+    const teamRun = (agencyId: string) => ({ agencyId, access: 'TEAM' as const })
 
-    const saved = process.env.AGENT_HOUSE_CONCURRENT
-    delete process.env.AGENT_HOUSE_CONCURRENT
-    expect([1, 2, 3, 4].map(() => registry.acquireAgencySlot('h', true))).toEqual([true, true, true, false])
-    process.env.AGENT_HOUSE_CONCURRENT = '4'
-    expect(registry.acquireAgencySlot('h', true)).toBe(true)
-    expect(registry.acquireAgencySlot('h', true)).toBe(false)
-    for (let i = 0; i < 4; i++) registry.releaseAgencySlot('h')
-    if (saved === undefined) delete process.env.AGENT_HOUSE_CONCURRENT
-    else process.env.AGENT_HOUSE_CONCURRENT = saved
+    it.each([
+      [undefined, 2, 1],
+      ['junk', 2, 1],
+      ['0', 2, 1],
+      ['1', 1, 1],
+      ['2', 2, 1],
+      ['4', 4, 3],
+    ])('AGENT_MAX_CONCURRENT=%s gives %i places, at most %i for team runs', (value, max, team) => {
+      if (value === undefined) delete process.env.AGENT_MAX_CONCURRENT
+      else process.env.AGENT_MAX_CONCURRENT = value
+      expect([registry.maxConcurrentRuns(), registry.teamRunMax()]).toEqual([max, team])
+    })
+
+    it('one AGENCY run per agency, house included', () => {
+      process.env.AGENT_MAX_CONCURRENT = '4'
+      for (const id of ['a', 'house']) {
+        expect(registry.acquireRunSlot(agencyRun(id))).toBe(true)
+        expect(registry.acquireRunSlot(agencyRun(id))).toBe(false)
+      }
+      registry.releaseRunSlot(agencyRun('a'))
+      expect(registry.acquireRunSlot(agencyRun('house'))).toBe(false)
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(true)
+      registry.releaseRunSlot(agencyRun('a'))
+      registry.releaseRunSlot(agencyRun('house'))
+    })
+
+    it('with 2 places, a second TEAM run waits, and an agency run starts', () => {
+      process.env.AGENT_MAX_CONCURRENT = '2'
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      // Counted over all agencies together.
+      expect(registry.acquireRunSlot(teamRun('b'))).toBe(false)
+      expect(registry.acquireRunSlot(agencyRun('b'))).toBe(true)
+      registry.releaseRunSlot(teamRun('a'))
+      expect(registry.acquireRunSlot(teamRun('b'))).toBe(true)
+      registry.releaseRunSlot(teamRun('b'))
+      registry.releaseRunSlot(agencyRun('b'))
+    })
+
+    it('a TEAM and an AGENCY run for the same agency can run together', () => {
+      process.env.AGENT_MAX_CONCURRENT = '2'
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(true)
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      // Freeing one level's place leaves the other's taken.
+      registry.releaseRunSlot(teamRun('a'))
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(false)
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      registry.releaseRunSlot(agencyRun('a'))
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(false)
+      registry.releaseRunSlot(teamRun('a'))
+    })
   })
 })
 

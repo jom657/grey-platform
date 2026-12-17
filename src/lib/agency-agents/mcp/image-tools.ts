@@ -30,7 +30,9 @@ export function registerAgentImageTools(server: AgentToolServer, ctx: RunContext
     async ({ clientAccountId, prompt, aspectRatio, name }) => {
       const scope = await assertClientInScope(ctx, clientAccountId)
       if ('error' in scope) return err(CLIENT_SCOPE_REFUSAL)
-      if (!(await reserveAgentImage(agencyId))) return err(IMAGE_CAP_REACHED)
+      // A failed image is given back on the month it was counted in, also when the month ends meanwhile.
+      const reservedAt = new Date()
+      if (!(await reserveAgentImage(agencyId, token.access, reservedAt))) return err(IMAGE_CAP_REACHED)
 
       let made: Awaited<ReturnType<typeof generateImage>>
       let ext: 'png' | 'jpg' | 'webp'
@@ -46,7 +48,7 @@ export function registerAgentImageTools(server: AgentToolServer, ctx: RunContext
         width = meta.width ?? 0
         height = meta.height ?? 0
       } catch (e) {
-        await releaseAgentImage(agencyId).catch((re) => console.error('[agent-mcp] image release failed:', re))
+        await releaseAgentImage(agencyId, token.access, reservedAt).catch((re) => console.error('[agent-mcp] image release failed:', re))
         // Provider text goes to the server log only.
         console.error('[agent-mcp] generate_image failed:', e instanceof Error ? e.message : e)
         return err(e instanceof ImageProviderError && e.isRefusal ? IMAGE_REFUSED : IMAGE_UNAVAILABLE)

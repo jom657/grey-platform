@@ -88,6 +88,49 @@ describe('platformUsageReport', () => {
   })
 })
 
+describe("our team's runs", () => {
+  // Two events of the same agency, client and agent: only the source tells them apart.
+  const events = [
+    { agencyId: 'A', clientAccountId: 'c1', agentKey: 'assistant', source: 'agent-chat', tokens: 100 },
+    { agencyId: 'A', clientAccountId: 'c1', agentKey: 'assistant', source: 'agent-chat-team', tokens: 5000 },
+    { agencyId: 'A', clientAccountId: 'c2', agentKey: 'assistant', source: 'agent-chat-team', tokens: 7000 },
+  ]
+  type Where = { agencyId?: string; source?: { not: string } }
+  const matching = (w: Where) =>
+    events.filter((e) => (!w.agencyId || e.agencyId === w.agencyId) && (!w.source || e.source !== w.source.not))
+
+  beforeEach(() => {
+    groupBy.mockImplementation(async ({ by, where }: { by: [keyof (typeof events)[number]]; where: Where }) => {
+      const sums = new Map<unknown, { calls: number; tokens: number }>()
+      for (const e of matching(where)) {
+        const s = sums.get(e[by[0]]) ?? { calls: 0, tokens: 0 }
+        sums.set(e[by[0]], { calls: s.calls + 1, tokens: s.tokens + e.tokens })
+      }
+      return [...sums].map(([k, s]) => g({ [by[0]]: k }, s.calls, s.tokens))
+    })
+    findMany.mockImplementation(async ({ where }: { where: Where }) =>
+      matching(where).map((e, i) => ({ ...e, id: `e${i}`, createdAt: new Date('2026-12-02T10:00:00Z'), inputTokens: e.tokens, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd: 1 })),
+    )
+    clientFindMany.mockResolvedValue([{ id: 'c1', businessName: 'Acme' }, { id: 'c2', businessName: 'Team only client' }])
+  })
+
+  it('agencyUsageReport leaves out agent-chat-team; platformUsageReport has it', async () => {
+    const own = await agencyUsageReport('A', '2026-12')
+    expect(own.totals).toMatchObject({ calls: 1, tokens: 100 })
+    expect(own.bySource.map((r) => [r.source, r.tokens])).toEqual([['agent-chat', 100]])
+    expect(own.byAgent.map((r) => [r.agentKey, r.tokens])).toEqual([['assistant', 100]])
+    expect(own.byClient.map((r) => [r.name, r.tokens])).toEqual([['Acme', 100]])
+
+    for (const agencyId of [undefined, 'A']) {
+      const all = await platformUsageReport('2026-12', agencyId)
+      expect(all.totals).toMatchObject({ calls: 3, tokens: 12_100 })
+      expect(all.byAgency).toEqual([expect.objectContaining({ agencyId: 'A', tokens: 12_100 })])
+      expect(all.bySource.map((r) => [r.source, r.tokens])).toEqual([['agent-chat-team', 12_000], ['agent-chat', 100]])
+      expect(all.heaviest.map((r) => r.source)).toContain('agent-chat-team')
+    }
+  })
+})
+
 describe('withoutCost', () => {
   it('removes every costUsd key', () => {
     const row = { calls: 1, tokens: 2, cacheReads: 0, costUsd: 3 }

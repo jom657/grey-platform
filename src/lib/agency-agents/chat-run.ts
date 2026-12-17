@@ -11,7 +11,7 @@ import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
 import { mimeTypeFor } from '@/lib/agency-agents/run-files'
 import { signAgentRunToken } from '@/lib/agency-agents/run-token'
 import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
-import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
+import { createUsageAccumulator, recordAiUsage, TEAM_CHAT_SOURCE, type RunUsage } from '@/lib/ai-usage/usage'
 import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
@@ -166,9 +166,11 @@ export async function runChatMessage(
   // Old SEO, Content and Ads chats run with the one agent too; Sonic was never available.
   if (chat.agentKey === 'sonic') return fail(NOT_RUNNABLE)
   const agentKey = ASSISTANT_KEY
-  // The chat's own level decides, whoever sent the message. The monthly cap is the agency's.
+  // The chat's own level decides, whoever sent the message. The agency's monthly runs (the cap and
+  // the count) are for its own chats only.
   const { access } = chat
-  const blocked = agentAccessBlock(agency, access) ?? (access === 'AGENCY' ? await agentRunCapBlock(agency.id) : null)
+  const countsForAgency = access === 'AGENCY'
+  const blocked = agentAccessBlock(agency, access) ?? (countsForAgency ? await agentRunCapBlock(agency.id) : null)
   if (blocked) return fail(blocked)
 
   const startedAt = now()
@@ -196,7 +198,7 @@ export async function runChatMessage(
     usageRecorded = true
     await recordAiUsage(
       {
-        source: 'agent-chat',
+        source: access === 'TEAM' ? TEAM_CHAT_SOURCE : 'agent-chat',
         agencyId: agency.id,
         clientAccountId: chat.clientAccountId,
         agentKey,
@@ -207,7 +209,7 @@ export async function runChatMessage(
   }
 
   try {
-    await recordAgentRun(agency.id, 0)
+    if (countsForAgency) await recordAgentRun(agency.id, 0)
     send({ type: 'status', text: 'Starting…' })
 
     const history = await prisma.agentChatMessage.findMany({
@@ -320,8 +322,10 @@ export async function runChatMessage(
       return
     }
 
-    const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
-    await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
+    if (countsForAgency) {
+      const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
+      await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
+    }
     send({ type: 'done', messageId: message.id })
   } catch (err) {
     await flushing

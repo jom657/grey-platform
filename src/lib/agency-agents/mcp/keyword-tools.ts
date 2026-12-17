@@ -61,17 +61,17 @@ const isTimeout = (e: unknown): boolean => e instanceof Error && (e.name === 'Ti
  * keeps it (the provider may still have charged). Settling happens only after a reserve succeeded.
  */
 async function paidCall<T extends { costUsd: number | null }>(
-  agencyId: string,
+  { agencyId, access }: RunContext['token'],
   estimate: number,
   call: (signal: AbortSignal) => Promise<T>,
   label: string,
   locationHint: string = LOCATION_NOT_RECOGNISED,
 ): Promise<{ value: T } | { error: string }> {
-  const reserved = await reserveDataSpend(agencyId, estimate)
+  const reserved = await reserveDataSpend(agencyId, access, estimate)
   if (!reserved.ok) return { error: reserved.error }
   const settle = async (actual: number) => {
     try {
-      await settleDataSpend(agencyId, estimate, actual, reserved.month)
+      await settleDataSpend(agencyId, access, estimate, actual, reserved.month)
     } catch (e) {
       console.error(`[agent-mcp] ${label} settle failed:`, e instanceof Error ? e.message : e)
     }
@@ -128,8 +128,8 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
       if (rows === null) {
         const paid =
           mode === 'volume'
-            ? await paidCall(agencyId, KEYWORD_VOLUME_EST_USD, (signal) => searchVolume({ keywords, locationName, languageCode, signal }), 'keyword_data')
-            : await paidCall(agencyId, relatedKeywordsEstimate(IDEAS_FETCH), (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data', IDEAS_LOCATION_NOT_RECOGNISED)
+            ? await paidCall(ctx.token, KEYWORD_VOLUME_EST_USD, (signal) => searchVolume({ keywords, locationName, languageCode, signal }), 'keyword_data')
+            : await paidCall(ctx.token, relatedKeywordsEstimate(IDEAS_FETCH), (signal) => relatedKeywords({ seed, locationName, languageCode, limit: IDEAS_FETCH, signal }), 'keyword_data', IDEAS_LOCATION_NOT_RECOGNISED)
         if ('error' in paid) return err(paid.error)
         rows = paid.value.rows
         cachePut(key, KEYWORD_TTL_MS, rows)
@@ -203,7 +203,7 @@ export function registerAgentKeywordTools(server: AgentToolServer, ctx: RunConte
           select: { website: true, businessName: true },
         })
         const paid = await paidCall(
-          agencyId,
+          ctx.token,
           serpEstimate(depth),
           (signal) =>
             type === 'maps'

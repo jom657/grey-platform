@@ -3,48 +3,44 @@ import prisma from "@/lib/prisma";
 import { getWorkerRedisConnection } from "@/lib/agents/queue";
 import { AGENCY_AGENT_QUEUE, failQueuedMessage, type AgencyAgentJob } from "@/lib/agency-agents/queue";
 import { runChatMessage } from "@/lib/agency-agents/chat-run";
-import { acquireAgencySlot, releaseAgencySlot } from "@/lib/agency-agents/run-registry";
+import { acquireRunSlot, maxConcurrentRuns, releaseRunSlot } from "@/lib/agency-agents/run-registry";
 
 const BUSY_DELAY_MS = 5000;
 
-function maxConcurrent(): number {
-  const n = Number.parseInt(process.env.AGENT_MAX_CONCURRENT ?? "", 10);
-  return Number.isFinite(n) && n >= 1 ? n : 2;
-}
-
-/** One job: wait (delayed) while the agency's slot is taken, otherwise run and always release. */
-export async function processAgentJob(job: Job<AgencyAgentJob>, token?: string): Promise<void> {
-  const { messageId } = job.data;
+/** The place a message's run takes, from its stored chat. Null when the message is gone. */
+async function slotFor(messageId: string) {
   const message = await prisma.agentChatMessage.findUnique({
     where: { id: messageId },
-    select: { chat: { select: { agencyId: true, agency: { select: { kind: true } } } } },
+    select: { chat: { select: { agencyId: true, access: true } } },
   });
-  if (!message) return;
-  const { agencyId, agency } = message.chat;
-  if (!acquireAgencySlot(agencyId, agency.kind === "HOUSE")) {
+  return message?.chat ?? null;
+}
+
+/** One job: wait (delayed) while its run place is taken, otherwise run and always release. */
+export async function processAgentJob(job: Job<AgencyAgentJob>, token?: string): Promise<void> {
+  const { messageId } = job.data;
+  const slot = await slotFor(messageId);
+  if (!slot) return;
+  if (!acquireRunSlot(slot)) {
     await job.moveToDelayed(Date.now() + BUSY_DELAY_MS, token);
     throw new DelayedError();
   }
   try {
     await runChatMessage(messageId);
   } finally {
-    releaseAgencySlot(agencyId);
+    releaseRunSlot(slot);
   }
 }
 
-/** Local-development inline path: waits for the agency's slot (runs are already chained one at a time). */
+/** Local-development inline path: waits for its run place (runs are already chained one at a time). */
 export async function processAgentJobInline(messageId: string): Promise<void> {
-  const message = await prisma.agentChatMessage.findUnique({
-    where: { id: messageId },
-    select: { chat: { select: { agencyId: true, agency: { select: { kind: true } } } } },
-  });
-  if (!message) return;
-  const { agencyId, agency } = message.chat;
+  const slot = await slotFor(messageId);
+  if (!slot) return;
   // 60 one-second waits, with an acquire attempt after each; then fail visibly instead of leaving it QUEUED.
-  let got = acquireAgencySlot(agencyId, agency.kind === "HOUSE");
+  let got = acquireRunSlot(slot);
   for (let i = 0; i < 60 && !got; i++) {
     await new Promise((r) => setTimeout(r, 1000));
-    got = acquireAgencySlot(agencyId, agency.kind === "HOUSE");
+    got = acquireRunSlot(slot);
   }
   if (!got) {
     await failQueuedMessage(messageId);
@@ -53,14 +49,14 @@ export async function processAgentJobInline(messageId: string): Promise<void> {
   try {
     await runChatMessage(messageId);
   } finally {
-    releaseAgencySlot(agencyId);
+    releaseRunSlot(slot);
   }
 }
 
 export function startAgencyAgentWorker() {
   const worker = new Worker<AgencyAgentJob>(AGENCY_AGENT_QUEUE, processAgentJob, {
     connection: getWorkerRedisConnection(),
-    concurrency: maxConcurrent(),
+    concurrency: maxConcurrentRuns(),
   });
   worker.on("failed", (job, err) => console.error(`[agency-agent] run ${job?.data.messageId} failed:`, err.message));
   return worker;

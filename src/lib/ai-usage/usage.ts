@@ -11,6 +11,9 @@ export type RunUsage = {
   model: string | null
 }
 
+/** Our team's agent chats. An agency's report leaves this source out: agencies never see that team runs exist. */
+export const TEAM_CHAT_SOURCE = 'agent-chat-team'
+
 export type UsageContext = {
   source: string
   agencyId?: string | null
