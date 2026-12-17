@@ -212,7 +212,7 @@ npm run admin:create -- --email <your address> --name "<your name>"
 
 It refuses any database not named `platform_*`, creates no demo data, and upserts the user as an active ADMIN (bcrypt, cost 12, the same as sign-in). With no `ADMIN_PASSWORD` set it generates a 32-character password and prints it **once**: store it in Vaultwarden immediately. To choose the password instead, set `ADMIN_PASSWORD` for that one command (12+ characters; never pass it as an argument). Running it again for the same email resets that user's password. **Never run `npm run db:seed` on prod** (it creates `password123` admins and demo clients; the seed isn't even in the image).
 
-**Onboarding catalog.** Seed it once (it has no npm script and isn't in the image, so run it from a checkout with `DATABASE_URL` set to the `platform_prod_migrate` URL): `npx tsx prisma/seed-onboarding-catalog.ts`. Without it the client start form (`/start/<token>`) shows as not available.
+**Onboarding catalog.** Seed it once (it has no npm script and isn't in the image, so run it from a checkout with `DATABASE_URL` set to the `platform_prod_migrate` URL): `npx tsx prisma/seed-onboarding-catalog.ts`. The client start form (`/start/<token>`) works without it, from the built-in questions; the service pickers and the onboarding builder stay empty until it is seeded.
 
 **9e. Logins, smoke fetch, then analytics fetching.**
 1. Sign in, create Magnet's agency data, connect Magnet's Google / Ads / Meta on its agency page (not HighLevel: switch-over only) and its clients' data sources.

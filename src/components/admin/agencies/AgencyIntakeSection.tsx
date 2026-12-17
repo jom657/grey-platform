@@ -1,6 +1,6 @@
 import prisma from "@/lib/prisma";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
-import { hasIntakeLink } from "@/lib/intake/links";
+import { loadIntakeCatalog } from "@/lib/intake/catalog";
+import { currentIntakeLink } from "@/lib/intake/links";
 import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates, parseAgencyIntakeForm } from "@/lib/intake/basic-form-shared";
 import { IntakeLinkCard } from "./IntakeLinkCard";
 import { IntakeFormEditor } from "./IntakeFormEditor";
@@ -19,8 +19,8 @@ export async function AgencyIntakeSection({
 }) {
   const [agency, link, catalog, settings, submissions] = await Promise.all([
     prisma.agency.findUnique({ where: { id: agencyId }, select: { intakeForm: true } }),
-    hasIntakeLink(agencyId),
-    loadCatalog(),
+    currentIntakeLink(agencyId),
+    loadIntakeCatalog(),
     prisma.systemSettings.findUnique({ where: { id: "singleton" }, select: { intakeCommonFields: true } }),
     listSubmissions(agencyId),
   ]);
@@ -43,6 +43,7 @@ export async function AgencyIntakeSection({
     <div className={host === "portal" ? "grid gap-6" : "mt-8 grid gap-6 lg:grid-cols-2"}>
       <IntakeLinkCard
         agencyId={agencyId}
+        currentUrl={link?.url ?? null}
         linkCreatedAt={(link?.rotatedAt ?? link?.createdAt)?.toISOString() ?? null}
         host={host}
         readOnly={readOnly}
