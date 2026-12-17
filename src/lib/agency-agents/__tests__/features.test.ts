@@ -1,27 +1,25 @@
-import { AGENTS_FEATURE, AGENT_FEATURE_KEYS, agentAccessBlock, agentFeatureKey } from '../features'
-import { AGENT_KEYS } from '../brain-profile'
+import { AGENTS_FEATURE, agentAccessBlock } from '../features'
 
+const OFF = 'AI agents are off for this agency.'
 const house = { kind: 'HOUSE', features: [] as string[] }
+const off = { kind: 'WHITE_LABEL', features: [] as string[] }
+const on = { kind: 'WHITE_LABEL', features: [AGENTS_FEATURE] }
 
-describe('agent feature keys', () => {
-  it('names the four agent keys', () => {
-    expect(AGENT_FEATURE_KEYS).toEqual(['agent:sonic', 'agent:seo', 'agent:content', 'agent:ads'])
-    expect(agentFeatureKey('seo')).toBe('agent:seo')
+describe('agentAccessBlock', () => {
+  it('our team can always use the agent, also when the agency has it off', () => {
+    for (const agency of [house, off, on]) expect(agentAccessBlock(agency, 'TEAM')).toBeNull()
   })
 
-  it('house agency passes every agent key', () => {
-    for (const k of AGENT_KEYS) expect(agentAccessBlock(house, k)).toBeNull()
+  it('an agency needs tool:agents and nothing else', () => {
+    expect(agentAccessBlock(off, 'AGENCY')).toBe(OFF)
+    expect(agentAccessBlock(on, 'AGENCY')).toBeNull()
   })
 
-  it('regular agency needs tool:agents and the agent key', () => {
-    const none = { kind: 'WHITE_LABEL', features: [] }
-    expect(agentAccessBlock(none, 'seo')).toBe('AI agents are off for this agency.')
-    const onlyTool = { kind: 'WHITE_LABEL', features: [AGENTS_FEATURE] }
-    expect(agentAccessBlock(onlyTool, 'seo')).toBe('This agent is off for this agency.')
-    const onlyKey = { kind: 'WHITE_LABEL', features: ['agent:seo'] }
-    expect(agentAccessBlock(onlyKey, 'seo')).toBe('AI agents are off for this agency.')
-    const both = { kind: 'WHITE_LABEL', features: [AGENTS_FEATURE, 'agent:seo'] }
-    expect(agentAccessBlock(both, 'seo')).toBeNull()
-    expect(agentAccessBlock(both, 'ads')).toBe('This agent is off for this agency.')
+  it('the house agency passes without the feature', () => {
+    expect(agentAccessBlock(house, 'AGENCY')).toBeNull()
+  })
+
+  it('a stored key of an old agent gives nothing', () => {
+    expect(agentAccessBlock({ kind: 'WHITE_LABEL', features: ['agent:seo'] }, 'AGENCY')).toBe(OFF)
   })
 })

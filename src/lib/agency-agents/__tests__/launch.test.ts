@@ -9,20 +9,15 @@ jest.mock('@/lib/prisma', () => ({
 }))
 
 import { agentsLaunched, defaultFeaturesForNewAgency, launchAgents } from '../launch'
-import { AGENTS_FEATURE, AGENT_FEATURE_KEYS } from '../features'
 
-const FIVE = [AGENTS_FEATURE, ...AGENT_FEATURE_KEYS]
+const LAUNCH_KEYS = ['tool:agents']
 
 beforeEach(() => {
   jest.resetAllMocks()
 })
 
 describe('launchAgents', () => {
-  it('has the five keys (tool:agents + four agent:*)', () => {
-    expect(FIVE).toHaveLength(5)
-  })
-
-  it('sets the switch before the backfill, then backfills with the 5 keys in one statement', async () => {
+  it('sets the switch before the backfill, then backfills only tool:agents in one statement', async () => {
     const order: string[] = []
     settingsUpsert.mockImplementation(async () => void order.push('switch'))
     executeRaw.mockImplementation(async () => {
@@ -35,10 +30,10 @@ describe('launchAgents', () => {
     expect(executeRaw).toHaveBeenCalledTimes(1)
     const [strings, ...params] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
     expect(strings.join('?')).toContain('UPDATE "Agency"')
-    expect(params[0]).toEqual(FIVE)
+    expect(params[0]).toEqual(LAUNCH_KEYS)
   })
 
-  it('an agency created in the backfill window gets the keys: the switch is already on', async () => {
+  it('an agency created in the backfill window gets the key: the switch is already on', async () => {
     let on = false
     settingsUpsert.mockImplementation(async (a: { update: { agentsLaunched?: boolean } }) => {
       if (a.update.agentsLaunched) on = true
@@ -46,7 +41,7 @@ describe('launchAgents', () => {
     })
     executeRaw.mockImplementation(async () => {
       // an agency is created while the backfill runs
-      expect(await defaultFeaturesForNewAgency(['tool:lsa'])).toEqual(['tool:lsa', ...FIVE])
+      expect(await defaultFeaturesForNewAgency(['tool:lsa'])).toEqual(['tool:lsa', ...LAUNCH_KEYS])
       return 0
     })
     await launchAgents()
@@ -58,10 +53,10 @@ describe('defaultFeaturesForNewAgency', () => {
     settingsUpsert.mockResolvedValue({ agentsLaunched: false })
     expect(await defaultFeaturesForNewAgency(['tool:lsa'])).toEqual(['tool:lsa'])
   })
-  it('adds the five keys after launch', async () => {
+  it('adds only tool:agents after launch', async () => {
     settingsUpsert.mockResolvedValue({ agentsLaunched: true })
     const r = await defaultFeaturesForNewAgency(['tool:lsa'])
-    expect(r).toEqual(['tool:lsa', ...FIVE])
+    expect(r).toEqual(['tool:lsa', ...LAUNCH_KEYS])
   })
 })
 

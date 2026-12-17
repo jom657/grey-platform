@@ -4083,6 +4083,13 @@ enum AgentProposalStatus {
   FAILED
 }
 
+// Who an agent chat and its work belong to: the agency, or our team (the agency must not see those).
+// Set when the chat is created and copied to its work. No default, so a forgotten write doesn't compile.
+enum AgentAccess {
+  AGENCY
+  TEAM
+}
+
 // Work an agency agent saved through the agent MCP (propose_deliverable).
 model AgentDeliverable {
   id              String               @id @default(cuid())
@@ -4090,6 +4097,8 @@ model AgentDeliverable {
   clientAccount   ClientAccount        @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   chatId          String
   agentKey        String
+  // Copied from the chat.
+  access          AgentAccess
   kind            AgentDeliverableKind
   title           String
   body            String
@@ -4113,6 +4122,8 @@ model AgentProposal {
   clientAccount   ClientAccount       @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
   chatId          String
   agentKey        String
+  // Copied from the chat.
+  access          AgentAccess
   kind            AgentProposalKind
   payload         Json
   status          AgentProposalStatus @default(PENDING)
@@ -4136,6 +4147,8 @@ model AgentProposal {
   approval        Json?
   startedAt       DateTime?
   finishedAt      DateTime?
+  // When the action changed something live (a post, a review reply, the profile). Null for drafts and SEO fixes.
+  wentLiveAt      DateTime?
   updatedAt       DateTime            @default(now()) @updatedAt
 
   @@index([clientAccountId, status])
@@ -4168,6 +4181,8 @@ model AgentChat {
   clientAccountId  String?
   clientAccount    ClientAccount?     @relation(fields: [clientAccountId, agencyId], references: [id, agencyId], onUpdate: Cascade, onDelete: Cascade)
   agentKey         String
+  // Fixed when the chat is created.
+  access           AgentAccess
   title            String
   // The sidecar's Claude session, resumed on the next message when it still exists.
   sidecarSessionId String?
@@ -4247,6 +4262,9 @@ model AgentUsage {
   dataSpendUsd Float  @default(0)
   // Images the agent generated this month.
   images     Int      @default(0)
+  // Our team's own runs on the agency's clients, counted apart from the agency's.
+  teamImages Int      @default(0)
+  teamDataSpendUsd Float @default(0)
   // Set when the 80% of cap warning was sent this month.
   capWarnedAt DateTime?
   updatedAt  DateTime @updatedAt
