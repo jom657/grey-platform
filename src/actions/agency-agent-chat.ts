@@ -216,7 +216,7 @@ export async function listClientDeliverables(clientAccountId: string): Promise<R
   const db = tenantDb(me.agencyId);
   const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
   if (!client) return { error: NOT_FOUND };
-  return loadClientDeliverables(db, clientAccountId, visibleWork(me));
+  return loadClientDeliverables(db, clientAccountId, me);
 }
 
 /**
@@ -231,7 +231,7 @@ export async function listClientActions(clientAccountId: string): Promise<Result
   const db = tenantDb(me.agencyId);
   const client = await db.clientAccount.findFirst({ where: { id: clientAccountId }, select: { id: true } });
   if (!client) return { error: NOT_FOUND };
-  return loadClientActions(db, clientAccountId, { team: me.viewer === "team", visible: visibleWork(me) });
+  return loadClientActions(db, clientAccountId, me);
 }
 
 /** One agent action, re-read by its card (while it runs, and after staff act on it). */
@@ -239,7 +239,7 @@ export async function getAgentAction(id: string): Promise<Result<ActionView>> {
   const me = await portalAuth();
   if (!me) return { error: SIGN_IN };
   if (typeof id !== "string" || !id || id.length > 64) return { error: NOT_FOUND };
-  const view = await loadAgentAction(tenantDb(me.agencyId), id, { team: me.viewer === "team", visible: visibleWork(me) });
+  const view = await loadAgentAction(tenantDb(me.agencyId), id, me);
   return view ?? { error: NOT_FOUND };
 }
 

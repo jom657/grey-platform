@@ -104,7 +104,6 @@ import { loadChatView, loadClientActions, toLargeFileViews, type ActionView } fr
 import { getAgentAction, listClientActions } from '@/actions/agency-agent-chat'
 import { STALE_ACTION_ERROR } from '../actions/run'
 import { tenantDb } from '@/lib/tenant/db'
-import { visibleWork } from '../visibility'
 import type { PortalContext } from '@/lib/auth'
 
 const SHA = 'e'.repeat(64)
@@ -185,7 +184,7 @@ const memberInA = { viewer: 'team', userId: 'm1', agencyId: 'A', teamRole: 'MEMB
 const view = (agencyId: string, chatId: string, team = false) =>
   loadChatView(tenantDb(agencyId) as never, chatId, { ...(team ? memberInA : staffA), agencyId } as PortalContext)
 const clientActions = (agencyId: string, clientAccountId: string) =>
-  loadClientActions(tenantDb(agencyId) as never, clientAccountId, { team: false, visible: visibleWork(staffA) })
+  loadClientActions(tenantDb(agencyId) as never, clientAccountId, { ...staffA, agencyId } as PortalContext)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -388,6 +387,17 @@ describe('action reads (portal)', () => {
       for (const id of ['tOpen', 'tDone', 'tStuck']) expect(await getAgentAction(id)).toEqual({ error: 'Not found.' })
       expect(((await listClientActions('cA')) as ActionView[]).map((a) => a.id)).toEqual(['own'])
       expect(db).toEqual(before)
+    })
+
+    it("a stuck team action in an agency chat is left alone when an agency user opens the chat or a card", async () => {
+      db.agentProposal.push(action({ id: 'ownStuck', status: 'RUNNING', startedAt: at(20) }))
+      const status = (id: string) => db.agentProposal.find((p) => p.id === id)!.status
+      await getAgentAction('ownStuck')
+      expect([status('ownStuck'), status('tStuck')]).toEqual(['FAILED', 'RUNNING'])
+      await view('A', 'chatA')
+      expect(status('tStuck')).toBe('RUNNING')
+      await view('A', 'chatA', true)
+      expect(status('tStuck')).toBe('FAILED')
     })
 
     it('agency B gets "Not found." for them', async () => {
