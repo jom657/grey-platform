@@ -30,10 +30,12 @@ jest.mock('@/lib/prisma', () => {
 
 const recordAgentRun = jest.fn()
 const addAgentRunSeconds = jest.fn()
+const releaseAgentRun = jest.fn()
 const agentRunCapBlock = jest.fn()
 jest.mock('@/lib/agency-agents/usage', () => ({
   CAP_REACHED_MESSAGE: "Your agency has used this month's agent runs.",
   recordAgentRun: (...a: unknown[]) => recordAgentRun(...a),
+  releaseAgentRun: (...a: unknown[]) => releaseAgentRun(...a),
   addAgentRunSeconds: (...a: unknown[]) => addAgentRunSeconds(...a),
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
 }))
@@ -54,7 +56,7 @@ jest.mock('@/lib/agency-agents/run-token', () => ({
   signAgentRunToken: (...a: unknown[]) => signAgentRunToken(...a),
 }))
 
-import type { AgentRunResult, runAgencyAgent } from '../sidecar-run'
+import { RunRefusedError, type AgentRunResult, type runAgencyAgent } from '../sidecar-run'
 import { buildTranscript, publicAgentError, runChatMessage } from '../chat-run'
 import { abortRun } from '../run-registry'
 
@@ -147,6 +149,7 @@ beforeEach(() => {
   agentRunCapBlock.mockResolvedValue(null)
   signAgentRunToken.mockReturnValue('run-token')
   recordAgentRun.mockResolvedValue(undefined)
+  releaseAgentRun.mockResolvedValue(undefined)
   addAgentRunSeconds.mockResolvedValue(undefined)
   recordAiUsage.mockResolvedValue(undefined)
 })
@@ -183,7 +186,8 @@ describe('runChatMessage', () => {
       where: { id: 'm2', status: 'QUEUED' },
       data: { status: 'RUNNING', startedAt: STARTED, error: null },
     })
-    expect(recordAgentRun).toHaveBeenCalledWith('a1', 0)
+    expect(recordAgentRun).toHaveBeenCalledWith('a1', 0, STARTED)
+    expect(releaseAgentRun).not.toHaveBeenCalled()
     expect(signAgentRunToken).toHaveBeenCalledWith(
       { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'assistant', access: 'AGENCY' },
       { ttlSeconds: 1800 },
@@ -348,6 +352,57 @@ describe('runChatMessage', () => {
     expect(writes()).not.toContain('/app/secret')
     expect(JSON.stringify(broadcastRunEvent.mock.calls)).not.toContain('/app/secret')
     expect(addAgentRunSeconds).not.toHaveBeenCalled()
+  })
+
+  describe("giving the run back to the agency's count", () => {
+    async function failsWith(err: Error, chat: Record<string, unknown> = {}) {
+      msgFindUnique.mockResolvedValue(message({}, chat))
+      const run = jest.fn(async () => {
+        throw err
+      })
+      await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+      expect(run).toHaveBeenCalledTimes(1)
+      return finalUpdate().data
+    }
+
+    it.each([
+      ['no skills version has the agent', new RunRefusedError('agent not available'), "This agent isn't available yet."],
+      ['no skills version has the agent, in the stream', new Error('agent not available'), "This agent isn't available yet."],
+      ['another 400', new RunRefusedError('Sidecar responded 400 Bad Request'), 'Something went wrong. Please try again.'],
+      ['the rate limit', new RunRefusedError('The Claude Code sidecar is busy (rate limit)'), 'Something went wrong. Please try again.'],
+      ['the workbench is busy', new Error('agent workbench busy'), 'The agent is busy right now. Please try again in a minute.'],
+      ['no free slot', new Error('no free slot'), 'The agent is busy right now. Please try again in a minute.'],
+      ['already running', new Error('chat already running'), 'This chat is already running.'],
+      ['not configured', new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)'), "The agent runner isn't available right now. Please try again later."],
+    ])('%s: refused before it started, so given back once, in the month it was counted', async (_why, err, text) => {
+      expect(await failsWith(err)).toMatchObject({ status: 'FAILED', error: text })
+      expect(releaseAgentRun.mock.calls).toEqual([['a1', STARTED]])
+    })
+
+    it.each(['boom', 'Sidecar call timed out', 'Sidecar stream ended without a result'])('"%s": it started, so it stays counted', async (text) => {
+      await failsWith(new Error(text))
+      expect(recordAgentRun).toHaveBeenCalledTimes(1)
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('a refused TEAM run changes no count', async () => {
+      await failsWith(new RunRefusedError('agent not available'), { access: 'TEAM' })
+      expect(recordAgentRun).not.toHaveBeenCalled()
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('a run that could not be counted is not given back', async () => {
+      recordAgentRun.mockRejectedValue(new Error('agent workbench busy'))
+      const run = jest.fn()
+      await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+      expect(run).not.toHaveBeenCalled()
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('the reply still fails with its text when giving back fails', async () => {
+      releaseAgentRun.mockRejectedValue(new Error('db down'))
+      expect(await failsWith(new Error('agent workbench busy'))).toMatchObject({ status: 'FAILED' })
+    })
   })
 
   it('stores STOPPED when the user stops the run', async () => {
@@ -524,6 +579,10 @@ describe('publicAgentError', () => {
     ['chat already running', 'This chat is already running.'],
     ['agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
     ['Agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
+    // Its src/agent/slots.ts, after waiting in line too long.
+    ['no free slot', 'The agent is busy right now. Please try again in a minute.'],
+    ['agent not available', "This agent isn't available yet."],
+    ['Sidecar responded 400 Bad Request', 'Something went wrong. Please try again.'],
     ["The agent runner isn't configured", "The agent runner isn't available right now. Please try again later."],
     ['Agent MCP URL not configured', "The agent runner isn't available right now. Please try again later."],
     [

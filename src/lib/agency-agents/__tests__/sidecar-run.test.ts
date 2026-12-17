@@ -1,4 +1,4 @@
-import { agentChannelFor, agentMcpUrl, parseLargeFiles, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
+import { agentChannelFor, agentMcpUrl, parseLargeFiles, RunRefusedError, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
 
 jest.mock("@/lib/agents/skills/sidecar-request", () => ({
   sidecarPost: jest.fn(),
@@ -169,6 +169,26 @@ describe("runAgencyAgent", () => {
   ])("throws the refusal text on %s", async (status, text) => {
     post.mockResolvedValue(new Response(JSON.stringify({ error: "x" }), { status }));
     await expect(runAgencyAgent(base)).rejects.toThrow(text);
+  });
+
+  it.each([
+    // claude-sidecar src/agent/route.ts and turn.ts: no skills version holds the agent for this level.
+    [400, '{"error":"agent not available"}', "agent not available"],
+    [400, '{"error":"bad prompt"}', "Sidecar responded 400"],
+    [400, "not json", "Sidecar responded 400"],
+    [500, '{"error":"agent not available"}', "Sidecar responded 500"],
+    [409, "{}", "This chat is already running"],
+    [429, "{}", "The Claude Code sidecar is busy (rate limit)"],
+  ])("a %s answer %s is a refusal: the run never started", async (status, body, text) => {
+    post.mockResolvedValue(new Response(body, { status }));
+    const err = await runAgencyAgent(base).catch((e) => e);
+    expect(err).toBeInstanceOf(RunRefusedError);
+    expect(err.message.trim()).toBe(text);
+  });
+
+  it("an error in the stream is not a refused answer", async () => {
+    post.mockResolvedValue(streamRes(sse([{ type: "error", runId: "r1", message: "boom" }])));
+    expect(await runAgencyAgent(base).catch((e) => e)).not.toBeInstanceOf(RunRefusedError);
   });
 
   it("throws the busy text on 429", async () => {

@@ -11,7 +11,10 @@ import { Client } from 'pg'
 import { assertPlatformDatabase } from '@/lib/platform/db-guard'
 
 const URL_ = process.env.TENANT_TEST_DATABASE_URL
-const run = URL_ ? describe : describe.skip
+const skipReason = URL_ ? '' : 'TENANT_TEST_DATABASE_URL is not set'
+if (process.env.CI === 'true' && skipReason) throw new Error(`the agent access migration test must run in CI, but ${skipReason}`)
+if (skipReason) console.warn(`[agent access migration] SKIPPED: ${skipReason}`)
+const run = skipReason ? describe.skip : describe
 jest.setTimeout(120_000) // the platform database is remote
 
 const SQL = readFileSync(join(process.cwd(), 'prisma/migrations/20261228000000_agent_access/migration.sql'), 'utf8')

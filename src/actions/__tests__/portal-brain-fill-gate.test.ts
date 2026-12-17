@@ -35,6 +35,13 @@ import { FILL_NO_SIDECAR, FILL_NO_WEBSITE } from "@/lib/clients/brain-fill";
 const CAP = "Your agency has used this month's agent runs.";
 const OFF = "AI agents are off for this agency.";
 const staff = (agencyId: string) => ({ viewer: "agency", userId: "u", agencyId, agencyRole: "STAFF", canWrite: true });
+const team = (agencyId: string, teamRole: "ADMIN" | "MANAGER" | "MEMBER" = "ADMIN") => ({
+  viewer: "team",
+  userId: "t",
+  agencyId,
+  teamRole,
+  canWrite: teamRole !== "MEMBER",
+});
 const agencies: Record<string, { kind: string; features: string[] }> = {
   A: { kind: "AGENCY", features: [] },
   B: { kind: "AGENCY", features: ["tool:agents"] },
@@ -156,5 +163,50 @@ describe("portal Brain fills are gated and counted", () => {
     ]);
     expect(runSidecarPrompt).not.toHaveBeenCalled();
     expect(recordRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("our team's fills use nothing of the agency's", () => {
+  const usageOf = (call: unknown[]) => (call[0] as { usage: unknown }).usage;
+
+  // A has the switch off, B has it on.
+  it.each(["A", "B"])("agency %s: a fill runs at the cap too, is not counted and has its own usage source", async (id) => {
+    capBlock.mockResolvedValue(CAP);
+    for (const role of ["ADMIN", "MANAGER"] as const) {
+      draftFacts.mockClear();
+      runSidecarPrompt.mockClear();
+      portalAuth.mockResolvedValue(team(id, role));
+      expect(await draftPortalClientBrainFromWebsite("c1")).toEqual({ draft: { core: { businessSnapshot: "New text" } } });
+      expect(draftFacts.mock.calls[0][1]).toEqual({ source: "brain-fill-team", clientAccountId: "c1", agencyId: id });
+      expect(await fillPortalClientBrainsFromWebsite(["c1", "c2"])).toEqual({ filled: ["c1", "c2"], skipped: [] });
+      expect(runSidecarPrompt.mock.calls.map(usageOf)).toEqual([
+        { source: "brain-fill-team", clientAccountId: "c1" },
+        { source: "brain-fill-team", clientAccountId: "c2" },
+      ]);
+    }
+    expect(recordRun).not.toHaveBeenCalled();
+  });
+
+  it("the agency itself is still refused for the switch and the cap, and its fills keep their source", async () => {
+    capBlock.mockResolvedValue(CAP);
+    for (const [id, error] of [["A", OFF], ["B", CAP]]) {
+      portalAuth.mockResolvedValue(staff(id));
+      expect(await draftPortalClientBrainFromWebsite("c1")).toEqual({ error });
+      expect(await fillPortalClientBrainsFromWebsite(["c1"])).toEqual({ error });
+    }
+    capBlock.mockResolvedValue(null);
+    expect(await draftPortalClientBrainFromWebsite("c1")).toHaveProperty("draft");
+    expect(draftFacts.mock.calls[0][1]).toEqual({ clientAccountId: "c1", agencyId: "B" });
+    await fillPortalClientBrainsFromWebsite(["c1"]);
+    expect(usageOf(runSidecarPrompt.mock.calls[0])).toEqual({ source: "brain-fill", clientAccountId: "c1" });
+    expect(recordRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("a MEMBER can't fill", async () => {
+    portalAuth.mockResolvedValue(team("B", "MEMBER"));
+    expect(await draftPortalClientBrainFromWebsite("c1")).toHaveProperty("error");
+    expect(await fillPortalClientBrainsFromWebsite(["c1"])).toHaveProperty("error");
+    expect(draftFacts).not.toHaveBeenCalled();
+    expect(runSidecarPrompt).not.toHaveBeenCalled();
   });
 });

@@ -16,15 +16,27 @@ async function slotFor(messageId: string) {
   return message?.chat ?? null;
 }
 
-/** One job: wait (delayed) while its run place is taken, otherwise run and always release. */
+/** Puts the job back for 5 seconds. Always throws: that is how BullMQ learns the job isn't finished. */
+async function tryLater(job: Job<AgencyAgentJob>, token?: string): Promise<never> {
+  await job.moveToDelayed(Date.now() + BUSY_DELAY_MS, token);
+  throw new DelayedError();
+}
+
+/**
+ * One job: wait (delayed) while its run place is taken or the database can't be read (no place is
+ * held yet), otherwise run and always release.
+ */
 export async function processAgentJob(job: Job<AgencyAgentJob>, token?: string): Promise<void> {
   const { messageId } = job.data;
-  const slot = await slotFor(messageId);
-  if (!slot) return;
-  if (!acquireRunSlot(slot)) {
-    await job.moveToDelayed(Date.now() + BUSY_DELAY_MS, token);
-    throw new DelayedError();
+  let slot: Awaited<ReturnType<typeof slotFor>>;
+  try {
+    slot = await slotFor(messageId);
+  } catch (err) {
+    console.error(`[agency-agent] run ${messageId} waits, its message could not be read:`, err);
+    return tryLater(job, token);
   }
+  if (!slot) return;
+  if (!acquireRunSlot(slot)) return tryLater(job, token);
   try {
     await runChatMessage(messageId);
   } finally {

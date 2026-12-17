@@ -119,6 +119,17 @@ export async function recordAgentRun(agencyId: string, runSeconds: number, now: 
   })
 }
 
+/**
+ * Gives a counted run back (it was refused before it started). Never goes below 0. Pass the `now` it
+ * was counted with, so it comes off the same month.
+ */
+export async function releaseAgentRun(agencyId: string, now: Date = new Date()): Promise<void> {
+  await prisma.agentUsage.updateMany({
+    where: { agencyId, month: usageMonth(now), runs: { gt: 0 } },
+    data: { runs: { decrement: 1 } },
+  })
+}
+
 /** Adds seconds to this month's row without counting another run (the run was counted when it started). */
 export async function addAgentRunSeconds(agencyId: string, seconds: number, now: Date = new Date()): Promise<void> {
   const month = usageMonth(now)

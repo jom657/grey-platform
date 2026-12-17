@@ -11,8 +11,11 @@ export type RunUsage = {
   model: string | null
 }
 
-/** Our team's agent chats. An agency's report leaves this source out: agencies never see that team runs exist. */
+/** Our team's agent chats, and its Brain fills from a client's website. */
 export const TEAM_CHAT_SOURCE = 'agent-chat-team'
+export const TEAM_FILL_SOURCE = 'brain-fill-team'
+/** An agency's report leaves these out: agencies never see that our team's runs exist. */
+export const TEAM_SOURCES = [TEAM_CHAT_SOURCE, TEAM_FILL_SOURCE]
 
 export type UsageContext = {
   source: string

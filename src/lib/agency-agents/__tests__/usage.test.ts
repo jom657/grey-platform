@@ -20,7 +20,7 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, reserveAgentImage, teamAgentUsage, usageMonth } from '../usage'
+import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, releaseAgentRun, reserveAgentImage, teamAgentUsage, usageMonth } from '../usage'
 
 const MSG = "Your agency has used this month's agent runs."
 const NOW = new Date('2026-12-09T10:00:00Z')
@@ -91,6 +91,35 @@ describe('recordAgentRun / addAgentRunSeconds', () => {
     expect(arg.where).toEqual({ agencyId_month: { agencyId: 'a', month: '2026-12' } })
     expect(arg.update).toEqual({ runSeconds: { increment: 30 } })
     expect(arg.create).toMatchObject({ runs: 0, runSeconds: 30 })
+  })
+})
+
+describe('releaseAgentRun', () => {
+  const OTHER_MONTH = new Date('2027-01-01T00:00:05Z')
+  let table: FakeUsageTable
+  beforeEach(() => {
+    table = new FakeUsageTable()
+    usageUpsert.mockImplementation(table.upsert)
+    usageUpdateMany.mockImplementation(table.updateMany)
+  })
+
+  it('takes one run off the month it was counted in, for that agency only', async () => {
+    for (const id of ['a', 'b']) await recordAgentRun(id, 0, NOW)
+    await recordAgentRun('a', 0, OTHER_MONTH)
+    await releaseAgentRun('a', NOW)
+    expect([table.row('a', '2026-12')?.runs, table.row('b', '2026-12')?.runs, table.row('a', '2027-01')?.runs]).toEqual([0, 1, 1])
+    // One conditional UPDATE, no read before it.
+    expect(table.updateManyCalls).toEqual([
+      { where: { agencyId: 'a', month: '2026-12', runs: { gt: 0 } }, data: { runs: { decrement: 1 } } },
+    ])
+  })
+
+  it('never goes below 0 and makes no row', async () => {
+    table.set('a', '2026-12', { runs: 0, runSeconds: 30 })
+    await releaseAgentRun('a', NOW)
+    await releaseAgentRun('b', NOW)
+    expect(table.row('a', '2026-12')).toMatchObject({ runs: 0, runSeconds: 30 })
+    expect(table.row('b', '2026-12')).toBeUndefined()
   })
 })
 

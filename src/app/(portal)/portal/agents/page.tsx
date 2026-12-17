@@ -43,7 +43,7 @@ export default async function PortalAgentsPage() {
           report={usage.report}
           showCost={me.viewer === "team"}
           dataSpend={usage.dataSpend}
-          teamUse={usage.teamUse}
+          {...(usage.teamUse ? { teamUse: usage.teamUse } : {})}
           canEditDataCap={me.viewer === "team" && me.canWrite}
           canEditImageCap={me.viewer === "team" && me.canWrite}
         />

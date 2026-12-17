@@ -141,6 +141,6 @@ describe('review flags and the bulk fill action', () => {
     fillMany.mockResolvedValue({ filled: ['c1'], skipped: [] })
     await expect(fillClientBrainsFromWebsite(['c1'])).resolves.toEqual({ filled: ['c1'], skipped: [] })
     expect(requireAdminOrManager).toHaveBeenCalled()
-    expect(fillMany).toHaveBeenCalledWith(['c1'], 'Ann', prismaMock)
+    expect(fillMany).toHaveBeenCalledWith(['c1'], 'Ann', prismaMock, 'brain-fill-team')
   })
 })

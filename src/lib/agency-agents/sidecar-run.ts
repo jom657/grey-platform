@@ -93,6 +93,21 @@ export async function runAgencyAgent(o: {
   }
 }
 
+/** The sidecar answered with an HTTP error instead of a stream: the run never started. */
+export class RunRefusedError extends Error {}
+
+/** The sidecar's 400 when no skills version on this run's channel holds the agent (its src/agent/turn.ts). */
+export const AGENT_NOT_AVAILABLE = "agent not available";
+
+async function refusal(res: Response): Promise<RunRefusedError> {
+  if (res.status === 400) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    // Any other 400 is a bug in our request and keeps the generic text.
+    if (body?.error === AGENT_NOT_AVAILABLE) return new RunRefusedError(AGENT_NOT_AVAILABLE);
+  }
+  return new RunRefusedError(sidecarRefusal(res));
+}
+
 async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentRunResult> {
   const url = agentMcpUrl();
   if (!url) throw new Error("Agent MCP URL not configured");
@@ -113,7 +128,8 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
     new Date(),
     { timeoutMs: o.timeoutMs ?? AGENT_SIDECAR_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) },
   );
-  if (!res.ok || !res.body) throw new Error(sidecarRefusal(res));
+  if (!res.ok) throw await refusal(res);
+  if (!res.body) throw new Error(sidecarRefusal(res));
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

@@ -94,10 +94,11 @@ describe("our team's runs", () => {
     { agencyId: 'A', clientAccountId: 'c1', agentKey: 'assistant', source: 'agent-chat', tokens: 100 },
     { agencyId: 'A', clientAccountId: 'c1', agentKey: 'assistant', source: 'agent-chat-team', tokens: 5000 },
     { agencyId: 'A', clientAccountId: 'c2', agentKey: 'assistant', source: 'agent-chat-team', tokens: 7000 },
+    { agencyId: 'A', clientAccountId: 'c2', agentKey: null, source: 'brain-fill-team', tokens: 50 },
   ]
-  type Where = { agencyId?: string; source?: { not: string } }
+  type Where = { agencyId?: string; source?: { notIn: string[] } }
   const matching = (w: Where) =>
-    events.filter((e) => (!w.agencyId || e.agencyId === w.agencyId) && (!w.source || e.source !== w.source.not))
+    events.filter((e) => (!w.agencyId || e.agencyId === w.agencyId) && !w.source?.notIn.includes(e.source))
 
   beforeEach(() => {
     groupBy.mockImplementation(async ({ by, where }: { by: [keyof (typeof events)[number]]; where: Where }) => {
@@ -114,7 +115,7 @@ describe("our team's runs", () => {
     clientFindMany.mockResolvedValue([{ id: 'c1', businessName: 'Acme' }, { id: 'c2', businessName: 'Team only client' }])
   })
 
-  it('agencyUsageReport leaves out agent-chat-team; platformUsageReport has it', async () => {
+  it("agencyUsageReport leaves out our team's chats and Brain fills; platformUsageReport has them", async () => {
     const own = await agencyUsageReport('A', '2026-12')
     expect(own.totals).toMatchObject({ calls: 1, tokens: 100 })
     expect(own.bySource.map((r) => [r.source, r.tokens])).toEqual([['agent-chat', 100]])
@@ -123,9 +124,9 @@ describe("our team's runs", () => {
 
     for (const agencyId of [undefined, 'A']) {
       const all = await platformUsageReport('2026-12', agencyId)
-      expect(all.totals).toMatchObject({ calls: 3, tokens: 12_100 })
-      expect(all.byAgency).toEqual([expect.objectContaining({ agencyId: 'A', tokens: 12_100 })])
-      expect(all.bySource.map((r) => [r.source, r.tokens])).toEqual([['agent-chat-team', 12_000], ['agent-chat', 100]])
+      expect(all.totals).toMatchObject({ calls: 4, tokens: 12_150 })
+      expect(all.byAgency).toEqual([expect.objectContaining({ agencyId: 'A', tokens: 12_150 })])
+      expect(all.bySource.map((r) => [r.source, r.tokens])).toEqual([['agent-chat-team', 12_000], ['agent-chat', 100], ['brain-fill-team', 50]])
       expect(all.heaviest.map((r) => r.source)).toContain('agent-chat-team')
     }
   })

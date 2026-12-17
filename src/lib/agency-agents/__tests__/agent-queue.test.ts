@@ -112,6 +112,25 @@ describe("processAgentJob", () => {
   });
 });
 
+describe("processAgentJob when the database drops", () => {
+  it("delays the job when its message can't be read, holds no place, and runs the next time", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    find.mockRejectedValueOnce(new Error("Connection terminated unexpectedly"));
+    const j = { data: { messageId: "m1" }, moveToDelayed: jest.fn() };
+    const before = Date.now();
+    await expect(processAgentJob(j as never, "tok")).rejects.toBeInstanceOf(DelayedError);
+    expect(j.moveToDelayed).toHaveBeenCalledTimes(1);
+    expect(j.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "tok");
+    expect(j.moveToDelayed.mock.calls[0][0] - before).toBeGreaterThanOrEqual(5000);
+    expect(run).not.toHaveBeenCalled();
+    expect([isFree(AGENCY), isFree(TEAM)]).toEqual([true, true]);
+
+    await processAgentJob(j as never, "tok");
+    expect(run).toHaveBeenCalledWith("m1");
+    expect(isFree(AGENCY)).toBe(true);
+  });
+});
+
 describe("processAgentJobInline", () => {
   it.each([
     ["AGENCY", AGENCY, TEAM],

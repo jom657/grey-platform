@@ -4,7 +4,7 @@
 import prisma from '@/lib/prisma'
 import { AGENT_LABELS, type AgentKey } from '@/lib/agency-agents/brain-profile'
 import { usageMonth } from '@/lib/agency-agents/usage'
-import { TEAM_CHAT_SOURCE } from './usage'
+import { TEAM_SOURCES } from './usage'
 
 export type UsageTotals = { calls: number; tokens: number; cacheReads: number; costUsd: number }
 
@@ -104,10 +104,10 @@ function sourceRows(groups: Array<Group & { source: string }>) {
 
 /**
  * One agency's own usage for a UTC month. Only rows with this agencyId are read, and our team's
- * chats on its clients are left out for every viewer (the platform report has them).
+ * chats and Brain fills on its clients are left out for every viewer (the platform report has them).
  */
 export async function agencyUsageReport(agencyId: string, month: string): Promise<AgencyUsageReport> {
-  const where = { agencyId, source: { not: TEAM_CHAT_SOURCE }, createdAt: monthRange(month) }
+  const where = { agencyId, source: { notIn: TEAM_SOURCES }, createdAt: monthRange(month) }
   const [agents, clients, sources] = await Promise.all([
     prisma.aiUsageEvent.groupBy({ by: ['agentKey'], where, _count: { _all: true }, _sum: SUMS }),
     prisma.aiUsageEvent.groupBy({ by: ['clientAccountId'], where, _count: { _all: true }, _sum: SUMS }),
