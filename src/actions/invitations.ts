@@ -7,6 +7,7 @@ import prisma from "@/lib/prisma";
 import { sendEmail, getAppUrl, TEAM_EMAIL } from "@/lib/email";
 import { UserInvitationEmail } from "@/lib/email-templates";
 import { getPlatformBrand } from "@/lib/platform/brand";
+import { OutboundBlockedError } from "@/lib/platform/outbound";
 import { groupProjectsByAgency, sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 
 const INVITATION_EXPIRY_DAYS = 7;
@@ -27,6 +28,37 @@ interface VerifyInvitationResult {
     creatorName: string | null;
   };
   error?: string;
+}
+
+// Sends one team invitation email (CLIENT users get no invitation). Returns null
+// when it went out, else the reason: sendEmail reports most failures in its
+// result and throws only when safe mode refuses the address.
+async function emailTeamInvitation(
+  invitation: { email: string; name?: string | null; role: Role; token: string },
+  inviterName: string | null,
+  subject: string
+): Promise<string | null> {
+  try {
+    const result = await sendEmail({
+      to: invitation.email,
+      subject,
+      react: UserInvitationEmail({
+        recipientName: invitation.name || undefined,
+        recipientEmail: invitation.email,
+        inviterName: inviterName || "An administrator",
+        role: invitation.role,
+        acceptUrl: `${getAppUrl()}/register?token=${invitation.token}`,
+        expiresInDays: INVITATION_EXPIRY_DAYS,
+      }),
+      context: TEAM_EMAIL,
+    });
+    return result.success ? null : `Invitation not sent: ${result.error || "the email failed"}`;
+  } catch (error) {
+    console.error("Failed to email invitation:", error);
+    return error instanceof OutboundBlockedError
+      ? "Invitation not sent: email sending is off for this address (safe mode)"
+      : "Invitation not sent: the email failed";
+  }
 }
 
 export async function sendInvitation(data: {
@@ -110,23 +142,22 @@ export async function sendInvitation(data: {
       },
     });
 
-    // Send invitation email
-    const acceptUrl = `${getAppUrl()}/register?token=${invitation.token}`;
-
-    await sendEmail({
-      to: data.email,
-      subject: `You've been invited to join ${getPlatformBrand().name}`,
-      react: UserInvitationEmail({
-        recipientName: data.name,
-        recipientEmail: data.email,
-        inviterName: currentUser.name || "An administrator",
-        role: data.role,
-        acceptUrl,
-        expiresInDays: INVITATION_EXPIRY_DAYS,
-      }),
-      // Team invitations only (CLIENT users get no invitation).
-      context: TEAM_EMAIL,
-    });
+    const emailError = await emailTeamInvitation(
+      { email: data.email, name: data.name, role: data.role, token: invitation.token },
+      currentUser.name,
+      `You've been invited to join ${getPlatformBrand().name}`
+    );
+    if (emailError) {
+      // Nobody got the link: remove the invitation, or the pending check above
+      // refuses a retry until it expires.
+      try {
+        await prisma.invitation.delete({ where: { id: invitation.id } });
+      } catch (error) {
+        console.error("Failed to remove unsent invitation:", error);
+        return { success: false, error: `${emailError}. Cancel it under Pending Invitations before trying again` };
+      }
+      return { success: false, error: emailError };
+    }
 
     return { success: true };
   } catch (error) {
@@ -434,6 +465,15 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
       return { success: false, error: "This invitation has already been used" };
     }
 
+    const emailError = await emailTeamInvitation(
+      invitation,
+      currentUser.name,
+      `Reminder: You've been invited to join ${getPlatformBrand().name}`
+    );
+    if (emailError) {
+      return { success: false, error: emailError };
+    }
+
     // Extend expiration
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + INVITATION_EXPIRY_DAYS);
@@ -441,24 +481,6 @@ export async function resendInvitation(invitationId: string): Promise<{ success:
     await prisma.invitation.update({
       where: { id: invitationId },
       data: { expiresAt },
-    });
-
-    // Resend email
-    const acceptUrl = `${getAppUrl()}/register?token=${invitation.token}`;
-
-    await sendEmail({
-      to: invitation.email,
-      subject: `Reminder: You've been invited to join ${getPlatformBrand().name}`,
-      react: UserInvitationEmail({
-        recipientName: invitation.name || undefined,
-        recipientEmail: invitation.email,
-        inviterName: currentUser.name || "An administrator",
-        role: invitation.role,
-        acceptUrl,
-        expiresInDays: INVITATION_EXPIRY_DAYS,
-      }),
-      // Team invitations only (CLIENT users get no invitation).
-      context: TEAM_EMAIL,
     });
 
     return { success: true };
