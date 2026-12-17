@@ -3,7 +3,8 @@
 // TypeScript sees it, so comments and strings can't fool it) and fails when:
 // - a file names one of the five agent models and never calls a filter from ../visibility,
 // - a file imports the loaders or the engine that work on such rows and isn't listed for it,
-// - a portal action or route finds its row without the filter.
+// - a portal action or route finds its row without the filter,
+// - a file other than chat-read.ts uses liveTeamWork, the exception for our team's live work.
 // A file that rightly does one of these is listed below with the reason.
 import fs from 'fs'
 import path from 'path'
@@ -71,7 +72,9 @@ const ENTRIES = [
 
 const VISIBILITY = 'lib/agency-agents/visibility'
 const CHAT_READ = 'lib/agency-agents/chat-read'
-const FILTERS = ['visibleWork', 'visibleInChat', 'liveTeamWork', 'runSees']
+const FILTERS = ['visibleWork', 'visibleInChat', 'runSees']
+/** Lets TEAM rows through, so it isn't a filter: only chat-read.ts may use it, which then checks each is really out. */
+const LIVE_TEAM = 'liveTeamWork'
 /** Loaders in chat-read.ts that build the filter from the viewer they are given (checked below). */
 const LOADERS = ['loadChatView', 'loadClientActions', 'loadAgentAction', 'loadClientDeliverables', 'isLiveTeamImage']
 
@@ -185,6 +188,11 @@ function problems(file: string, src: string): string[] {
     if (filtered && file in LISTED) out.push('is on a reason list but uses the filter now: take it off')
   }
 
+  if (file !== `${VISIBILITY}.ts` && file !== `${CHAT_READ}.ts`) {
+    const named = some(sf, (n) => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === LIVE_TEAM)
+    if (named) out.push(`uses ${LIVE_TEAM}: only chat-read.ts may, which then checks that the work is really out`)
+  }
+
   for (const [module, allowed] of Object.entries(IMPORTERS)) {
     if (imports.some((i) => i.module === module) && !allowed.includes(file)) out.push(`imports ${module} and isn't listed for it`)
   }
@@ -219,7 +227,7 @@ function walk(dir: string): string[] {
 
 const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8')
 // Only files whose raw text holds one of these words can break a rule; the rest aren't parsed.
-const WORTH_PARSING = /agent(?:Chat|File|Deliverable|Proposal)|Agent(?:Chat|File|Deliverable|Proposal)|chat-read|deliver|run/
+const WORTH_PARSING = /agent(?:Chat|File|Deliverable|Proposal)|Agent(?:Chat|File|Deliverable|Proposal)|chat-read|deliver|run|liveTeamWork/
 const files = walk(SRC)
   .map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
   .filter((f) => WORTH_PARSING.test(read(f)))
@@ -259,13 +267,15 @@ describe('agent chats and work in the repo', () => {
     const file = `${CHAT_READ}.ts`
     const sf = parse(file, read(file))
     const filters = localNames(valueImports(file, sf), VISIBILITY, FILTERS)
+    const liveTeam = localNames(valueImports(file, sf), VISIBILITY, [LIVE_TEAM])
     const readers = exportedFunctions(sf).filter((f) => f.node && namesModel(f.node))
     // failStaleRuns marks a stuck reply failed by chat id and returns a count; its callers found the chat first.
     expect(readers.map((f) => f.name).sort()).toEqual([...LOADERS, 'failStaleRuns'].sort())
     for (const { name, node } of readers) {
       if (name === 'failStaleRuns') continue
       const takesViewer = (node as ts.FunctionDeclaration).parameters.some((p) => p.type?.getText(sf) === 'PortalContext')
-      expect([name, takesViewer, calls(node!, filters)]).toEqual([name, true, true])
+      // The one loader that is only about our team's live work.
+      expect([name, takesViewer, calls(node!, name === 'isLiveTeamImage' ? liveTeam : filters)]).toEqual([name, true, true])
     }
   })
 
@@ -336,6 +346,24 @@ describe('the guard', () => {
     "// import { approveAction } from '@/lib/agency-agents/actions/run'",
   ])('lets anyone import types: %s', (src) => {
     expect(problems(NEW, src)).toEqual([])
+  })
+
+  const LIVE = ['uses liveTeamWork: only chat-read.ts may, which then checks that the work is really out']
+  it.each([
+    ["an import", "import { liveTeamWork } from '@/lib/agency-agents/visibility'\nexport const w = liveTeamWork"],
+    ["an alias", "import { liveTeamWork as visible } from '@/lib/agency-agents/visibility'\nexport const w = (me: any) => visible(me, new Date())"],
+    ["a namespace", "import * as v from '@/lib/agency-agents/visibility'\nexport const w = (me: any) => v.liveTeamWork(me, new Date())"],
+    ["brackets", "import * as v from '@/lib/agency-agents/visibility'\nexport const w = (me: any) => v['liveTeamWork'](me, new Date())"],
+    ["a re-export", "export { liveTeamWork } from '@/lib/agency-agents/visibility'"],
+  ])('refuses liveTeamWork through %s outside chat-read.ts', (_case, src) => {
+    expect(problems(NEW, src)).toEqual(LIVE)
+    expect(problems('lib/agency-agents/chat-read.ts', src)).toEqual([])
+  })
+
+  it("doesn't count liveTeamWork as a filter", () => {
+    const src = "import { liveTeamWork } from '@/lib/agency-agents/visibility'\nexport async function x(db: any, me: any) { return db.agentProposal.findFirst({ where: liveTeamWork(me, new Date()) }) }"
+    expect(problems(NEW, src)).toEqual([...UNFILTERED, ...LIVE])
+    expect(problems(ENTRIES[1], src)).toEqual([...UNFILTERED, ...LIVE, "x doesn't filter by the viewer"])
   })
 
   describe('an entry point', () => {

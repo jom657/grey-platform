@@ -66,6 +66,7 @@ import {
   gbpReviewReplyExecutor,
 } from '../executors/gbp'
 import { ACTION_EXECUTORS } from '../executors'
+import { isScheduleNote } from '../executors/types'
 
 const HOUSE = 'agency_magnet'
 const CANARY = 'agCanary'
@@ -225,6 +226,7 @@ describe('gbp_post execute', () => {
     seedPost('p1', 'cC', 'SCHEDULED', new Date(at))
     const ctx = ctxFor(CANARY, 'cC', { body: 'Hello', scheduledFor: '2026-12-20T09:00:00Z' })
     expect(await gbpPostExecutor.execute(ctx)).toEqual({ ok: true, note: `Scheduled for ${at}.` })
+    expect([isScheduleNote(`Scheduled for ${at}.`), isScheduleNote('Posted to Business Profile.')]).toEqual([true, false])
     expect(createGbpPostFromPayloadWith.mock.calls[0][2].scheduledFor).toEqual(new Date(at))
   })
 
@@ -469,6 +471,14 @@ describe('live', () => {
     ]
     expect(await held(CANARY)).toEqual(['PUBLISHED'])
     expect(await held(OTHER)).toEqual([])
+  })
+
+  it('a post that holds carries its own text and button, and whether its image is still the one the action saved', async () => {
+    const row = { clientAccountId: 'cC', status: 'PUBLISHED', scheduledFor: null, body: 'Text', ctaType: 'BOOK', ctaUrl: 'https://a.test', imageDriveFileId: 'd' }
+    t.gbpPost.push({ ...row, id: 'own', imageSource: 'AGENT' }, { ...row, id: 'manual', imageSource: 'MANUAL' }, { ...row, id: 'noId', imageSource: 'AGENT', imageDriveFileId: null })
+    const held = await gbpPostExecutor.live!.holds!(db.scoped(CANARY) as unknown as TenantDb, ['own', 'manual', 'noId'], NOW)
+    const post = { body: 'Text', ctaType: 'BOOK', ctaUrl: 'https://a.test' }
+    expect(Object.fromEntries(held)).toEqual({ own: { post, runImage: true }, manual: { post, runImage: false }, noId: { post, runImage: false } })
   })
 
   it('a reply and a profile update are live at once with no second check; drafts, SEO fixes and Drive files never are', async () => {

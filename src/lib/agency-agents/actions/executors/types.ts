@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { TenantDb } from '@/lib/tenant/db'
 import type { ActionKind, ActionPayloadMap } from '../kinds'
+import type { LiveTarget } from '../preview'
 
 /**
  * What an executor gets when staff approve an action (W3 Task 6). The engine (`run.ts`) has already
@@ -37,9 +38,6 @@ export type ExecResult = { ok: true; url?: string | null; note?: string | null }
 
 export type PreflightResult = { error: string; detail?: string } | null
 
-/** A target that is really out. `channels`: for kinds that post to several, the payload's channels that went out. */
-export type LiveTarget = { channels?: string[] }
-
 export type ActionExecutor<K extends ActionKind = ActionKind> = {
   /** Options staff pass on Approve. Kinds without one take none: options sent to them are refused. */
   approvalSchema?: z.ZodType
@@ -71,6 +69,9 @@ export type ActionExecutor<K extends ActionKind = ActionKind> = {
     holds?(db: TenantDb, targetIds: string[], now: Date): Promise<Map<string, LiveTarget>>
   }
 }
+
+/** Is this result note one of a scheduled post ("Scheduled for ...")? It is wrong once the post is out. */
+export const isScheduleNote = (note: string | null): boolean => note?.startsWith('Scheduled ') === true
 
 /** Is the post's own time still ahead? */
 export function isAhead(scheduledFor: Date | string | null, now: Date): scheduledFor is Date | string {

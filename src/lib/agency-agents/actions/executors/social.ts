@@ -27,6 +27,7 @@ import {
 import { POST_IMAGE_TOO_LARGE_MESSAGE, PostImageError, savePostImage } from '@/lib/platform/post-images'
 import { loadRunFile } from '@/lib/agency-agents/run-files'
 import { AGENT_SOCIAL_CHANNELS } from '../kinds'
+import type { LiveTarget } from '../preview'
 import { isAhead, postLiveAt, type ActionCtx, type ActionExecutor, type ExecResult } from './types'
 
 export const SOCIAL_OFF = 'Posting to social channels is off right now.'
@@ -61,7 +62,7 @@ async function publishedChannels(db: TenantDb, postId: string | null): Promise<S
 }
 
 /** Statuses in which a post may be out. HighLevel owns a post it has scheduled and reports no result back. */
-const LIVE_STATUSES: Record<string, readonly string[]> = {
+const LIVE_STATUSES: Record<NonNullable<LiveTarget['via']>, readonly string[]> = {
   PLATFORM: ['PUBLISHED', 'PARTIAL', 'PUBLISHING'],
   HIGHLEVEL: ['SCHEDULED', 'PUBLISHED'],
 }
@@ -206,13 +207,15 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
     async holds(db, targetIds, now) {
       const posts = await db.clientSocialPost.findMany({
         where: { id: { in: targetIds } },
-        select: { id: true, via: true, status: true, results: true, scheduledFor: true },
+        select: { id: true, via: true, status: true, results: true, scheduledFor: true, imageDriveFileId: true },
       })
-      const out = posts.filter((p) => LIVE_STATUSES[p.via]?.includes(p.status) && !isAhead(p.scheduledFor, now))
       return new Map(
-        out.flatMap((p) => {
+        posts.flatMap((p) => {
+          const via = p.via as NonNullable<LiveTarget['via']>
           const sent = sentChannels(p.results)
-          return sent.size > 0 ? [[p.id, { channels: channelKeys(sent) }] as const] : []
+          if (!LIVE_STATUSES[via]?.includes(p.status) || isAhead(p.scheduledFor, now) || sent.size === 0) return []
+          // Nothing changes a social post's text or image once it is made, so the rest is as proposed.
+          return [[p.id, { channels: channelKeys(sent), via, runImage: p.imageDriveFileId !== null }] as const]
         }),
       )
     },

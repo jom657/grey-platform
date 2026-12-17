@@ -149,9 +149,31 @@ describe("describeTeamWork: our team's live work as an agency sees it", () => {
     },
   )
 
-  it('a Business Profile post names its location without the Google id', () => {
-    expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456', locationTitle: 'Acme Gutters' }, {}).fields).toEqual([{ label: 'Location', value: 'Acme Gutters' }])
-    expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456' }, {}).fields).toEqual([])
+  describe('a Business Profile post', () => {
+    const data: ActionPayloadMap['gbp_post'] = { body: 'Proposed', ctaType: 'SHOP', ctaUrl: 'https://proposed.test', imageFile: 'a.png', scheduledFor: '2026-12-20T09:00:00Z' }
+    const post = { body: 'Published', ctaType: 'BOOK', ctaUrl: 'https://published.test' }
+
+    it('is the published text and button, with no schedule', () => {
+      const p = describeTeamWork('gbp_post', data, { post, runImage: true })
+      expect(p).toMatchObject({ body: 'Published', imageFile: 'a.png', scheduledFor: null })
+      expect(p.fields).toEqual([{ label: 'Button', value: 'Book' }, { label: 'Button link', value: 'https://published.test' }])
+    })
+
+    it('shows the button as it is sent to Google: none without a link, Learn more without a type', () => {
+      expect(describeTeamWork('gbp_post', data, { post: { ...post, ctaUrl: null } }).fields).toEqual([])
+      expect(describeTeamWork('gbp_post', data, { post: { ...post, ctaType: null } }).fields[0]).toEqual({ label: 'Button', value: 'Learn more' })
+    })
+
+    it('names no image unless it is still the run image, and refuses without the post', () => {
+      expect(describeTeamWork('gbp_post', data, { post }).imageFile).toBeNull()
+      expect(() => describeTeamWork('gbp_post', data, {})).toThrow()
+    })
+
+    it('names its location without the Google id', () => {
+      const bare = { post: { body: 'Hi', ctaType: null, ctaUrl: null } }
+      expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456', locationTitle: 'Acme Gutters' }, bare).fields).toEqual([{ label: 'Location', value: 'Acme Gutters' }])
+      expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456' }, bare).fields).toEqual([])
+    })
   })
 
   it('a social post lists only the channels that went out', () => {

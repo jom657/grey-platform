@@ -152,8 +152,22 @@ export const gbpPostExecutor: ActionExecutor<'gbp_post'> = {
       return targetId ? postLiveAt(await readPost(ctx.db, targetId), ctx.now) : null
     },
     async holds(db, targetIds, now) {
-      const posts = await db.gbpPost.findMany({ where: { id: { in: targetIds }, status: 'PUBLISHED' }, select: { id: true, scheduledFor: true } })
-      return new Map(posts.filter((p) => !isAhead(p.scheduledFor, now)).map((p) => [p.id, {}]))
+      const posts = await db.gbpPost.findMany({
+        where: { id: { in: targetIds }, status: 'PUBLISHED' },
+        select: { id: true, scheduledFor: true, body: true, ctaType: true, ctaUrl: true, imageSource: true, imageDriveFileId: true },
+      })
+      return new Map(
+        posts
+          .filter((p) => !isAhead(p.scheduledFor, now))
+          .map((p) => [
+            p.id,
+            {
+              post: { body: p.body, ctaType: p.ctaType, ctaUrl: p.ctaUrl },
+              // Only createGbpPostFromPayloadWith writes AGENT; every way to replace the image writes another source.
+              runImage: p.imageSource === 'AGENT' && p.imageDriveFileId !== null,
+            },
+          ]),
+      )
     },
   },
 }

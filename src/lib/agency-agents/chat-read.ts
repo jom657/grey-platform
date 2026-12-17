@@ -15,9 +15,9 @@ import type { TenantDb } from '@/lib/tenant/db'
 import { newTokens } from '@/lib/ai-usage/usage'
 import { largeFileExpiresAt, storedLargeFiles } from '@/lib/agency-agents/run-files'
 import { isActionKind, type ActionKind, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
-import { describeAction, describeTeamWork, type ActionPreview, type DescribeExtras } from '@/lib/agency-agents/actions/preview'
+import { describeAction, describeTeamWork, type ActionPreview, type DescribeExtras, type LiveTarget } from '@/lib/agency-agents/actions/preview'
 import { ACTION_EXECUTORS } from '@/lib/agency-agents/actions/executors'
-import type { LiveTarget } from '@/lib/agency-agents/actions/executors/types'
+import { isScheduleNote } from '@/lib/agency-agents/actions/executors/types'
 import { failStaleActions } from '@/lib/agency-agents/actions/run'
 import { resolveSocialRoute } from '@/lib/blog/social-posts'
 
@@ -352,6 +352,8 @@ const DECIDED_ACTION_STATUSES = ['DONE', 'DISMISSED'] as const
 const OPEN_ACTIONS_SHOWN = 100
 const DECIDED_ACTIONS_SHOWN = 30
 const LIVE_TEAM_ACTIONS_SHOWN = 30
+/** Read before the check that each is really out, so posts that never went out don't use up the places. */
+const LIVE_TEAM_ACTIONS_READ = 200
 const UNKNOWN_ACTION_TITLE = 'Agent action'
 
 const ACTION_ROW_SELECT = {
@@ -418,7 +420,7 @@ function payloadString(p: Record<string, unknown>, key: string): string | null {
 function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: DescribeExtras, live?: LiveTeamRow): ActionPreview {
   const data = payload as ActionPayloadMap[ActionKind]
   try {
-    return live ? describeTeamWork(kind, data, { approval: live.approval, channels: live.out.channels }, extras) : describeAction(kind, data, extras)
+    return live ? describeTeamWork(kind, data, { ...live.out, approval: live.approval }, extras) : describeAction(kind, data, extras)
   } catch {
     return { title: UNKNOWN_ACTION_TITLE, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null, profile: null }
   }
@@ -518,10 +520,14 @@ async function loadLiveTeamRows(
   })
 }
 
-/** The stored file each row's image names (same reply, same name; the first one stored), by row id. */
-async function imageFileIds(db: TenantDb, rows: { id: string; messageId: string | null; payload: unknown }[]): Promise<Map<string, string>> {
+/**
+ * The stored file each row's image names (same reply, same name; the first one stored), by row id. Our
+ * team's live work has one only while the post's image is still that file.
+ */
+async function imageFileIds(db: TenantDb, rows: (ActionRow | LiveTeamRow)[]): Promise<Map<string, string>> {
   const named = rows.flatMap((r) => {
     const name = payloadString(payloadObject(r.payload), 'imageFile')
+    if ('out' in r && r.out.runImage !== true) return []
     return r.messageId && name ? [{ id: r.id, messageId: r.messageId, name }] : []
   })
   if (named.length === 0) return new Map()
@@ -564,7 +570,7 @@ async function toActionViews(db: TenantDb, rows: (ActionRow | LiveTeamRow)[], me
   if (known.length === 0) return []
 
   const reviewRows = known.filter((r) => r.kind === 'gbp_review_reply' && payloadString(r.data, 'reviewId'))
-  const socialClients = unique(known.filter((r) => r.kind === 'social_post').map((r) => r.clientAccountId))
+  const socialClients = unique(known.filter((r) => r.kind === 'social_post' && !r.live).map((r) => r.clientAccountId))
   const profileClients = unique(known.filter((r) => r.kind === 'gbp_profile_update').map((r) => r.clientAccountId))
 
   const [reviews, images, vias, cancellable, profileUpdates] = await Promise.all([
@@ -604,7 +610,10 @@ async function toActionViews(db: TenantDb, rows: (ActionRow | LiveTeamRow)[], me
       lastProfileUpdateAt: r.kind === 'gbp_profile_update' ? (profileUpdates.get(r.clientAccountId) ?? null) : null,
       createdAt: r.createdAt.toISOString(),
     }
-    if (r.live) return { ...shared, status: 'DONE', payload: {}, error: null, canCancel: false, byAccountTeam: true }
+    if (r.live) {
+      const resultNote = isScheduleNote(r.resultNote) ? null : r.resultNote
+      return { ...shared, resultNote, status: 'DONE', payload: {}, error: null, canCancel: false, byAccountTeam: true }
+    }
     const view: ActionView = {
       ...shared,
       status: r.status as ActionStatus,
@@ -647,9 +656,9 @@ export async function loadClientActions(
       take: DECIDED_ACTIONS_SHOWN,
       select: ACTION_ROW_SELECT,
     }),
-    live ? loadLiveTeamRows(db, live, { clientAccountId }, LIVE_TEAM_ACTIONS_SHOWN) : [],
+    live ? loadLiveTeamRows(db, live, { clientAccountId }, LIVE_TEAM_ACTIONS_READ) : [],
   ])
-  return toActionViews(db, [...(open as ActionRow[]), ...(decided as ActionRow[]), ...byTeam], me)
+  return toActionViews(db, [...(open as ActionRow[]), ...(decided as ActionRow[]), ...byTeam.slice(0, LIVE_TEAM_ACTIONS_SHOWN)], me)
 }
 
 /**

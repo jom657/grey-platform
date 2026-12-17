@@ -492,13 +492,17 @@ describe("our team's live work", () => {
       },
       ...over,
     })
-  const post = (over: Row = {}) => db.gbpPost.push({ id: 'g1', clientAccountId: 'cA', status: 'PUBLISHED', scheduledFor: null, ...over })
+  const post = (over: Row = {}) => 
+    db.gbpPost.push({
+      id: 'g1', clientAccountId: 'cA', status: 'PUBLISHED', scheduledFor: null, body: 'Now hiring.', ctaType: null, ctaUrl: null,
+      imageDriveFileId: 'drive1', imageSource: 'AGENT', ...over,
+    })
   const ok = (channel: string) => ({ channel, status: 'PUBLISHED', externalId: 'x' })
   const bad = (channel: string) => ({ channel, status: 'FAILED', error: 'raw provider 4711' })
   const socialPost = (over: Row = {}) =>
     db.clientSocialPost.push({
       id: 's1', clientAccountId: 'cA', via: 'PLATFORM', channels: ['FACEBOOK', 'INSTAGRAM'], status: 'PUBLISHED', scheduledFor: null,
-      results: [ok('FACEBOOK'), ok('INSTAGRAM')], ...over,
+      results: [ok('FACEBOOK'), ok('INSTAGRAM')], imageDriveFileId: 'drive1', ...over,
     })
   const file = (id: string, name: string, over: Row = {}) =>
     db.agentFile.push({ id, chatId: 'chatT', messageId: 'rT', name, size: 3, mimeType: 'image/png', data: new Uint8Array([1]), createdAt: at(9), ...over })
@@ -618,6 +622,77 @@ describe("our team's live work", () => {
     expect(isCancellable).not.toHaveBeenCalled()
   })
 
+  describe('agency: a Business Profile post changed after a failed attempt, then published', () => {
+    const payload = { body: 'INTERNAL draft', ctaType: 'BOOK', ctaUrl: 'https://draft.test', imageFile: 'post.png' }
+
+    it('shows the published text and button, not the ones the agent proposed', async () => {
+      post({ body: 'Published text', ctaType: 'CALL', ctaUrl: 'https://real.test' })
+      db.agentProposal.push(team({ payload }))
+      const [a] = await listed()
+      expect(a.preview.body).toBe('Published text')
+      expect(a.preview.fields).toEqual([{ label: 'Button', value: 'Call' }, { label: 'Button link', value: 'https://real.test' }])
+      expect(JSON.stringify([a, await getAgentAction('tLive')])).not.toMatch(/INTERNAL|draft/)
+      expect(await open('fImage')).toBe(200)
+    })
+
+    it.each([
+      ['replaced by hand', { imageSource: 'MANUAL', imageDriveFileId: 'other' }],
+      ['replaced from Drive', { imageSource: 'DRIVE', imageDriveFileId: 'other' }],
+      ['of unknown origin', { imageSource: null }],
+      ['that was never there', { imageSource: null, imageDriveFileId: null }],
+    ])('an image %s is neither on the card nor served', async (_case, image) => {
+      post(image)
+      db.agentProposal.push(team({ payload }))
+      const [a] = await listed()
+      expect([a.imageFileId, a.preview.imageFile]).toEqual([null, null])
+      expect(await open('fImage')).toBe(404)
+      // Our team still sees what was proposed.
+      portalAuth.mockResolvedValue(memberInA)
+      expect((await listed())[0]).toMatchObject({ imageFileId: 'fImage', preview: { body: 'INTERNAL draft', imageFile: 'post.png' } })
+    })
+  })
+
+  it('agency: a social post made without its image shows and serves none', async () => {
+    socialPost({ imageDriveFileId: null })
+    db.agentProposal.push(social())
+    expect((await listed())[0]).toMatchObject({ imageFileId: null, preview: { imageFile: null } })
+    expect(await open('fImage')).toBe(404)
+  })
+
+  it('agency: a live post never says it is scheduled; our team keeps the note and the time', async () => {
+    const when = at(60)
+    const payload = { scheduledFor: when.toISOString() }
+    post({ scheduledFor: when })
+    socialPost({ scheduledFor: when })
+    socialPost({ id: 's2', scheduledFor: when, via: 'HIGHLEVEL', status: 'SCHEDULED' })
+    db.agentProposal.push(
+      team({ payload: { body: 'x', ...payload }, resultNote: `Scheduled for ${when.toISOString()}.` }),
+      social({ id: 'sP', payload: { text: 'x', channels: ['facebook'], ...payload }, resultNote: `Scheduled for ${when.toISOString()}.` }),
+      social({ id: 'sH', targetId: 's2', payload: { text: 'x', channels: ['facebook'], ...payload }, resultNote: `Scheduled in HighLevel Social Planner for ${when.toISOString()}.` }),
+    )
+    const agency = await listed()
+    expect(agency).toHaveLength(3)
+    for (const a of agency) expect([a.resultNote, a.preview.scheduledFor]).toEqual([null, null])
+    portalAuth.mockResolvedValue(memberInA)
+    for (const a of await listed()) {
+      expect(a.resultNote).toMatch(/^Scheduled /)
+      expect(a.preview.scheduledFor).toBe(when.toISOString())
+    }
+  })
+
+  it("agency: the via line is the route the post took, not the client's route now", async () => {
+    socialPost()
+    db.agentProposal.push(social())
+    resolveSocialRoute.mockResolvedValue({ via: 'HIGHLEVEL', locationId: 'loc1', canPost: true })
+    expect((await listed())[0].preview.via).toBe("Through the client's connected channels")
+    expect(resolveSocialRoute).not.toHaveBeenCalled()
+    db.clientSocialPost[0].via = 'HIGHLEVEL'
+    resolveSocialRoute.mockResolvedValue({ via: 'PLATFORM' })
+    expect((await listed())[0].preview.via).toBe('Through HighLevel Social Planner')
+    portalAuth.mockResolvedValue(memberInA)
+    expect((await listed())[0].preview.via).toBe("Through the client's connected channels")
+  })
+
   it("agency: a team profile update shows only what our team ticked, and none of the agent's reasons", async () => {
     db.agentProposal.push(profile({ approval: { fields: ['description'] } }))
     const ticked = (await listed())[0]
@@ -689,6 +764,14 @@ describe("our team's live work", () => {
     const list = await ids()
     expect(list).toHaveLength(31)
     expect(list.slice(0, 3)).toEqual(['own', 't34', 't33'])
+  })
+
+  it("agency: posts that didn't go out don't push real work off the list", async () => {
+    for (let i = 0; i < 60; i++) db.agentProposal.push(team({ id: `dead${i}`, targetId: 'gone', wentLiveAt: at(i + 1) }))
+    for (let i = 0; i < 35; i++) db.agentProposal.push(reply({ id: `t${i}`, wentLiveAt: at(100 + i) }))
+    const list = await ids()
+    expect(list).toHaveLength(30)
+    expect([list[0], list[29]]).toEqual(['t0', 't29'])
   })
 
   it("agency: a post that can't be checked is left out, the rest of the list stays", async () => {
