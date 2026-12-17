@@ -2,7 +2,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     gbpAutomationConfig: { findMany: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-    gbpPost: { create: jest.fn(), update: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    gbpPost: { create: jest.fn(), update: jest.fn(), findMany: jest.fn(), updateMany: jest.fn(), updateManyAndReturn: jest.fn() },
     clientAccount: { findUnique: jest.fn() },
   },
 }));
@@ -28,7 +28,7 @@ import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 
 const db = prisma as unknown as {
   gbpAutomationConfig: { findMany: jest.Mock; update: jest.Mock };
-  gbpPost: { create: jest.Mock; update: jest.Mock; findMany: jest.Mock; updateMany: jest.Mock };
+  gbpPost: { create: jest.Mock; update: jest.Mock; findMany: jest.Mock; updateMany: jest.Mock; updateManyAndReturn: jest.Mock };
   clientAccount: { findUnique: jest.Mock };
 };
 
@@ -84,15 +84,70 @@ it("gated: creates a QUEUED post and does not publish", async () => {
   expect(r.queued).toBe(1);
 });
 
-it("auto + image: publishes to Google", async () => {
-  db.gbpAutomationConfig.findMany.mockResolvedValue([baseCfg({ postAutoPublish: true })]);
-  (createLocalPost as jest.Mock).mockResolvedValue("accounts/1/locations/2/localPosts/9");
-  const r = await tickGbpPosts();
-  expect(createLocalPost).toHaveBeenCalledTimes(1);
-  expect(db.gbpPost.update).toHaveBeenCalledWith(
-    expect.objectContaining({ data: expect.objectContaining({ status: "PUBLISHED", autoPublished: true }) })
-  );
-  expect(r.published).toBe(1);
+describe("auto + image", () => {
+  const NAME = "accounts/1/locations/2/localPosts/9";
+  /** The post as the database holds it when the job takes it. */
+  const row = { id: "post1", locationName: "accounts/1/locations/2", body: "Post body", ctaType: "LEARN_MORE", ctaUrl: "https://site.com", imageUrl: "https://img" };
+  beforeEach(() => {
+    db.gbpAutomationConfig.findMany.mockResolvedValue([baseCfg({ postAutoPublish: true })]);
+    db.gbpPost.updateManyAndReturn.mockResolvedValue([row]);
+    (createLocalPost as jest.Mock).mockReset().mockResolvedValue(NAME);
+  });
+
+  it("takes the post out of the queue, then publishes it", async () => {
+    const r = await tickGbpPosts();
+    expect(db.gbpPost.updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: "post1", status: "QUEUED" },
+      data: { status: "PUBLISHED", publishedAt: expect.any(Date) },
+    });
+    expect(createLocalPost).toHaveBeenCalledTimes(1);
+    expect(db.gbpPost.updateManyAndReturn.mock.invocationCallOrder[0]).toBeLessThan(
+      (createLocalPost as jest.Mock).mock.invocationCallOrder[0],
+    );
+    expect(db.gbpPost.update).toHaveBeenCalledWith({
+      where: { id: "post1" },
+      data: { googlePostName: NAME, error: null, autoPublished: true },
+    });
+    expect(notifyGbpPost).toHaveBeenCalledWith(expect.objectContaining({ kind: "published" }));
+    expect(r).toMatchObject({ published: 1, failed: 0, queued: 0 });
+  });
+
+  it("a post someone approved or discarded first is not sent again", async () => {
+    db.gbpPost.updateManyAndReturn.mockResolvedValue([]);
+    const r = await tickGbpPosts();
+    expect(createLocalPost).not.toHaveBeenCalled();
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+    expect(notifyGbpPost).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ published: 0, failed: 0, queued: 0 });
+  });
+
+  it("sends an edit saved before the post was taken", async () => {
+    db.gbpPost.updateManyAndReturn.mockResolvedValue([{ ...row, body: "Edited" }]);
+    await tickGbpPosts();
+    expect(createLocalPost).toHaveBeenCalledWith(row.locationName, expect.objectContaining({ summary: "Edited" }));
+  });
+
+  it("a Google failure goes FAILED and says why", async () => {
+    (createLocalPost as jest.Mock).mockRejectedValue(new Error("google 403"));
+    const r = await tickGbpPosts();
+    expect(db.gbpPost.update).toHaveBeenCalledWith({
+      where: { id: "post1" },
+      data: { status: "FAILED", publishedAt: null, error: "google 403" },
+    });
+    expect(notifyGbpPost).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "failed", post: expect.objectContaining({ body: "Post body", error: "google 403" }) }),
+    );
+    expect(r).toMatchObject({ published: 0, failed: 1 });
+  });
+
+  it("a database error after Google accepted the post never marks it FAILED, so it can't be sent again", async () => {
+    db.gbpPost.update.mockRejectedValueOnce(new Error("db down"));
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await tickGbpPosts();
+    expect(db.gbpPost.update.mock.calls.map((c) => c[0].data.status)).not.toContain("FAILED");
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
 });
 
 it("auto + NO image: falls back to the approval queue (no publish)", async () => {
@@ -145,7 +200,19 @@ describe("publishDueGbpPosts (W3 Task 8)", () => {
     (isGbpConfigured as jest.Mock).mockResolvedValue(true);
     db.clientAccount.findUnique.mockResolvedValue({ status: "ACTIVE" });
     db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
+    // The claim hands back the row it took.
+    db.gbpPost.updateManyAndReturn.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      ((await db.gbpPost.findMany.mock.results[0].value) as { id: string }[]).filter((p) => p.id === where.id),
+    );
     db.gbpPost.update.mockResolvedValue({});
+  });
+
+  it("sends the post as it is when claimed, so an image changed during the checks isn't lost", async () => {
+    db.gbpPost.findMany.mockResolvedValue([due()]);
+    db.gbpPost.updateManyAndReturn.mockResolvedValue([due({ imageUrl: "https://img/new" })]);
+    (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/1");
+    expect(await publishDueGbpPosts(NOW)).toEqual({ published: 1, failed: 0 });
+    expect(createLocalPost).toHaveBeenCalledWith("accounts/1/locations/2", expect.objectContaining({ mediaSourceUrl: "https://img/new" }));
   });
 
   it("publishDueGbpPosts publishes due SCHEDULED posts", async () => {
@@ -157,7 +224,7 @@ describe("publishDueGbpPosts (W3 Task 8)", () => {
       orderBy: { scheduledFor: "asc" },
       take: 50,
     });
-    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
+    expect(db.gbpPost.updateManyAndReturn).toHaveBeenCalledWith({
       where: { id: "s1", status: "SCHEDULED" },
       data: { status: "PUBLISHED", publishedAt: NOW },
     });
@@ -185,7 +252,7 @@ describe("publishDueGbpPosts (W3 Task 8)", () => {
 
   it("a post another tick already claimed is skipped", async () => {
     db.gbpPost.findMany.mockResolvedValue([due()]);
-    db.gbpPost.updateMany.mockResolvedValue({ count: 0 });
+    db.gbpPost.updateManyAndReturn.mockResolvedValue([]);
     expect(await publishDueGbpPosts(NOW)).toEqual({ published: 0, failed: 0 });
     expect(createLocalPost).not.toHaveBeenCalled();
   });
