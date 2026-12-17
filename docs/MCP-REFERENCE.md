@@ -146,9 +146,9 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 ## Agent MCP (internal)
 
-`/api/agent-mcp` is a separate MCP endpoint used only by the platform's own AI agents (Sonic, SEO, Content, Ads). It is not for external access keys: `Authorization: Bearer` takes a signed **run token** (agency, optional client, chat, agent, expiry of 30 minutes at most), not an API key. Rules: `.claude/rules/agency-agents.md`.
+`/api/agent-mcp` is a separate MCP endpoint used only by the platform's own AI agent. It is not for external access keys: `Authorization: Bearer` takes a signed **run token** (agency, optional client, chat, agent, access level `AGENCY` or `TEAM`, expiry of 30 minutes at most; a token without a level is refused), not an API key. Rules: `.claude/rules/agency-agents.md`.
 
-- **Auth and limits:** missing, expired or tampered token gives 401. The agency must have `tool:agents` and `agent:<key>`, checked on every request (403). 120 calls per 10 minutes per chat (429 with `Retry-After`). A token with a client reaches only that client; an agency-level token reaches any client of its agency. A client outside the agency gets "That client isn't available to this chat."
+- **Auth and limits:** missing, expired or tampered token gives 401. An `AGENCY` run needs the agency to have `tool:agents`, checked on every request (403); a `TEAM` run (our team's own chat) doesn't. The run sees only work of its own level. 120 calls per 10 minutes per chat (429 with `Retry-After`). A token with a client reaches only that client; an agency-level token reaches any client of its agency. A client outside the agency gets "That client isn't available to this chat."
 - **Reads (stored and live) or proposals.** Nothing changes live client data or sends anything. `keyword_data` and `serp_check` are paid reads under a monthly dollar limit per agency. Credentials are never returned.
 - **Files:** CSV exports and Drive files come back as C1 `resource` blocks (`agent-file:///<name>`) after a one-line summary, and the sidecar saves them to `./in/`. Inline results are cut at 50,000 characters with a next-page marker.
 
