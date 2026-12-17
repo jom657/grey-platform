@@ -2,7 +2,7 @@ jest.mock("@/lib/auth", () => ({ portalAuth: jest.fn() }));
 
 import { portalAuth, type PortalContext } from "@/lib/auth";
 import { requireTeamChatWrite } from "@/lib/portal/write-guard";
-import { accessFor, canWriteInChat, runSees, visibleInChat, visibleWork } from "../visibility";
+import { accessFor, canWriteInChat, liveTeamWork, runSees, visibleInChat, visibleWork } from "../visibility";
 
 const agency: PortalContext = { viewer: "agency", userId: "u1", agencyId: "a1", agencyRole: "OWNER", canWrite: true };
 const staff: PortalContext = { viewer: "agency", userId: "u1", agencyId: "a1", agencyRole: "STAFF", canWrite: true };
@@ -30,6 +30,11 @@ describe("visibility", () => {
     expect(visibleInChat(staff)).toEqual({ chat: { access: "AGENCY" } });
     expect(visibleInChat(admin)).toEqual({});
     expect(visibleInChat(member)).toEqual({});
+  });
+  it("liveTeamWork: TEAM actions already live for an agency (and any unknown viewer), null for the team", () => {
+    const now = new Date("2026-12-18T09:00:00Z");
+    for (const me of [agency, staff, unknown]) expect(liveTeamWork(me, now)).toEqual({ access: "TEAM", kind: "ACTION", wentLiveAt: { lte: now } });
+    for (const me of [admin, manager, member]) expect(liveTeamWork(me, now)).toBeNull();
   });
   it("runSees: AGENCY run sees AGENCY only, TEAM run sees all", () => {
     expect(runSees("AGENCY")).toEqual({ access: "AGENCY" });

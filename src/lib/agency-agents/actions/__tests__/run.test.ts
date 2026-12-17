@@ -134,6 +134,7 @@ function action(over: Row = {}): Row {
     resultNote: null,
     startedAt: null,
     finishedAt: null,
+    wentLiveAt: null,
     decidedById: null,
     decidedAt: null,
     ...over,
@@ -686,6 +687,111 @@ describe('cancelActionSchedule', () => {
       status: 'DONE',
     })
     expect(row()).toMatchObject({ status: 'DONE', resultNote: 'Scheduled.' })
+  })
+})
+
+describe('wentLiveAt', () => {
+  const DONE_AT = at(3 * MIN)
+  const LATER = at(2 * 24 * 60 * MIN)
+  /** The claim reads NOW; the action finishes three minutes later. */
+  const slow = () => {
+    let n = 0
+    return { executors: executors(), now: () => (n++ < 2 ? NOW : DONE_AT) }
+  }
+  const liveNow = () => ({ at: jest.fn(async (ctx: { now: Date }) => ctx.now) })
+  /** An executor whose post reached some channels, then failed. */
+  const partly = (over: Partial<ActionExecutor> = {}) =>
+    makeExecutor({
+      execute: jest.fn(async (ctx) => {
+        await ctx.saveTarget('t1')
+        return { ok: false as const, error: 'Posted to Facebook. Instagram failed.' }
+      }),
+      hasPublishedParts: jest.fn(async () => true),
+      live: liveNow(),
+      ...over,
+    })
+
+  it('done, posted now: the finish time, not the time the run started', async () => {
+    exec = makeExecutor({ live: liveNow() })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', startedAt: NOW, finishedAt: DONE_AT, wentLiveAt: DONE_AT })
+  })
+
+  it('done, scheduled: the scheduled time, read from the saved target', async () => {
+    const live = { at: jest.fn(async () => LATER) }
+    exec = makeExecutor({
+      live,
+      execute: jest.fn(async (ctx) => {
+        await ctx.saveTarget('t1')
+        return { ok: true as const }
+      }),
+    })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', finishedAt: DONE_AT, wentLiveAt: LATER })
+    expect(live.at).toHaveBeenCalledWith(expect.objectContaining({ now: DONE_AT }), 't1')
+  })
+
+  it('failed, but some channels posted: the finish time', async () => {
+    exec = partly()
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', wentLiveAt: DONE_AT })
+  })
+
+  it('failed with nothing posted, or before there is a target: stays null', async () => {
+    exec = partly({ hasPublishedParts: jest.fn(async () => false) })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: 't1', wentLiveAt: null })
+    store.proposals = [action()]
+    exec = partly({ preflight: jest.fn(async () => ({ error: 'Connect it first.' })) })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: null, wentLiveAt: null })
+  })
+
+  it('already set by an earlier attempt: kept, whether this one fails or finishes', async () => {
+    const first = at(-60 * MIN)
+    for (const over of [{}, { execute: jest.fn(async () => ({ ok: true as const })) }]) {
+      store.proposals = [action({ status: 'FAILED', targetId: 't1', wentLiveAt: first })]
+      exec = partly(over)
+      await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+      expect(row()).toMatchObject({ attempts: 1, wentLiveAt: first })
+    }
+  })
+
+  it('an attempt that finished between this read and this claim keeps its time too', async () => {
+    const first = at(-MIN)
+    featureBlockFor.mockImplementationOnce(async () => {
+      row().wentLiveAt = first
+      return null
+    })
+    exec = partly()
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ attempts: 1, wentLiveAt: first })
+  })
+
+  it('schedule cancelled: null again', async () => {
+    exec = makeExecutor({ live: liveNow(), cancelScheduled: jest.fn(async () => ({ ok: true as const })) })
+    store.proposals = [action({ status: 'DONE', targetId: 't1', wentLiveAt: LATER })]
+    expect(await cancelActionSchedule('agA', 'a1', 'u1', deps())).toMatchObject({ ok: true })
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+  })
+
+  it('a kind with no `live` (a draft, an SEO fix, a Drive file) never sets it', async () => {
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+  })
+
+  it('a run failed as stale sets none', async () => {
+    store.proposals = [action({ status: 'RUNNING', startedAt: at(-16 * MIN), targetId: 't1' })]
+    await failStaleActions(tenantDb('agA') as unknown as TenantDb, { chatId: 'chat1' }, NOW)
+    expect(row()).toMatchObject({ status: 'FAILED', wentLiveAt: null })
+  })
+
+  it('a live time that can not be read leaves it null and the action DONE', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    exec = makeExecutor({ live: { at: jest.fn(async () => Promise.reject(new Error('db down'))) } })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, slow())).toMatchObject({ ok: true, status: 'DONE' })
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+    log.mockRestore()
   })
 })
 

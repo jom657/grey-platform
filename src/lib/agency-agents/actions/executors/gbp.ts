@@ -13,7 +13,7 @@ import { postGbpReplyWith } from '@/lib/gbp/reply-actions'
 import { GBP_LOCATION_GONE as LOCATION_GONE, pickGbpLocationName } from '@/lib/gbp/location-pick'
 import { POST_IMAGE_TOO_LARGE_MESSAGE, PostImageError, savePostImage } from '@/lib/platform/post-images'
 import { loadRunFile } from '@/lib/agency-agents/run-files'
-import type { ActionCtx, ActionExecutor, ExecResult, PreflightResult } from './types'
+import { isAhead, postLiveAt, type ActionCtx, type ActionExecutor, type ExecResult, type PreflightResult } from './types'
 
 export const GBP_CONNECT = 'Connect Business Profile for this agency first.'
 export const GBP_NO_LOCATION = NO_GBP_LOCATION
@@ -146,6 +146,16 @@ export const gbpPostExecutor: ActionExecutor<'gbp_post'> = {
     const res = await discardGbpPostWith(ctx.db, ctx.targetId)
     return res.ok ? { ok: true } : { ok: false, error: NOT_CANCELLABLE, detail: res.error }
   },
+
+  live: {
+    async at(ctx, targetId) {
+      return targetId ? postLiveAt(await readPost(ctx.db, targetId), ctx.now) : null
+    },
+    async holds(db, targetIds, now) {
+      const posts = await db.gbpPost.findMany({ where: { id: { in: targetIds }, status: 'PUBLISHED' }, select: { id: true, scheduledFor: true } })
+      return new Map(posts.filter((p) => !isAhead(p.scheduledFor, now)).map((p) => [p.id, {}]))
+    },
+  },
 }
 
 function findReview(ctx: ActionCtx<'gbp_review_reply'>) {
@@ -184,4 +194,6 @@ export const gbpReviewReplyExecutor: ActionExecutor<'gbp_review_reply'> = {
    * keeps one reply per review (posting again replaces it), so an edit or a dismiss just lets it go.
    */
   async discardTarget() {},
+
+  live: { at: async (ctx) => ctx.now },
 }

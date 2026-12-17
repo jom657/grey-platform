@@ -1,21 +1,23 @@
 // What the agent chat screens read (Plan 5, Task 5): the view types and the loaders behind the
 // chat actions. Every loader takes the caller's tenantDb(agencyId), so it only ever sees that
 // agency's chats, messages, files and work, and the viewer (`me`), from which it builds the filter itself
-// (visibility.ts), so an agency user never gets our team's own chats or work. File bytes (AgentFile.data) are never selected.
+// (visibility.ts), so an agency user never gets our team's own chats or work, except the reduced card of an
+// action that is live (`loadLiveTeamRows`). File bytes (AgentFile.data) are never selected.
 import type { AgentAccess } from '@prisma/client'
 import type { PortalContext } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
 import { chatChannel } from '@/lib/agency-agents/chat-events'
 import { AGENT_LABELS, missingForAgent, type AgentKey } from '@/lib/agency-agents/brain-profile'
-import { canWriteInChat, visibleWork } from '@/lib/agency-agents/visibility'
+import { canWriteInChat, liveTeamWork, visibleWork } from '@/lib/agency-agents/visibility'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
 import { newTokens } from '@/lib/ai-usage/usage'
 import { largeFileExpiresAt, storedLargeFiles } from '@/lib/agency-agents/run-files'
 import { isActionKind, type ActionKind, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
-import { describeAction, type ActionPreview, type DescribeExtras } from '@/lib/agency-agents/actions/preview'
+import { describeAction, describeTeamWork, type ActionPreview, type DescribeExtras } from '@/lib/agency-agents/actions/preview'
 import { ACTION_EXECUTORS } from '@/lib/agency-agents/actions/executors'
+import type { LiveTarget } from '@/lib/agency-agents/actions/executors/types'
 import { failStaleActions } from '@/lib/agency-agents/actions/run'
 import { resolveSocialRoute } from '@/lib/blog/social-posts'
 
@@ -67,14 +69,15 @@ export type ActionView = {
   status: ActionStatus
   /** The version staff saw; Edit sends it back so a stale edit is refused. */
   version: number
-  /** The stored payload, for the Edit dialog. */
+  /** The stored payload, for the Edit dialog. Empty when `byAccountTeam`. */
   payload: Record<string, unknown>
   preview: ActionPreview
   /** The run file the preview's image names (same reply), served by /api/agency-agents/files/<id>. */
   imageFileId: string | null
   clientAccountId: string
   clientName: string
-  agentKey: string
+  /** Left out when `byAccountTeam`. */
+  agentKey?: string
   /** A fixed public text. */
   error: string | null
   /** Raw provider text. Only present for the platform team; the key is left out entirely for agency users. */
@@ -86,6 +89,8 @@ export type ActionView = {
   /** Business Profile updates only: when the client's newest DONE profile update finished (ISO), else null. */
   lastProfileUpdateAt: string | null
   createdAt: string
+  /** Our team's finished work, shown to an agency read-only. False for our team, who see the row itself. */
+  byAccountTeam: boolean
 }
 
 export type ReplyUsageView = {
@@ -346,6 +351,7 @@ const OPEN_ACTION_STATUSES = ['PENDING', 'RUNNING', 'FAILED'] as const
 const DECIDED_ACTION_STATUSES = ['DONE', 'DISMISSED'] as const
 const OPEN_ACTIONS_SHOWN = 100
 const DECIDED_ACTIONS_SHOWN = 30
+const LIVE_TEAM_ACTIONS_SHOWN = 30
 const UNKNOWN_ACTION_TITLE = 'Agent action'
 
 const ACTION_ROW_SELECT = {
@@ -368,6 +374,9 @@ const ACTION_ROW_SELECT = {
   clientAccount: { select: { businessName: true } },
 } as const
 
+/** `approval` says which profile fields our team ticked. */
+const LIVE_ROW_SELECT = { ...ACTION_ROW_SELECT, approval: true } as const
+
 export type ActionRow = {
   id: string
   clientAccountId: string
@@ -387,6 +396,9 @@ export type ActionRow = {
   clientAccount: { businessName: string | null } | null
 }
 
+/** A TEAM action that is really out, with what went out of it. Only `loadLiveTeamRows` makes these. */
+type LiveTeamRow = ActionRow & { approval: unknown; out: LiveTarget }
+
 type Via = NonNullable<DescribeExtras['via']>
 
 function payloadObject(p: unknown): Record<string, unknown> {
@@ -403,9 +415,10 @@ function payloadString(p: Record<string, unknown>, key: string): string | null {
  * edit), but it is described as stored, without the schedule window, so a passed time still shows; a
  * payload that can't be described shows a plain title instead of failing the whole chat.
  */
-function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: DescribeExtras): ActionPreview {
+function previewOf(kind: ActionKind, payload: Record<string, unknown>, extras: DescribeExtras, live?: LiveTeamRow): ActionPreview {
+  const data = payload as ActionPayloadMap[ActionKind]
   try {
-    return describeAction(kind, payload as ActionPayloadMap[ActionKind], extras)
+    return live ? describeTeamWork(kind, data, { approval: live.approval, channels: live.out.channels }, extras) : describeAction(kind, data, extras)
   } catch {
     return { title: UNKNOWN_ACTION_TITLE, fields: [], body: null, imageFile: null, scheduledFor: null, via: null, review: null, profile: null }
   }
@@ -450,8 +463,9 @@ async function cancellableActions(db: TenantDb, rows: { id: string; kind: Action
 
 /** The finish time of the newest DONE Business Profile update the viewer may see, per client (one read). */
 async function lastProfileUpdates(db: TenantDb, clientIds: string[], me: PortalContext): Promise<Map<string, string>> {
+  const live = liveTeamWork(me, new Date())
   const rows = (await db.agentProposal.findMany({
-    where: { clientAccountId: { in: clientIds }, kind: 'ACTION', actionKind: 'gbp_profile_update', status: 'DONE', ...visibleWork(me) },
+    where: { clientAccountId: { in: clientIds }, kind: 'ACTION', actionKind: 'gbp_profile_update', status: 'DONE', ...(live ? { OR: [visibleWork(me), live] } : visibleWork(me)) },
     orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
     distinct: ['clientAccountId'],
     select: { clientAccountId: true, finishedAt: true },
@@ -462,22 +476,94 @@ async function lastProfileUpdates(db: TenantDb, clientIds: string[], me: PortalC
 }
 
 /**
+ * The rows of our team's work that an agency may see, of those that match `live` (from `liveTeamWork`):
+ * the kinds that go live, and for posts only those really out. This decides both the card and its image.
+ * A post that can't be checked is left out.
+ */
+async function loadLiveTeamRows(
+  db: TenantDb,
+  live: NonNullable<ReturnType<typeof liveTeamWork>>,
+  where: { id?: string; clientAccountId?: string; messageId?: string },
+  take?: number,
+): Promise<LiveTeamRow[]> {
+  const rows = (await db.agentProposal.findMany({
+    where: { ...where, ...live },
+    orderBy: [{ wentLiveAt: 'desc' }, { id: 'desc' }],
+    take,
+    select: LIVE_ROW_SELECT,
+  })) as (ActionRow & { approval: unknown })[]
+  const byKind = Map.groupBy(rows, (r) => r.actionKind ?? '')
+  const out = new Map<string, LiveTarget>()
+  await Promise.all(
+    [...byKind].map(async ([kind, mine]) => {
+      const check = isActionKind(kind) ? ACTION_EXECUTORS[kind]?.live : undefined
+      if (!check) return
+      if (!check.holds) return mine.forEach((r) => out.set(r.id, {}))
+      const targetIds = mine.flatMap((r) => r.targetId ?? [])
+      if (targetIds.length === 0) return
+      try {
+        const held = await check.holds(db, targetIds, live.wentLiveAt.lte)
+        for (const r of mine) {
+          const target = r.targetId ? held.get(r.targetId) : undefined
+          if (target) out.set(r.id, target)
+        }
+      } catch (e) {
+        console.error(`[agent-actions] checking live ${kind} actions failed:`, e instanceof Error ? e.message : String(e))
+      }
+    }),
+  )
+  return rows.flatMap((r) => {
+    const target = out.get(r.id)
+    return target ? [{ ...r, out: target }] : []
+  })
+}
+
+/** The stored file each row's image names (same reply, same name; the first one stored), by row id. */
+async function imageFileIds(db: TenantDb, rows: { id: string; messageId: string | null; payload: unknown }[]): Promise<Map<string, string>> {
+  const named = rows.flatMap((r) => {
+    const name = payloadString(payloadObject(r.payload), 'imageFile')
+    return r.messageId && name ? [{ id: r.id, messageId: r.messageId, name }] : []
+  })
+  if (named.length === 0) return new Map()
+  const files = await db.agentFile.findMany({
+    where: { messageId: { in: unique(named.map((n) => n.messageId)) }, name: { in: unique(named.map((n) => n.name)) } },
+    select: { id: true, name: true, messageId: true },
+    orderBy: { createdAt: 'asc' },
+  })
+  return new Map(
+    named.flatMap((n) => {
+      const file = files.find((f) => f.messageId === n.messageId && f.name === n.name)
+      return file ? [[n.id, file.id] as const] : []
+    }),
+  )
+}
+
+/** Is this file the image on a card of our team's live work that this viewer gets? For our team always false: they open files directly. */
+export async function isLiveTeamImage(db: TenantDb, fileId: string, me: PortalContext): Promise<boolean> {
+  const live = liveTeamWork(me, new Date())
+  if (!live) return false
+  const file = await db.agentFile.findFirst({ where: { id: fileId }, select: { messageId: true } })
+  if (!file) return false
+  const images = await imageFileIds(db, await loadLiveTeamRows(db, live, { messageId: file.messageId }))
+  return [...images.values()].includes(fileId)
+}
+
+/**
  * ACTION rows as cards, in the order given. Batched: one read for the reviews being answered
- * (`gbp_review_reply`), one for the image files the payloads name (same reply, same name), one for the
+ * (`gbp_review_reply`), one for the image files the payloads name (`imageFileIds`), one for the
  * last DONE profile update of each client with a profile update on screen, and the executors for
  * `canCancel`. Rows of a kind or status this build doesn't know are left out.
- * `errorDetail` is set only for the team.
+ * `errorDetail` is set only for the team. A `LiveTeamRow` becomes the reduced read-only card.
  */
-async function toActionViews(db: TenantDb, rows: ActionRow[], me: PortalContext): Promise<ActionView[]> {
+async function toActionViews(db: TenantDb, rows: (ActionRow | LiveTeamRow)[], me: PortalContext): Promise<ActionView[]> {
   const known = rows.flatMap((r) =>
     r.actionKind && isActionKind(r.actionKind) && ACTION_STATUSES.includes(r.status)
-      ? [{ ...r, kind: r.actionKind, data: payloadObject(r.payload) }]
+      ? [{ ...r, kind: r.actionKind, data: payloadObject(r.payload), live: 'out' in r ? r : undefined }]
       : [],
   )
   if (known.length === 0) return []
 
   const reviewRows = known.filter((r) => r.kind === 'gbp_review_reply' && payloadString(r.data, 'reviewId'))
-  const imageRows = known.filter((r) => r.messageId && payloadString(r.data, 'imageFile'))
   const socialClients = unique(known.filter((r) => r.kind === 'social_post').map((r) => r.clientAccountId))
   const profileClients = unique(known.filter((r) => r.kind === 'gbp_profile_update').map((r) => r.clientAccountId))
 
@@ -491,18 +577,9 @@ async function toActionViews(db: TenantDb, rows: ActionRow[], me: PortalContext)
           select: { reviewId: true, clientAccountId: true, reviewer: true, starRating: true, comment: true },
         })
       : Promise.resolve([] as { reviewId: string; clientAccountId: string; reviewer: string; starRating: number; comment: string | null }[]),
-    imageRows.length
-      ? db.agentFile.findMany({
-          where: {
-            messageId: { in: unique(imageRows.map((r) => r.messageId as string)) },
-            name: { in: unique(imageRows.map((r) => payloadString(r.data, 'imageFile') as string)) },
-          },
-          select: { id: true, name: true, messageId: true },
-          orderBy: { createdAt: 'asc' },
-        })
-      : Promise.resolve([] as { id: string; name: string; messageId: string }[]),
+    imageFileIds(db, known),
     socialClients.length ? socialVias(db, socialClients) : Promise.resolve(new Map<string, Via>()),
-    cancellableActions(db, known),
+    cancellableActions(db, known.filter((r) => !r.live)),
     profileClients.length ? lastProfileUpdates(db, profileClients, me) : Promise.resolve(new Map<string, string>()),
   ])
 
@@ -513,25 +590,29 @@ async function toActionViews(db: TenantDb, rows: ActionRow[], me: PortalContext)
       ...(review ? { review: { reviewer: review.reviewer, stars: review.starRating, comment: review.comment ?? '' } } : {}),
       ...(vias.has(r.clientAccountId) ? { via: vias.get(r.clientAccountId) } : {}),
     }
-    const imageName = payloadString(r.data, 'imageFile')
-    const image = imageName && r.messageId ? images.find((f) => f.messageId === r.messageId && f.name === imageName) : undefined
-    const view: ActionView = {
+    // What every viewer of the card gets. Anything else goes in the row's own view below.
+    const shared = {
       id: r.id,
       actionKind: r.kind,
-      status: r.status as ActionStatus,
       version: r.version,
-      payload: r.data,
-      preview: previewOf(r.kind, r.data, extras),
-      imageFileId: image?.id ?? null,
+      preview: previewOf(r.kind, r.data, extras, r.live),
+      imageFileId: images.get(r.id) ?? null,
       clientAccountId: r.clientAccountId,
       clientName: r.clientAccount?.businessName || UNNAMED_CLIENT,
-      agentKey: r.agentKey,
-      error: r.error,
       resultUrl: r.resultUrl,
       resultNote: r.resultNote,
-      canCancel: cancellable.has(r.id),
       lastProfileUpdateAt: r.kind === 'gbp_profile_update' ? (profileUpdates.get(r.clientAccountId) ?? null) : null,
       createdAt: r.createdAt.toISOString(),
+    }
+    if (r.live) return { ...shared, status: 'DONE', payload: {}, error: null, canCancel: false, byAccountTeam: true }
+    const view: ActionView = {
+      ...shared,
+      status: r.status as ActionStatus,
+      payload: r.data,
+      agentKey: r.agentKey,
+      error: r.error,
+      canCancel: cancellable.has(r.id),
+      byAccountTeam: false,
     }
     if (me.viewer === 'team' && r.errorDetail) view.errorDetail = r.errorDetail
     return view
@@ -541,7 +622,7 @@ async function toActionViews(db: TenantDb, rows: ActionRow[], me: PortalContext)
 /**
  * The client's agent actions: the open ones (waiting, running, failed) first, then the latest 30
  * decided ones, each newest first, only those the viewer may see. RUNNING actions stuck for 15 minutes are
- * failed first.
+ * failed first. An agency also gets our team's live work, the latest 30 to go live, after its own.
  */
 export async function loadClientActions(
   db: TenantDb,
@@ -552,7 +633,8 @@ export async function loadClientActions(
   const visible = visibleWork(me)
   await failStaleActions(db, { clientAccountId, ...visible }, now)
   const newestFirst = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
-  const [open, decided] = await Promise.all([
+  const live = liveTeamWork(me, now)
+  const [open, decided, byTeam] = await Promise.all([
     db.agentProposal.findMany({
       where: { clientAccountId, kind: 'ACTION', status: { in: [...OPEN_ACTION_STATUSES] }, ...visible },
       orderBy: newestFirst,
@@ -565,20 +647,25 @@ export async function loadClientActions(
       take: DECIDED_ACTIONS_SHOWN,
       select: ACTION_ROW_SELECT,
     }),
+    live ? loadLiveTeamRows(db, live, { clientAccountId }, LIVE_TEAM_ACTIONS_SHOWN) : [],
   ])
-  return toActionViews(db, [...open, ...decided] as ActionRow[], me)
+  return toActionViews(db, [...(open as ActionRow[]), ...(decided as ActionRow[]), ...byTeam], me)
 }
 
 /**
  * One agent action, or null when the viewer may not see it, it isn't this agency's or it isn't
- * an action. A stuck RUNNING one is failed first.
+ * an action. A stuck RUNNING one is failed first. For an agency, our team's live work is read only: never failed here.
  */
 export async function loadAgentAction(db: TenantDb, id: string, me: PortalContext): Promise<ActionView | null> {
   const now = new Date()
   const visible = visibleWork(me)
   const where = { id, kind: 'ACTION' as const, ...visible }
   const found = await db.agentProposal.findFirst({ where, select: { chatId: true } })
-  if (!found) return null
+  if (!found) {
+    const live = liveTeamWork(me, now)
+    const [card] = live ? await toActionViews(db, await loadLiveTeamRows(db, live, { id }), me) : []
+    return card ?? null
+  }
   await failStaleActions(db, { chatId: found.chatId, ...visible }, now)
   const row = await db.agentProposal.findFirst({ where, select: ACTION_ROW_SELECT })
   if (!row) return null

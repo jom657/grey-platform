@@ -19,6 +19,8 @@ const tenantDb = jest.fn((agencyId: string) => ({
       (FILES[agencyId] ?? []).find((f) => f.id === a.where.id && (!a.where.chat || (f.chat?.access ?? "AGENCY") === a.where.chat.access)) ?? null,
     ),
   },
+  // No live team work here; chat-read.test.ts covers the image of a live team action.
+  agentProposal: { findMany: async () => [] },
 }));
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => tenantDb(id) }));
 

@@ -6,39 +6,62 @@ type Where = Record<string, unknown>
 
 const portalAuth = jest.fn()
 jest.mock('@/lib/auth', () => ({ portalAuth: () => portalAuth() }))
-jest.mock('@/lib/prisma', () => ({ __esModule: true, default: { blogAutomationConfig: { findMany: async () => [] } } }))
+jest.mock('@/lib/prisma', () => ({
+  __esModule: true,
+  default: {
+    blogAutomationConfig: { findMany: async () => [] },
+    agency: { findUnique: async () => ({ kind: 'WHITE_LABEL', features: ['tool:agents'] }) },
+  },
+}))
+jest.mock('@/lib/agency-agents/deliver', () => ({}))
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('@/lib/agents/skills/run-broadcaster', () => ({ broadcastRunEvent: jest.fn() }))
 jest.mock('@/lib/agency-agents/queue', () => ({ enqueueAgentRun: jest.fn() }))
 jest.mock('@/lib/agencies/features', () => ({ featureBlockFor: jest.fn(async () => null) }))
 const isCancellable = jest.fn<Promise<boolean>, [unknown, string]>(async () => true)
-jest.mock('@/lib/agency-agents/actions/executors', () => ({
-  ACTION_EXECUTORS: {
-    gbp_post: {
-      preflight: async () => null,
-      execute: async () => ({ ok: true }),
-      cancelScheduled: async () => ({ ok: true }),
-      isCancellable: (db: unknown, id: string) => isCancellable(db, id),
+jest.mock('@/lib/agency-agents/actions/executors', () => {
+  // What counts as live is the executors' own rule, so that part is the real one.
+  const live = (file: string, name: string) => ({ live: jest.requireActual(`@/lib/agency-agents/actions/executors/${file}`)[name].live })
+  return {
+    ACTION_EXECUTORS: {
+      gbp_post: {
+        preflight: async () => null,
+        execute: async () => ({ ok: true }),
+        cancelScheduled: async () => ({ ok: true }),
+        isCancellable: (db: unknown, id: string) => isCancellable(db, id),
+        ...live('gbp', 'gbpPostExecutor'),
+      },
+      gbp_review_reply: live('gbp', 'gbpReviewReplyExecutor'),
+      gbp_profile_update: live('gbp-profile', 'gbpProfileExecutor'),
+      social_post: live('social', 'socialPostExecutor'),
+      wp_draft: {},
     },
-  },
-}))
+  }
+})
 
 type SocialRoute = { via: 'PLATFORM' } | { via: 'HIGHLEVEL'; locationId: string; canPost: boolean }
 const resolveSocialRoute = jest.fn<Promise<SocialRoute>, unknown[]>(async () => ({ via: 'PLATFORM' }))
-jest.mock('@/lib/blog/social-posts', () => ({ resolveSocialRoute: (...a: unknown[]) => resolveSocialRoute(...a) }))
+jest.mock('@/lib/blog/social-posts', () => ({
+  ...jest.requireActual('@/lib/blog/social-posts'),
+  resolveSocialRoute: (...a: unknown[]) => resolveSocialRoute(...a),
+}))
 
 const db: Record<string, Row[]> = {}
-const MODELS = ['clientAccount', 'agentChat', 'agentChatMessage', 'agentFile', 'agentDeliverable', 'agentProposal', 'gbpReviewRecord']
+const MODELS = ['clientAccount', 'agentChat', 'agentChatMessage', 'agentFile', 'agentDeliverable', 'agentProposal', 'gbpReviewRecord', 'gbpPost', 'clientSocialPost']
 const val = (v: unknown) => (v instanceof Date ? v.getTime() : v)
 
 function matches(row: Row, where: Where | undefined): boolean {
   if (!where) return true
   return Object.entries(where).every(([k, cond]) => {
+    if (k === 'OR') return (cond as Where[]).some((c) => matches(row, c))
+    if (k === 'chat') return matches(db.agentChat.find((c) => c.id === row.chatId) ?? {}, cond as Where)
     const v = row[k]
     if (cond === null) return v === null || v === undefined
     if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
-      const c = cond as { in?: unknown[]; lt?: Date; not?: unknown }
+      const c = cond as { in?: unknown[]; lt?: Date; lte?: Date; not?: unknown }
       if (c.in) return c.in.includes(v)
       if (c.lt) return v instanceof Date && v.getTime() < c.lt.getTime()
+      if (c.lte) return v instanceof Date && v.getTime() <= c.lte.getTime()
       if ('not' in c) return v !== c.not
       // Never ignore a filter this fake doesn't know: a dropped filter must show up as a failure.
       throw new Error(`The fake tenantDb doesn't know the filter on ${k}`)
@@ -102,6 +125,8 @@ jest.mock('@/lib/tenant/db', () => ({ tenantDb: (id: string) => fakeTenantDb(id)
 
 import { loadChatView, loadClientActions, toLargeFileViews, type ActionView } from '../chat-read'
 import { getAgentAction, listClientActions } from '@/actions/agency-agent-chat'
+import { approveAgentAction, cancelAgentActionSchedule, dismissAgentAction, editAgentAction } from '@/actions/agency-agent-work'
+import { GET as openFile } from '@/app/api/agency-agents/files/[fileId]/route'
 import { STALE_ACTION_ERROR } from '../actions/run'
 import { tenantDb } from '@/lib/tenant/db'
 import type { PortalContext } from '@/lib/auth'
@@ -423,11 +448,13 @@ describe('action reads (portal)', () => {
       expect(await getAgentAction('tStuck')).toMatchObject({ id: 'tStuck', status: 'FAILED', error: STALE_ACTION_ERROR })
     })
 
-    it('a team profile update doesn\'t date the agency\'s own card', async () => {
+    it("a team profile update dates the agency's own card once it is live, not before", async () => {
       const profile = (over: Row) =>
         action({ actionKind: 'gbp_profile_update', payload: { reason: 'r', description: 'New', current: { locationTitle: 'Acme', before: { description: 'Old' } } }, ...over })
-      db.agentProposal.push(profile({ id: 'ownProfile' }), profile({ id: 'teamProfile', access: 'TEAM', status: 'DONE', finishedAt: at(60) }))
+      db.agentProposal.push(profile({ id: 'ownProfile' }), profile({ id: 'teamProfile', access: 'TEAM', status: 'DONE', finishedAt: at(60), wentLiveAt: null }))
       expect(((await getAgentAction('ownProfile')) as ActionView).lastProfileUpdateAt).toBeNull()
+      db.agentProposal.find((p) => p.id === 'teamProfile')!.wentLiveAt = at(60)
+      expect(((await getAgentAction('ownProfile')) as ActionView).lastProfileUpdateAt).toBe(at(60).toISOString())
       portalAuth.mockResolvedValue(memberInA)
       expect(((await getAgentAction('ownProfile')) as ActionView).lastProfileUpdateAt).toBe(at(60).toISOString())
     })
@@ -440,5 +467,289 @@ describe('action reads (portal)', () => {
     portalAuth.mockResolvedValue(null)
     expect(await listClientActions('cA')).toEqual({ error: 'Please sign in again.' })
     expect(await getAgentAction('a1')).toEqual({ error: 'Please sign in again.' })
+  })
+})
+
+describe("our team's live work", () => {
+  const FUTURE = new Date(NOW + 60 * 60_000)
+  const TEAM = { access: 'TEAM', chatId: 'chatT', messageId: 'rT', status: 'DONE', wentLiveAt: at(60), targetId: 'g1' }
+  /** A TEAM row: by default a Business Profile post that went out an hour ago. */
+  const team = (over: Row = {}) =>
+    action({ id: 'tLive', ...TEAM, payload: { body: 'Now hiring.', imageFile: 'post.png' }, resultNote: 'Posted to Business Profile.', ...over })
+  const reply = (over: Row = {}) => team({ actionKind: 'gbp_review_reply', targetId: 'rec1', payload: { reviewId: 'rev1', text: 'Thanks!' }, ...over })
+  const social = (over: Row = {}) =>
+    team({ actionKind: 'social_post', targetId: 's1', payload: { text: 'Hi', channels: ['facebook', 'instagram'], imageFile: 'post.png' }, ...over })
+  const profile = (over: Row = {}) =>
+    team({
+      actionKind: 'gbp_profile_update',
+      targetId: 'accounts/1/locations/777',
+      payload: {
+        reason: 'INTERNAL why',
+        description: 'New',
+        regularHours: { periods: [] },
+        manualSteps: ['INTERNAL step'],
+        current: { locationTitle: 'Acme', before: { description: 'Old', regularHours: { periods: [] } } },
+      },
+      ...over,
+    })
+  const post = (over: Row = {}) => db.gbpPost.push({ id: 'g1', clientAccountId: 'cA', status: 'PUBLISHED', scheduledFor: null, ...over })
+  const ok = (channel: string) => ({ channel, status: 'PUBLISHED', externalId: 'x' })
+  const bad = (channel: string) => ({ channel, status: 'FAILED', error: 'raw provider 4711' })
+  const socialPost = (over: Row = {}) =>
+    db.clientSocialPost.push({
+      id: 's1', clientAccountId: 'cA', via: 'PLATFORM', channels: ['FACEBOOK', 'INSTAGRAM'], status: 'PUBLISHED', scheduledFor: null,
+      results: [ok('FACEBOOK'), ok('INSTAGRAM')], ...over,
+    })
+  const file = (id: string, name: string, over: Row = {}) =>
+    db.agentFile.push({ id, chatId: 'chatT', messageId: 'rT', name, size: 3, mimeType: 'image/png', data: new Uint8Array([1]), createdAt: at(9), ...over })
+  const listed = async () => (await listClientActions('cA')) as ActionView[]
+  const ids = async () => (await listed()).map((a) => a.id)
+  const open = async (id: string) => (await openFile(new Request('http://x?inline=1'), { params: Promise.resolve({ fileId: id }) })).status
+
+  beforeEach(() => {
+    db.agentChat.push({ id: 'chatT', agencyId: 'A', clientAccountId: 'cA', agentKey: 'content', access: 'TEAM', title: 't', updatedAt: at(1) })
+    file('fImage', 'post.png')
+    file('fOther', 'notes.png')
+  })
+
+  it('agency: a TEAM action shows once wentLiveAt has passed, not before', async () => {
+    db.agentProposal.push(reply({ id: 'past' }), reply({ id: 'future', wentLiveAt: FUTURE }), reply({ id: 'never', wentLiveAt: null }), profile({ id: 'profile', wentLiveAt: at(90) }))
+    expect(await ids()).toEqual(['past', 'profile'])
+    expect(await getAgentAction('future')).toEqual({ error: 'Not found.' })
+    expect(await getAgentAction('never')).toEqual({ error: 'Not found.' })
+  })
+
+  it('agency: a draft never shows, even with a live time on the row', async () => {
+    db.agentProposal.push(team({ actionKind: 'wp_draft', payload: { type: 'post', title: 'T', markdown: 'M' } }))
+    expect(await ids()).toEqual([])
+  })
+
+  describe('agency: a scheduled post whose GbpPost is FAILED, or ClientSocialPost is FAILED or CANCELLED, does not show', () => {
+    it.each(['FAILED', 'DISCARDED', 'SCHEDULED', 'QUEUED'])('GbpPost %s', async (status) => {
+      post({ status, scheduledFor: at(60) })
+      db.agentProposal.push(team())
+      expect(await ids()).toEqual([])
+      expect(await getAgentAction('tLive')).toEqual({ error: 'Not found.' })
+    })
+
+    it.each(['FAILED', 'CANCELLED', 'SCHEDULED', 'PUBLISHING'])('ClientSocialPost %s', async (status) => {
+      socialPost({ status, scheduledFor: at(60), results: [] })
+      db.agentProposal.push(social())
+      expect(await ids()).toEqual([])
+      expect(await getAgentAction('tLive')).toEqual({ error: 'Not found.' })
+    })
+
+    it('a post that is gone, or an action with no post', async () => {
+      db.agentProposal.push(team(), team({ id: 'noTarget', targetId: null }), social({ id: 'sGone' }), social({ id: 'sNone', targetId: null }))
+      expect(await ids()).toEqual([])
+    })
+  })
+
+  it("agency: an old post the migration marked live doesn't show while it is scheduled for later", async () => {
+    post({ scheduledFor: FUTURE })
+    socialPost({ via: 'HIGHLEVEL', status: 'SCHEDULED', scheduledFor: FUTURE })
+    db.agentProposal.push(team(), social({ id: 'sLive' }))
+    expect(await ids()).toEqual([])
+  })
+
+  it('agency: a post HighLevel scheduled shows after its time', async () => {
+    socialPost({ via: 'HIGHLEVEL', status: 'SCHEDULED', scheduledFor: at(60) })
+    db.agentProposal.push(social())
+    expect((await listed())[0].preview.fields).toEqual([{ label: 'Channels', value: 'Facebook, Instagram' }])
+  })
+
+  describe('agency: a partly sent team post', () => {
+    const partly = { status: 'PARTIAL', results: [ok('FACEBOOK'), bad('INSTAGRAM')] }
+
+    it('agency: a partly sent team post shows as DONE with no error text', async () => {
+      socialPost(partly)
+      db.agentProposal.push(social({ status: 'FAILED', resultNote: null, error: 'Posted to Facebook. Instagram failed.', errorDetail: 'raw provider 4711' }))
+      const [a] = await listed()
+      expect(a).toMatchObject({ id: 'tLive', status: 'DONE', error: null })
+      expect(a.preview.fields).toEqual([{ label: 'Channels', value: 'Facebook' }])
+      expect(JSON.stringify(a)).not.toMatch(/instagram|failed|4711/i)
+    })
+
+    it('still shows after it was dismissed, and while it is being retried', async () => {
+      socialPost(partly)
+      db.agentProposal.push(social({ status: 'DISMISSED' }))
+      expect((await listed())[0]).toMatchObject({ id: 'tLive', status: 'DONE' })
+      Object.assign(db.agentProposal[0], { status: 'RUNNING', startedAt: at(1) })
+      db.clientSocialPost[0].status = 'PUBLISHING'
+      expect((await listed())[0]).toMatchObject({ id: 'tLive', status: 'DONE' })
+    })
+  })
+
+  it('agency: the view has byAccountTeam true, payload {}, no errorDetail, canCancel false, and no chat id or agent key', async () => {
+    post()
+    db.agentProposal.push(
+      team({ payload: { body: 'Now hiring.', imageFile: 'post.png', locationId: '456', locationTitle: 'Acme Gutters' }, version: 1, resultUrl: 'https://example.test/p', errorDetail: 'raw' }),
+    )
+    // Everything an agency receives: a new field must be added here on purpose.
+    expect(await listed()).toStrictEqual([
+      {
+        id: 'tLive',
+        actionKind: 'gbp_post',
+        status: 'DONE',
+        version: 1,
+        payload: {},
+        preview: {
+          title: 'Business Profile post',
+          fields: [{ label: 'Location', value: 'Acme Gutters' }],
+          body: 'Now hiring.',
+          imageFile: 'post.png',
+          scheduledFor: null,
+          via: null,
+          review: null,
+          profile: null,
+        },
+        imageFileId: 'fImage',
+        clientAccountId: 'cA',
+        clientName: 'Acme Plumbing',
+        error: null,
+        resultUrl: 'https://example.test/p',
+        resultNote: 'Posted to Business Profile.',
+        canCancel: false,
+        lastProfileUpdateAt: null,
+        createdAt: at(5).toISOString(),
+        byAccountTeam: true,
+      },
+    ])
+    expect(isCancellable).not.toHaveBeenCalled()
+  })
+
+  it("agency: a team profile update shows only what our team ticked, and none of the agent's reasons", async () => {
+    db.agentProposal.push(profile({ approval: { fields: ['description'] } }))
+    const ticked = (await listed())[0]
+    expect(ticked.preview.profile).toEqual({ diff: { description: { before: 'Old', after: 'New' } }, fields: ['description'], manualSteps: [] })
+    expect(JSON.stringify(ticked)).not.toMatch(/INTERNAL|hours|777/i)
+    db.agentProposal[0].approval = null
+    const none = (await listed())[0]
+    expect(none.preview.fields).toEqual([{ label: 'Location', value: 'Acme' }])
+    expect(none.preview.profile).toEqual({ diff: {}, fields: [], manualSteps: [] })
+  })
+
+  it('team: the same row has byAccountTeam false and everything it has today', async () => {
+    socialPost({ status: 'PARTIAL', results: [ok('FACEBOOK'), bad('INSTAGRAM')] })
+    db.agentProposal.push(social({ status: 'FAILED', error: 'Posted to Facebook. Instagram failed.', errorDetail: 'raw 4711' }))
+    portalAuth.mockResolvedValue(memberInA)
+    const all = await listed()
+    expect(all).toHaveLength(1)
+    expect(all[0]).toMatchObject({
+      byAccountTeam: false,
+      status: 'FAILED',
+      agentKey: 'content',
+      error: 'Posted to Facebook. Instagram failed.',
+      errorDetail: 'raw 4711',
+      imageFileId: 'fImage',
+      payload: { text: 'Hi', channels: ['facebook', 'instagram'], imageFile: 'post.png' },
+    })
+    expect(all[0].preview.fields).toEqual([{ label: 'Channels', value: 'Facebook, Instagram' }])
+  })
+
+  it('agency: its own action has byAccountTeam false and keeps its payload and agent key', async () => {
+    db.agentProposal.push(action({ id: 'own' }))
+    expect((await listed())[0]).toMatchObject({ byAccountTeam: false, agentKey: 'content', payload: { body: 'Winter tune-ups are 20% off.' } })
+  })
+
+  it('agency: getAgentAction on a live TEAM action works; approve, edit, dismiss and cancel say "Not found."', async () => {
+    post()
+    db.agentProposal.push(team(), team({ id: 'tFailed', status: 'FAILED' }))
+    const before = structuredClone(db)
+    expect(await getAgentAction('tLive')).toMatchObject({ id: 'tLive', byAccountTeam: true, status: 'DONE' })
+    const refused = { ok: false, error: 'Not found.' }
+    for (const id of ['tLive', 'tFailed']) {
+      expect(await approveAgentAction(id, 0)).toEqual(refused)
+      expect(await editAgentAction(id, { body: 'x' }, 0)).toEqual(refused)
+      expect(await dismissAgentAction(id)).toEqual(refused)
+      expect(await cancelAgentActionSchedule(id)).toEqual(refused)
+    }
+    expect(db).toEqual(before)
+  })
+
+  it("the agency's page view changes no TEAM row, a stuck live one included", async () => {
+    socialPost({ status: 'PARTIAL', results: [ok('FACEBOOK')] })
+    db.agentProposal.push(social({ status: 'RUNNING', startedAt: at(20) }))
+    const before = structuredClone(db)
+    expect(await ids()).toEqual(['tLive'])
+    expect(await getAgentAction('tLive')).toMatchObject({ status: 'DONE' })
+    expect(await open('fImage')).toBe(200)
+    expect(db).toEqual(before)
+  })
+
+  it('agency: the team chat itself stays closed', async () => {
+    post()
+    db.agentProposal.push(team())
+    expect(await view('A', 'chatT')).toBeNull()
+  })
+
+  it("agency: the newest 30 by the time they went live, after the agency's own", async () => {
+    for (let i = 0; i < 35; i++) db.agentProposal.push(reply({ id: `t${i}`, wentLiveAt: at(100 - i), createdAt: at(i) }))
+    db.agentProposal.push(action({ id: 'own', createdAt: at(500) }))
+    const list = await ids()
+    expect(list).toHaveLength(31)
+    expect(list.slice(0, 3)).toEqual(['own', 't34', 't33'])
+  })
+
+  it("agency: a post that can't be checked is left out, the rest of the list stays", async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    db.agentProposal.push(team(), reply({ id: 'reply' }))
+    // Any read of this table throws.
+    db.gbpPost = null as never
+    expect(await ids()).toEqual(['reply'])
+    err.mockRestore()
+  })
+
+  it('another agency gets nothing: not the card, not the list, not the image', async () => {
+    post()
+    db.agentProposal.push(team())
+    portalAuth.mockResolvedValue(staffB)
+    expect(await getAgentAction('tLive')).toEqual({ error: 'Not found.' })
+    expect(await listClientActions('cA')).toEqual({ error: 'Not found.' })
+    expect(await open('fImage')).toBe(404)
+  })
+
+  it('files route: the image of a live TEAM action opens; another file from the same run is 404', async () => {
+    post()
+    // The other file's name is in the post's text and link, and in a second live action under another key.
+    db.agentProposal.push(
+      team({ payload: { body: 'See notes.png', ctaUrl: 'https://a.test/notes.png', imageFile: 'post.png' } }),
+      reply({ id: 'r', payload: { reviewId: 'rev1', text: 'notes.png', fileName: 'notes.png' } }),
+    )
+    expect(await open('fImage')).toBe(200)
+    expect(await open('fOther')).toBe(404)
+    expect(await open('missing')).toBe(404)
+  })
+
+  it('files route: follows the card: not before it is live, not when the post is not out', async () => {
+    post()
+    db.agentProposal.push(team({ wentLiveAt: FUTURE }))
+    expect(await open('fImage')).toBe(404)
+    db.agentProposal[0].wentLiveAt = at(60)
+    expect(await open('fImage')).toBe(200)
+    db.gbpPost[0].status = 'FAILED'
+    expect(await open('fImage')).toBe(404)
+  })
+
+  it('files route: only the file the card shows, not one of the same name from another reply or a later copy', async () => {
+    file('fElsewhere', 'post.png', { messageId: 'rT2' })
+    file('fCopy', 'post.png', { createdAt: at(1) })
+    post()
+    db.agentProposal.push(team())
+    expect((await listed())[0].imageFileId).toBe('fImage')
+    expect([await open('fImage'), await open('fElsewhere'), await open('fCopy')]).toEqual([200, 404, 404])
+  })
+
+  it('two live posts whose images share a name each show, and open, the one from their own reply', async () => {
+    file('fSecond', 'post.png', { messageId: 'rT2', createdAt: at(1) })
+    post()
+    db.agentProposal.push(team(), team({ id: 'tSecond', messageId: 'rT2', wentLiveAt: at(30) }))
+    expect((await listed()).map((a) => [a.id, a.imageFileId])).toEqual([['tSecond', 'fSecond'], ['tLive', 'fImage']])
+    expect([await open('fImage'), await open('fSecond')]).toEqual([200, 200])
+  })
+
+  it('files route: our team opens every file of the run', async () => {
+    portalAuth.mockResolvedValue(memberInA)
+    expect([await open('fImage'), await open('fOther')]).toEqual([200, 200])
   })
 })

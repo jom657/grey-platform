@@ -1,4 +1,4 @@
-import { ACTION_KINDS, type ActionKind, type ActionPayloadMap } from './kinds'
+import { ACTION_KINDS, profileApprovalSchema, type ActionKind, type ActionPayloadMap } from './kinds'
 import {
   PROFILE_FIELD_LABEL,
   profileDiff,
@@ -157,5 +157,44 @@ export function describeAction<K extends ActionKind>(kind: K, data: ActionPayloa
       const never: never = kind
       throw new Error(`Unknown action kind: ${String(never)} (expected one of ${ACTION_KINDS.join(', ')})`)
     }
+  }
+}
+
+/**
+ * Our team's live action as an agency sees it: only what went out. A profile update keeps the fields
+ * staff ticked (`approval`; none when it can't be read) and loses the agent's reason and the steps for
+ * staff; a social post keeps the `channels` that went out; a location loses its Google id. Each kind is
+ * written out here, so a kind that gets a `live` later must be added on purpose.
+ */
+export function describeTeamWork<K extends ActionKind>(
+  kind: K,
+  data: ActionPayloadMap[K],
+  shown: { approval?: unknown; channels?: string[] },
+  extras?: DescribeExtras,
+): ActionPreview {
+  switch (kind) {
+    case 'gbp_post': {
+      const d = data as ActionPayloadMap['gbp_post']
+      const p = describeAction('gbp_post', { ...d, locationId: undefined }, extras)
+      if (d.locationTitle) p.fields.unshift({ label: 'Location', value: d.locationTitle })
+      return p
+    }
+    case 'gbp_review_reply':
+      return describeAction(kind, data, extras)
+    case 'social_post': {
+      const d = data as ActionPayloadMap['social_post']
+      return describeAction('social_post', { ...d, channels: d.channels.filter((c) => shown.channels?.includes(c)) }, extras)
+    }
+    case 'gbp_profile_update': {
+      const d = data as ActionPayloadMap['gbp_profile_update']
+      const approval = profileApprovalSchema.safeParse(shown.approval)
+      const ticked = proposedFields(d).filter((f) => approval.success && approval.data.fields.includes(f))
+      const sent = Object.fromEntries(ticked.map((f) => [f, d[f]]))
+      const p = describeAction('gbp_profile_update', { ...sent, current: d.current, reason: '' }, extras)
+      p.body = null
+      return p
+    }
+    default:
+      throw new Error(`No agency view for ${kind}`)
   }
 }

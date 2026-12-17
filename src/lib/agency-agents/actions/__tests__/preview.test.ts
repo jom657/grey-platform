@@ -1,4 +1,4 @@
-import { describeAction } from '../preview'
+import { describeAction, describeTeamWork } from '../preview'
 import type { ActionPayloadMap } from '../kinds'
 
 describe('describeAction', () => {
@@ -111,5 +111,56 @@ describe('gbp_post location', () => {
     expect(describeAction('gbp_post', { body: 'x', locationId: '456', locationTitle: 'Acme Gutters' }).fields).toContainEqual({ label: 'Location', value: 'Acme Gutters (456)' })
     expect(describeAction('gbp_post', { body: 'x', locationId: '456' }).fields).toContainEqual({ label: 'Location', value: '456' })
     expect(describeAction('gbp_post', { body: 'x' }).fields.find((f) => f.label === 'Location')).toBeUndefined()
+  })
+})
+
+describe("describeTeamWork: our team's live work as an agency sees it", () => {
+  const profile = {
+    reason: 'INTERNAL reason',
+    description: 'New text',
+    services: [{ kind: 'freeform', categoryId: 'categories/gcid:roofer', name: 'Gutter cleaning' }],
+    manualSteps: ['Ask Sam for the photos'],
+    current: {
+      locationName: 'accounts/1/locations/777',
+      locationTitle: 'Acme Roofing',
+      regionCode: 'US',
+      languageCode: 'en',
+      before: { description: 'Old text', services: [] },
+      categoryNames: {},
+      serviceTypeNames: {},
+    },
+  } as unknown as ActionPayloadMap['gbp_profile_update']
+
+  it('a profile update shows only the ticked fields, without the reason or the steps for staff', () => {
+    const p = describeTeamWork('gbp_profile_update', profile, { approval: { fields: ['description'] } })
+    expect(p.fields).toEqual([{ label: 'Location', value: 'Acme Roofing' }, { label: 'Changes', value: 'Description' }])
+    expect(p.body).toBeNull()
+    expect(p.profile).toEqual({ diff: { description: { before: 'Old text', after: 'New text' } }, fields: ['description'], manualSteps: [] })
+    expect(JSON.stringify(p)).not.toMatch(/INTERNAL|Sam|Gutter|777/)
+  })
+
+  it.each([[undefined], [null], [{}], ['description'], [{ fields: [] }], [{ fields: 'description' }], [{ fields: ['nonsense', 'description'] }]])(
+    'a profile update with approval %j shows no field and no value',
+    (approval) => {
+      const p = describeTeamWork('gbp_profile_update', profile, { approval })
+      expect(p.fields).toEqual([{ label: 'Location', value: 'Acme Roofing' }])
+      expect(p.profile).toEqual({ diff: {}, fields: [], manualSteps: [] })
+      expect(JSON.stringify(p)).not.toMatch(/INTERNAL|text|Gutter/)
+    },
+  )
+
+  it('a Business Profile post names its location without the Google id', () => {
+    expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456', locationTitle: 'Acme Gutters' }, {}).fields).toEqual([{ label: 'Location', value: 'Acme Gutters' }])
+    expect(describeTeamWork('gbp_post', { body: 'Hi', locationId: '456' }, {}).fields).toEqual([])
+  })
+
+  it('a social post lists only the channels that went out', () => {
+    const data: ActionPayloadMap['social_post'] = { text: 'Hi', channels: ['facebook', 'linkedin'] }
+    expect(describeTeamWork('social_post', data, { channels: ['linkedin'] }).fields).toEqual([{ label: 'Channels', value: 'LinkedIn' }])
+    expect(describeTeamWork('social_post', data, {}).fields).toEqual([])
+  })
+
+  it('refuses a kind it has no rule for', () => {
+    expect(() => describeTeamWork('google_doc', { title: 't', markdown: 'm' }, {})).toThrow()
   })
 })

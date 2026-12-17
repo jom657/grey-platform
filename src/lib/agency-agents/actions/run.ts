@@ -155,6 +155,27 @@ function buildCtx(
   }
 }
 
+/**
+ * The row's `wentLiveAt` after an attempt, as data for its last write: when a finished action goes live,
+ * or the finish time when a failed one had already posted to some channels. Empty when nothing went live
+ * or an earlier attempt already set it (read again here: only this claim can be writing it now). A read
+ * that fails leaves it unset, so the agency doesn't see the action; the action's own result stands.
+ */
+async function liveTime(ctx: ActionCtx, executor: ActionExecutor, ok: boolean, finishedAt: Date): Promise<{ wentLiveAt?: Date }> {
+  if (!executor.live) return {}
+  const { id, targetId } = ctx.proposal
+  try {
+    const partly = !ok && targetId !== null && (await executor.hasPublishedParts?.(ctx.db, targetId)) === true
+    const at = ok ? await executor.live.at({ ...ctx, now: finishedAt }, targetId) : partly ? finishedAt : null
+    if (!at) return {}
+    const cur = await ctx.db.agentProposal.findFirst({ where: { id }, select: { wentLiveAt: true } })
+    return cur?.wentLiveAt ? {} : { wentLiveAt: at }
+  } catch (e) {
+    console.error(`[agent-actions] the live time of ${id} couldn't be read:`, thrownDetail(e))
+    return {}
+  }
+}
+
 /** Options staff sent on Approve, through the executor's schema and its own rule. */
 function parseApproval(
   executor: ActionExecutor,
@@ -279,18 +300,19 @@ export async function approveAction(
   }
 
   const finishedAt = clock()
+  const live = await liveTime(ctx, executor, result.ok, finishedAt)
   if (result.ok) {
     const url = result.url ?? null
     const note = result.note ?? null
     await db.agentProposal.updateMany({
       where: mine,
-      data: { status: 'DONE', resultUrl: url, resultNote: note, error: null, errorDetail: null, finishedAt },
+      data: { status: 'DONE', resultUrl: url, resultNote: note, error: null, errorDetail: null, finishedAt, ...live },
     })
     return { ok: true, status: 'DONE', url, note }
   }
   await db.agentProposal.updateMany({
     where: mine,
-    data: { status: 'FAILED', error: result.error, errorDetail: cut(result.detail), finishedAt },
+    data: { status: 'FAILED', error: result.error, errorDetail: cut(result.detail), finishedAt, ...live },
   })
   return refuse(result.error, 'FAILED')
 }
@@ -456,6 +478,6 @@ export async function cancelActionSchedule(
     if (result.detail) console.error(`[agent-actions] cancelling the schedule of ${row.id} failed:`, result.detail)
     return refuse(result.error, row.status)
   }
-  await db.agentProposal.updateMany({ where: { id: row.id, status: 'DONE' }, data: { resultNote: SCHEDULE_CANCELLED } })
+  await db.agentProposal.updateMany({ where: { id: row.id, status: 'DONE' }, data: { resultNote: SCHEDULE_CANCELLED, wentLiveAt: null } })
   return { ok: true, status: 'DONE', url: row.resultUrl ?? null, note: SCHEDULE_CANCELLED }
 }

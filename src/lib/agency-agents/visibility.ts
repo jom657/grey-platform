@@ -21,6 +21,15 @@ export function visibleWork(me: PortalContext): { access?: "AGENCY" } {
   return isTeam(me) ? {} : { access: "AGENCY" };
 }
 
+/**
+ * The one exception: an action of our team's that has gone live, which an agency may see read-only.
+ * Only for reads that then check the post is really out and show the reduced card (chat-read.ts);
+ * never for a write. Null for our team, who already see the row itself.
+ */
+export function liveTeamWork(me: PortalContext, now: Date): { access: "TEAM"; kind: "ACTION"; wentLiveAt: { lte: Date } } | null {
+  return isTeam(me) ? null : { access: "TEAM", kind: "ACTION", wentLiveAt: { lte: now } };
+}
+
 /** Where-clause part for rows that hang off a chat (AgentChatMessage, AgentFile). */
 export function visibleInChat(me: PortalContext): { chat?: { access: "AGENCY" } } {
   return isTeam(me) ? {} : { chat: { access: "AGENCY" } };

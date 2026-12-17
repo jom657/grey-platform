@@ -45,7 +45,7 @@ const LISTED = { ...NOT_FOR_A_VIEWER, ...UNTIL_RUN_TOKEN_HAS_ACCESS }
  * only once it does.
  */
 const IMPORTERS: Record<string, string[]> = {
-  'lib/agency-agents/chat-read': ['actions/agency-agent-chat.ts'],
+  'lib/agency-agents/chat-read': ['actions/agency-agent-chat.ts', 'app/api/agency-agents/files/[fileId]/route.ts'],
   'lib/agency-agents/deliver': [
     'actions/agency-agent-work.ts',
     'lib/agency-agents/actions/executors/drive.ts',
@@ -71,9 +71,9 @@ const ENTRIES = [
 
 const VISIBILITY = 'lib/agency-agents/visibility'
 const CHAT_READ = 'lib/agency-agents/chat-read'
-const FILTERS = ['visibleWork', 'visibleInChat', 'runSees']
+const FILTERS = ['visibleWork', 'visibleInChat', 'liveTeamWork', 'runSees']
 /** Loaders in chat-read.ts that build the filter from the viewer they are given (checked below). */
-const LOADERS = ['loadChatView', 'loadClientActions', 'loadAgentAction', 'loadClientDeliverables']
+const LOADERS = ['loadChatView', 'loadClientActions', 'loadAgentAction', 'loadClientDeliverables', 'isLiveTeamImage']
 
 // ---- reading the source --------------------------------------------------------------------------
 

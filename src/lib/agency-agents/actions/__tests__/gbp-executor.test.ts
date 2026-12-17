@@ -449,3 +449,35 @@ describe('gbp_post to a chosen location (parity 2026-12-12)', () => {
     expect(await gbpPostExecutor.execute(ctx)).toEqual({ ok: false, error: GBP_LOCATION_GONE })
   })
 })
+
+describe('live', () => {
+  const FUTURE = new Date('2026-12-20T09:00:00Z')
+
+  it('a post: the scheduled time while it waits, else now; null without a post', async () => {
+    seedPost('out', 'cC', 'PUBLISHED')
+    seedPost('waits', 'cC', 'SCHEDULED', FUTURE)
+    const at = (id: string | null) => gbpPostExecutor.live!.at(ctxFor(CANARY, 'cC', {}, id), id)
+    expect([await at('out'), await at('waits'), await at('gone'), await at(null)]).toEqual([NOW, FUTURE, null, null])
+  })
+
+  it('a post holds only when PUBLISHED, past its own time, for its own agency', async () => {
+    const ids = ['QUEUED', 'SCHEDULED', 'PUBLISHED', 'FAILED', 'DISCARDED']
+    for (const s of ids) seedPost(s, 'cC', s)
+    seedPost('early', 'cC', 'PUBLISHED', FUTURE)
+    const held = async (agencyId: string) => [
+      ...(await gbpPostExecutor.live!.holds!(db.scoped(agencyId) as unknown as TenantDb, [...ids, 'early', 'gone'], NOW)).keys(),
+    ]
+    expect(await held(CANARY)).toEqual(['PUBLISHED'])
+    expect(await held(OTHER)).toEqual([])
+  })
+
+  it('a reply and a profile update are live at once with no second check; drafts, SEO fixes and Drive files never are', async () => {
+    for (const kind of ['gbp_review_reply', 'gbp_profile_update'] as const) {
+      const live = ACTION_EXECUTORS[kind]!.live!
+      expect(await live.at(ctxFor(CANARY, 'cC', {}, 'rec1'), 'rec1')).toEqual(NOW)
+      expect(live.holds).toBeUndefined()
+    }
+    const withLive = Object.entries(ACTION_EXECUTORS).filter(([, e]) => e.live).map(([kind]) => kind)
+    expect(withLive.sort()).toEqual(['gbp_post', 'gbp_profile_update', 'gbp_review_reply', 'social_post'])
+  })
+})
