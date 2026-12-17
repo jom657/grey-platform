@@ -69,7 +69,7 @@ Without `AGENTS=on`, `request_file_upload` and `save_client_note` answer "File u
    | `create_clients` with three rows, one of them the same business twice | `created: 2, skipped: 1`; the repeat is `duplicate`. Nothing is emailed. Remove the test clients afterwards in the platform |
    | `get_client_access_link` for one of them | A link, and `done` / `offered` counts. Asking again returns the same link |
    | `get_onboarding_status` for the canary agency | The setup checklist and the clients still missing a connection |
-   | `get_start_form_link` for an agency that already has a link | Refused with "already has a start form link". Don't pass `replace` unless you mean to cancel the old link |
+   | `get_start_form_link` for an agency that already has a link | The same link again (a link made before 2026-12-17 is refused with "already has a start form link"). Don't pass `replace` unless you mean to cancel the old link |
    | `create_agency_sign_in_link` | A link that works once for 7 days. Skip this step if you don't want to cancel an earlier link |
    | `create_agency` | Refused, "This key can't create agencies." (your key covers one agency). It works only with a key that covers every agency; try it on `platform_dev` only |
 
