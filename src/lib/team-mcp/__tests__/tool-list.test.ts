@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-// The real server's tool list: every tool is in the team section of docs/MCP-REFERENCE.md, there are 35,
+// The real server's tool list: every tool is in the team section of docs/MCP-REFERENCE.md, there are 36,
 // and no description shows internal names to the agent's users.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -17,7 +17,7 @@ jest.mock('../transcribe-queue', () => ({ queueTranscript: jest.fn() }))
 
 import { buildTeamMcpServer } from '../server'
 
-const EXPECTED_TOOLS = 35
+const EXPECTED_TOOLS = 36
 
 async function listTools(): Promise<{ name: string; description?: string }[]> {
   const server = buildTeamMcpServer({ key: { id: 'k', name: 'k', agencyIds: [], createdById: 'u' } }, { baseUrl: 'http://localhost' })
@@ -37,7 +37,7 @@ function teamSection(): string {
 }
 
 describe('team tool list', () => {
-  it('has 35 tools', async () => {
+  it('has 36 tools', async () => {
     expect((await listTools()).length).toBe(EXPECTED_TOOLS)
   })
 
@@ -52,7 +52,7 @@ describe('team tool list', () => {
   it('every tool name the skill mentions is a real tool', async () => {
     const skill = readFileSync(path.join(process.cwd(), 'docs/agent-skills/reporting/SKILL.md'), 'utf8')
     // Argument and value names that appear in backticks but are not tools.
-    const notTools = new Set(['force', 'replace', 'window', 'startDate', 'endDate', 'expectedUpdatedAt', 'onReport', 'not_connected', 'not_available', 'no_recent_data', 'team_agents'])
+    const notTools = new Set(['force', 'replace', 'window', 'startDate', 'endDate', 'expectedUpdatedAt', 'onReport', 'not_connected', 'not_available', 'no_recent_data', 'team_agents', 'no_board', 'no_column'])
     const names = new Set([...skill.matchAll(/`([a-z]+(?:_[a-z0-9]+)+)`/g)].map((m) => m[1]).filter((n) => !notTools.has(n)))
     const real = new Set((await listTools()).map((t) => t.name))
     expect([...names].filter((n) => !real.has(n))).toEqual([])
