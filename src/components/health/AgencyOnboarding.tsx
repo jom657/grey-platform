@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { createMissingDriveFolders } from "@/actions/onboarding-drive";
 import { setServiceUnused } from "@/actions/onboarding-services";
+import { LinkMatchingAccounts } from "./LinkMatchingAccounts";
 import type { AgencyChecklistItem, CellState, Cells, OnboardingService } from "@/lib/platform-health/onboarding";
 
 // One agency's onboarding: its setup checklist and every active client against the services it
@@ -35,6 +37,19 @@ const CELL: Record<CellState, { text: string; mark: string; cls: string }> = {
   NOT_APPLICABLE: { text: "n/a", mark: "", cls: "text-muted-foreground/60" },
 };
 
+/** What the folder run says when it ends: how many were made, and what's still missing and why. */
+export function driveRunSummary(r: { created: number; failed: { name: string; error: string }[]; stopped: string | null }): {
+  text: string;
+  ok: boolean;
+} {
+  const made = r.created === 1 ? "Created 1 folder" : `Created ${r.created} folders`;
+  if (r.stopped) return { text: `${r.created ? `${made}, then stopped: ` : "No folders created: "}${r.stopped}`, ok: false };
+  if (r.failed.length === 0) return { text: r.created ? `${made}.` : "No client is missing a folder.", ok: true };
+  const names = r.failed.slice(0, 3).map((f) => f.name).join(", ");
+  const more = r.failed.length > 3 ? ` and ${r.failed.length - 3} more` : "";
+  return { text: `${made}. Couldn't create ${r.failed.length} (${names}${more}): ${r.failed[0].error}`, ok: false };
+}
+
 /** "2 of 4 onboarded", or "No clients yet". */
 export function onboardingProgress(a: Pick<AgencyOnboardingData, "clients">): { text: string; complete: boolean } {
   const done = a.clients.filter((c) => c.complete).length;
@@ -55,6 +70,39 @@ export function AgencyOnboarding({
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const rows = onlyMissing ? agency.clients.filter((c) => !c.complete) : agency.clients;
+  const noFolder = agency.clients.filter((c) => c.cells.DRIVE === "MISSING").length;
+  // Clients with no Search Console site or no GA4 property: what "Link matching accounts" can fill.
+  const noAccount = agency.clients.filter((c) => c.cells.GOOGLE_GSC === "MISSING" || c.cells.GOOGLE_GA === "MISSING").length;
+  const [driveBusy, setDriveBusy] = useState<string | null>(null);
+  const [driveResult, setDriveResult] = useState<{ text: string; ok: boolean } | null>(null);
+
+  // A few clients per call (each is several Drive requests), until none are left.
+  async function createFolders() {
+    setError(null);
+    setDriveResult(null);
+    setDriveBusy(`Creating folders, 0 of ${noFolder}`);
+    const total = { created: 0, failed: [] as { id: string; name: string; error: string }[], stopped: null as string | null };
+    try {
+      for (;;) {
+        const res = await createMissingDriveFolders(agency.agencyId, total.failed.map((f) => f.id));
+        if (!res.ok) {
+          total.stopped = res.error;
+          break;
+        }
+        total.created += res.created;
+        total.failed.push(...res.failed);
+        total.stopped = res.stopped;
+        setDriveBusy(`Creating folders, ${total.created} of ${noFolder}`);
+        // Done, refused, or a call that got nowhere (never loop on it).
+        if (res.stopped || res.remaining === 0 || (res.created === 0 && res.failed.length === 0)) break;
+      }
+    } catch {
+      total.stopped = "The connection dropped. Press the button again to carry on.";
+    }
+    setDriveBusy(null);
+    setDriveResult(driveRunSummary(total));
+    router.refresh();
+  }
 
   function toggle(clientId: string, service: "GOOGLE_ADS" | "LSA", unused: boolean) {
     setError(null);
@@ -74,6 +122,26 @@ export function AgencyOnboarding({
           </li>
         ))}
       </ul>
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 text-xs">
+          {(noFolder > 0 || driveBusy) && (
+            <button
+              type="button"
+              disabled={!!driveBusy || pending}
+              onClick={createFolders}
+              className="rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              {driveBusy ?? `Create missing Drive folders (${noFolder})`}
+            </button>
+          )}
+          {driveResult && (
+            <span role="status" className={driveResult.ok ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400"}>
+              {driveResult.text}
+            </span>
+          )}
+          <LinkMatchingAccounts agencyId={agency.agencyId} missing={noAccount} disabled={!!driveBusy || pending} />
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-4 text-sm text-destructive">
           {error}

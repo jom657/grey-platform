@@ -9,7 +9,7 @@ import { findAgencyByIntakeToken } from "@/lib/intake/links";
 import { rotateIntakeLink, setIntakeFormConfig, type IntakeFormInput } from "@/lib/agencies/settings-writes";
 import { loadBasicIntakeForm } from "@/lib/intake/basic-form";
 import { ALWAYS_REQUIRED, commonCandidates } from "@/lib/intake/basic-form-shared";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadIntakeCatalog } from "@/lib/intake/catalog";
 import { approveSubmission, rejectSubmission } from "@/lib/intake/submissions";
 import { intakeErrorText } from "@/lib/intake/error-text";
 import { teamMayConnectReportingLogin } from "@/lib/agency-workspace/team-access";
@@ -141,7 +141,7 @@ export async function setIntakeCommonFields(keys: string[]): Promise<{ ok: true 
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId || !(await teamMayConnectReportingLogin(userId))) return { ok: false, error: "Forbidden" };
-  const allowed = new Set(commonCandidates(await loadCatalog()).map((f) => f.key));
+  const allowed = new Set(commonCandidates(await loadIntakeCatalog()).map((f) => f.key));
   const wanted = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : [];
   const list = [...new Set([...ALWAYS_REQUIRED, ...wanted.filter((k) => allowed.has(k))])];
   await prisma.systemSettings.upsert({

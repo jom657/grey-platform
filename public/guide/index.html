@@ -197,7 +197,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 17 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
+  <p class="meta">Last updated 23 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -321,6 +321,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Click the chevron to see the agency's onboarding checklist (brand, reply-to, owner, logins, analytics) and its client grid (Business Profile, Search Console, GA4, Website, Drive, Google Ads, LSA).</li>
     <li>Tick "In expanded agencies, only show clients with something missing" to cut the noise.</li>
     <li>Admins and managers can mark Google Ads or LSA as "Not used" for a client, so it stops counting as missing.</li>
+    <li>When a client of the agency shows Drive as "Missing", admins and managers see <b>Create missing Drive folders</b> with the number of clients. Press it once and wait for the count to finish: it makes each client's folder (Blogs, Media, Reports, Brand) in the agency's Drive, or in the platform's Drive when the agency hasn't connected its own. It is safe to press again; nobody is emailed.</li>
+    <li>When a client of the agency shows Search Console or GA4 as "Missing", admins and managers also see <b>Link matching accounts</b>. Press it and the platform looks at the accounts the client&#39;s Google login can already see, then shows a list: a Search Console site with the same website as the client, and a GA4 property with the same website or name. Untick anything that looks wrong (when several match one client, pick one), then press <b>Link accounts</b>. Nothing is linked until you confirm. Clients that share a website with another client are left out, because an account can belong to only one client; Business Profiles are still linked one by one in the client&#39;s Data sources.</li>
     <li>Click an agency's name to switch to it and open its portal.</li>
   </ul>
   <h4>Start form: common questions</h4>
@@ -434,7 +436,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <aside class="note">Members see Automations in the sidebar, but clicking it sends them back to Health.</aside>
 </section>
 
-<section class="topic" id="team-admin" data-updated="2026-12-11">
+<section class="topic" id="team-admin" data-updated="2026-12-17">
   <h3>Admin settings</h3>
   <p class="who"><span class="chip admin">Admin</span> <span class="chip mgr">AI usage: admin + manager</span></p>
   <h4>Users</h4>
@@ -442,7 +444,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <ul>
     <li><b>Add User</b> creates the account straight away with a password you set. Use it while email is off.</li>
     <li><b>Invite User</b> emails a sign-up link (only once sending is on); the person sets their name and password. <b>Invite Client</b> does the same for a client.</li>
-    <li><b>Show Pending Invitations</b> lists open invites. If an invite failed to send, cancel it there before trying again, or it says it was already sent.</li>
+    <li><b>Show Pending Invitations</b> lists open invites. If an invite can't be sent, you see why and it isn't kept, so you can try again straight away.</li>
     <li>Per user: change the role (Admin, Manager, Member, Client), <b>Assign Projects</b>, <b>Copy ID</b>, reset the password, turn the account on or off.</li>
   </ul>
   <h4>AI usage</h4>
@@ -576,11 +578,11 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Under <b>Start form questions</b>, "Common questions" lists what every form asks. Switch <b>Show</b> off to leave a question out, or <b>Required</b> on to make the client answer it. Business name and email are marked "Always asked" and can't be changed.</li>
     <li>Under "Your questions", press <b>Add a question</b>. Give it a label and pick a type: "Short answer", "Long answer", "Pick one" (2 to 12 options, one per line) or "Yes or no". You can add a help line and make it required. Up to 15 questions. Use the arrows to reorder, the pencil to edit, the bin to delete.</li>
     <li>Optionally write an <b>Intro line</b>, shown at the top of the form.</li>
-    <li>Press <b>Save</b>. Nothing changes for your clients until you do. To see the form as your client will, open the link you copied.</li>
+    <li>Press <b>Save</b>. Nothing changes for your clients until you do. To see the form as your client will, press <b>Open</b> next to the link.</li>
   </ol>
   <h4>Share the link</h4>
   <ol class="steps">
-    <li>Under <b>Start form link</b>, press <b>Create link</b> and <b>Copy</b> it right away: it is shown only once.</li>
+    <li>Under <b>Start form link</b>, press <b>Create link</b>. The link stays there, so you can <b>Copy</b> it or <b>Open</b> it any time. If it says the link can't be shown, it was made before 17 Dec 2026: it still works, or press <b>Make a new link</b>.</li>
     <li>Send it to your client. <b>Make a new link</b> stops the old one, and anyone using it sees "This link is no longer active."</li>
   </ol>
   <h4>Approve or reject a submission</h4>
@@ -939,7 +941,12 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-18">
   <h3>What changed</h3>
   <ul>
+    <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
+    <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
+    <li><b>23 Dec 2026</b>: Search Console and GA4 no longer show "Broken" on the Agencies page when they run on the agency's own reporting login and that login is working.</li>
     <li><b>18 Dec 2026</b>: AI agents is now one AI agent, with no SEO, Content and Ads tabs and one switch. Changes your account team made for a client show as <b>Done by your account team</b>, and a reply may wait its turn when other runs are busy.</li>
+    <li><b>17 Dec 2026</b>: <b>Invite User</b> now says why when an invite email can't be sent, and you can try again straight away.</li>
+    <li><b>17 Dec 2026</b>: the client start form link now stays on <b>Settings › Intake form</b>, so you can copy or open it any time instead of only once.</li>
     <li><b>17 Dec 2026</b>: new logo and browser tab icon on the team's screens. Agency portals and client pages show the agency's own logo in the tab, or a plain icon if it has none.</li>
     <li><b>16 Dec 2026</b>: the Playbook has a new <b>About the agency</b> box at the top. Your account team may add to it after talking with you, so check it now and then.</li>
     <li><b>15 Dec 2026</b>: a client's Setup tab has a <b>Files</b> card with the recordings and documents your account team uploads for that client, with a link to each transcript.</li>

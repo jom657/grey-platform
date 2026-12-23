@@ -8,6 +8,7 @@ import { requireAdminOrManager } from "@/lib/agents/auth";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
 import { uploadMedia } from "@/lib/gbp/api";
 import {
+  DISCARDABLE_STATES,
   approveGbpPostWith,
   editGbpPostWith,
   discardGbpPostWith,
@@ -63,7 +64,7 @@ export async function regenerateGbpPost(postId: string): Promise<ActionResult> {
   return res;
 }
 
-/** Manually attach an image (already in Drive, anyone-viewable) to a queued post. */
+/** Manually attach an image (already in Drive, anyone-viewable) to a post that hasn't gone out yet. */
 export async function attachGbpPostImage(
   postId: string,
   image: { driveFileId?: string | null; publicUrl: string }
@@ -73,12 +74,12 @@ export async function attachGbpPostImage(
   if (!post) return { ok: false, error: "Not found" };
   const blocked = await featureBlockFor(post.clientAccountId, ["tool:gbp"], "Business Profile");
   if (blocked) return { ok: false, error: blocked };
-  await prisma.gbpPost.update({
-    where: { id: postId },
+  const claim = await prisma.gbpPost.updateMany({
+    where: { id: postId, status: { in: DISCARDABLE_STATES } },
     data: { imageUrl: image.publicUrl, imageDriveFileId: image.driveFileId ?? null, imageSource: "MANUAL" },
   });
   revalidatePath(GBP_PATH);
-  return { ok: true };
+  return claim.count === 1 ? { ok: true } : { ok: false, error: "Already handled" };
 }
 
 /** Standalone: push already-public Drive photos straight to a client's gallery. */

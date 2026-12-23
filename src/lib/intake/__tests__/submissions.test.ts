@@ -15,7 +15,7 @@ jest.mock("@/lib/clients/create", () => ({ createClientRecord }));
 const updateClientAiContextSections = jest.fn();
 jest.mock("@/lib/clients/brain-api", () => ({ updateClientAiContextSections, SECTION_MAX_CHARS: 8000 }));
 const loadCatalog = jest.fn();
-jest.mock("@/lib/onboarding/load-catalog", () => ({ loadCatalog }));
+jest.mock("@/lib/intake/catalog", () => ({ loadIntakeCatalog: loadCatalog }));
 
 import {
   approveSubmission,

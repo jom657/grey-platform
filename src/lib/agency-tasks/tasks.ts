@@ -40,14 +40,8 @@ async function log(
   }
 }
 
-export async function createAgencyTask(
-  agencyId: string,
-  clientAccountId: string,
-  columnRef: string,
-  input: { title: string },
-  userId: string,
-): Promise<{ id: string }> {
-  const title = cleanTitle(input.title);
+/** The client's real column behind a column id or a virtual one (the board is made on this first write). */
+async function resolveColumn(agencyId: string, clientAccountId: string, columnRef: string, userId: string) {
   const db = tenantDb(agencyId);
   let columnId = columnRef;
   const v = VIRTUAL_RE.exec(columnRef);
@@ -62,6 +56,98 @@ export async function createAgencyTask(
   const col = await assertProjectColumn(agencyId, columnId);
   if (col.clientAccountId !== clientAccountId) throw new AgencyTaskNotFound();
   const column = await db.column.findFirst({ where: { id: columnId }, select: { name: true } });
+  return { columnId, col, columnName: column?.name ?? "" };
+}
+
+export type BulkTaskInput = { title: string; description?: string; priority?: Priority; dueDate?: Date };
+
+/** What makes two tasks "the same" for a bulk add: title (any case) and due day. */
+function taskKey(title: string, dueDate: Date | null | undefined): string {
+  return `${title.trim().toLowerCase()}|${dueDate ? dueDate.toISOString().slice(0, 10) : ""}`;
+}
+
+/** Trims and checks a whole list before anything is written; throws AgencyTaskInputError naming the row. */
+export function cleanBulkTasks(items: BulkTaskInput[]): BulkTaskInput[] {
+  return items.map((item, i) => {
+    let title: string;
+    try {
+      title = cleanTitle(item.title);
+    } catch (e) {
+      throw new AgencyTaskInputError(`Task ${i + 1}: ${(e as Error).message}`);
+    }
+    const description = item.description?.trim() || undefined;
+    if (description && description.length > TEXT_MAX) throw new AgencyTaskInputError(`Task ${i + 1}: Descriptions can be at most 5,000 characters`);
+    return { title, ...(description ? { description } : {}), ...(item.priority ? { priority: item.priority } : {}), ...(item.dueDate ? { dueDate: item.dueDate } : {}) };
+  });
+}
+
+/**
+ * Adds a list of tasks to one client's column in a few queries. A task whose title and due day match
+ * an open task of that client (or an earlier row of the list) is skipped, so running a list again adds
+ * nothing twice. `items` must come from cleanBulkTasks.
+ */
+export async function createAgencyTasks(
+  agencyId: string,
+  clientAccountId: string,
+  columnRef: string,
+  items: BulkTaskInput[],
+  userId: string,
+): Promise<{ created: number; skipped: number }> {
+  const db = tenantDb(agencyId);
+  const { columnId, col, columnName } = await resolveColumn(agencyId, clientAccountId, columnRef, userId);
+  const open = await db.task.findMany({ where: { projectId: col.projectId, completedAt: null }, select: { title: true, dueDate: true } });
+  const seen = new Set(open.map((t) => taskKey(t.title, t.dueDate)));
+  const fresh = items.filter((item) => {
+    const key = taskKey(item.title, item.dueDate);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (fresh.length === 0) return { created: 0, skipped: items.length };
+  const last = await db.task.aggregate({ where: { columnId }, _max: { position: true } });
+  const start = (last._max.position ?? -1) + 1;
+  const rows = await db.task.createManyAndReturn({
+    data: fresh.map((item, i) => ({
+      title: item.title,
+      description: item.description ?? null,
+      ...(item.priority ? { priority: item.priority } : {}),
+      dueDate: item.dueDate ?? null,
+      position: start + i,
+      columnId,
+      projectId: col.projectId,
+      subprojectId: col.subprojectId,
+      creatorId: userId,
+    })),
+    select: { id: true, title: true },
+  });
+  try {
+    await db.activityLog.createMany({
+      data: rows.map((r) => ({
+        projectId: col.projectId,
+        subprojectId: col.subprojectId,
+        taskId: r.id,
+        userId,
+        type: ActivityTypes.TASK_CREATED,
+        metadata: JSON.stringify({ taskTitle: r.title, columnName }),
+      })),
+    });
+  } catch {
+    // Activity logging never breaks the write.
+  }
+  return { created: rows.length, skipped: items.length - rows.length };
+}
+
+export async function createAgencyTask(
+  agencyId: string,
+  clientAccountId: string,
+  columnRef: string,
+  input: { title: string },
+  userId: string,
+): Promise<{ id: string }> {
+  const title = cleanTitle(input.title);
+  const db = tenantDb(agencyId);
+  const { columnId, col, columnName } = await resolveColumn(agencyId, clientAccountId, columnRef, userId);
+  const column = { name: columnName };
   const last = await db.task.aggregate({ where: { columnId }, _max: { position: true } });
   const task = await db.task.create({
     data: { title, position: (last._max.position ?? -1) + 1, columnId, projectId: col.projectId, subprojectId: col.subprojectId, creatorId: userId },
