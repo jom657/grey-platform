@@ -1,4 +1,5 @@
 jest.mock("@/actions/onboarding-drive", () => ({ createMissingDriveFolders: jest.fn() }));
+jest.mock("@/actions/onboarding-links", () => ({ findMatchingAccounts: jest.fn(), linkMatchingAccounts: jest.fn() }));
 jest.mock("@/actions/onboarding-services", () => ({ setServiceUnused: jest.fn() }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 

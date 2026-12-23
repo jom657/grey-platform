@@ -322,6 +322,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Tick "In expanded agencies, only show clients with something missing" to cut the noise.</li>
     <li>Admins and managers can mark Google Ads or LSA as "Not used" for a client, so it stops counting as missing.</li>
     <li>When a client of the agency shows Drive as "Missing", admins and managers see <b>Create missing Drive folders</b> with the number of clients. Press it once and wait for the count to finish: it makes each client's folder (Blogs, Media, Reports, Brand) in the agency's Drive, or in the platform's Drive when the agency hasn't connected its own. It is safe to press again; nobody is emailed.</li>
+    <li>When a client of the agency shows Search Console or GA4 as "Missing", admins and managers also see <b>Link matching accounts</b>. Press it and the platform looks at the accounts the client&#39;s Google login can already see, then shows a list: a Search Console site with the same website as the client, and a GA4 property with the same website or name. Untick anything that looks wrong (when several match one client, pick one), then press <b>Link accounts</b>. Nothing is linked until you confirm. Clients that share a website with another client are left out, because an account can belong to only one client; Business Profiles are still linked one by one in the client&#39;s Data sources.</li>
     <li>Click an agency's name to switch to it and open its portal.</li>
   </ul>
   <h4>Start form: common questions</h4>
@@ -938,6 +939,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-11">
   <h3>What changed</h3>
   <ul>
+    <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
     <li><b>23 Dec 2026</b>: Search Console and GA4 no longer show "Broken" on the Agencies page when they run on the agency's own reporting login and that login is working.</li>
     <li><b>17 Dec 2026</b>: <b>Invite User</b> now says why when an invite email can't be sent, and you can try again straight away.</li>

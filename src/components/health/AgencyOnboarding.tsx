@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createMissingDriveFolders } from "@/actions/onboarding-drive";
 import { setServiceUnused } from "@/actions/onboarding-services";
+import { LinkMatchingAccounts } from "./LinkMatchingAccounts";
 import type { AgencyChecklistItem, CellState, Cells, OnboardingService } from "@/lib/platform-health/onboarding";
 
 // One agency's onboarding: its setup checklist and every active client against the services it
@@ -70,6 +71,8 @@ export function AgencyOnboarding({
   const router = useRouter();
   const rows = onlyMissing ? agency.clients.filter((c) => !c.complete) : agency.clients;
   const noFolder = agency.clients.filter((c) => c.cells.DRIVE === "MISSING").length;
+  // Clients with no Search Console site or no GA4 property: what "Link matching accounts" can fill.
+  const noAccount = agency.clients.filter((c) => c.cells.GOOGLE_GSC === "MISSING" || c.cells.GOOGLE_GA === "MISSING").length;
   const [driveBusy, setDriveBusy] = useState<string | null>(null);
   const [driveResult, setDriveResult] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -119,7 +122,7 @@ export function AgencyOnboarding({
           </li>
         ))}
       </ul>
-      {canEdit && (noFolder > 0 || driveBusy || driveResult) && (
+      {canEdit && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 text-xs">
           {(noFolder > 0 || driveBusy) && (
             <button
@@ -136,6 +139,7 @@ export function AgencyOnboarding({
               {driveResult.text}
             </span>
           )}
+          <LinkMatchingAccounts agencyId={agency.agencyId} missing={noAccount} disabled={!!driveBusy || pending} />
         </div>
       )}
       {error && (
