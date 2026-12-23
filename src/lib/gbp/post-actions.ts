@@ -15,8 +15,8 @@ const NOT_FOUND: ActionResult = { ok: false, error: "Not found" };
 const ALREADY: ActionResult = { ok: false, error: "Already handled" };
 /** A post still open for edits: waiting for approval, or failed and not yet replaced. */
 const OPEN_STATES: ("QUEUED" | "FAILED")[] = ["QUEUED", "FAILED"];
-/** What Discard takes out: the open states plus a SCHEDULED post that hasn't gone out yet. */
-const DISCARDABLE_STATES: ("QUEUED" | "FAILED" | "SCHEDULED")[] = [...OPEN_STATES, "SCHEDULED"];
+/** A post that hasn't gone out yet: the open states plus SCHEDULED. Discard and an image change take these. */
+export const DISCARDABLE_STATES: ("QUEUED" | "FAILED" | "SCHEDULED")[] = [...OPEN_STATES, "SCHEDULED"];
 
 export const NO_GBP_LOCATION = "No Business Profile location is linked to this client.";
 export const LOCATION_UNLINKED = "This location isn't linked to the client's agency any more";
@@ -34,7 +34,9 @@ async function loadPost(db: GbpDb, postId: string) {
  * Approve a QUEUED post. With a future `scheduledFor` it is claimed QUEUED → SCHEDULED (the
  * scheduled-posts job publishes it) and Google isn't called. Otherwise it is claimed QUEUED →
  * PUBLISHED and published now. Both claims are atomic, so overlapping approvals (or an auto-tick)
- * can't double-publish; a Google failure on approve reverts to QUEUED.
+ * can't double-publish; a Google failure on approve reverts to QUEUED. The checks before the claim
+ * take a while, so the post can be edited meanwhile: Google gets the row the claim returns, never the
+ * one loaded first, and the claim only wins while the schedule is still the one it was decided on.
  */
 export async function approveGbpPostWith(db: GbpDb, postId: string, userId: string): Promise<ActionResult> {
   const loaded = await loadPost(db, postId);
@@ -47,32 +49,34 @@ export async function approveGbpPostWith(db: GbpDb, postId: string, userId: stri
   }
 
   const now = new Date();
+  const where = { id: postId, status: "QUEUED", scheduledFor: post.scheduledFor ?? null };
   if (post.scheduledFor && new Date(post.scheduledFor).getTime() > now.getTime()) {
     const claim = await db.gbpPost.updateMany({
-      where: { id: postId, status: "QUEUED" },
+      where,
       data: { status: "SCHEDULED", publishedByUserId: userId },
     });
     return claim.count === 1 ? { ok: true } : ALREADY;
   }
 
-  const claim = await db.gbpPost.updateMany({
-    where: { id: postId, status: "QUEUED" },
+  const [claimed] = await db.gbpPost.updateManyAndReturn({
+    where,
     data: { status: "PUBLISHED", publishedByUserId: userId, publishedAt: now },
   });
-  if (claim.count !== 1) return ALREADY;
-  return publishClaimedGbpPost(db, post, { onFail: "QUEUED" });
+  if (!claimed) return ALREADY;
+  return publishClaimedGbpPost(db, claimed, { onFail: "QUEUED" });
 }
 
 /**
- * Publish a post already claimed PUBLISHED. On a Google failure, `onFail` decides where it goes:
- * QUEUED (an approval; it can be approved again) or FAILED (a scheduled post; never back to
+ * Publish a post already claimed PUBLISHED; pass the row the claim returned, not an earlier copy.
+ * On a Google failure, `onFail` decides where it goes:
+ * QUEUED (an approval; it can be approved again) or FAILED (a scheduled or automatic post; never back to
  * SCHEDULED, so the scheduled-posts job can't loop on it). Only the Google call can revert the claim:
  * once Google has the post, a failed bookkeeping write leaves it PUBLISHED, so it is never posted twice.
  */
 export async function publishClaimedGbpPost(
   db: GbpDb,
   post: { id: string; locationName: string; body: string; ctaType: string | null; ctaUrl: string | null; imageUrl: string | null },
-  opts: { onFail: "QUEUED" | "FAILED" },
+  opts: { onFail: "QUEUED" | "FAILED"; auto?: boolean },
 ): Promise<ActionResult> {
   let name: string;
   try {
@@ -92,7 +96,10 @@ export async function publishClaimedGbpPost(
     });
     return { ok: false, error };
   }
-  await db.gbpPost.update({ where: { id: post.id }, data: { googlePostName: name, error: null } });
+  await db.gbpPost.update({
+    where: { id: post.id },
+    data: { googlePostName: name, error: null, ...(opts.auto ? { autoPublished: true } : {}) },
+  });
   return { ok: true };
 }
 

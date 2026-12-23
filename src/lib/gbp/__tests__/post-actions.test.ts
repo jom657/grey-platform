@@ -14,18 +14,39 @@ import { approveGbpPostWith, editGbpPostWith, discardGbpPostWith, createGbpPostF
 import { getClientGbpLocationNames } from "@/lib/gbp/linkage";
 import { GBP_LOCATION_GONE } from "@/lib/gbp/location-pick";
 import { featureBlockFor } from "@/lib/agencies/features";
+import { locationUsableByClient } from "@/lib/agencies/google";
 import { createLocalPost } from "@/lib/gbp/api";
 import type { GbpDb } from "@/lib/gbp/config";
 
 const post = { id: "p1", clientAccountId: "c1", status: "QUEUED", locationName: "accounts/1/locations/2", body: "Hi", ctaType: null, ctaUrl: null, imageUrl: null };
 
+/** One post in memory: filters on `status` and returns copies, like the database does. */
+function liveDb(row: Record<string, unknown>) {
+  const same = (a: unknown, b: unknown) => (a ? new Date(a as Date).getTime() : null) === (b ? new Date(b as Date).getTime() : null);
+  const claim = ({ where, data }: { where: { status: string; scheduledFor?: Date | null }; data: Record<string, unknown> }) =>
+    row.status === where.status && (where.scheduledFor === undefined || same(row.scheduledFor, where.scheduledFor))
+      ? (Object.assign(row, data), [{ ...row }])
+      : [];
+  const db = makeDb();
+  db.gbpPost.findFirst.mockImplementation(async () => ({ ...row }));
+  db.gbpPost.updateMany.mockReset().mockImplementation(async (a) => ({ count: claim(a).length }));
+  db.gbpPost.updateManyAndReturn.mockReset().mockImplementation(async (a) => claim(a));
+  db.gbpPost.update.mockImplementation(async (a: { data: Record<string, unknown> }) => Object.assign(row, a.data));
+  return db;
+}
+
 function makeDb(found: unknown = post, claims: number[] = [1, 0]) {
   const updateMany = jest.fn();
-  for (const c of claims) updateMany.mockResolvedValueOnce({ count: c });
+  const updateManyAndReturn = jest.fn();
+  for (const c of claims) {
+    updateMany.mockResolvedValueOnce({ count: c });
+    updateManyAndReturn.mockResolvedValueOnce(c ? [found] : []);
+  }
   return {
     gbpPost: {
       findFirst: jest.fn().mockResolvedValue(found),
       updateMany,
+      updateManyAndReturn,
       update: jest.fn().mockResolvedValue({}),
       create: jest.fn().mockResolvedValue({ id: "new1" }),
     },
@@ -50,6 +71,46 @@ it("approves a queued post once; a second approve is refused", async () => {
 
 it("refuses when the claim is lost to another approval", async () => {
   const db = makeDb(post, [0]);
+  expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: false, error: "Already handled" });
+  expect(createLocalPost).not.toHaveBeenCalled();
+});
+
+it("sends the copy as it is when claimed, so an edit saved during the checks isn't lost", async () => {
+  const db = liveDb({ ...post, body: "Old text" });
+  (locationUsableByClient as jest.Mock).mockImplementationOnce(async () => {
+    await editGbpPostWith(db, "p1", { body: "New text", ctaType: "BOOK", ctaUrl: "https://example.com/new" });
+    return true;
+  });
+  expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: true });
+  expect(createLocalPost).toHaveBeenCalledTimes(1);
+  expect(createLocalPost).toHaveBeenCalledWith(post.locationName, {
+    summary: "New text",
+    cta: { actionType: "BOOK", url: "https://example.com/new" },
+    mediaSourceUrl: null,
+  });
+});
+
+it.each([
+  ["moved to later", null, new Date(Date.now() + 3_600_000)],
+  ["cleared", new Date(Date.now() + 3_600_000), null],
+])("a schedule %s during the checks is not approved on the old one", async (_name, before, after) => {
+  const row = { ...post, scheduledFor: before as Date | null };
+  const db = liveDb(row);
+  (locationUsableByClient as jest.Mock).mockImplementationOnce(async () => {
+    row.scheduledFor = after;
+    return true;
+  });
+  expect((await approveGbpPostWith(db, "p1", "u1")).ok).toBe(false);
+  expect(row.status).toBe("QUEUED");
+  expect(createLocalPost).not.toHaveBeenCalled();
+});
+
+it("a post discarded during the checks is not sent", async () => {
+  const db = liveDb({ ...post, status: "QUEUED" });
+  (locationUsableByClient as jest.Mock).mockImplementationOnce(async () => {
+    await db.gbpPost.update({ data: { status: "DISCARDED" } });
+    return true;
+  });
   expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: false, error: "Already handled" });
   expect(createLocalPost).not.toHaveBeenCalled();
 });
@@ -233,7 +294,7 @@ describe("agent posts (W3 Task 8)", () => {
     const db = makeDb({ ...post, scheduledFor: at }, [1]);
     expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: true });
     expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
-      where: { id: "p1", status: "QUEUED" },
+      where: { id: "p1", status: "QUEUED", scheduledFor: at },
       data: { status: "SCHEDULED", publishedByUserId: "u1" },
     });
     expect(createLocalPost).not.toHaveBeenCalled();
@@ -250,7 +311,7 @@ describe("agent posts (W3 Task 8)", () => {
     (createLocalPost as jest.Mock).mockResolvedValueOnce("accounts/1/locations/2/localPosts/7");
     const db = makeDb({ ...post, scheduledFor: new Date(Date.now() - 60_000) }, [1]);
     expect(await approveGbpPostWith(db, "p1", "u1")).toEqual({ ok: true });
-    expect(db.gbpPost.updateMany.mock.calls[0][0].data).toMatchObject({ status: "PUBLISHED", publishedByUserId: "u1" });
+    expect(db.gbpPost.updateManyAndReturn.mock.calls[0][0].data).toMatchObject({ status: "PUBLISHED", publishedByUserId: "u1" });
     expect(createLocalPost).toHaveBeenCalledTimes(1);
   });
 
