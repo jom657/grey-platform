@@ -27,9 +27,11 @@ const enqueueAgentRun = jest.fn();
 jest.mock("@/lib/agency-agents/queue", () => ({ enqueueAgentRun: (...a: unknown[]) => enqueueAgentRun(...a) }));
 const agentRunCapBlock = jest.fn();
 const agentUsageSummary = jest.fn();
+const teamAgentUsage = jest.fn();
 jest.mock("@/lib/agency-agents/usage", () => ({
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
   agentUsageSummary: (...a: unknown[]) => agentUsageSummary(...a),
+  teamAgentUsage: (...a: unknown[]) => teamAgentUsage(...a),
   usageMonth: () => "2026-12",
 }));
 const agencyDataSpend = jest.fn();
@@ -61,6 +63,8 @@ function matches(row: Row, where: Where | undefined): boolean {
   return Object.entries(where).every(([k, cond]) => {
     if (k === "OR") return (cond as Where[]).some((w) => matches(row, w));
     if (k === "AND") return (cond as Where[]).every((w) => matches(row, w));
+    // A filter on the row's chat (visibleInChat).
+    if (k === "chat") return matches(db.agentChat.find((c) => c.id === row.chatId) ?? {}, cond as Where);
     const v = row[k];
     if (cond === null) return v === null || v === undefined;
     if (cond && typeof cond === "object" && !(cond instanceof Date)) {
@@ -68,7 +72,8 @@ function matches(row: Row, where: Where | undefined): boolean {
       if (c.in) return c.in.includes(v);
       if (c.lt) return v !== null && v !== undefined && (val(v) as number) < c.lt.getTime();
       if ("not" in c) return v !== c.not;
-      return true;
+      // Never ignore a filter this fake doesn't know: a dropped filter must show up as a failure.
+      throw new Error(`The fake tenantDb doesn't know the filter on ${k}`);
     }
     return val(v) === val(cond);
   });
@@ -173,13 +178,15 @@ import {
 } from "@/actions/agency-agent-chat";
 import { TEAM_READ_ONLY } from "@/lib/portal/write-guard";
 import { registerRun, unregisterRun } from "@/lib/agency-agents/run-registry";
-import { STALE_RUN_ERROR, chatTitleFrom } from "@/lib/agency-agents/chat-read";
+import { STALE_QUEUED_ERROR, STALE_RUN_ERROR, chatTitleFrom } from "@/lib/agency-agents/chat-read";
 import type { ChatView, DeliverableView } from "@/lib/agency-agents/chat-read";
 
+const staffB = { viewer: "agency", userId: "uB", agencyId: "B", agencyRole: "STAFF", canWrite: true };
 const staffA = { viewer: "agency", userId: "uA", agencyId: "A", agencyRole: "STAFF", canWrite: true };
 const memberInA = { viewer: "team", userId: "m1", agencyId: "A", teamRole: "MEMBER", canWrite: false };
 const managerInA = { viewer: "team", userId: "g1", agencyId: "A", teamRole: "MANAGER", canWrite: true };
-const ON = ["tool:agents", "agent:seo", "agent:content", "agent:ads"];
+const adminInA = { viewer: "team", userId: "d1", agencyId: "A", teamRole: "ADMIN", canWrite: true };
+const ON = ["tool:agents"];
 
 const savedEnv = { mode: process.env.OUTBOUND_MODE, agents: process.env.AGENTS };
 
@@ -188,8 +195,10 @@ function seed() {
   agencies.B = { kind: "CUSTOMER", features: ON };
   db.clientAccount.push({ id: "cA", agencyId: "A", businessName: "Acme Plumbing", brain: null });
   db.clientAccount.push({ id: "cB", agencyId: "B", businessName: "Bravo Roofing", brain: null });
-  db.agentChat.push({ id: "chatA", agencyId: "A", clientAccountId: "cA", agentKey: "seo", title: "New chat", createdById: "uA", createdAt: new Date(), updatedAt: new Date() });
-  db.agentChat.push({ id: "chatB", agencyId: "B", clientAccountId: "cB", agentKey: "seo", title: "New chat", createdById: "uB", createdAt: new Date(), updatedAt: new Date() });
+  db.agentChat.push({ id: "chatA", agencyId: "A", clientAccountId: "cA", agentKey: "assistant", access: "AGENCY", title: "New chat", createdById: "uA", createdAt: new Date(), updatedAt: new Date() });
+  db.agentChat.push({ id: "chatB", agencyId: "B", clientAccountId: "cB", agentKey: "assistant", access: "AGENCY", title: "New chat", createdById: "uB", createdAt: new Date(), updatedAt: new Date() });
+  // Our team's own chat about agency A's client.
+  db.agentChat.push({ id: "chatT", agencyId: "A", clientAccountId: "cA", agentKey: "assistant", access: "TEAM", title: "Team notes", createdById: "g1", createdAt: new Date(), updatedAt: new Date(Date.now() - 5000) });
 }
 
 function isError<T>(r: T | { error: string }): r is { error: string } {
@@ -245,16 +254,31 @@ describe("sendAgentMessage refusals", () => {
     expect(db.agentChatMessage).toHaveLength(0);
   });
 
-  it("refuses an agent switched off for the agency", async () => {
-    agencies.A.features = ["tool:agents"];
-    expect(await sendAgentMessage({ chatId: "chatA", text: "Hi" })).toEqual({ error: "This agent is off for this agency." });
+  it("an agency chat needs AI agents on for the agency, whoever sends", async () => {
+    agencies.A.features = [];
+    for (const me of [staffA, adminInA]) {
+      portalAuth.mockResolvedValue(me);
+      expect(await sendAgentMessage({ chatId: "chatA", text: "Hi" })).toEqual({ error: "AI agents are off for this agency." });
+    }
+    expect(db.agentChatMessage).toHaveLength(0);
   });
 
   it("refuses when the monthly cap is reached", async () => {
     agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.");
-    expect(await sendAgentMessage({ chatId: "chatA", text: "Hi" })).toEqual({ error: "Your agency has used this month's agent runs." });
+    for (const me of [staffA, adminInA]) {
+      portalAuth.mockResolvedValue(me);
+      expect(await sendAgentMessage({ chatId: "chatA", text: "Hi" })).toEqual({ error: "Your agency has used this month's agent runs." });
+    }
     expect(agentRunCapBlock).toHaveBeenCalledWith("A");
     expect(db.agentChatMessage).toHaveLength(0);
+  });
+
+  it("a team chat ignores the agency's switch and its monthly cap", async () => {
+    agencies.A.features = [];
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.");
+    portalAuth.mockResolvedValue(managerInA);
+    expect(isError(await sendAgentMessage({ chatId: "chatT", text: "Hi" }))).toBe(false);
+    expect(agentRunCapBlock).not.toHaveBeenCalled();
   });
 
   it("refuses empty and over-long text", async () => {
@@ -291,11 +315,26 @@ describe("sendAgentMessage happy path", () => {
     expect(db.agentChat[0].title).toBe("First topic");
   });
 
-  it("fails a reply stuck for over 30 minutes instead of refusing the send", async () => {
+  it("fails a reply running for over 30 minutes instead of refusing the send", async () => {
     const old = new Date(Date.now() - 31 * 60 * 1000);
-    db.agentChatMessage.push({ id: "stuck", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    db.agentChatMessage.push({ id: "stuck", chatId: "chatA", role: "ASSISTANT", status: "RUNNING", startedAt: old, createdAt: old });
     expect(isError(await sendAgentMessage({ chatId: "chatA", text: "Try again" }))).toBe(false);
     expect(db.agentChatMessage[0]).toMatchObject({ status: "FAILED", error: STALE_RUN_ERROR });
+  });
+
+  it("a reply still waiting its turn after 31 minutes keeps its place", async () => {
+    const old = new Date(Date.now() - 31 * 60 * 1000);
+    db.agentChatMessage.push({ id: "waiting", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    expect(await sendAgentMessage({ chatId: "chatA", text: "Try again" })).toEqual({ error: "This chat is already running." });
+    expect(db.agentChatMessage).toHaveLength(1);
+    expect(db.agentChatMessage[0]).toMatchObject({ status: "QUEUED" });
+  });
+
+  it("fails a reply that waited over 2 hours instead of refusing the send", async () => {
+    const old = new Date(Date.now() - 121 * 60 * 1000);
+    db.agentChatMessage.push({ id: "waited", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: old });
+    expect(isError(await sendAgentMessage({ chatId: "chatA", text: "Try again" }))).toBe(false);
+    expect(db.agentChatMessage[0]).toMatchObject({ status: "FAILED", error: STALE_QUEUED_ERROR });
   });
 
   it("lets a team MANAGER send in the agency's portal", async () => {
@@ -304,48 +343,194 @@ describe("sendAgentMessage happy path", () => {
   });
 });
 
-describe("createAgentChat and listAgentChats", () => {
-  it("refuses Sonic (not runnable yet) and unknown agents", async () => {
-    expect(await createAgentChat({ clientAccountId: "cA", agentKey: "sonic" })).toEqual({ error: "This agent isn't available yet." });
-    expect(await createAgentChat({ clientAccountId: "cA", agentKey: "nope" })).toEqual({ error: "This agent isn't available yet." });
-    expect(db.agentChat).toHaveLength(2);
+describe("who may reach a chat", () => {
+  const ACTIONS = [
+    ["getAgentChat", (id: string) => getAgentChat(id)],
+    ["sendAgentMessage", (id: string) => sendAgentMessage({ chatId: id, text: "Hi" })],
+    ["stopAgentRun", (id: string) => stopAgentRun(id)],
+  ] as const;
+
+  describe.each(ACTIONS)("%s", (name, call) => {
+    beforeEach(() => {
+      // Each chat has a reply that has waited too long, so any bookkeeping on a refused chat shows.
+      const old = new Date(Date.now() - 121 * 60 * 1000);
+      for (const chatId of ["chatA", "chatB", "chatT"]) {
+        db.agentChatMessage.push({ id: `r-${chatId}`, chatId, role: "ASSISTANT", content: "", status: "QUEUED", toolEvents: [], createdAt: old });
+      }
+    });
+
+    async function expectHidden(id: string, run: (id: string) => Promise<unknown> = call) {
+      const before = structuredClone(db);
+      expect(await run(id)).toEqual({ error: "Not found." });
+      expect(await run("nope")).toEqual({ error: "Not found." });
+      expect(db).toEqual(before);
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(enqueueAgentRun).not.toHaveBeenCalled();
+    }
+
+    it('an agency user gets "Not found." for a TEAM chat of their own agency, and nothing is touched', async () => {
+      await expectHidden("chatT");
+    });
+
+    it('"Not found." comes before the switch, the cap and the worker message', async () => {
+      agencies.A.features = [];
+      agentRunCapBlock.mockResolvedValue("Cap reached.");
+      delete process.env.AGENTS;
+      await expectHidden("chatT");
+    });
+
+    it('agency B gets "Not found." for agency A\'s chats', async () => {
+      portalAuth.mockResolvedValue(staffB);
+      await expectHidden("chatA");
+      await expectHidden("chatT");
+    });
+
+    it("the level comes from the viewer: input cannot set it", async () => {
+      const extra = { access: "AGENCY", viewer: "team", teamRole: "ADMIN", canWrite: true };
+      await expectHidden("chatT", (id) =>
+        name === "sendAgentMessage"
+          ? sendAgentMessage({ chatId: id, text: "Hi", ...extra })
+          : (call as (id: string, extra: unknown) => Promise<unknown>)(id, extra),
+      );
+      // An id that isn't a plain string can't smuggle a filter in.
+      expect(await call({ not: "x" } as unknown as string)).toEqual({ error: "Not found." });
+    });
+
+    it("an admin can write in an AGENCY chat and its level stays AGENCY", async () => {
+      portalAuth.mockResolvedValue(adminInA);
+      expect(isError(await call("chatA"))).toBe(false);
+      expect(isError(await call("chatT"))).toBe(false);
+      expect(db.agentChat.find((c) => c.id === "chatA")?.access).toBe("AGENCY");
+      expect(db.agentChat.find((c) => c.id === "chatT")?.access).toBe("TEAM");
+    });
+
+    it("a member can use a TEAM chat", async () => {
+      portalAuth.mockResolvedValue(memberInA);
+      expect(isError(await call("chatT"))).toBe(false);
+      expect(db.agentChatMessage.find((m) => m.id === "r-chatT")?.status).not.toBe("QUEUED");
+    });
+  });
+
+  it.each(ACTIONS.slice(1))("%s: a member is refused in an AGENCY chat and nothing changes", async (_name, call) => {
+    db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", status: "QUEUED", createdAt: new Date() });
+    portalAuth.mockResolvedValue(memberInA);
+    const before = structuredClone(db);
+    expect(await call("chatA")).toEqual({ error: TEAM_READ_ONLY });
+    expect(db).toEqual(before);
+  });
+});
+
+describe("old chats", () => {
+  it.each(["seo", "content", "ads"])('a message in an old "%s" chat is queued', async (agentKey) => {
+    db.agentChat[0].agentKey = agentKey;
+    const r = await sendAgentMessage({ chatId: "chatA", text: "Hi" });
+    if (isError(r)) throw new Error(r.error);
+    expect(enqueueAgentRun).toHaveBeenCalledWith(r.messageId);
+    expect(db.agentChat[0].agentKey).toBe(agentKey);
+  });
+});
+
+describe("createAgentChat", () => {
+  const created = async (input: Record<string, unknown> = {}) => {
+    const r = await createAgentChat({ clientAccountId: "cA", ...input });
+    if (isError(r)) throw new Error(r.error);
+    return db.agentChat.find((c) => c.id === r.chatId);
+  };
+
+  it("creates a client chat and an agency-level chat, titled New chat", async () => {
+    expect(await created()).toMatchObject({ agencyId: "A", clientAccountId: "cA", agentKey: "assistant", access: "AGENCY", title: "New chat", createdById: "uA" });
+    expect(await created({ clientAccountId: null })).toMatchObject({ agencyId: "A", clientAccountId: null, agentKey: "assistant", access: "AGENCY" });
+  });
+
+  it("the level and the agent come from the server: input cannot set them", async () => {
+    expect(await created({ access: "TEAM", agentKey: "sonic" })).toMatchObject({ access: "AGENCY", agentKey: "assistant" });
+    for (const me of [adminInA, managerInA, memberInA]) {
+      portalAuth.mockResolvedValue(me);
+      expect(await created({ access: "AGENCY", agentKey: "seo" })).toMatchObject({ access: "TEAM", agentKey: "assistant", createdById: me.userId });
+    }
   });
 
   it("refuses a chat for another agency's client", async () => {
-    expect(await createAgentChat({ clientAccountId: "cB", agentKey: "seo" })).toEqual({ error: "Not found." });
-    expect(db.agentChat).toHaveLength(2);
+    for (const me of [staffA, memberInA]) {
+      portalAuth.mockResolvedValue(me);
+      expect(await createAgentChat({ clientAccountId: "cB" })).toEqual({ error: "Not found." });
+    }
+    expect(db.agentChat).toHaveLength(3);
   });
 
-  it("creates a client chat and an agency-level chat, titled New chat", async () => {
-    const c = await createAgentChat({ clientAccountId: "cA", agentKey: "content" });
-    const a = await createAgentChat({ clientAccountId: null, agentKey: "seo" });
-    if (isError(c) || isError(a)) throw new Error("refused");
-    expect(db.agentChat.find((r) => r.id === c.chatId)).toMatchObject({ agencyId: "A", clientAccountId: "cA", agentKey: "content", title: "New chat", createdById: "uA" });
-    expect(db.agentChat.find((r) => r.id === a.chatId)).toMatchObject({ agencyId: "A", clientAccountId: null, agentKey: "seo" });
-  });
-
-  it("refuses a read-only MEMBER", async () => {
-    portalAuth.mockResolvedValue(memberInA);
-    expect(await createAgentChat({ clientAccountId: "cA", agentKey: "seo" })).toEqual({ error: TEAM_READ_ONLY });
-  });
-
-  it("refuses when AI agents are off for the agency", async () => {
+  it("with AI agents off, the agency is refused and our team isn't", async () => {
     agencies.A.features = [];
-    expect(await createAgentChat({ clientAccountId: "cA", agentKey: "seo" })).toEqual({ error: "AI agents are off for this agency." });
+    expect(await createAgentChat({ clientAccountId: "cA" })).toEqual({ error: "AI agents are off for this agency." });
+    expect(db.agentChat).toHaveLength(3);
+    portalAuth.mockResolvedValue(memberInA);
+    expect(await created()).toMatchObject({ access: "TEAM" });
   });
 
-  it("lists only this agency's chats for that client (or agency level) and agent, newest first", async () => {
-    db.agentChat.push({ id: "chatA2", agencyId: "A", clientAccountId: "cA", agentKey: "seo", title: "Later", createdAt: new Date(), updatedAt: new Date(Date.now() + 1000) });
-    db.agentChat.push({ id: "chatAx", agencyId: "A", clientAccountId: null, agentKey: "seo", title: "Agency", createdAt: new Date(), updatedAt: new Date() });
-    db.agentChat.push({ id: "chatAc", agencyId: "A", clientAccountId: "cA", agentKey: "content", title: "Content", createdAt: new Date(), updatedAt: new Date() });
-    const list = await listAgentChats({ clientAccountId: "cA", agentKey: "seo" });
+  it("asks a signed-out viewer to sign in", async () => {
+    portalAuth.mockResolvedValue(null);
+    expect(await createAgentChat({ clientAccountId: "cA" })).toEqual({ error: "Please sign in again." });
+  });
+});
+
+describe("listAgentChats", () => {
+  const ids = async (clientAccountId: string | null) => {
+    const list = await listAgentChats({ clientAccountId });
     if (isError(list)) throw new Error(list.error);
-    expect(list.map((c) => c.id)).toEqual(["chatA2", "chatA"]);
-    const agencyLevel = await listAgentChats({ clientAccountId: null, agentKey: "seo" });
-    if (isError(agencyLevel)) throw new Error(agencyLevel.error);
-    expect(agencyLevel.map((c) => c.id)).toEqual(["chatAx"]);
-    // Agency B's client id lists nothing of B's.
-    expect(await listAgentChats({ clientAccountId: "cB", agentKey: "seo" })).toEqual([]);
+    return list.map((c) => c.id);
+  };
+  const chat = (over: Row) =>
+    db.agentChat.push({ agencyId: "A", clientAccountId: "cA", agentKey: "assistant", access: "AGENCY", title: "t", createdAt: new Date(), updatedAt: new Date(), ...over });
+
+  it("holds one mixed list, newest first; an agency user sees AGENCY chats only", async () => {
+    chat({ id: "old-seo", agentKey: "seo", updatedAt: new Date(Date.now() - 1000) });
+    chat({ id: "old-content", agentKey: "content", updatedAt: new Date(Date.now() - 2000) });
+    chat({ id: "old-ads", agentKey: "ads", updatedAt: new Date(Date.now() - 3000) });
+    chat({ id: "agency-level", clientAccountId: null });
+    chat({ id: "team-level", clientAccountId: null, access: "TEAM", updatedAt: new Date(Date.now() - 1000) });
+    expect(await ids("cA")).toEqual(["chatA", "old-seo", "old-content", "old-ads"]);
+    expect(await ids(null)).toEqual(["agency-level"]);
+    for (const me of [adminInA, memberInA]) {
+      portalAuth.mockResolvedValue(me);
+      expect(await ids("cA")).toEqual(["chatA", "old-seo", "old-content", "old-ads", "chatT"]);
+      expect(await ids(null)).toEqual(["agency-level", "team-level"]);
+    }
+  });
+
+  it("says each chat's level", async () => {
+    portalAuth.mockResolvedValue(memberInA);
+    const list = await listAgentChats({ clientAccountId: "cA" });
+    if (isError(list)) throw new Error(list.error);
+    expect(list.map((c) => [c.id, c.access])).toEqual([["chatA", "AGENCY"], ["chatT", "TEAM"]]);
+  });
+
+  it("an agency user's list and open chat carry no `access` key at all", async () => {
+    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", access: "AGENCY", kind: "PLAN", title: "P", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: "r1", createdAt: new Date() });
+    db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "", status: "DONE", toolEvents: [], createdAt: new Date() });
+    const read = async () => JSON.stringify([await listAgentChats({ clientAccountId: "cA" }), await getAgentChat("chatA"), await listClientDeliverables("cA")]);
+    const mine = await read();
+    expect(mine).toContain('"d1"');
+    expect(mine).not.toMatch(/"access"|"AGENCY"|"TEAM"/);
+    portalAuth.mockResolvedValue(memberInA);
+    // Two chats listed, the open chat's own two, its saved work, and the client's saved work.
+    expect((await read()).match(/"access"/g)).toHaveLength(6);
+  });
+
+  it("newer team chats don't push the agency's own chats off its list of 30", async () => {
+    for (let i = 0; i < 40; i++) chat({ id: `team${i}`, access: "TEAM", updatedAt: new Date(Date.now() + 1000) });
+    expect(await ids("cA")).toEqual(["chatA"]);
+  });
+
+  it("input cannot ask for team chats, and Sonic chats stay unlisted", async () => {
+    chat({ id: "sonic", agentKey: "sonic" });
+    const list = await listAgentChats({ clientAccountId: "cA", access: "TEAM", agentKey: "sonic" } as { clientAccountId: string });
+    if (isError(list)) throw new Error(list.error);
+    expect(list.map((c) => c.id)).toEqual(["chatA"]);
+  });
+
+  it("another agency's client id lists nothing", async () => {
+    expect(await ids("cB")).toEqual([]);
+    portalAuth.mockResolvedValue(staffB);
+    expect(await ids("cA")).toEqual([]);
   });
 });
 
@@ -362,6 +547,20 @@ describe("getAgentChat", () => {
     expect(view.messages[1]).toMatchObject({ id: "r1", status: "FAILED", error: STALE_RUN_ERROR });
   });
 
+  it("fails a reply still QUEUED after 2 hours with its own text, and tells an open screen", async () => {
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+    db.agentChatMessage.push({ id: "q1", chatId: "chatA", role: "ASSISTANT", content: "", status: "QUEUED", toolEvents: [], createdAt: at(119) });
+    expect(((await getAgentChat("chatA")) as ChatView).running).toBe(true);
+    expect(broadcast).not.toHaveBeenCalled();
+    db.agentChatMessage[0].createdAt = at(121);
+    const view = (await getAgentChat("chatA")) as ChatView;
+    const error = "The agent didn't get to this message in time. Please send it again.";
+    expect(view.running).toBe(false);
+    expect(view.messages[0]).toMatchObject({ status: "FAILED", error });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(broadcast).toHaveBeenCalledWith(expect.stringContaining("chatA"), { type: "error", message: error });
+  });
+
   it("leaves a 5-minute-old RUNNING reply running", async () => {
     const recent = new Date(Date.now() - 5 * 60 * 1000);
     db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "", status: "RUNNING", startedAt: recent, toolEvents: [], createdAt: recent });
@@ -375,12 +574,12 @@ describe("getAgentChat", () => {
     db.agentChatMessage.push({ id: "u1", chatId: "chatA", role: "USER", content: "Plan please", status: null, toolEvents: [], createdAt: new Date(t) });
     db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "Here it is", status: "DONE", toolEvents: ["Checking analytics…"], createdAt: new Date(t + 1) });
     db.agentFile.push({ id: "f1", chatId: "chatA", messageId: "r1", name: "plan.md", size: 12, mimeType: "text/markdown", data: Buffer.from("secret bytes"), createdAt: new Date(t + 2) });
-    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", kind: "PLAN", title: "Plan", body: "# Plan", files: ["plan.md", "gone.md"], driveFileId: "doc1", wordpressPostId: null, messageId: "r1", createdAt: new Date(t + 3) });
-    db.agentProposal.push({ id: "p1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", kind: "BRAIN_UPDATE", payload: { section: "voiceTone", mode: "append", text: "Friendly", reason: "From the site" }, status: "PENDING", messageId: "r1", createdAt: new Date(t + 4) });
+    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", access: "AGENCY", kind: "PLAN", title: "Plan", body: "# Plan", files: ["plan.md", "gone.md"], driveFileId: "doc1", wordpressPostId: null, messageId: "r1", createdAt: new Date(t + 3) });
+    db.agentProposal.push({ id: "p1", clientAccountId: "cA", chatId: "chatA", agentKey: "seo", access: "AGENCY", kind: "BRAIN_UPDATE", payload: { section: "voiceTone", mode: "append", text: "Friendly", reason: "From the site" }, status: "PENDING", messageId: "r1", createdAt: new Date(t + 4) });
     wpConfigs.push({ clientAccountId: "cA", wpSiteUrl: "https://acme.test", wpUsername: "admin" });
 
     const view = (await getAgentChat("chatA")) as ChatView;
-    expect(view.chat).toMatchObject({ id: "chatA", agentKey: "seo", clientAccountId: "cA" });
+    expect(view.chat).toMatchObject({ id: "chatA", agentKey: "assistant", clientAccountId: "cA" });
     expect(view.canWrite).toBe(true);
     expect(view.missingBrain.length).toBeGreaterThan(0);
     const [user, reply] = view.messages;
@@ -397,12 +596,35 @@ describe("getAgentChat", () => {
     expect(JSON.stringify(view)).not.toContain("c2VjcmV0");
   });
 
-  it("is read-only for a team MEMBER (canWrite false) and empty missingBrain for an agency-level chat", async () => {
+  it("says who may send here (canWrite) and who may approve or save (canAct)", async () => {
+    const flags = async (me: unknown, id: string) => {
+      portalAuth.mockResolvedValue(me);
+      const { access, canWrite, canAct } = (await getAgentChat(id)) as ChatView;
+      return { access, canWrite, canAct };
+    };
+    expect(await flags(staffA, "chatA")).toEqual({ access: undefined, canWrite: true, canAct: true });
+    for (const me of [adminInA, managerInA]) {
+      expect(await flags(me, "chatA")).toEqual({ access: "AGENCY", canWrite: true, canAct: true });
+      expect(await flags(me, "chatT")).toEqual({ access: "TEAM", canWrite: true, canAct: true });
+    }
+    expect(await flags(memberInA, "chatA")).toEqual({ access: "AGENCY", canWrite: false, canAct: false });
+    expect(await flags(memberInA, "chatT")).toEqual({ access: "TEAM", canWrite: true, canAct: false });
+  });
+
+  it("an agency-level chat has no missingBrain", async () => {
+    db.agentChat.push({ id: "chatAx", agencyId: "A", clientAccountId: null, agentKey: "ads", access: "AGENCY", title: "x", createdAt: new Date(), updatedAt: new Date() });
+    expect(((await getAgentChat("chatAx")) as ChatView).missingBrain).toEqual([]);
+  });
+
+  it("team work that sits in an agency chat is still left out for an agency user", async () => {
+    db.agentChatMessage.push({ id: "r1", chatId: "chatA", role: "ASSISTANT", content: "x", status: "DONE", toolEvents: [], createdAt: new Date() });
+    db.agentDeliverable.push({ id: "dT", clientAccountId: "cA", chatId: "chatA", agentKey: "assistant", access: "TEAM", kind: "PLAN", title: "Team plan", body: "", files: [], messageId: "r1", createdAt: new Date() });
+    db.agentProposal.push({ id: "pT", clientAccountId: "cA", chatId: "chatA", agentKey: "assistant", access: "TEAM", kind: "TASK", payload: { title: "Team task" }, status: "PENDING", messageId: "r1", createdAt: new Date() });
+    const agency = (await getAgentChat("chatA")) as ChatView;
+    expect([agency.messages[0].deliverables, agency.messages[0].proposals]).toEqual([[], []]);
     portalAuth.mockResolvedValue(memberInA);
-    db.agentChat.push({ id: "chatAx", agencyId: "A", clientAccountId: null, agentKey: "ads", title: "x", createdAt: new Date(), updatedAt: new Date() });
-    const view = (await getAgentChat("chatAx")) as ChatView;
-    expect(view.canWrite).toBe(false);
-    expect(view.missingBrain).toEqual([]);
+    const team = (await getAgentChat("chatA")) as ChatView;
+    expect([team.messages[0].deliverables.length, team.messages[0].proposals.length]).toEqual([1, 1]);
   });
 
   it("gives agency B's chat the same not-found error as a missing id", async () => {
@@ -448,15 +670,25 @@ describe("stopAgentRun", () => {
 
 describe("listClientDeliverables", () => {
   it("lists the client's deliverables newest first, without file bytes", async () => {
-    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", kind: "PLAN", title: "Old", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: null, createdAt: new Date(Date.now() - 1000) });
-    db.agentDeliverable.push({ id: "d2", clientAccountId: "cA", chatId: "chatA", kind: "BLOG_POST", title: "New", body: "", files: [], driveFileId: null, wordpressPostId: "42", messageId: null, createdAt: new Date() });
+    db.agentDeliverable.push({ id: "d1", clientAccountId: "cA", chatId: "chatA", access: "AGENCY", kind: "PLAN", title: "Old", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: null, createdAt: new Date(Date.now() - 1000) });
+    db.agentDeliverable.push({ id: "d2", clientAccountId: "cA", chatId: "chatA", access: "AGENCY", kind: "BLOG_POST", title: "New", body: "", files: [], driveFileId: null, wordpressPostId: "42", messageId: null, createdAt: new Date() });
     const list = (await listClientDeliverables("cA")) as DeliverableView[];
     expect(list.map((d) => d.id)).toEqual(["d2", "d1"]);
     expect(list[0]).toMatchObject({ kind: "BLOG_POST", wordpressPostId: "42", canWordPress: false, driveUrl: null, files: [] });
   });
 
+  it("gives an agency user AGENCY work only, and the team both", async () => {
+    const row = (id: string, access: string, minAgo: number) => ({ id, clientAccountId: "cA", chatId: "x", access, kind: "PLAN", title: id, body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: null, createdAt: new Date(Date.now() - minAgo * 60_000) });
+    db.agentDeliverable.push(row("own", "AGENCY", 90));
+    for (let i = 0; i < 55; i++) db.agentDeliverable.push(row(`team${i}`, "TEAM", i));
+    // Filtered in the query: newer team work doesn't push the agency's own off its list of 50.
+    expect(((await listClientDeliverables("cA")) as DeliverableView[]).map((d) => d.id)).toEqual(["own"]);
+    portalAuth.mockResolvedValue(memberInA);
+    expect(((await listClientDeliverables("cA")) as DeliverableView[])[0].id).toBe("team0");
+  });
+
   it("refuses another agency's client", async () => {
-    db.agentDeliverable.push({ id: "dB", clientAccountId: "cB", chatId: "chatB", kind: "PLAN", title: "B", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: null, createdAt: new Date() });
+    db.agentDeliverable.push({ id: "dB", clientAccountId: "cB", chatId: "chatB", access: "AGENCY", kind: "PLAN", title: "B", body: "", files: [], driveFileId: null, wordpressPostId: null, messageId: null, createdAt: new Date() });
     expect(await listClientDeliverables("cB")).toEqual({ error: "Not found." });
   });
 });
@@ -494,9 +726,21 @@ describe("getAgentUsage", () => {
     agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
     agencyUsageReport.mockResolvedValue(report);
     agencyDataSpend.mockClear();
+    teamAgentUsage.mockClear();
     const r = await getAgentUsage();
     expect(r).not.toHaveProperty("dataSpend");
+    expect(r).not.toHaveProperty("teamUse");
     expect(JSON.stringify(r)).not.toContain("capUsd");
     expect(agencyDataSpend).not.toHaveBeenCalled();
+    expect(teamAgentUsage).not.toHaveBeenCalled();
+  });
+
+  it("gives a team viewer our team's own use on this agency", async () => {
+    agentUsageSummary.mockResolvedValue({ runs: 7, cap: 200 });
+    agencyUsageReport.mockResolvedValue(report);
+    portalAuth.mockResolvedValue(memberInA);
+    teamAgentUsage.mockResolvedValue({ images: 4, dataUsd: 1.2 });
+    expect(await getAgentUsage()).toMatchObject({ teamUse: { images: 4, dataUsd: 1.2 } });
+    expect(teamAgentUsage).toHaveBeenCalledWith("A");
   });
 });

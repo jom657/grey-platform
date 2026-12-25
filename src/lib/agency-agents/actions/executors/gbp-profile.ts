@@ -150,4 +150,6 @@ export const gbpProfileExecutor: ActionExecutor<'gbp_profile_update'> = {
    * that did go through is skipped as live, or stops as changed, on the next approval.
    */
   async discardTarget() {},
+
+  live: { at: async (ctx) => ctx.now },
 }

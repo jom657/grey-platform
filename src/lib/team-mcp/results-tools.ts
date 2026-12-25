@@ -45,8 +45,9 @@ function collect(runCtx: RunContext): Map<string, Borrowed> {
   return found
 }
 
+/** Our own team's key: the borrowed tools read at the TEAM level, so list_past_work has both levels. */
 function runContextFor(agency: { id: string; name: string; kind: string }, clientId: string | null): RunContext {
-  return { token: { agencyId: agency.id, clientAccountId: clientId, chatId: 'team-mcp', agentKey: 'seo', exp: 0 }, agency }
+  return { token: { agencyId: agency.id, clientAccountId: clientId, chatId: 'team-mcp', agentKey: 'assistant', access: 'TEAM', exp: 0 }, agency }
 }
 
 function cleanResult(r: ToolResult): ToolResult {

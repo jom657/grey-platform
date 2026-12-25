@@ -91,6 +91,7 @@ Each file lists the code paths it loads for. Read it before working on that feat
 | Agency portal settings (tabs, connected accounts, agency users and invites, Run now switches) | `.claude/rules/agency-portal-settings.md` |
 | Agency projects (shared client projects, portal Projects page) | `.claude/rules/agency-tasks.md` |
 | Agency agents (agent MCP `/api/agent-mcp`, run tokens, agent tools) | `.claude/rules/agency-agents.md` |
+| AI agent access levels (AGENCY and TEAM chats, what agencies see of our team's work, run places, limits) | `.claude/rules/agent-access.md` |
 | Agency tool pages (portal Business Profile, LSA, Content, SEO Fixes, Map grids pages; shared write helpers; Run now limit; team overviews) | `.claude/rules/agency-tool-pages.md` |
 | Team agent MCP (`/api/team-mcp`, team keys, client files, transcripts) | `.claude/rules/team-agent-mcp.md` |
 | Client start form (`/start/[token]`, common questions, agency customisation, approval by agency staff and the team) | `.claude/rules/start-form.md` |

@@ -28,6 +28,7 @@ export function AgentUsageCard({
   report,
   showCost,
   dataSpend,
+  teamUse,
   canEditDataCap,
   canEditImageCap,
 }: {
@@ -44,6 +45,8 @@ export function AgentUsageCard({
   showCost: boolean
   /** The team only: keyword data dollars this month and the cap (null: no cap). Absent for agency users. */
   dataSpend?: { usd: number; capUsd: number | null }
+  /** The team only: what our team's own chats used, which no cap counts. Absent for agency users. */
+  teamUse?: { images: number; dataUsd: number }
   canEditDataCap: boolean
   canEditImageCap: boolean
 }) {
@@ -242,6 +245,11 @@ export function AgentUsageCard({
           </form>
         )}
       </div>
+      {teamUse && (
+        <p className="mt-3 text-sm tabular-nums text-muted-foreground">
+          Our team: {teamUse.images} {teamUse.images === 1 ? 'image' : 'images'}, {dollars(teamUse.dataUsd)} keyword data
+        </p>
+      )}
       <p className="mt-3 text-sm tabular-nums text-muted-foreground">
         Tokens this month: <span className="font-medium text-foreground">{formatTokens(report.totals.tokens)}</span>
         {showCost && report.totals.costUsd !== undefined && <> · {formatCost(report.totals.costUsd)}</>}

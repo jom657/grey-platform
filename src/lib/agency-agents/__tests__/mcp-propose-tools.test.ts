@@ -40,10 +40,10 @@ import { CLIENT_SCOPE_REFUSAL, type RunContext } from '../run-context'
 
 type Result = { content: { text: string }[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
-function setup(agencyId: string, clientAccountId: string | null) {
+function setup(agencyId: string, clientAccountId: string | null, access: RunContext['token']['access'] = 'AGENCY') {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId, chatId: 'chat_tok', agentKey: 'seo', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId, chatId: 'chat_tok', agentKey: 'assistant', access, exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agency_magnet' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentProposeTools({ tool: (n: string, _d: string, _s: unknown, h: Handler) => { handlers[n] = h } } as never, ctx)
@@ -83,11 +83,24 @@ describe('scope', () => {
   })
 })
 
+it.each(['AGENCY', 'TEAM'] as const)('work gets the access of its run token: %s', async (access) => {
+  const h = setup('agB', null, access)
+  const evil = { clientAccountId: 'cB1', access: access === 'TEAM' ? 'AGENCY' : 'TEAM' }
+  await h.propose_deliverable({ ...goodDel, ...evil })
+  await h.propose_brain_update({ ...goodBrain, ...evil })
+  await h.propose_task({ ...goodTask, ...evil })
+  expect(writes.map((w) => [w.model, w.data.access])).toEqual([
+    ['agentDeliverable', access],
+    ['agentProposal', access],
+    ['agentProposal', access],
+  ])
+})
+
 describe('propose_deliverable', () => {
   it('stores with enum kind and token chat/agent', async () => {
     const r = await setup('agency_magnet', null).propose_deliverable({ ...goodDel, chatId: 'evil', agentKey: 'evil' })
     expect(body(r)).toEqual({ deliverableId: 'del1' })
-    expect(writes[0].data).toMatchObject({ clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'seo', kind: 'BLOG_POST', title: 'T', body: 'B', files: ['a.png'] })
+    expect(writes[0].data).toMatchObject({ clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'assistant', kind: 'BLOG_POST', title: 'T', body: 'B', files: ['a.png'] })
   })
   it('rejects a 150,001-char body', async () => {
     const r = await setup('agency_magnet', null).propose_deliverable({ ...goodDel, body: 'x'.repeat(150001) })
@@ -131,7 +144,7 @@ describe('propose_brain_update', () => {
     expect(body(r)).toEqual({ proposalId: 'prop1' })
     expect(clientUpdate).not.toHaveBeenCalled()
     expect(writes[0].data).toEqual({
-      clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'seo', kind: 'BRAIN_UPDATE',
+      clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'assistant', access: 'AGENCY', kind: 'BRAIN_UPDATE',
       payload: { section: 'voiceTone', mode: 'append', text: 'x', reason: 'y' },
     })
   })
@@ -159,7 +172,7 @@ describe('propose_task', () => {
     const r = await setup('agency_magnet', null).propose_task({ ...goodTask, description: 'd', dueDate: '2026-12-31', chatId: 'evil' })
     expect(body(r)).toEqual({ proposalId: 'prop1' })
     expect(writes[0].data).toEqual({
-      clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'seo', kind: 'TASK',
+      clientAccountId: 'cM1', chatId: 'chat_tok', agentKey: 'assistant', access: 'AGENCY', kind: 'TASK',
       payload: { title: 'Do it', description: 'd', dueDate: '2026-12-31' },
     })
   })

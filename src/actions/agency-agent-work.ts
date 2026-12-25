@@ -3,17 +3,21 @@
 // What staff do with agency agents' work (Plan 5, Task 6): save a deliverable to Drive, send it to
 // WordPress as a draft, accept or dismiss a proposal, save a reply's large file to Drive (W3 Task 2),
 // approve, edit, dismiss or cancel an agent action (W3 Task 6). The agency always comes from the portal
-// session; each row is found through tenantDb(agencyId) (another agency's id and a missing one both
-// give "Not found."), the agency's switch for the row's agent is checked server-side (not for cancelling
-// a schedule, which only stops something), then the work is done in src/lib/agency-agents/deliver.ts.
+// session; each row is found through tenantDb(agencyId) and the viewer's filter (visibility.ts), so
+// another agency's id, our team's own work (for an agency user) and a missing one all give "Not found.".
+// Then the agency's AI agents switch is checked for the row's level (not for cancelling a schedule,
+// which only stops something), and the work is done in src/lib/agency-agents/deliver.ts.
 // Every action changes data, so each calls requirePortalWrite() first (a team MEMBER viewer can read
 // the work but not act on it).
 import { revalidatePath } from "next/cache";
+import type { AgentAccess } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import type { PortalContext } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
-import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from "@/lib/agency-agents/features";
+import { agentAccessBlock } from "@/lib/agency-agents/features";
 import { isAgentFileName } from "@/lib/agency-agents/file-name";
+import { visibleInChat, visibleWork } from "@/lib/agency-agents/visibility";
 import {
   acceptProposal,
   dismissProposal,
@@ -34,40 +38,36 @@ import {
 type Fail = { ok: false; error: string };
 
 const NOT_FOUND = "Not found.";
-const NOT_RUNNABLE = "This agent isn't available yet.";
 
 function validId(id: unknown): id is string {
   return typeof id === "string" && id.length > 0 && id.length <= 64;
 }
 
-/** Why this agency can't act on this agent's work, or null (Agency is platform-only, so raw prisma). */
-async function agentBlock(agencyId: string, agentKey: string): Promise<string | null> {
-  if (!(RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey)) return NOT_RUNNABLE;
+/** Why work of this level can't be acted on, or null (Agency is platform-only, so raw prisma). */
+async function agentBlock(agencyId: string, access: AgentAccess): Promise<string | null> {
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } });
   if (!agency) return NOT_FOUND;
-  return agentAccessBlock(agency, agentKey as RunnableAgentKey);
+  return agentAccessBlock(agency, access);
 }
-
-type Writer = { agencyId: string; userId: string };
 
 type Owned = { ok: true; id: string; clientAccountId: string | null };
 
-/** The row's id (and client) once it is the writer's agency's and its agent is on for that agency. */
-async function ownRow(me: Writer, kind: "deliverable" | "proposal" | "message", id: unknown): Promise<Owned | Fail> {
+/** The row's id (and client) once the writer may see it and AI agents are on for its level. */
+async function ownRow(me: PortalContext, kind: "deliverable" | "proposal" | "message", id: unknown): Promise<Owned | Fail> {
   if (!validId(id)) return { ok: false, error: NOT_FOUND };
   const db = tenantDb(me.agencyId);
-  const row: { id: string; agentKey: string; clientAccountId?: string | null } | null =
+  const row: { id: string; access: AgentAccess; clientAccountId: string | null } | null =
     kind === "deliverable"
-      ? await db.agentDeliverable.findFirst({ where: { id }, select: { id: true, agentKey: true, clientAccountId: true } })
+      ? await db.agentDeliverable.findFirst({ where: { id, ...visibleWork(me) }, select: { id: true, access: true, clientAccountId: true } })
       : kind === "proposal"
-        ? await db.agentProposal.findFirst({ where: { id }, select: { id: true, agentKey: true, clientAccountId: true } })
+        ? await db.agentProposal.findFirst({ where: { id, ...visibleWork(me) }, select: { id: true, access: true, clientAccountId: true } })
         : await db.agentChatMessage
-            .findFirst({ where: { id }, select: { id: true, chat: { select: { agentKey: true, clientAccountId: true } } } })
-            .then((m) => (m ? { id: m.id, agentKey: m.chat.agentKey, clientAccountId: m.chat.clientAccountId } : null));
+            .findFirst({ where: { id, ...visibleInChat(me) }, select: { id: true, chat: { select: { access: true, clientAccountId: true } } } })
+            .then((m) => (m ? { id: m.id, access: m.chat.access, clientAccountId: m.chat.clientAccountId } : null));
   if (!row) return { ok: false, error: NOT_FOUND };
-  const blocked = await agentBlock(me.agencyId, row.agentKey);
+  const blocked = await agentBlock(me.agencyId, row.access);
   if (blocked) return { ok: false, error: blocked };
-  return { ok: true, id: row.id, clientAccountId: row.clientAccountId ?? null };
+  return { ok: true, id: row.id, clientAccountId: row.clientAccountId };
 }
 
 /** Refreshes the client page an action card sits on. */
@@ -168,14 +168,17 @@ export async function dismissAgentAction(id: string): Promise<{ ok: true } | { o
 
 /**
  * Cancels the schedule of a done agent action (a scheduled post). Cancelling only stops something, so
- * the row is found through the tenant alone, without the agent switch: a post approved before the agent
- * (or AI agents) was turned off can still be stopped.
+ * the row is found without the AI agents switch: a post approved before AI agents were turned off can
+ * still be stopped.
  */
 export async function cancelAgentActionSchedule(id: string): Promise<ApproveResult> {
   const w = await requirePortalWrite();
   if (!w.ok) return { ok: false, error: w.error };
   if (!validId(id)) return { ok: false, error: NOT_FOUND };
-  const row = await tenantDb(w.me.agencyId).agentProposal.findFirst({ where: { id, kind: "ACTION" }, select: { id: true, clientAccountId: true } });
+  const row = await tenantDb(w.me.agencyId).agentProposal.findFirst({
+    where: { id, kind: "ACTION", ...visibleWork(w.me) },
+    select: { id: true, clientAccountId: true },
+  });
   if (!row) return { ok: false, error: NOT_FOUND };
   const res = await cancelActionSchedule(w.me.agencyId, row.id, w.me.userId);
   revalidateClient(row.clientAccountId);

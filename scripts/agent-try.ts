@@ -1,9 +1,9 @@
 /**
- * Dev tool (team only): run one agency agent on the sidecar (POST /platform/agent) and
- * print the frames as they arrive. Nothing in the product calls the runner yet (Plan 5).
+ * Dev tool (team only): run the agent on the sidecar (POST /platform/agent) and print the
+ * frames as they arrive. --access is the level it runs at (default agency).
  *
  * Usage:
- *   npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]
+ *   npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] [--access agency|team] (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]
  *
  * --parity writes ./agent-parity/<date>-<slug>/ (prompt, platform result and files, the work it saved,
  * the Discord output, a review checklist) so the team can compare it with the Discord agent.
@@ -19,9 +19,10 @@ import { copyFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSync
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
+import { accessArg } from "../src/lib/agency-agents/dev-runner-frames";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 
-type Args = { agency?: string; client?: string; agent?: string; prompt?: string; promptFile?: string; parity?: string; discord?: string; chat?: string; resume?: string; help: boolean };
+type Args = { agency?: string; client?: string; access?: string; prompt?: string; promptFile?: string; parity?: string; discord?: string; chat?: string; resume?: string; help: boolean };
 
 function parseArgs(argv: string[]): Args {
   const out: Args = { help: false };
@@ -30,7 +31,7 @@ function parseArgs(argv: string[]): Args {
     if (a === "--help" || a === "-h") out.help = true;
     else if (a === "--agency") out.agency = argv[++i];
     else if (a === "--client") out.client = argv[++i];
-    else if (a === "--agent") out.agent = argv[++i];
+    else if (a === "--access") out.access = argv[++i];
     else if (a === "--prompt") out.prompt = argv[++i];
     else if (a === "--prompt-file") out.promptFile = argv[++i];
     else if (a === "--parity") out.parity = argv[++i];
@@ -42,7 +43,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 const USAGE =
-  'Usage: npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] --agent <seo|content|ads> (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]';
+  'Usage: npm run agent:try -- --agency <Agency id> [--client <ClientAccount id>] [--access agency|team] (--prompt "<text>" | --prompt-file <path>) [--chat <id>] [--resume <sessionId>] [--parity <slug> [--discord <path>]]';
 
 const KNOWN_ERRORS = new Set([
   "Agent MCP URL not configured",
@@ -93,7 +94,7 @@ async function main(): Promise<number> {
   }
   assertPlatformDatabase(process.env.DATABASE_URL);
 
-  const { AGENT_KEYS } = await import("../src/lib/agency-agents/brain-profile");
+  const { ASSISTANT_KEY } = await import("../src/lib/agency-agents/brain-profile");
   const { signAgentRunToken } = await import("../src/lib/agency-agents/run-token");
   const { runAgencyAgent, agentChannelFor } = await import("../src/lib/agency-agents/sidecar-run");
 
@@ -123,15 +124,15 @@ async function main(): Promise<number> {
     console.error(`--discord needs --parity.\n${USAGE}`);
     return 1;
   }
-  const agentKey = (["seo", "content", "ads"] as const).find((k) => k === args.agent);
-  if (!agentKey || !(AGENT_KEYS as readonly string[]).includes(agentKey)) {
-    console.error(`--agent must be one of: seo, content, ads.\n${USAGE}`);
+  const access = accessArg(args.access);
+  if (!access) {
+    console.error(`--access must be agency or team.\n${USAGE}`);
     return 1;
   }
 
   const { default: prisma } = await import("../src/lib/prisma");
   try {
-    const agency = await prisma.agency.findUnique({ where: { id: args.agency }, select: { id: true, kind: true, name: true } });
+    const agency = await prisma.agency.findUnique({ where: { id: args.agency }, select: { id: true, name: true } });
     if (!agency) {
       console.error(`No agency with id ${args.agency}`);
       return 1;
@@ -141,21 +142,23 @@ async function main(): Promise<number> {
       agencyId: agency.id,
       clientAccountId: args.client ?? null,
       chatId,
-      agentKey,
+      agentKey: ASSISTANT_KEY,
+      access,
     });
     if (!runToken) {
       console.error("AUTH_SECRET is not set; run tokens are signed with it.");
       return 1;
     }
-    const channel = agentChannelFor(agency);
-    console.log(`Agency: ${agency.name} (${agency.id})   Agent: ${agentKey}   Channel: ${channel}   Chat: ${chatId}`);
+    const channel = agentChannelFor(access);
+    console.log(`Agency: ${agency.name} (${agency.id})   Access: ${access}   Channel: ${channel}   Chat: ${chatId}`);
 
     const runId = randomUUID();
     const r = await runAgencyAgent({
       runId,
       agencyId: agency.id,
       chatId,
-      agentKey,
+      agentKey: ASSISTANT_KEY,
+      access,
       channel,
       prompt,
       ...(args.resume ? { resume: { sessionId: args.resume, prompt } } : {}),
@@ -234,7 +237,7 @@ async function main(): Promise<number> {
           job: args.parity,
           agencyName: agency.name,
           clientAccountId: args.client ?? null,
-          agentKey,
+          agentKey: ASSISTANT_KEY,
           channel,
           date: now.toISOString().slice(0, 10),
           prompt,

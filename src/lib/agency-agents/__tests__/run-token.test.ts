@@ -8,7 +8,13 @@ import {
 } from "@/lib/agency-agents/run-token";
 
 const NOW = 1_800_000_000_000;
-const base = { agencyId: "agA", clientAccountId: "c1", chatId: "chat1", agentKey: "seo" as const };
+const base = { agencyId: "agA", clientAccountId: "c1", chatId: "chat1", agentKey: "assistant" as const, access: "AGENCY" as const };
+
+/** A correctly signed token with any payload, whatever signAgentRunToken would allow. */
+function signRaw(payload: object): string {
+  const p = Buffer.from(JSON.stringify({ exp: NOW + 1000, ...payload })).toString("base64url");
+  return `${p}.${createHmac("sha256", "test-secret").update(`agency-agent-run:${p}`).digest("base64url")}`;
+}
 
 beforeEach(() => {
   process.env.AUTH_SECRET = "test-secret";
@@ -42,9 +48,17 @@ it("rejects a token signed for a different purpose", () => {
 });
 
 it("rejects an unknown agentKey", () => {
-  const payload = Buffer.from(JSON.stringify({ ...base, agentKey: "hacker", exp: NOW + 1000 })).toString("base64url");
-  const sig = createHmac("sha256", "test-secret").update(`agency-agent-run:${payload}`).digest("base64url");
-  expect(verifyAgentRunToken(`${payload}.${sig}`, NOW)).toBeNull();
+  expect(verifyAgentRunToken(signRaw({ ...base, agentKey: "hacker" }), NOW)).toBeNull();
+});
+
+it("carries the access level", () => {
+  const t = signAgentRunToken({ ...base, access: "TEAM" }, { now: NOW })!;
+  expect(verifyAgentRunToken(t, NOW)).toEqual({ ...base, access: "TEAM", exp: NOW + 1_800_000 });
+});
+
+// undefined: no access at all, like a token signed before tokens carried it. Its chat may be our team's.
+it.each([undefined, "ADMIN", "team", "", null, 1, ["TEAM"]])("refuses a token with access %p", (access) => {
+  expect(verifyAgentRunToken(signRaw({ ...base, access }), NOW)).toBeNull();
 });
 
 it("clamps ttl to 30 minutes", () => {
@@ -63,11 +77,7 @@ it("returns null without AUTH_SECRET", () => {
 });
 
 it("rejects a correctly signed token whose exp is over 30 minutes plus skew out", () => {
-  const sign = (exp: number) => {
-    const payload = Buffer.from(JSON.stringify({ ...base, exp })).toString("base64url");
-    const sig = createHmac("sha256", "test-secret").update(`agency-agent-run:${payload}`).digest("base64url");
-    return `${payload}.${sig}`;
-  };
+  const sign = (exp: number) => signRaw({ ...base, exp });
   expect(verifyAgentRunToken(sign(NOW + 2 * 3_600_000), NOW)).toBeNull();
   expect(verifyAgentRunToken(sign(NOW + 1_800_000 + 60_000), NOW)).not.toBeNull();
   expect(verifyAgentRunToken(sign(NOW + 1_800_000 + 60_001), NOW)).toBeNull();

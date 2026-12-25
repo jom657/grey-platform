@@ -30,10 +30,12 @@ jest.mock('@/lib/prisma', () => {
 
 const recordAgentRun = jest.fn()
 const addAgentRunSeconds = jest.fn()
+const releaseAgentRun = jest.fn()
 const agentRunCapBlock = jest.fn()
 jest.mock('@/lib/agency-agents/usage', () => ({
   CAP_REACHED_MESSAGE: "Your agency has used this month's agent runs.",
   recordAgentRun: (...a: unknown[]) => recordAgentRun(...a),
+  releaseAgentRun: (...a: unknown[]) => releaseAgentRun(...a),
   addAgentRunSeconds: (...a: unknown[]) => addAgentRunSeconds(...a),
   agentRunCapBlock: (...a: unknown[]) => agentRunCapBlock(...a),
 }))
@@ -54,7 +56,7 @@ jest.mock('@/lib/agency-agents/run-token', () => ({
   signAgentRunToken: (...a: unknown[]) => signAgentRunToken(...a),
 }))
 
-import type { AgentRunResult, runAgencyAgent } from '../sidecar-run'
+import { RunRefusedError, type AgentRunResult, type runAgencyAgent } from '../sidecar-run'
 import { buildTranscript, publicAgentError, runChatMessage } from '../chat-run'
 import { abortRun } from '../run-registry'
 
@@ -75,9 +77,10 @@ function message(over: Record<string, unknown> = {}, chatOver: Record<string, un
       id: 'c1',
       agencyId: 'a1',
       clientAccountId: 'cl1',
-      agentKey: 'seo',
+      agentKey: 'assistant',
+      access: 'AGENCY',
       sidecarSessionId: null,
-      agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents', 'agent:seo'] },
+      agency: { id: 'a1', kind: 'WHITE_LABEL', features: ['tool:agents'] },
       clientAccount: { businessName: 'Acme Plumbing' },
       ...chatOver,
     },
@@ -146,6 +149,7 @@ beforeEach(() => {
   agentRunCapBlock.mockResolvedValue(null)
   signAgentRunToken.mockReturnValue('run-token')
   recordAgentRun.mockResolvedValue(undefined)
+  releaseAgentRun.mockResolvedValue(undefined)
   addAgentRunSeconds.mockResolvedValue(undefined)
   recordAiUsage.mockResolvedValue(undefined)
 })
@@ -168,8 +172,7 @@ describe('runChatMessage', () => {
     expect(args.runId).toBe('m2')
     expect(args.chatId).toBe('c1')
     expect(args.agencyId).toBe('a1')
-    expect(args.agentKey).toBe('seo')
-    expect(args.channel).toBe('stable')
+    expect(args.agentKey).toBe('assistant')
     expect(args.runToken).toBe('run-token')
     expect(args.signal).toBeInstanceOf(AbortSignal)
     expect(args.resume).toBeUndefined()
@@ -183,9 +186,10 @@ describe('runChatMessage', () => {
       where: { id: 'm2', status: 'QUEUED' },
       data: { status: 'RUNNING', startedAt: STARTED, error: null },
     })
-    expect(recordAgentRun).toHaveBeenCalledWith('a1', 0)
+    expect(recordAgentRun).toHaveBeenCalledWith('a1', 0, STARTED)
+    expect(releaseAgentRun).not.toHaveBeenCalled()
     expect(signAgentRunToken).toHaveBeenCalledWith(
-      { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'seo' },
+      { agencyId: 'a1', clientAccountId: 'cl1', chatId: 'c1', agentKey: 'assistant', access: 'AGENCY' },
       { ttlSeconds: 1800 },
     )
     // Streamed text is saved while the run goes (at most every 2 s).
@@ -237,17 +241,60 @@ describe('runChatMessage', () => {
 
   it('fails without running when the agent is off for the agency', async () => {
     msgFindUnique.mockResolvedValue(
-      message({}, { agency: { id: 'a1', kind: 'AGENCY', features: ['tool:agents'] } }),
+      message({}, { agency: { id: 'a1', kind: 'WHITE_LABEL', features: [] } }),
     )
     const run = jest.fn()
     await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
     expect(run).not.toHaveBeenCalled()
     expect(recordAgentRun).not.toHaveBeenCalled()
-    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'This agent is off for this agency.' })
+    expect(finalUpdate().data).toMatchObject({ status: 'FAILED', error: 'AI agents are off for this agency.' })
     expect(broadcastRunEvent).toHaveBeenCalledWith('agent-chat:c1', {
       type: 'error',
-      message: 'This agent is off for this agency.',
+      message: 'AI agents are off for this agency.',
     })
+  })
+
+  // What one run was started with: the sidecar call, its token and its usage event.
+  async function started(chat: Record<string, unknown>) {
+    msgFindUnique.mockResolvedValue(message({}, chat))
+    const run = jest.fn(async (o: RunArgs) => {
+      o.onFrame?.({ type: 'result', total_cost_usd: 0.1, num_turns: 1, usage: { input_tokens: 10, output_tokens: 5 } })
+      return result({ files: [] })
+    })
+    await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+    expect(run).toHaveBeenCalledTimes(1)
+    return { args: run.mock.calls[0][0], token: signAgentRunToken.mock.calls[0][0], usage: recordAiUsage.mock.calls[0][0] }
+  }
+
+  it.each(['seo', 'content', 'ads'])('an old "%s" chat runs as assistant', async (agentKey) => {
+    const { args, token, usage } = await started({ agentKey })
+    expect([args.agentKey, token.agentKey, usage.agentKey]).toEqual(['assistant', 'assistant', 'assistant'])
+    // The chat keeps its old key.
+    expect(writes()).not.toContain('agentKey')
+  })
+
+  it.each([
+    ['AGENCY', 'WHITE_LABEL', 'stable'],
+    ['AGENCY', 'HOUSE', 'stable'],
+    ['TEAM', 'WHITE_LABEL', 'edge'],
+    ['TEAM', 'HOUSE', 'edge'],
+  ])("a %s chat of a %s agency runs at the chat's level, on %s", async (access, kind, channel) => {
+    const { args, token } = await started({ access, agency: { id: 'a1', kind, features: ['tool:agents'] } })
+    expect([args.access, token.access, args.channel]).toEqual([access, access, channel])
+  })
+
+  it('a TEAM chat runs when AI agents are off for the agency', async () => {
+    const { args } = await started({ access: 'TEAM', agency: { id: 'a1', kind: 'WHITE_LABEL', features: [] } })
+    expect(args.access).toBe('TEAM')
+  })
+
+  it("the prompt doesn't mention the level", async () => {
+    for (const clientAccountId of ['cl1', null]) {
+      const { args } = await started({ access: 'AGENCY', clientAccountId })
+      expect(args.prompt).not.toMatch(/\bteam\b|access level/i)
+      signAgentRunToken.mockClear()
+      recordAiUsage.mockClear()
+    }
   })
 
   it('fails without running when the agent is not runnable (Sonic)', async () => {
@@ -267,6 +314,16 @@ describe('runChatMessage', () => {
       status: 'FAILED',
       error: "Your agency has used this month's agent runs.",
     })
+  })
+
+  it('a TEAM run starts when the agency has used all its runs', async () => {
+    agentRunCapBlock.mockResolvedValue("Your agency has used this month's agent runs.")
+    await started({ access: 'TEAM' })
+    expect(finalUpdate().data.status).toBe('DONE')
+  })
+
+  it('usage source is agent-chat-team for TEAM', async () => {
+    expect((await started({ access: 'TEAM' })).usage).toMatchObject({ source: 'agent-chat-team', agencyId: 'a1', clientAccountId: 'cl1' })
   })
 
   it('fails a refused run only while it is still QUEUED', async () => {
@@ -295,6 +352,57 @@ describe('runChatMessage', () => {
     expect(writes()).not.toContain('/app/secret')
     expect(JSON.stringify(broadcastRunEvent.mock.calls)).not.toContain('/app/secret')
     expect(addAgentRunSeconds).not.toHaveBeenCalled()
+  })
+
+  describe("giving the run back to the agency's count", () => {
+    async function failsWith(err: Error, chat: Record<string, unknown> = {}) {
+      msgFindUnique.mockResolvedValue(message({}, chat))
+      const run = jest.fn(async () => {
+        throw err
+      })
+      await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+      expect(run).toHaveBeenCalledTimes(1)
+      return finalUpdate().data
+    }
+
+    it.each([
+      ['no skills version has the agent', new RunRefusedError('agent not available'), "This agent isn't available yet."],
+      ['no skills version has the agent, in the stream', new Error('agent not available'), "This agent isn't available yet."],
+      ['another 400', new RunRefusedError('Sidecar responded 400 Bad Request'), 'Something went wrong. Please try again.'],
+      ['the rate limit', new RunRefusedError('The Claude Code sidecar is busy (rate limit)'), 'Something went wrong. Please try again.'],
+      ['the workbench is busy', new Error('agent workbench busy'), 'The agent is busy right now. Please try again in a minute.'],
+      ['no free slot', new Error('no free slot'), 'The agent is busy right now. Please try again in a minute.'],
+      ['already running', new Error('chat already running'), 'This chat is already running.'],
+      ['not configured', new Error('Claude Code sidecar not configured (set CLAUDE_SIDECAR_URL and CLAUDE_SIDECAR_TOKEN)'), "The agent runner isn't available right now. Please try again later."],
+    ])('%s: refused before it started, so given back once, in the month it was counted', async (_why, err, text) => {
+      expect(await failsWith(err)).toMatchObject({ status: 'FAILED', error: text })
+      expect(releaseAgentRun.mock.calls).toEqual([['a1', STARTED]])
+    })
+
+    it.each(['boom', 'Sidecar call timed out', 'Sidecar stream ended without a result'])('"%s": it started, so it stays counted', async (text) => {
+      await failsWith(new Error(text))
+      expect(recordAgentRun).toHaveBeenCalledTimes(1)
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('a refused TEAM run changes no count', async () => {
+      await failsWith(new RunRefusedError('agent not available'), { access: 'TEAM' })
+      expect(recordAgentRun).not.toHaveBeenCalled()
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('a run that could not be counted is not given back', async () => {
+      recordAgentRun.mockRejectedValue(new Error('agent workbench busy'))
+      const run = jest.fn()
+      await runChatMessage('m2', { run: run as unknown as RunFn, now: clock() })
+      expect(run).not.toHaveBeenCalled()
+      expect(releaseAgentRun).not.toHaveBeenCalled()
+    })
+
+    it('the reply still fails with its text when giving back fails', async () => {
+      releaseAgentRun.mockRejectedValue(new Error('db down'))
+      expect(await failsWith(new Error('agent workbench busy'))).toMatchObject({ status: 'FAILED' })
+    })
   })
 
   it('stores STOPPED when the user stops the run', async () => {
@@ -466,7 +574,15 @@ describe('publicAgentError', () => {
   })
 
   it.each([
+    // Before the stream: sidecarRefusal's text for a 409. In the stream: the sidecar's own words.
     ['This chat is already running', 'This chat is already running.'],
+    ['chat already running', 'This chat is already running.'],
+    ['agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
+    ['Agent workbench busy', 'The agent is busy right now. Please try again in a minute.'],
+    // Its src/agent/slots.ts, after waiting in line too long.
+    ['no free slot', 'The agent is busy right now. Please try again in a minute.'],
+    ['agent not available', "This agent isn't available yet."],
+    ['Sidecar responded 400 Bad Request', 'Something went wrong. Please try again.'],
     ["The agent runner isn't configured", "The agent runner isn't available right now. Please try again later."],
     ['Agent MCP URL not configured', "The agent runner isn't available right now. Please try again later."],
     [
@@ -537,22 +653,65 @@ describe('run registry', () => {
     expect(registry.abortRun('r1')).toBe(false)
   })
 
-  it('gives other agencies one slot and the house agency AGENT_HOUSE_CONCURRENT', () => {
-    expect(registry.acquireAgencySlot('a', false)).toBe(true)
-    expect(registry.acquireAgencySlot('a', false)).toBe(false)
-    registry.releaseAgencySlot('a')
-    expect(registry.acquireAgencySlot('a', false)).toBe(true)
-    registry.releaseAgencySlot('a')
+  describe('run places', () => {
+    const saved = process.env.AGENT_MAX_CONCURRENT
+    afterEach(() => {
+      if (saved === undefined) delete process.env.AGENT_MAX_CONCURRENT
+      else process.env.AGENT_MAX_CONCURRENT = saved
+    })
+    const agencyRun = (agencyId: string) => ({ agencyId, access: 'AGENCY' as const })
+    const teamRun = (agencyId: string) => ({ agencyId, access: 'TEAM' as const })
 
-    const saved = process.env.AGENT_HOUSE_CONCURRENT
-    delete process.env.AGENT_HOUSE_CONCURRENT
-    expect([1, 2, 3, 4].map(() => registry.acquireAgencySlot('h', true))).toEqual([true, true, true, false])
-    process.env.AGENT_HOUSE_CONCURRENT = '4'
-    expect(registry.acquireAgencySlot('h', true)).toBe(true)
-    expect(registry.acquireAgencySlot('h', true)).toBe(false)
-    for (let i = 0; i < 4; i++) registry.releaseAgencySlot('h')
-    if (saved === undefined) delete process.env.AGENT_HOUSE_CONCURRENT
-    else process.env.AGENT_HOUSE_CONCURRENT = saved
+    it.each([
+      [undefined, 2, 1],
+      ['junk', 2, 1],
+      ['0', 2, 1],
+      ['1', 1, 1],
+      ['2', 2, 1],
+      ['4', 4, 3],
+    ])('AGENT_MAX_CONCURRENT=%s gives %i places, at most %i for team runs', (value, max, team) => {
+      if (value === undefined) delete process.env.AGENT_MAX_CONCURRENT
+      else process.env.AGENT_MAX_CONCURRENT = value
+      expect([registry.maxConcurrentRuns(), registry.teamRunMax()]).toEqual([max, team])
+    })
+
+    it('one AGENCY run per agency, house included', () => {
+      process.env.AGENT_MAX_CONCURRENT = '4'
+      for (const id of ['a', 'house']) {
+        expect(registry.acquireRunSlot(agencyRun(id))).toBe(true)
+        expect(registry.acquireRunSlot(agencyRun(id))).toBe(false)
+      }
+      registry.releaseRunSlot(agencyRun('a'))
+      expect(registry.acquireRunSlot(agencyRun('house'))).toBe(false)
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(true)
+      registry.releaseRunSlot(agencyRun('a'))
+      registry.releaseRunSlot(agencyRun('house'))
+    })
+
+    it('with 2 places, a second TEAM run waits, and an agency run starts', () => {
+      process.env.AGENT_MAX_CONCURRENT = '2'
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      // Counted over all agencies together.
+      expect(registry.acquireRunSlot(teamRun('b'))).toBe(false)
+      expect(registry.acquireRunSlot(agencyRun('b'))).toBe(true)
+      registry.releaseRunSlot(teamRun('a'))
+      expect(registry.acquireRunSlot(teamRun('b'))).toBe(true)
+      registry.releaseRunSlot(teamRun('b'))
+      registry.releaseRunSlot(agencyRun('b'))
+    })
+
+    it('a TEAM and an AGENCY run for the same agency can run together', () => {
+      process.env.AGENT_MAX_CONCURRENT = '2'
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(true)
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      // Freeing one level's place leaves the other's taken.
+      registry.releaseRunSlot(teamRun('a'))
+      expect(registry.acquireRunSlot(agencyRun('a'))).toBe(false)
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(true)
+      registry.releaseRunSlot(agencyRun('a'))
+      expect(registry.acquireRunSlot(teamRun('a'))).toBe(false)
+      registry.releaseRunSlot(teamRun('a'))
+    })
   })
 })
 
@@ -584,7 +743,7 @@ describe('runChatMessage usage', () => {
     expect(done.data.costUsd).toBeCloseTo(0.3)
     expect(recordAiUsage).toHaveBeenCalledTimes(1)
     const [ctx, usage] = recordAiUsage.mock.calls[0]
-    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'seo', chatMessageId: 'm2' })
+    expect(ctx).toEqual({ source: 'agent-chat', agencyId: 'a1', clientAccountId: 'cl1', agentKey: 'assistant', chatMessageId: 'm2' })
     expect(usage).toMatchObject({ inputTokens: 300, outputTokens: 75 })
   })
 

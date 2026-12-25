@@ -53,10 +53,9 @@ function fakeDb(agencyId: string) {
 const tenantDb = jest.fn((agencyId: string) => fakeDb(agencyId))
 jest.mock('@/lib/tenant/db', () => ({ tenantDb: (id: string) => tenantDb(id) }))
 
-const featureBlockFor = jest.fn()
-jest.mock('@/lib/agencies/features', () => ({
-  featureBlockFor: (...a: unknown[]) => featureBlockFor(...a),
-}))
+const ALL_ON = { kind: 'WHITE_LABEL', features: ['tool:agents', 'tool:gbp'] }
+const loadAgency = jest.fn()
+jest.mock('@/lib/prisma', () => ({ __esModule: true, default: { agency: { findUnique: (...a: unknown[]) => loadAgency(...a) } } }))
 
 jest.mock('../kinds', () => {
   const actual = jest.requireActual('../kinds')
@@ -120,6 +119,7 @@ function action(over: Row = {}): Row {
     chatId: 'chat1',
     messageId: 'm1',
     agentKey: 'content',
+    access: 'AGENCY',
     kind: 'ACTION',
     actionKind: 'wp_draft',
     payload: { type: 'post', title: 'Roof repair costs', markdown: '# Costs\n\nText.' },
@@ -134,6 +134,7 @@ function action(over: Row = {}): Row {
     resultNote: null,
     startedAt: null,
     finishedAt: null,
+    wentLiveAt: null,
     decidedById: null,
     decidedAt: null,
     ...over,
@@ -151,9 +152,9 @@ beforeEach(() => {
     { id: 'c2', status: 'ARCHIVED' },
     { id: 'c3', status: 'ACTIVE' },
   ]
-  featureBlockFor.mockImplementation(async () => {
+  loadAgency.mockImplementation(async () => {
     calls.order.push('feature')
-    return null
+    return ALL_ON
   })
 })
 
@@ -174,7 +175,7 @@ describe('approveAction', () => {
       error: null,
     })
     expect(row().finishedAt).toEqual(NOW)
-    expect(featureBlockFor).toHaveBeenCalledWith('c1', ['tool:agents'], 'AI agents')
+    expect(loadAgency).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'agA' } }))
     expect(parseActionPayload).toHaveBeenCalledWith('wp_draft', expect.any(Object), NOW, { stored: true })
     const ctx = (exec.execute as jest.Mock).mock.calls[0][0]
     expect(ctx).toMatchObject({
@@ -200,12 +201,12 @@ describe('approveAction', () => {
 
   it('approve after an edit refuses', async () => {
     // The edit lands between the read (version 0) and the claim.
-    featureBlockFor.mockImplementationOnce(async () => {
+    loadAgency.mockImplementationOnce(async () => {
       expect(await editAction('agA', 'a1', 'u1', { type: 'post', title: 'New title', markdown: 'New text.' }, 0, { now })).toEqual({
         ok: true,
         version: 1,
       })
-      return null
+      return ALL_ON
     })
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: APPROVE_CHANGED, status: 'PENDING' })
     expect(exec.preflight).not.toHaveBeenCalled()
@@ -220,7 +221,7 @@ describe('approveAction', () => {
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: APPROVE_CHANGED, status: 'PENDING' })
     expect(await approveAction('agA', 'a1', 'u1', Number.NaN, undefined, deps())).toMatchObject({ error: APPROVE_CHANGED })
     expect(row()).toMatchObject({ status: 'PENDING', version: 1, attempts: 0, decidedById: null })
-    expect(featureBlockFor).not.toHaveBeenCalled()
+    expect(loadAgency).not.toHaveBeenCalled()
     expect(exec.preflight).not.toHaveBeenCalled()
     expect(exec.execute).not.toHaveBeenCalled()
 
@@ -362,14 +363,32 @@ describe('approveAction', () => {
 
   it('feature off refuses without a claim', async () => {
     store.proposals = [action({ actionKind: 'gbp_post', payload: { body: 'Spring offer.' } })]
-    featureBlockFor.mockResolvedValueOnce("Acme doesn't have Business Profile turned on, so this can't run for its clients.")
+    loadAgency.mockResolvedValueOnce({ ...ALL_ON, features: ['tool:agents'] })
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({
       ok: false,
       error: 'Business Profile is off for this agency.',
       status: 'PENDING',
     })
-    expect(featureBlockFor).toHaveBeenCalledWith('c1', ['tool:gbp'], 'Business Profile')
     expect(row()).toMatchObject({ status: 'PENDING', attempts: 0 })
+    expect(exec.preflight).not.toHaveBeenCalled()
+  })
+
+  it('approving a TEAM wp_draft works without tool:agents; an AGENCY one is refused', async () => {
+    store.proposals = [action({ id: 'a1', access: 'AGENCY' }), action({ id: 'a2', access: 'TEAM' })]
+    loadAgency.mockResolvedValue({ ...ALL_ON, features: [] })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({
+      ok: false,
+      error: 'AI agents are off for this agency.',
+      status: 'PENDING',
+    })
+    expect(exec.preflight).not.toHaveBeenCalled()
+    expect(await approveAction('agA', 'a2', 'u1', 0, undefined, deps())).toMatchObject({ ok: true, status: 'DONE' })
+  })
+
+  it('a TEAM gbp_post still needs tool:gbp', async () => {
+    store.proposals = [action({ access: 'TEAM', actionKind: 'gbp_post', payload: { body: 'Spring offer.' } })]
+    loadAgency.mockResolvedValue({ ...ALL_ON, features: ['tool:agents'] })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toMatchObject({ ok: false, error: 'Business Profile is off for this agency.' })
     expect(exec.preflight).not.toHaveBeenCalled()
   })
 
@@ -383,7 +402,7 @@ describe('approveAction', () => {
     store.proposals = [action({ actionKind: 'seo_fix' })]
     expect(await approveAction('agA', 'a1', 'u1', 0, undefined, deps())).toEqual({ ok: false, error: NOT_AVAILABLE, status: 'PENDING' })
     expect(NOT_AVAILABLE).toBe("This kind of action isn't available yet.")
-    expect(featureBlockFor).not.toHaveBeenCalled()
+    expect(loadAgency).not.toHaveBeenCalled()
     expect(row()).toMatchObject({ status: 'PENDING', attempts: 0 })
   })
 
@@ -402,7 +421,7 @@ describe('approveAction', () => {
     })
     exec = makeExecutor({ approvalSchema: z.object({ fields: z.array(z.string()).min(1) }), checkApproval })
     store.proposals = [action({ clientAccountId: 'c2', payload: { type: 'post', title: '' } })]
-    featureBlockFor.mockResolvedValueOnce('off')
+    loadAgency.mockResolvedValueOnce({ ...ALL_ON, features: [] })
     expect((await approveAction('agA', 'a1', 'u1', 0, { fields: ['x'] }, deps())).ok).toBe(false)
     expect(parseActionPayload).not.toHaveBeenCalled()
 
@@ -689,6 +708,111 @@ describe('cancelActionSchedule', () => {
   })
 })
 
+describe('wentLiveAt', () => {
+  const DONE_AT = at(3 * MIN)
+  const LATER = at(2 * 24 * 60 * MIN)
+  /** The claim reads NOW; the action finishes three minutes later. */
+  const slow = () => {
+    let n = 0
+    return { executors: executors(), now: () => (n++ < 2 ? NOW : DONE_AT) }
+  }
+  const liveNow = () => ({ at: jest.fn(async (ctx: { now: Date }) => ctx.now) })
+  /** An executor whose post reached some channels, then failed. */
+  const partly = (over: Partial<ActionExecutor> = {}) =>
+    makeExecutor({
+      execute: jest.fn(async (ctx) => {
+        await ctx.saveTarget('t1')
+        return { ok: false as const, error: 'Posted to Facebook. Instagram failed.' }
+      }),
+      hasPublishedParts: jest.fn(async () => true),
+      live: liveNow(),
+      ...over,
+    })
+
+  it('done, posted now: the finish time, not the time the run started', async () => {
+    exec = makeExecutor({ live: liveNow() })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', startedAt: NOW, finishedAt: DONE_AT, wentLiveAt: DONE_AT })
+  })
+
+  it('done, scheduled: the scheduled time, read from the saved target', async () => {
+    const live = { at: jest.fn(async () => LATER) }
+    exec = makeExecutor({
+      live,
+      execute: jest.fn(async (ctx) => {
+        await ctx.saveTarget('t1')
+        return { ok: true as const }
+      }),
+    })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', finishedAt: DONE_AT, wentLiveAt: LATER })
+    expect(live.at).toHaveBeenCalledWith(expect.objectContaining({ now: DONE_AT }), 't1')
+  })
+
+  it('failed, but some channels posted: the finish time', async () => {
+    exec = partly()
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', wentLiveAt: DONE_AT })
+  })
+
+  it('failed with nothing posted, or before there is a target: stays null', async () => {
+    exec = partly({ hasPublishedParts: jest.fn(async () => false) })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: 't1', wentLiveAt: null })
+    store.proposals = [action()]
+    exec = partly({ preflight: jest.fn(async () => ({ error: 'Connect it first.' })) })
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'FAILED', targetId: null, wentLiveAt: null })
+  })
+
+  it('already set by an earlier attempt: kept, whether this one fails or finishes', async () => {
+    const first = at(-60 * MIN)
+    for (const over of [{}, { execute: jest.fn(async () => ({ ok: true as const })) }]) {
+      store.proposals = [action({ status: 'FAILED', targetId: 't1', wentLiveAt: first })]
+      exec = partly(over)
+      await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+      expect(row()).toMatchObject({ attempts: 1, wentLiveAt: first })
+    }
+  })
+
+  it('an attempt that finished between this read and this claim keeps its time too', async () => {
+    const first = at(-MIN)
+    loadAgency.mockImplementationOnce(async () => {
+      row().wentLiveAt = first
+      return ALL_ON
+    })
+    exec = partly()
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ attempts: 1, wentLiveAt: first })
+  })
+
+  it('schedule cancelled: null again', async () => {
+    exec = makeExecutor({ live: liveNow(), cancelScheduled: jest.fn(async () => ({ ok: true as const })) })
+    store.proposals = [action({ status: 'DONE', targetId: 't1', wentLiveAt: LATER })]
+    expect(await cancelActionSchedule('agA', 'a1', 'u1', deps())).toMatchObject({ ok: true })
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+  })
+
+  it('a kind with no `live` (a draft, an SEO fix, a Drive file) never sets it', async () => {
+    await approveAction('agA', 'a1', 'u1', 0, undefined, slow())
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+  })
+
+  it('a run failed as stale sets none', async () => {
+    store.proposals = [action({ status: 'RUNNING', startedAt: at(-16 * MIN), targetId: 't1' })]
+    await failStaleActions(tenantDb('agA') as unknown as TenantDb, { chatId: 'chat1' }, NOW)
+    expect(row()).toMatchObject({ status: 'FAILED', wentLiveAt: null })
+  })
+
+  it('a live time that can not be read leaves it null and the action DONE', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    exec = makeExecutor({ live: { at: jest.fn(async () => Promise.reject(new Error('db down'))) } })
+    expect(await approveAction('agA', 'a1', 'u1', 0, undefined, slow())).toMatchObject({ ok: true, status: 'DONE' })
+    expect(row()).toMatchObject({ status: 'DONE', wentLiveAt: null })
+    log.mockRestore()
+  })
+})
+
 describe('two agencies', () => {
   it("agency B can't approve, edit, dismiss or cancel agency A's action", async () => {
     const discardTarget = jest.fn(async () => {})
@@ -706,7 +830,7 @@ describe('two agencies', () => {
     expect(tenantDb).not.toHaveBeenCalledWith('agA')
 
     expect(JSON.stringify(store.proposals)).toBe(before)
-    for (const fn of [exec.preflight, exec.execute, discardTarget, cancelScheduled, featureBlockFor]) expect(fn).not.toHaveBeenCalled()
+    for (const fn of [exec.preflight, exec.execute, discardTarget, cancelScheduled, loadAgency]) expect(fn).not.toHaveBeenCalled()
 
     // Agency A, on its own row, gets through.
     expect(await dismissAction('agA', 'a1', 'uA', d)).toEqual({ ok: true })

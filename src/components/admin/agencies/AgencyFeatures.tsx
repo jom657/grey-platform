@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AlertTriangle,
   BarChart3,
-  Bot,
   Clapperboard,
   FolderKanban,
   Images,
@@ -43,8 +42,7 @@ import {
   type ToolFeature,
 } from "@/lib/agencies/constants";
 import { isPathHidden } from "@/lib/platform/modules";
-import { AGENTS_FEATURE, RUNNABLE_AGENT_KEYS, agentFeatureKey } from "@/lib/agency-agents/features";
-import { AGENT_LABELS } from "@/lib/agency-agents/brain-profile";
+import { AGENTS_FEATURE } from "@/lib/agency-agents/features";
 import { SectionHeader } from "./SectionHeader";
 
 const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
@@ -59,12 +57,6 @@ const TOOL_DESCRIPTIONS: Record<ToolFeature, string> = {
   "tool:tasks": "Shared client projects with sub-projects in the agency portal",
   "tool:map-grids": "Google Maps rank grid scans, monthly and on demand (paid per scan)",
   "tool:ai-visibility": "Monthly check of whether ChatGPT, Gemini and Google AI Mode recommend each client (paid per check)",
-};
-
-const AGENT_DESCRIPTIONS: Record<(typeof RUNNABLE_AGENT_KEYS)[number], string> = {
-  seo: "Audits, local SEO plans and fixes for a client's site and profile",
-  content: "Blog posts, social posts and page copy in the client's voice",
-  ads: "Google Ads reviews, search term clean-up and campaign ideas",
 };
 
 export const CONTACT_MANAGER = "Contact your account manager to add this";
@@ -227,32 +219,27 @@ function FeatureItem({
   );
 }
 
-/** A permission that belongs to the feature above it (Run now, one agent). */
+/** A permission that belongs to the feature above it (Run now). */
 function SubPermission({
   id,
   icon: Icon,
   label,
-  description,
   checked,
   onChange,
   readOnly,
-  muted,
 }: {
   id: string;
   icon: IconType;
   label: string;
-  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   readOnly?: boolean;
-  /** The parent feature is off, so this has no effect yet. */
-  muted?: boolean;
 }) {
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
       <Icon
         aria-hidden
-        className={cn("h-3.5 w-3.5 shrink-0", checked && !muted ? "text-primary" : "text-muted-foreground/70")}
+        className={cn("h-3.5 w-3.5 shrink-0", checked ? "text-primary" : "text-muted-foreground/70")}
       />
       <Label
         htmlFor={readOnly ? undefined : id}
@@ -261,14 +248,11 @@ function SubPermission({
         <span
           className={cn(
             "block text-[12.5px] font-medium leading-tight",
-            checked && !muted ? "text-foreground" : "text-foreground/60",
+            checked ? "text-foreground" : "text-foreground/60",
           )}
         >
           {label}
         </span>
-        {description && (
-          <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">{description}</span>
-        )}
         {readOnly && !checked && (
           <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">{CONTACT_MANAGER}</span>
         )}
@@ -328,8 +312,7 @@ export function AgencyFeatures({
   const tools = portal && enabledModules ? visibleTools(enabledModules) : TOOL_FEATURES;
   const toolsOn = tools.filter((f) => features.has(f)).length;
   const automationsOn = agency.automations.filter((a) => features.has(automationFeature(a.key))).length;
-  const agentsOn = RUNNABLE_AGENT_KEYS.filter((k) => features.has(agentFeatureKey(k))).length;
-  const agentsEnabled = features.has(AGENTS_FEATURE);
+  const agentsOn = features.has(AGENTS_FEATURE);
   const spend = agency.mapGridSpend;
   // Our costs are never shown to the agency.
   const spendNote = !portal && spend ? `Map grid scans this month: $${spend.usd.toFixed(2)} (${spend.scans} ${spend.scans === 1 ? "scan" : "scans"})` : null;
@@ -413,30 +396,16 @@ export function AgencyFeatures({
           </Group>
         )}
 
-        <Group title="AI agents" on={agentsOn} total={RUNNABLE_AGENT_KEYS.length}>
+        <Group title="AI agents" on={agentsOn ? 1 : 0} total={1}>
           <FeatureItem
             id={`feature-${AGENTS_FEATURE}`}
             icon={Sparkles}
             label="AI agents"
-            description="Chat with agents that work on this agency's clients"
-            checked={agentsEnabled}
+            description={portal ? "Chat with an AI agent that works on your clients" : "The agency's staff can chat with an AI agent that works on their clients"}
+            checked={agentsOn}
             onChange={(on) => toggle(AGENTS_FEATURE, on)}
             readOnly={portal}
-          >
-            {RUNNABLE_AGENT_KEYS.map((k) => (
-              <SubPermission
-                key={k}
-                id={`feature-${agentFeatureKey(k)}`}
-                icon={Bot}
-                label={AGENT_LABELS[k]}
-                description={AGENT_DESCRIPTIONS[k]}
-                checked={features.has(agentFeatureKey(k))}
-                onChange={(on) => toggle(agentFeatureKey(k), on)}
-                readOnly={portal}
-                muted={!agentsEnabled}
-              />
-            ))}
-          </FeatureItem>
+          />
         </Group>
       </div>
       {!portal && (

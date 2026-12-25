@@ -1,6 +1,7 @@
 // Every portal write goes through requirePortalWrite(), which refuses a team
 // MEMBER working in an agency's portal ("Only admins and managers can change
-// this"). This test enumerates
+// this"). The one exception is an agent chat (requireTeamChatWrite), where a
+// MEMBER may write in our team's own chats. This test enumerates
 // the portal's server actions and route handlers, so a new write can't skip it.
 import fs from "fs";
 import path from "path";
@@ -94,6 +95,12 @@ const PORTAL_READS = new Set([
   "getAgentAction",
 ]);
 
+/**
+ * Agent chat writes a team MEMBER may make in a TEAM chat. They use requireTeamChatWrite(), which
+ * doesn't check the role, so each must also ask canWriteInChat() about the chat's access level.
+ */
+const TEAM_CHAT_WRITES = new Set(["createAgentChat", "sendAgentMessage", "stopAgentRun"]);
+
 /** Team actions that live in a file shared with a portal action: they use auth(), never the portal session. */
 const TEAM_ACTIONS_IN_SHARED_FILES = new Set(["setTeamClientReportDay"]);
 
@@ -153,6 +160,8 @@ describe("every portal write calls the shared guard", () => {
         } else if (PORTAL_READS.has(fn.name)) {
           expect([fn.name, fn.body.includes("portalAuth(") || fn.body.includes("readerAgencyId(")]).toEqual([fn.name, true]);
           expect(fn.body).not.toMatch(/\.(create|update|delete|upsert)\w*\(/);
+        } else if (TEAM_CHAT_WRITES.has(fn.name)) {
+          expect([fn.name, fn.body.includes("requireTeamChatWrite("), fn.body.includes("canWriteInChat(")]).toEqual([fn.name, true, true]);
         } else {
           expect([fn.name, fn.body.includes("requirePortalWrite(") || fn.body.includes("writerAgencyId(")]).toEqual([fn.name, true]);
         }
@@ -160,6 +169,19 @@ describe("every portal write calls the shared guard", () => {
       expect(src).not.toMatch(/\bagencyAuth\(/);
     },
   );
+
+  it("only the three agent chat writes use requireTeamChatWrite()", () => {
+    const users = walk(SRC)
+      .filter((f) => rel(f) !== "lib/portal/write-guard.ts")
+      .flatMap((f) => {
+        const src = fs.readFileSync(f, "utf8");
+        if (!src.includes("requireTeamChatWrite(")) return [];
+        // One call per listed function, so a call outside an exported function shows too.
+        expect([rel(f), src.split("requireTeamChatWrite(").length - 1]).toEqual(["actions/agency-agent-chat.ts", TEAM_CHAT_WRITES.size]);
+        return exportedFunctions(src).filter((fn) => fn.body.includes("requireTeamChatWrite(")).map((fn) => fn.name);
+      });
+    expect(users.sort()).toEqual([...TEAM_CHAT_WRITES].sort());
+  });
 
   it("portal route handlers that write call requirePortalWrite() (none today; any new one must)", () => {
     const dirs = [path.join(SRC, "app", "(portal)"), path.join(SRC, "app", "api", "portal")];
@@ -247,7 +269,7 @@ describe("the Business Profile tool page actions are enumerated", () => {
 });
 
 describe("the agent chat actions are enumerated", () => {
-  it("each write calls requirePortalWrite() and only the six reads use portalAuth()", () => {
+  it("the three writes call requireTeamChatWrite() and only the six reads use portalAuth()", () => {
     const file = path.join(SRC, "actions", "agency-agent-chat.ts");
     expect(portalActionFiles()).toContain(file);
     const fns = exportedFunctions(fs.readFileSync(file, "utf8"));
@@ -265,8 +287,7 @@ describe("the agent chat actions are enumerated", () => {
       ].sort(),
     );
     for (const fn of fns) {
-      if (PORTAL_READS.has(fn.name)) continue;
-      expect([fn.name, fn.body.includes("requirePortalWrite(")]).toEqual([fn.name, true]);
+      expect([fn.name, PORTAL_READS.has(fn.name) || TEAM_CHAT_WRITES.has(fn.name)]).toEqual([fn.name, true]);
     }
   });
 });

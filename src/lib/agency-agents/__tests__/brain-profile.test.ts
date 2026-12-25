@@ -1,4 +1,4 @@
-import { buildAgentContext, missingForAgent, renderClientFacts, AGENT_BRAIN_SECTIONS, type ClientFacts } from '../brain-profile'
+import { AGENT_KEYS, AGENT_LABELS, ASSISTANT_KEY, buildAgentContext, missingForAgent, renderClientFacts, AGENT_BRAIN_SECTIONS, type ClientFacts } from '../brain-profile'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 
 const facts: ClientFacts = {
@@ -60,6 +60,18 @@ describe('brain-profile', () => {
     ])
     const content = buildAgentContext({ agentKey: 'content', facts, brain, playbook: null })
     expect(content).not.toContain('SECRET-LOGIN-123')
+  })
+
+  it('the one agent is the assistant; the old keys stay for old chats and work', () => {
+    expect(ASSISTANT_KEY).toBe('assistant')
+    expect(AGENT_KEYS).toEqual(['sonic', 'seo', 'content', 'ads', 'assistant'])
+    expect(AGENT_LABELS.assistant).toBe('AI agent')
+  })
+
+  it('pins the assistant list (the sidecar assistant/AGENT.md must match)', () => {
+    expect(AGENT_BRAIN_SECTIONS.assistant).toEqual([
+      'businessSnapshot', 'services', 'serviceAreas', 'voiceTone', 'writingSamples', 'audience', 'offers', 'differentiators', 'targetKeywords', 'priorityPages', 'competitorList', 'conversionGoals', 'dosDonts',
+    ])
   })
 
   it('every listed key is a real Brain section or list', () => {

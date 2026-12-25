@@ -194,6 +194,13 @@ describe('draftBrainFromWebsite', () => {
     expect(prismaMock.clientAccount.update).not.toHaveBeenCalled()
   })
 
+  it("is our team's own fill: its usage has the team source", async () => {
+    prismaMock.clientAccount.findUnique.mockResolvedValue({ businessName: 'A', website: 'a.test', serviceArea: null })
+    runSidecarPrompt.mockResolvedValue('{"core":{"audience":"Homeowners"}}')
+    await draftBrainFromWebsite('c1')
+    expect(runSidecarPrompt.mock.calls[0][0].usage).toEqual({ source: 'brain-fill-team', clientAccountId: 'c1' })
+  })
+
   it('throws when the client does not exist', async () => {
     prismaMock.clientAccount.findUnique.mockResolvedValue(null)
     await expect(draftBrainFromWebsite('nope')).rejects.toThrow('Client not found')

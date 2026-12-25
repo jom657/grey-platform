@@ -1,7 +1,11 @@
 import { BRAIN_LISTS, BRAIN_SECTIONS, clientBrainSchema, renderBrainSections, type ClientBrain } from '@/lib/clients/brain'
 import { renderPlaybook, type AgencyPlaybook } from '@/lib/agencies/playbook-render'
 
-export const AGENT_KEYS = ['sonic', 'seo', 'content', 'ads'] as const
+/** The agent everyone uses. */
+export const ASSISTANT_KEY = 'assistant'
+
+/** The other keys stay because old chats and work carry them. */
+export const AGENT_KEYS = ['sonic', 'seo', 'content', 'ads', ASSISTANT_KEY] as const
 export type AgentKey = (typeof AGENT_KEYS)[number]
 
 export const AGENT_LABELS: Record<AgentKey, string> = {
@@ -9,6 +13,7 @@ export const AGENT_LABELS: Record<AgentKey, string> = {
   seo: 'SEO',
   content: 'Content',
   ads: 'Ads',
+  assistant: 'AI agent',
 }
 
 /** Which Brain sections and lists each agent receives (never credentials). */
@@ -17,6 +22,7 @@ export const AGENT_BRAIN_SECTIONS: Record<AgentKey, readonly string[]> = {
   seo: ['businessSnapshot', 'services', 'serviceAreas', 'targetKeywords', 'priorityPages', 'competitorList', 'dosDonts'],
   content: ['businessSnapshot', 'services', 'serviceAreas', 'voiceTone', 'writingSamples', 'audience', 'offers', 'differentiators', 'targetKeywords', 'priorityPages', 'dosDonts'],
   ads: ['businessSnapshot', 'services', 'voiceTone', 'writingSamples', 'priorityPages', 'serviceAreas', 'offers', 'conversionGoals', 'audience', 'competitorList', 'dosDonts'],
+  assistant: ['businessSnapshot', 'services', 'serviceAreas', 'voiceTone', 'writingSamples', 'audience', 'offers', 'differentiators', 'targetKeywords', 'priorityPages', 'competitorList', 'conversionGoals', 'dosDonts'],
 }
 
 export type ClientFacts = {

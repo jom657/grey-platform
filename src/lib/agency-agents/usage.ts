@@ -1,3 +1,4 @@
+import type { AgentAccess } from '@prisma/client'
 import prisma from '@/lib/prisma'
 
 export const CAP_REACHED_MESSAGE = "Your agency has used this month's agent runs."
@@ -50,23 +51,28 @@ export async function agentImageCap(agencyId: string): Promise<number | null> {
   return agencyMonthlyCap(agencyId, 'image')
 }
 
+/** The column a run's images are counted in: our team's runs apart from the agency's own. */
+function imageColumn<T>(access: AgentAccess, value: T) {
+  return access === 'TEAM' ? { teamImages: value } : { images: value }
+}
+
 /**
  * Counts one image against this month's cap in a single conditional UPDATE, so two concurrent
- * calls can't both take the last slot. The house agency is counted without a condition.
- * Returns false when the cap is reached.
+ * calls can't both take the last slot. The house agency is counted without a condition, and so is
+ * a TEAM run, in its own column. Returns false when the cap is reached.
  */
-export async function reserveAgentImage(agencyId: string, now: Date = new Date()): Promise<boolean> {
+export async function reserveAgentImage(agencyId: string, access: AgentAccess, now: Date = new Date()): Promise<boolean> {
   const month = usageMonth(now)
   await prisma.agentUsage.upsert({
     where: { agencyId_month: { agencyId, month } },
     create: { agencyId, month, runs: 0, runSeconds: 0 },
     update: {},
   })
-  const cap = await agentImageCap(agencyId)
+  const cap = access === 'TEAM' ? null : await agentImageCap(agencyId)
   if (cap === null) {
     await prisma.agentUsage.update({
       where: { agencyId_month: { agencyId, month } },
-      data: { images: { increment: 1 } },
+      data: imageColumn(access, { increment: 1 }),
     })
     return true
   }
@@ -77,11 +83,14 @@ export async function reserveAgentImage(agencyId: string, now: Date = new Date()
   return count === 1
 }
 
-/** Gives a reservation back (the image wasn't made). Never goes below 0. */
-export async function releaseAgentImage(agencyId: string, now: Date = new Date()): Promise<void> {
+/**
+ * Gives a reservation back (the image wasn't made). Never goes below 0. Pass the `access` and `now`
+ * it was reserved with, so it comes off the same column and month.
+ */
+export async function releaseAgentImage(agencyId: string, access: AgentAccess, now: Date = new Date()): Promise<void> {
   await prisma.agentUsage.updateMany({
-    where: { agencyId, month: usageMonth(now), images: { gt: 0 } },
-    data: { images: { decrement: 1 } },
+    where: { agencyId, month: usageMonth(now), ...imageColumn(access, { gt: 0 }) },
+    data: imageColumn(access, { decrement: 1 }),
   })
 }
 
@@ -110,6 +119,17 @@ export async function recordAgentRun(agencyId: string, runSeconds: number, now: 
   })
 }
 
+/**
+ * Gives a counted run back (it was refused before it started). Never goes below 0. Pass the `now` it
+ * was counted with, so it comes off the same month.
+ */
+export async function releaseAgentRun(agencyId: string, now: Date = new Date()): Promise<void> {
+  await prisma.agentUsage.updateMany({
+    where: { agencyId, month: usageMonth(now), runs: { gt: 0 } },
+    data: { runs: { decrement: 1 } },
+  })
+}
+
 /** Adds seconds to this month's row without counting another run (the run was counted when it started). */
 export async function addAgentRunSeconds(agencyId: string, seconds: number, now: Date = new Date()): Promise<void> {
   const month = usageMonth(now)
@@ -120,6 +140,7 @@ export async function addAgentRunSeconds(agencyId: string, seconds: number, now:
   })
 }
 
+/** The agency's own runs and images this month. Agency users read this, so our team's columns stay out. */
 export async function agentUsageSummary(
   agencyId: string,
   now: Date = new Date(),
@@ -133,4 +154,13 @@ export async function agentUsageSummary(
     }),
   ])
   return { runs: row?.runs ?? 0, cap, images: row?.images ?? 0, imageCap }
+}
+
+/** Our team's own images and keyword data dollars (cents) on this agency this month. For team viewers only. */
+export async function teamAgentUsage(agencyId: string, now: Date = new Date()): Promise<{ images: number; dataUsd: number }> {
+  const row = await prisma.agentUsage.findUnique({
+    where: { agencyId_month: { agencyId, month: usageMonth(now) } },
+    select: { teamImages: true, teamDataSpendUsd: true },
+  })
+  return { images: row?.teamImages ?? 0, dataUsd: Math.round((row?.teamDataSpendUsd ?? 0) * 100) / 100 }
 }

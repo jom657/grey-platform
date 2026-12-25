@@ -2,6 +2,10 @@ jest.mock('@/lib/prisma', () => ({ __esModule: true, default: {} }))
 jest.mock('@/lib/agents/skills/run-broadcaster', () => ({ broadcastRunEvent: jest.fn() }))
 
 import { loadChatView } from '../chat-read'
+import type { PortalContext } from '@/lib/auth'
+
+const team: PortalContext = { viewer: 'team', userId: 't1', agencyId: 'a1', teamRole: 'ADMIN', canWrite: true }
+const agency: PortalContext = { viewer: 'agency', userId: 'u1', agencyId: 'a1', agencyRole: 'STAFF', canWrite: true }
 
 const T0 = new Date('2026-12-10T10:00:00Z')
 const T1 = new Date('2026-12-10T10:01:32Z')
@@ -30,7 +34,7 @@ function row(over: Record<string, unknown>) {
 function fakeDb(rows: unknown[]) {
   const empty = { findMany: async () => [] }
   return {
-    agentChat: { findFirst: async () => ({ id: 'c1', title: 't', agentKey: 'seo', clientAccountId: null, updatedAt: T0 }) },
+    agentChat: { findFirst: async () => ({ id: 'c1', title: 't', agentKey: 'seo', access: 'AGENCY', clientAccountId: null, updatedAt: T0 }) },
     agentChatMessage: { findMany: async () => [...rows] },
     agentFile: empty,
     agentDeliverable: empty,
@@ -50,7 +54,7 @@ const usageRow = row({
 
 describe('loadChatView usage', () => {
   it('sums new tokens, keeps cache reads apart and takes seconds from the timestamps', async () => {
-    const v = await loadChatView(fakeDb([usageRow]), 'c1', { canWrite: true, showCost: true })
+    const v = await loadChatView(fakeDb([usageRow]), 'c1', team)
     expect(v?.messages[0].usage).toEqual({
       tokens: 3300,
       cacheReads: 50_000,
@@ -64,7 +68,7 @@ describe('loadChatView usage', () => {
   })
 
   it('has no costUsd key at all when the viewer is not the team', async () => {
-    const v = await loadChatView(fakeDb([usageRow]), 'c1', { canWrite: true, showCost: false })
+    const v = await loadChatView(fakeDb([usageRow]), 'c1', agency)
     const usage = v?.messages[0].usage
     expect(usage).not.toBeNull()
     expect('costUsd' in (usage as object)).toBe(false)
@@ -72,7 +76,7 @@ describe('loadChatView usage', () => {
   })
 
   it('is null for a reply without usage', async () => {
-    const v = await loadChatView(fakeDb([row({})]), 'c1', { canWrite: true, showCost: true })
+    const v = await loadChatView(fakeDb([row({})]), 'c1', team)
     expect(v?.messages[0].usage).toBeNull()
   })
 })

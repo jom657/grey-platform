@@ -1,4 +1,4 @@
-import { agentChannelFor, agentMcpUrl, parseLargeFiles, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
+import { agentChannelFor, agentMcpUrl, parseLargeFiles, RunRefusedError, runAgencyAgent, AGENT_SIDECAR_TIMEOUT_MS } from "../sidecar-run";
 
 jest.mock("@/lib/agents/skills/sidecar-request", () => ({
   sidecarPost: jest.fn(),
@@ -18,7 +18,8 @@ const base = {
   runId: "r1",
   agencyId: "a1",
   chatId: "c1",
-  agentKey: "seo" as const,
+  agentKey: "assistant" as const,
+  access: "AGENCY" as const,
   channel: "stable" as const,
   prompt: "hi",
   runToken: "tok",
@@ -35,9 +36,9 @@ afterAll(() => {
 });
 
 describe("agentChannelFor", () => {
-  it("maps HOUSE to edge and others to stable", () => {
-    expect(agentChannelFor({ kind: "HOUSE" })).toBe("edge");
-    expect(agentChannelFor({ kind: "AGENCY" })).toBe("stable");
+  it("gives our team edge and every agency stable", () => {
+    expect(agentChannelFor("TEAM")).toBe("edge");
+    expect(agentChannelFor("AGENCY")).toBe("stable");
   });
 });
 
@@ -91,7 +92,8 @@ describe("runAgencyAgent", () => {
       runId: "r1",
       agencyId: "a1",
       chatId: "c1",
-      agentKey: "seo",
+      agentKey: "assistant",
+      access: "AGENCY",
       channel: "stable",
       prompt: "hi",
       resume: { sessionId: "s0", prompt: "again" },
@@ -100,6 +102,15 @@ describe("runAgencyAgent", () => {
     });
     expect(opts.timeoutMs).toBe(AGENT_SIDECAR_TIMEOUT_MS);
     expect(AGENT_SIDECAR_TIMEOUT_MS).toBe(1_500_000);
+  });
+
+  it.each([
+    ["AGENCY", "stable"],
+    ["TEAM", "edge"],
+  ] as const)("the body carries access %s with its channel", async (access, channel) => {
+    post.mockResolvedValue(streamRes(sse([{ type: "done", runId: "r1", result: "ok", sessionId: "s", files: [], skipped: [] }])));
+    await runAgencyAgent({ ...base, access, channel: agentChannelFor(access) });
+    expect(post.mock.calls[0][1]).toMatchObject({ agentKey: "assistant", access, channel });
   });
 
   it("returns done's fields and calls onFrame for every frame", async () => {
@@ -158,6 +169,26 @@ describe("runAgencyAgent", () => {
   ])("throws the refusal text on %s", async (status, text) => {
     post.mockResolvedValue(new Response(JSON.stringify({ error: "x" }), { status }));
     await expect(runAgencyAgent(base)).rejects.toThrow(text);
+  });
+
+  it.each([
+    // claude-sidecar src/agent/route.ts and turn.ts: no skills version holds the agent for this level.
+    [400, '{"error":"agent not available"}', "agent not available"],
+    [400, '{"error":"bad prompt"}', "Sidecar responded 400"],
+    [400, "not json", "Sidecar responded 400"],
+    [500, '{"error":"agent not available"}', "Sidecar responded 500"],
+    [409, "{}", "This chat is already running"],
+    [429, "{}", "The Claude Code sidecar is busy (rate limit)"],
+  ])("a %s answer %s is a refusal: the run never started", async (status, body, text) => {
+    post.mockResolvedValue(new Response(body, { status }));
+    const err = await runAgencyAgent(base).catch((e) => e);
+    expect(err).toBeInstanceOf(RunRefusedError);
+    expect(err.message.trim()).toBe(text);
+  });
+
+  it("an error in the stream is not a refused answer", async () => {
+    post.mockResolvedValue(streamRes(sse([{ type: "error", runId: "r1", message: "boom" }])));
+    expect(await runAgencyAgent(base).catch((e) => e)).not.toBeInstanceOf(RunRefusedError);
   });
 
   it("throws the busy text on 429", async () => {

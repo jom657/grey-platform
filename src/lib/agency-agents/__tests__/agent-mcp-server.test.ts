@@ -30,7 +30,7 @@ import { POST, GET } from '@/app/api/agent-mcp/route'
 import type { RunContext } from '../run-context'
 
 const ctx: RunContext = {
-  token: { agencyId: 'agA', clientAccountId: null, chatId: 'chat1', agentKey: 'seo', exp: Date.now() + 60_000 },
+  token: { agencyId: 'agA', clientAccountId: null, chatId: 'chat1', agentKey: 'assistant', access: 'AGENCY', exp: Date.now() + 60_000 },
   agency: { id: 'agA', kind: 'WHITE_LABEL', name: 'A' },
 }
 
@@ -69,7 +69,7 @@ describe('buildAgentMcpServer', () => {
     expect(toolCallCreate).toHaveBeenCalledTimes(1)
     const data = toolCallCreate.mock.calls[0][0].data
     expect(data).toMatchObject({
-      agencyId: 'agA', clientAccountId: null, chatId: 'chat1', agentKey: 'seo', tool: 'get_client', ok: false,
+      agencyId: 'agA', clientAccountId: null, chatId: 'chat1', agentKey: 'assistant', tool: 'get_client', ok: false,
     })
     expect(typeof data.ms).toBe('number')
     expect(data.error).toContain("isn't available")
@@ -115,6 +115,12 @@ describe('buildAgentMcpServer', () => {
   })
 })
 
+it('no tool text tells an AGENCY run about team chats or access levels', async () => {
+  const { client } = await connect(ctx)
+  const { tools } = await client.listTools()
+  expect(JSON.stringify(tools)).not.toMatch(/\b(our|platform|internal) team\b|team[- ](chat|run|work|only)|access level|\bTEAM\b/i)
+})
+
 describe('/api/agent-mcp route', () => {
   const rpc = (token: string | null, extra: Record<string, string> = {}, url = 'http://localhost/api/agent-mcp') =>
     new Request(url, {
@@ -128,7 +134,11 @@ describe('/api/agent-mcp route', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     })
   const sign = (over: Partial<Parameters<typeof signAgentRunToken>[0]> = {}, opts?: Parameters<typeof signAgentRunToken>[1]) =>
-    signAgentRunToken({ agencyId: 'agency_magnet', clientAccountId: null, chatId: 'chatR', agentKey: 'seo', ...over }, opts)!
+    signAgentRunToken({ agencyId: 'agency_magnet', clientAccountId: null, chatId: 'chatR', agentKey: 'assistant', access: 'AGENCY', ...over }, opts)!
+
+  it('401 for a token without an access level, signed before the deploy', async () => {
+    expect((await POST(rpc(sign({ access: undefined })))).status).toBe(401)
+  })
 
   it('401 with no token, a tampered token, an expired token or a query-string token', async () => {
     expect((await POST(rpc(null))).status).toBe(401)
@@ -153,6 +163,11 @@ describe('/api/agent-mcp route', () => {
     const res = await POST(rpc(sign({ agencyId: 'agB' })))
     expect(res.status).toBe(403)
     expect(typeof (await res.json()).error).toBe('string')
+  })
+
+  it('a TEAM token works on the same agency', async () => {
+    agencyFindUnique.mockResolvedValue({ id: 'agB', kind: 'WHITE_LABEL', name: 'B', features: [] })
+    expect((await POST(rpc(sign({ agencyId: 'agB', access: 'TEAM' })))).status).toBe(200)
   })
 
   it('200 for tools/list with a valid house-agency token', async () => {

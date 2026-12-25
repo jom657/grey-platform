@@ -4,27 +4,32 @@
 import prisma from '@/lib/prisma'
 import { broadcastRunEvent } from '@/lib/agents/skills/run-broadcaster'
 import { chatChannel, condenseFrame, RUN_STOPPED, WAITING_STATUS, type ChatEvent } from '@/lib/agency-agents/chat-events'
-import { agentAccessBlock, RUNNABLE_AGENT_KEYS, type RunnableAgentKey } from '@/lib/agency-agents/features'
+import { ASSISTANT_KEY } from '@/lib/agency-agents/brain-profile'
+import { agentAccessBlock } from '@/lib/agency-agents/features'
 import { isAgentFileName } from '@/lib/agency-agents/mcp/propose-tools'
 import { registerRun, unregisterRun } from '@/lib/agency-agents/run-registry'
 import { mimeTypeFor } from '@/lib/agency-agents/run-files'
 import { signAgentRunToken } from '@/lib/agency-agents/run-token'
-import { agentChannelFor, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
-import { createUsageAccumulator, recordAiUsage, type RunUsage } from '@/lib/ai-usage/usage'
-import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun } from '@/lib/agency-agents/usage'
+import { AGENT_NOT_AVAILABLE, agentChannelFor, RunRefusedError, runAgencyAgent, type AgentRunResult } from '@/lib/agency-agents/sidecar-run'
+import { createUsageAccumulator, recordAiUsage, TEAM_CHAT_SOURCE, type RunUsage } from '@/lib/ai-usage/usage'
+import { addAgentRunSeconds, agentRunCapBlock, recordAgentRun, releaseAgentRun } from '@/lib/agency-agents/usage'
 
 const ALREADY_RUNNING = 'This chat is already running.'
+const BUSY = 'The agent is busy right now. Please try again in a minute.'
 export const RUNNER_UNAVAILABLE = "The agent runner isn't available right now. Please try again later."
 const TIMED_OUT = 'The agent took too long and was stopped.'
 const GENERIC = 'Something went wrong. Please try again.'
 const NOT_RUNNABLE = "This agent isn't available yet."
 
-/** A fixed message staff may see for a failed run. The raw error goes to the server log only. */
-export function publicAgentError(err: unknown): string {
-  console.error('[agent-chat] run failed:', err)
+function errorText(err: unknown): string {
   const msg = err instanceof Error ? err.message : ''
   const name = (err as { name?: unknown } | null)?.name
-  if (msg.startsWith('This chat is already running')) return ALREADY_RUNNING
+  // The sidecar's final errors inside the stream arrive in its own words (its src/workbench/server.ts
+  // and src/agent/slots.ts); a refusal before the stream has sidecarRefusal's text.
+  const text = msg.toLowerCase()
+  if (text === 'chat already running' || text.startsWith('this chat is already running')) return ALREADY_RUNNING
+  if (text === 'agent workbench busy' || text === 'no free slot') return BUSY
+  if (text === AGENT_NOT_AVAILABLE) return NOT_RUNNABLE
   if (
     msg.startsWith("The agent runner isn't configured") ||
     msg.startsWith('Agent MCP URL not configured') ||
@@ -36,6 +41,20 @@ export function publicAgentError(err: unknown): string {
   if (msg === 'Sidecar call timed out' || name === 'TimeoutError') return TIMED_OUT
   if (msg === 'Sidecar call cancelled' || name === 'AbortError') return RUN_STOPPED
   return GENERIC
+}
+
+/** A fixed message staff may see for a failed run. The raw error goes to the server log only. */
+export function publicAgentError(err: unknown): string {
+  console.error('[agent-chat] run failed:', err)
+  return errorText(err)
+}
+
+// Texts of errors that only come before the agent starts, in the stream or from our own setup.
+const BEFORE_START = new Set([ALREADY_RUNNING, BUSY, NOT_RUNNABLE, RUNNER_UNAVAILABLE])
+
+/** True when the run was refused before the agent started, so it used nothing. */
+function neverStarted(err: unknown): boolean {
+  return err instanceof RunRefusedError || BEFORE_START.has(errorText(err))
 }
 
 const TRANSCRIPT_MESSAGES = 12
@@ -124,10 +143,6 @@ function usageColumns(u: RunUsage | null) {
   }
 }
 
-function isRunnable(agentKey: string): agentKey is RunnableAgentKey {
-  return (RUNNABLE_AGENT_KEYS as readonly string[]).includes(agentKey)
-}
-
 export async function runChatMessage(
   messageId: string,
   deps: { run?: typeof runAgencyAgent; now?: () => Date } = {},
@@ -161,9 +176,14 @@ export async function runChatMessage(
     })
     if (failed.count > 0) send({ type: 'error', message: error })
   }
-  const agentKey = chat.agentKey
-  if (!isRunnable(agentKey)) return fail(NOT_RUNNABLE)
-  const blocked = agentAccessBlock(agency, agentKey) ?? (await agentRunCapBlock(agency.id))
+  // Old SEO, Content and Ads chats run with the one agent too; Sonic was never available.
+  if (chat.agentKey === 'sonic') return fail(NOT_RUNNABLE)
+  const agentKey = ASSISTANT_KEY
+  // The chat's own level decides, whoever sent the message. The agency's monthly runs (the cap and
+  // the count) are for its own chats only.
+  const { access } = chat
+  const countsForAgency = access === 'AGENCY'
+  const blocked = agentAccessBlock(agency, access) ?? (countsForAgency ? await agentRunCapBlock(agency.id) : null)
   if (blocked) return fail(blocked)
 
   const startedAt = now()
@@ -191,7 +211,7 @@ export async function runChatMessage(
     usageRecorded = true
     await recordAiUsage(
       {
-        source: 'agent-chat',
+        source: access === 'TEAM' ? TEAM_CHAT_SOURCE : 'agent-chat',
         agencyId: agency.id,
         clientAccountId: chat.clientAccountId,
         agentKey,
@@ -201,8 +221,12 @@ export async function runChatMessage(
     )
   }
 
+  let counted = false
   try {
-    await recordAgentRun(agency.id, 0)
+    if (countsForAgency) {
+      await recordAgentRun(agency.id, 0, startedAt)
+      counted = true
+    }
     send({ type: 'status', text: 'Starting…' })
 
     const history = await prisma.agentChatMessage.findMany({
@@ -223,7 +247,7 @@ export async function runChatMessage(
     const prompt = `${intro}\n\n${buildTranscript(earlier, newText)}`
 
     const runToken = signAgentRunToken(
-      { agencyId: agency.id, clientAccountId: chat.clientAccountId ?? null, chatId: chat.id, agentKey },
+      { agencyId: agency.id, clientAccountId: chat.clientAccountId ?? null, chatId: chat.id, agentKey, access },
       { ttlSeconds: 1800 },
     )
     if (!runToken) throw new Error('Run token unavailable (AUTH_SECRET is unset)')
@@ -233,7 +257,8 @@ export async function runChatMessage(
       agencyId: agency.id,
       chatId: chat.id,
       agentKey,
-      channel: agentChannelFor(agency),
+      access,
+      channel: agentChannelFor(access),
       prompt,
       ...(chat.sidecarSessionId ? { resume: { sessionId: chat.sidecarSessionId, prompt: newText } } : {}),
       runToken,
@@ -314,11 +339,16 @@ export async function runChatMessage(
       return
     }
 
-    const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
-    await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
+    if (countsForAgency) {
+      const seconds = Math.max(0, Math.round((finishedAt.getTime() - startedAt.getTime()) / 1000))
+      await addAgentRunSeconds(agency.id, seconds).catch((e) => console.error('[agent-chat] run seconds not saved:', e))
+    }
     send({ type: 'done', messageId: message.id })
   } catch (err) {
     await flushing
+    if (counted && neverStarted(err)) {
+      await releaseAgentRun(agency.id, startedAt).catch((e) => console.error('[agent-chat] refused run not given back:', e))
+    }
     const stopped = controller.signal.aborted
     const error = stopped ? RUN_STOPPED : publicAgentError(err)
     if (stopped) console.error('[agent-chat] run stopped:', err)

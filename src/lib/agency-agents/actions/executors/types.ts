@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { TenantDb } from '@/lib/tenant/db'
 import type { ActionKind, ActionPayloadMap } from '../kinds'
+import type { LiveTarget } from '../preview'
 
 /**
  * What an executor gets when staff approve an action (W3 Task 6). The engine (`run.ts`) has already
@@ -57,4 +58,28 @@ export type ActionExecutor<K extends ActionKind = ActionKind> = {
   cancelScheduled?(ctx: ActionCtx<K> & { targetId: string }): Promise<ExecResult>
   /** True when part of the target already went out (a social post with PUBLISHED channels): an edit is refused. */
   hasPublishedParts?(db: TenantDb, targetId: string): Promise<boolean>
+  /**
+   * Only for kinds that change something the public sees; drafts, SEO fixes and files have none, so an
+   * agency never sees our team's. `at`: when a finished action went or goes live (`ctx.now` is the finish
+   * time), or null. `holds`, for posts: which of these targets are really out at `now`, read from the
+   * post itself. A kind without `holds` is live from `at` on.
+   */
+  live?: {
+    at(ctx: ActionCtx<K>, targetId: string | null): Promise<Date | null>
+    holds?(db: TenantDb, targetIds: string[], now: Date): Promise<Map<string, LiveTarget>>
+  }
+}
+
+/** Is this result note one of a scheduled post ("Scheduled for ...")? It is wrong once the post is out. */
+export const isScheduleNote = (note: string | null): boolean => note?.startsWith('Scheduled ') === true
+
+/** Is the post's own time still ahead? */
+export function isAhead(scheduledFor: Date | string | null, now: Date): scheduledFor is Date | string {
+  return scheduledFor !== null && new Date(scheduledFor).getTime() > now.getTime()
+}
+
+/** `live.at` for a post: its scheduled time while that is ahead, else now; null when the post is gone. */
+export function postLiveAt(post: { scheduledFor: Date | string | null } | null, now: Date): Date | null {
+  if (!post) return null
+  return isAhead(post.scheduledFor, now) ? new Date(post.scheduledFor) : now
 }

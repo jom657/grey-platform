@@ -44,6 +44,8 @@ export const MISSING_FOLDER_BATCH = 5;
 export type MissingFoldersResult = {
   /** Clients that now have a folder. */
   created: number;
+  /** Their ids, so the page can show them as done before it reloads. */
+  createdIds: string[];
   failed: { id: string; name: string; error: string }[];
   /** Clients still without a folder after this call (not counting failed or skipped ones). */
   remaining: number;
@@ -76,11 +78,14 @@ export async function createMissingClientFolders(
     take: MISSING_FOLDER_BATCH,
   });
 
-  const out: MissingFoldersResult = { created: 0, failed: [], remaining: 0, stopped: null };
+  const out: MissingFoldersResult = { created: 0, createdIds: [], failed: [], remaining: 0, stopped: null };
   for (const c of clients) {
     try {
       const r = await ensureClientDriveTreeForClient(c.id);
-      if (r.ok) out.created++;
+      if (r.ok) {
+        out.created++;
+        out.createdIds.push(c.id);
+      }
       else if (r.reason === "no_drive") {
         // Every other client of this agency would be refused the same way.
         out.stopped = r.error;

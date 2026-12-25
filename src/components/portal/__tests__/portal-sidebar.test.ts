@@ -115,19 +115,19 @@ describe("portalNav", () => {
     expect(isPortalNavActive("/portal", "/portal/analytics")).toBe(false);
   });
 
-  it("adds AI agents after Analytics only with agents: true", () => {
+  it("adds AI agent after Analytics only with agents: true", () => {
     expect(portalNav({ ...base, tasks: true, agents: true }).main.map((n) => [n.title, n.href])).toEqual([
       ["Clients", "/portal"],
       ["Projects", "/portal/projects"],
       ["Analytics", "/portal/analytics"],
-      ["AI agents", "/portal/agents"],
+      ["AI agent", "/portal/agents"],
     ]);
     expect(portalNav({ ...base, agents: true }).main.find((n) => n.href === "/portal/agents")?.icon).toBeTruthy();
     expect(flat(portalNav({ ...base, agents: false }))).not.toContain("/portal/agents");
     expect(flat(portalNav(base))).not.toContain("/portal/agents");
   });
 
-  it("marks AI agents active on /portal/agents only", () => {
+  it("marks AI agent active on /portal/agents only", () => {
     expect(isPortalNavActive("/portal/agents", "/portal/agents")).toBe(true);
     expect(isPortalNavActive("/portal/agents", "/portal/agents/")).toBe(true);
     expect(isPortalNavActive("/portal", "/portal/agents")).toBe(false);
@@ -161,9 +161,9 @@ describe("PortalSidebar", () => {
     expect(out).not.toContain("All agencies");
   });
 
-  it("renders the AI agents link only with agents: true", () => {
+  it("renders the AI agent link only with agents: true", () => {
     expect(html({ ...agencyNav, agents: true })).toContain('href="/portal/agents"');
-    expect(html({ ...agencyNav, agents: true })).toContain("AI agents");
+    expect(html({ ...agencyNav, agents: true })).toContain("AI agent");
     expect(html(agencyNav)).not.toContain('href="/portal/agents"');
   });
 

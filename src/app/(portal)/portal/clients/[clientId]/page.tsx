@@ -42,7 +42,7 @@ import { loadTeamGbpPicks } from "@/lib/agencies/team-portal";
 import { portalMayRunNow } from "@/lib/agencies/features";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
-import { loadEnabledAgents } from "@/lib/agency-agents/enabled";
+import { loadAgentAvailable } from "@/lib/agency-agents/enabled";
 import { listClientActions, listClientDeliverables } from "@/actions/agency-agent-chat";
 import { ClientAgentsButton } from "@/components/agency-agents/ClientAgentsButton";
 import { ClientDeliverablesCard } from "@/components/agency-agents/ClientDeliverablesCard";
@@ -96,8 +96,7 @@ export default async function PortalClientPage({
     goal: goals?.goal ?? null,
     onboardingPct: forms?.completion.pct ?? null,
   });
-  const [tasksOn, agents] = await Promise.all([agencyHasTasks(me.agencyId), loadEnabledAgents(me.agencyId)]);
-  const agentsOn = agents.length > 0;
+  const [tasksOn, agentOn] = await Promise.all([agencyHasTasks(me.agencyId), loadAgentAvailable(me.agencyId, me.viewer)]);
   const tab = pickClientTab(sp.tab ?? (focus ? "setup" : undefined), steps, TABS);
 
   // Only what the open tab shows (the work list also feeds the This month badge).
@@ -135,8 +134,8 @@ export default async function PortalClientPage({
           return [];
         })
       : null,
-    // The agents' saved work (This month tab), through the portal action (tenantDb). Null = not loaded.
-    tab === "this-month" && agentsOn
+    // The AI agent's saved work (This month tab), through the portal action (tenantDb). Null = not loaded.
+    tab === "this-month" && agentOn
       ? listClientDeliverables(client.id)
           .then((r) => ("error" in r ? null : r))
           .catch((err: unknown) => {
@@ -144,8 +143,9 @@ export default async function PortalClientPage({
             return null;
           })
       : null,
-    // The agents' proposed actions (This month tab, above the saved work), through the portal action. Null = not loaded.
-    tab === "this-month" && agentsOn
+    // The AI agent's proposed actions (This month tab, above the saved work), through the portal action. Null = not loaded.
+    // An agency with its AI agents off still sees what our team did (filtered below).
+    tab === "this-month" && (agentOn || !team)
       ? listClientActions(client.id)
           .then((r) => ("error" in r ? null : r))
           .catch((err: unknown) => {
@@ -154,6 +154,8 @@ export default async function PortalClientPage({
           })
       : null,
   ]);
+  // With the agents off only our team's finished work is left, taken out here so nothing else reaches the browser.
+  const shownActions = agentOn ? agentActions : (agentActions ?? []).filter((a) => a.byAccountTeam);
   const mapGridsOn = tab === "results" && (await agencyHasMapGrids(me.agencyId));
   const mapGridsCanRunNow = mapGridsOn ? await portalMayRunNow(me, "map-grids") : false;
   const [mapGrids, mapGridLocations] = mapGridsOn
@@ -198,12 +200,12 @@ export default async function PortalClientPage({
           {client.website && <p className="text-sm text-muted-foreground">{client.website}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {agentsOn && (
+          {agentOn && (
             <ClientAgentsButton
               key={client.id}
               clientAccountId={client.id}
               businessName={client.businessName}
-              agents={agents}
+              viewer={me.viewer}
               canWrite={me.canWrite}
               initialOpen={sp.agents === "1"}
             />
@@ -259,8 +261,10 @@ export default async function PortalClientPage({
             tasksHref={tasksOn ? `/portal/projects/${client.id}` : undefined}
             readOnly={!me.canWrite} readOnlyNote={TEAM_READ_ONLY}
           />
-          {agentsOn && <ClientActionsCard actions={agentActions} canWrite={me.canWrite} />}
-          {agentsOn && <ClientDeliverablesCard deliverables={deliverables} canWrite={me.canWrite} />}
+          {(agentOn || !!shownActions?.length) && (
+            <ClientActionsCard actions={shownActions} canWrite={me.canWrite} viewer={me.viewer} accountTeamOnly={!agentOn} />
+          )}
+          {agentOn && <ClientDeliverablesCard deliverables={deliverables} canWrite={me.canWrite} viewer={me.viewer} />}
         </div>
       )}
 

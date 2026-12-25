@@ -1,3 +1,5 @@
+import { FakeUsageTable } from './fake-usage-table'
+
 const agencyFindUnique = jest.fn()
 const settingsUpsert = jest.fn()
 const usageFindUnique = jest.fn()
@@ -18,7 +20,7 @@ jest.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, reserveAgentImage, usageMonth } from '../usage'
+import { addAgentRunSeconds, agentImageCap, agentRunCapBlock, agentUsageSummary, recordAgentRun, releaseAgentImage, releaseAgentRun, reserveAgentImage, teamAgentUsage, usageMonth } from '../usage'
 
 const MSG = "Your agency has used this month's agent runs."
 const NOW = new Date('2026-12-09T10:00:00Z')
@@ -92,6 +94,35 @@ describe('recordAgentRun / addAgentRunSeconds', () => {
   })
 })
 
+describe('releaseAgentRun', () => {
+  const OTHER_MONTH = new Date('2027-01-01T00:00:05Z')
+  let table: FakeUsageTable
+  beforeEach(() => {
+    table = new FakeUsageTable()
+    usageUpsert.mockImplementation(table.upsert)
+    usageUpdateMany.mockImplementation(table.updateMany)
+  })
+
+  it('takes one run off the month it was counted in, for that agency only', async () => {
+    for (const id of ['a', 'b']) await recordAgentRun(id, 0, NOW)
+    await recordAgentRun('a', 0, OTHER_MONTH)
+    await releaseAgentRun('a', NOW)
+    expect([table.row('a', '2026-12')?.runs, table.row('b', '2026-12')?.runs, table.row('a', '2027-01')?.runs]).toEqual([0, 1, 1])
+    // One conditional UPDATE, no read before it.
+    expect(table.updateManyCalls).toEqual([
+      { where: { agencyId: 'a', month: '2026-12', runs: { gt: 0 } }, data: { runs: { decrement: 1 } } },
+    ])
+  })
+
+  it('never goes below 0 and makes no row', async () => {
+    table.set('a', '2026-12', { runs: 0, runSeconds: 30 })
+    await releaseAgentRun('a', NOW)
+    await releaseAgentRun('b', NOW)
+    expect(table.row('a', '2026-12')).toMatchObject({ runs: 0, runSeconds: 30 })
+    expect(table.row('b', '2026-12')).toBeUndefined()
+  })
+})
+
 describe('agentUsageSummary', () => {
   it('returns runs and the cap, null cap for the house', async () => {
     agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyRunCap: null })
@@ -120,18 +151,18 @@ describe('image cap', () => {
   it('reserve refuses at the cap', async () => {
     agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: null })
     usageUpdateMany.mockResolvedValue({ count: 0 })
-    expect(await reserveAgentImage('a', NOW)).toBe(false)
+    expect(await reserveAgentImage('a', 'AGENCY', NOW)).toBe(false)
     expect(usageUpdateMany).toHaveBeenCalledWith({
       where: { agencyId: 'a', month: '2026-12', images: { lt: 100 } },
       data: { images: { increment: 1 } },
     })
     usageUpdateMany.mockResolvedValue({ count: 1 })
-    expect(await reserveAgentImage('a', NOW)).toBe(true)
+    expect(await reserveAgentImage('a', 'AGENCY', NOW)).toBe(true)
   })
 
   it('the house agency increments without a condition', async () => {
     agencyFindUnique.mockResolvedValue({ kind: 'HOUSE', agentMonthlyImageCap: null })
-    expect(await reserveAgentImage('h', NOW)).toBe(true)
+    expect(await reserveAgentImage('h', 'AGENCY', NOW)).toBe(true)
     expect(usageUpdateMany).not.toHaveBeenCalled()
     expect(usageUpdate).toHaveBeenCalledWith({
       where: { agencyId_month: { agencyId: 'h', month: '2026-12' } },
@@ -151,16 +182,68 @@ describe('image cap', () => {
       }
       return { count: 0 }
     })
-    const results = await Promise.all([reserveAgentImage('a', NOW), reserveAgentImage('a', NOW)])
+    const results = await Promise.all([reserveAgentImage('a', 'AGENCY', NOW), reserveAgentImage('a', 'AGENCY', NOW)])
     expect(results.filter(Boolean)).toHaveLength(1)
     expect(images).toBe(5)
   })
 
   it('release never goes below zero', async () => {
-    await releaseAgentImage('a', NOW)
+    await releaseAgentImage('a', 'AGENCY', NOW)
     expect(usageUpdateMany).toHaveBeenCalledWith({
       where: { agencyId: 'a', month: '2026-12', images: { gt: 0 } },
       data: { images: { decrement: 1 } },
     })
+  })
+})
+
+describe('images of a TEAM run', () => {
+  let table: FakeUsageTable
+  beforeEach(() => {
+    table = new FakeUsageTable()
+    usageUpsert.mockImplementation(table.upsert)
+    usageUpdate.mockImplementation(table.update)
+    usageUpdateMany.mockImplementation(table.updateMany)
+    usageFindUnique.mockImplementation(table.findUnique)
+    agencyFindUnique.mockResolvedValue({ kind: 'WHITE_LABEL', agentMonthlyImageCap: 5 })
+  })
+  const row = () => table.row('a', '2026-12')
+
+  it('go to teamImages, with no cap', async () => {
+    table.set('a', '2026-12', { images: 5, teamImages: 900 })
+    expect(await reserveAgentImage('a', 'TEAM', NOW)).toBe(true)
+    expect(row()).toMatchObject({ images: 5, teamImages: 901 })
+    // The agency itself is still at its cap.
+    expect(await reserveAgentImage('a', 'AGENCY', NOW)).toBe(false)
+  })
+
+  it('are counted when the agency has no row yet this month', async () => {
+    expect(await reserveAgentImage('a', 'TEAM', NOW)).toBe(true)
+    expect(row()).toMatchObject({ runs: 0, runSeconds: 0, images: 0, teamImages: 1 })
+  })
+
+  it.each([
+    ['TEAM', { images: 3, teamImages: 1 }],
+    ['AGENCY', { images: 2, teamImages: 2 }],
+  ] as const)('a released %s image comes off its own column only', async (access, left) => {
+    table.set('a', '2026-12', { images: 3, teamImages: 2 })
+    await releaseAgentImage('a', access, NOW)
+    expect(row()).toMatchObject(left)
+  })
+
+  it('release never goes below zero', async () => {
+    table.set('a', '2026-12', { images: 3 })
+    await releaseAgentImage('a', 'TEAM', NOW)
+    expect(row()).toMatchObject({ images: 3, teamImages: 0 })
+  })
+
+  it("the summary an agency reads has only the agency's own numbers", async () => {
+    table.set('a', '2026-12', { runs: 2, images: 1, teamImages: 40, teamDataSpendUsd: 9 })
+    expect(await agentUsageSummary('a', NOW)).toEqual({ runs: 2, cap: 200, images: 1, imageCap: 5 })
+  })
+
+  it("our team's own use is read apart, in cents; 0 in a month without any", async () => {
+    table.set('a', '2026-12', { images: 1, dataSpendUsd: 5, teamImages: 4, teamDataSpendUsd: 1.2049 })
+    expect(await teamAgentUsage('a', NOW)).toEqual({ images: 4, dataUsd: 1.2 })
+    expect(await teamAgentUsage('b', NOW)).toEqual({ images: 0, dataUsd: 0 })
   })
 })
