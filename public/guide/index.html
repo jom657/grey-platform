@@ -24,7 +24,7 @@
         <p class="lede">One sentence: what it is for.</p>
         <p class="where">Where: <b>Settings › New thing</b></p>
         <ol class="steps"><li>Step in the app's own button wording.</li></ol>
-        <figure class="shot"><img src="img/agency-new-thing.jpg" alt="What the screenshot shows" loading="lazy"><figcaption>One line on what to look at.</figcaption></figure>
+        <figure class="shot"><img src="img/agency-new-thing.jpg" width="1440" height="900" alt="What the screenshot shows" loading="lazy"><figcaption>One line on what to look at.</figcaption></figure>
         <aside class="note">A gotcha the reader should know.</aside>
       </section>
 
@@ -32,6 +32,7 @@
     agency (agency users), client (end clients), anyone (anyone with the link).
   - Use the exact UI labels in <b>bold</b>. Keep "Magnet" and the platform brand out
     of anything describing what agencies or clients see.
+  - Give every screenshot its real width and height: without them, links to a topic land in the wrong place.
   - Screenshots live in img/ as JPEG, 1440x900, light mode. Name them by view:
     team-*, agency-*, client-*. Wrap two or three in <div class="shots two|three">;
     phone shots get class "shot phone". Clicking any screenshot opens it full size.
@@ -197,7 +198,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 23 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
+  <p class="meta">Last updated 29 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -205,6 +206,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <a class="view a" href="#part-agency"><b>Agency portal</b><span>Each agency's own workspace. Clients, reports, tools, AI agent.</span></a>
   <a class="view c" href="#part-client"><b>Client view</b><span>The end client. Fills in a form, gives access, reads a report.</span></a>
 </div>
+<p>Looking for the AI agent? See <a href="#team-ai-agent">AI agent for our team</a> or <a href="#agency-agents">AI agent for agencies</a>.</p>
 
 <!-- ============================================================ -->
 <section class="part" id="part-start">
@@ -220,10 +222,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <tr><td>End client</td><td>View only</td><td>No sign-in needed: the report link and access link the agency sends open straight away. Signing in with an email code is optional.</td><td>Their report</td></tr>
   </table>
   <p>Labels used in this guide: <span class="chip admin">Admin</span> team admins only. <span class="chip mgr">Admin + manager</span> team admins and managers. <span class="chip team">Team</span> anyone on our team. <span class="chip agency">Agency</span> agency users. <span class="chip client">Client</span> end clients. <span class="chip anyone">Anyone with the link</span> no sign-in.</p>
-  <aside class="note"><b>Team members with the Member role can look but not change.</b> Inside an agency's portal they see everything, but every change is refused with "Only admins and managers can change this".</aside>
+  <aside class="note"><b>Team members with the Member role can look but not change.</b> Inside an agency's portal they see everything, but every change is refused with "Only admins and managers can change this". The one exception is the <a href="#team-ai-agent">AI agent</a>: members can chat with it, but not approve its work.</aside>
   <div class="shots two">
-    <figure class="shot"><img src="img/client-team-login.jpg" alt="Team sign-in page: a black panel showing sample report views beside the email and password form" loading="lazy"><figcaption>The team sign-in page. Agency staff and clients use <b>Sign in with an email code</b> at the bottom.</figcaption></figure>
-    <figure class="shot"><img src="img/client-login.jpg" alt="Email code sign-in page" loading="lazy"><figcaption>Agency staff sign in with a code sent to their email. Clients can too, but their report link works without it.</figcaption></figure>
+    <figure class="shot"><img src="img/client-team-login.jpg" width="1440" height="900" alt="Team sign-in page: a black panel showing sample report views beside the email and password form" loading="lazy"><figcaption>The team sign-in page. Agency staff and clients use <b>Sign in with an email code</b> at the bottom.</figcaption></figure>
+    <figure class="shot"><img src="img/client-login.jpg" width="1440" height="900" alt="Email code sign-in page" loading="lazy"><figcaption>Agency staff sign in with a code sent to their email. Clients can too, but their report link works without it.</figcaption></figure>
   </div>
 </section>
 
@@ -246,7 +248,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Not available yet</h3>
   <p class="lede">These parts of the app are turned off for now. Their pages open as "not found":</p>
   <ul>
-    <li>Templates and the team AI Agents pages</li>
+    <li>Templates, and the old AI Agents pages in the team sidebar. The AI agent itself works: see <a href="#team-ai-agent">AI agent for our team</a>.</li>
     <li>Photos, Video editor, Vault and SEO Utils</li>
     <li>Billing and My Plan</li>
     <li>A few admin pages: Departments, HighLevel integration, and the developer pages</li>
@@ -263,7 +265,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Sidebar and the agency switcher</h3>
   <p class="who"><span class="chip team">Team</span></p>
   <p class="lede">The switcher at the top of the sidebar decides whether you're looking at every agency or working inside one.</p>
-  <figure class="shot narrow"><img src="img/team-switcher.jpg" alt="Agency switcher open, listing All agencies and every agency" loading="lazy"><figcaption>The switcher lists <b>All agencies</b>, then every agency. A check mark shows the current choice.</figcaption></figure>
+  <figure class="shot narrow"><img src="img/team-switcher.jpg" width="520" height="620" alt="Agency switcher open, listing All agencies and every agency" loading="lazy"><figcaption>The switcher lists <b>All agencies</b>, then every agency. A check mark shows the current choice.</figcaption></figure>
   <ul>
     <li><b>All agencies</b>: the sidebar shows <b>Health</b>, <b>Agencies</b> and <b>Analytics</b> (admin + manager).</li>
     <li><b>Pick an agency</b>: the page reloads into that agency's own portal. The team sidebar then shows <b>Agency view</b>. Team pages show a banner "You're working in &lt;Agency&gt;" with <b>Open agency view</b> and <b>Back to all agencies</b>.</li>
@@ -279,7 +281,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip team">Team</span></p>
   <p class="lede">The team's home page: what's broken and what's left to set up, across every agency (or just the picked agency).</p>
   <p class="where">Where: <b>Health</b>. You land here after signing in.</p>
-  <figure class="shot"><img src="img/team-health.jpg" alt="Platform health with the Broken panel" loading="lazy"><figcaption>The Broken panel, grouped by agency, with "Platform" problems first.</figcaption></figure>
+  <figure class="shot"><img src="img/team-health.jpg" width="1440" height="900" alt="Platform health with the Broken panel" loading="lazy"><figcaption>The Broken panel, grouped by agency, with "Platform" problems first.</figcaption></figure>
   <h4>Broken</h4>
   <p>Things that worked and then stopped.</p>
   <ol class="steps">
@@ -290,7 +292,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p>A problem disappears when it is fixed. When the list is empty it says "Nothing is broken. Logins, analytics and automations are all working." Members don't get buttons that lead to admin pages.</p>
   <h4>Setup to finish</h4>
   <p>One row per agency that still has work left, least set up first.</p>
-  <figure class="shot"><img src="img/team-health-setup.jpg" alt="Setup to finish panel with two agencies expanded" loading="lazy"><figcaption>Setup to finish with rows expanded: agency steps on the left, a client grid on the right.</figcaption></figure>
+  <figure class="shot"><img src="img/team-health-setup.jpg" width="1440" height="900" alt="Setup to finish panel with two agencies expanded" loading="lazy"><figcaption>Setup to finish with rows expanded: agency steps on the left, a client grid on the right.</figcaption></figure>
   <ul>
     <li><b>Agency</b> column: the agency name, its client count and anything broken.</li>
     <li><b>Agency setup</b> column: five bars and "N of 5 setup steps done". A red bar is broken.</li>
@@ -315,7 +317,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip team">Team</span> <span class="chip admin">Admin for platform cards</span></p>
   <p class="lede">The list of every agency, each with its onboarding progress and client count.</p>
   <p class="where">Where: <b>Agencies</b></p>
-  <figure class="shot"><img src="img/team-agencies.jpg" alt="Agencies list" loading="lazy"><figcaption>Every agency with "N of M onboarded" and its client count.</figcaption></figure>
+  <figure class="shot"><img src="img/team-agencies.jpg" width="1440" height="900" alt="Agencies list" loading="lazy"><figcaption>Every agency with "N of M onboarded" and its client count.</figcaption></figure>
   <ul>
     <li>Columns: Agency, Onboarding ("N of M onboarded"), Clients, and an arrow to open the agency.</li>
     <li>Click the chevron to see the agency's onboarding checklist (brand, reply-to, owner, logins, analytics) and its client grid (Business Profile, Search Console, GA4, Website, Drive, Google Ads, LSA).</li>
@@ -332,7 +334,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Business name and email are marked "Always asked" and stay on. Agencies can hide the other questions or make them required, and add their own, from their <a href="#agency-start-form">Intake form</a> settings.</li>
   </ul>
   <h4>Create an agency</h4>
-  <figure class="shot"><img src="img/team-add-agency.jpg" alt="Add agency form" loading="lazy"><figcaption><b>Add agency</b> opens a one-field form.</figcaption></figure>
+  <figure class="shot"><img src="img/team-add-agency.jpg" width="1440" height="900" alt="Add agency form" loading="lazy"><figcaption><b>Add agency</b> opens a one-field form.</figcaption></figure>
   <ol class="steps">
     <li>Click <b>Add agency</b>.</li>
     <li>Type the <b>Agency name</b> (what our team sees; the name clients see is set later).</li>
@@ -341,7 +343,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ol>
   <h4>Platform account</h4>
   <p class="who"><span class="chip admin">Admin</span></p>
-  <figure class="shot"><img src="img/team-platform-account.jpg" alt="Platform Google account and AI agents cards" loading="lazy"><figcaption>Below the list: <b>AI agents for every agency</b>, <b>Platform Google account</b> and <b>Platform GBP account</b>.</figcaption></figure>
+  <figure class="shot"><img src="img/team-platform-account.jpg" width="1440" height="900" alt="Platform Google account and AI agents cards" loading="lazy"><figcaption>Below the list: <b>AI agents for every agency</b>, <b>Platform Google account</b> and <b>Platform GBP account</b>.</figcaption></figure>
   <ul>
     <li><b>Platform Google account</b>: used for Business Profile, Drive and email for agencies that haven't connected their own login. Buttons: <b>Connect</b>, <b>Reconnect</b>, <b>Disconnect</b>. Status "Connected", or "Broken: reconnect it".</li>
     <li>Once it's connected, a field for our Google Ads manager account ID appears (used to link clients' Ads accounts). Saving shows "Ads manager saved".</li>
@@ -350,6 +352,53 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Platform GBP account</b> works the same way, for Business Profile only. It is tried before the platform Google account.</li>
     <li><b>AI agents for every agency</b> switches agents on platform-wide, after a confirmation "Turn on AI agents for every agency?".</li>
   </ul>
+</section>
+
+<section class="topic" id="team-ai-agent" data-updated="2026-12-29">
+  <h3>AI agent for our team</h3>
+  <p class="who"><span class="chip team">Team</span></p>
+  <p class="lede">Our team uses the same AI agent as the agencies, from inside an agency's portal. Our chats are private to our team, and we can use it even when the agency's own AI agents switch is off.</p>
+  <p class="where">Where: pick an agency in the switcher, then <b>AI agent</b> in the sidebar</p>
+  <ol class="steps">
+    <li>Pick the agency in the switcher. The agent only works on that agency's clients.</li>
+    <li>Open <b>AI agent</b> in the sidebar for work across the agency. For one client, use the <b>AI agent</b> button at the top of the client's page, or <b>Chat with AI</b> on its row in the Clients list (see the pictures below).</li>
+    <li>Check the client's <b>Brain</b> is filled in. The agent works from it.</li>
+    <li>Press <b>New chat</b>, type what you need and press <b>Send</b>. <b>Stop</b> ends a reply.</li>
+    <li>Review what it made on the client's This month tab: proposed changes under "Agent actions", documents and images under "Saved work". Nothing goes live until an admin or manager approves it.</li>
+  </ol>
+  <h4>Where to open it</h4>
+  <p><b>For a whole agency:</b> pick the agency in the switcher, then <b>AI agent</b> in the sidebar.</p>
+  <figure class="shot"><img src="img/team-agent-agency.jpg" width="1440" height="900" alt="AI agent page of one agency, with the switcher and the AI agent menu item marked in red" loading="lazy"><figcaption>The agency picked in the switcher, and <b>AI agent</b> in its sidebar. Usage is at the top, the chat below.</figcaption></figure>
+  <p><b>For one client, from the Clients list:</b> move your mouse over the client's row and click the robot icon, <b>Chat with AI</b>. The icon only shows while your mouse is on the row.</p>
+  <figure class="shot"><img src="img/team-agent-clients.jpg" width="1440" height="900" alt="Clients list with the Chat with AI icon on a client row marked in red" loading="lazy"><figcaption>The <b>Chat with AI</b> icon on a client's row.</figcaption></figure>
+  <p><b>For one client, from the client's page:</b> click <b>AI agent</b> at the top right. It's there on every tab.</p>
+  <figure class="shot"><img src="img/team-agent-client.jpg" width="1440" height="420" alt="Top of a client page with the AI agent button marked in red" loading="lazy"><figcaption>The <b>AI agent</b> button on a client's page.</figcaption></figure>
+  <p>Both open the same chat for that client:</p>
+  <figure class="shot"><img src="img/team-agent-client-chat.jpg" width="1440" height="900" alt="AI agent chat open for one client, with a saved blog post" loading="lazy"><figcaption>The client's chat. The line above the message box says who can see it.</figcaption></figure>
+  <h4>Two kinds of chat</h4>
+  <p>Every chat you start is <b>Team only</b>. Chats the agency's staff start are marked <b>Agency</b>. A chat never changes from one to the other.</p>
+  <table>
+    <tr><th></th><th>Team only</th><th>Agency</th></tr>
+    <tr><td>Started by</td><td>Anyone on our team</td><td>The agency's staff</td></tr>
+    <tr><td>Who can see it</td><td>Our team only</td><td>The agency and our team</td></tr>
+    <tr><td>Who can write in it</td><td>Admins, managers and members</td><td>The agency's staff, our admins and managers</td></tr>
+    <tr><td>Who can approve its work</td><td>Our admins and managers</td><td>The agency's staff, our admins and managers</td></tr>
+    <tr><td>Monthly limits</td><td>None, and it uses none of the agency's allowance</td><td>Counts towards the agency's limits</td></tr>
+  </table>
+  <p>The line above the message box tells you which one you're in: "Only your team can see this chat." or "The agency can see this chat." Members who open work that needs approval see "An admin or manager needs to approve this."</p>
+  <h4>What the agency sees of our work</h4>
+  <ul>
+    <li>Not our chats, drafts or saved documents.</li>
+    <li>Once a Business Profile change or social post we approved is live, it shows on the client's page as <b>Done by your account team</b>, with a preview. The agency can look but not change it. A scheduled post shows only after its time has come.</li>
+    <li>Files saved to the client's Drive folder can be opened by the agency. The chat reminds you: "The agency can open this file."</li>
+  </ul>
+  <h4>Usage and limits</h4>
+  <ul>
+    <li>The <b>Usage</b> card on the AI agent page shows the agency's runs, images and keyword data this month. Costs, and the "Our team" line with what our own chats used, show only to our team.</li>
+    <li>Admins and managers can change the agency's <b>Monthly cap</b> there, or go back with <b>Use default</b>.</li>
+    <li>Our team's chats share a place in the queue across all agencies, so a reply may say "Waiting its turn…". It starts by itself. After 2 hours of waiting it stops, and you send the message again.</li>
+  </ul>
+  <aside class="note">To give an agency's own staff the agent, turn on <b>AI agents</b> in the agency's features, or use <b>AI agents for every agency</b> on the <a href="#team-agencies">Agencies</a> page. What they see is in <a href="#agency-agents">AI agent for agencies</a>. Agents that work from outside the platform, such as in Discord, use <a href="#team-agent-keys">Team agent keys</a>.</aside>
 </section>
 
 <section class="topic" id="team-agent-keys" data-updated="2026-12-15">
@@ -378,7 +427,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Analytics</h3>
   <p class="who"><span class="chip mgr">Admin + manager</span></p>
   <p class="lede">With <b>All agencies</b> picked, one row per agency. With an agency picked, that agency's client-level overview (the same as its portal Analytics page).</p>
-  <figure class="shot"><img src="img/team-analytics.jpg" alt="Analytics overview across agencies" loading="lazy"><figcaption>One row per agency: Score, Leads, Search clicks, GBP actions and a trend, with <b>Open</b>.</figcaption></figure>
+  <figure class="shot"><img src="img/team-analytics.jpg" width="1440" height="900" alt="Analytics overview across agencies" loading="lazy"><figcaption>One row per agency: Score, Leads, Search clicks, GBP actions and a trend, with <b>Open</b>.</figcaption></figure>
   <p>The team's <b>Clients</b> page lists every client with its <b>Data sources</b> card. There you can:</p>
   <ul>
     <li>pick the client's Business Profile, Ads, Analytics and Search Console accounts;</li>
@@ -393,10 +442,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip team">Team</span> <span class="chip mgr">GBP and LSA in the sidebar for admin + manager</span></p>
   <p class="lede">Each tool has one overview across agencies: one row per agency that has the tool, with Status, Needs setup, Problem and To review counts. <b>Open</b> takes you to that agency's tool page in its portal.</p>
   <div class="shots two">
-    <figure class="shot"><img src="img/team-tool-gbp.jpg" alt="Business Profile overview" loading="lazy"><figcaption><b>GBP</b>: every agency with Business Profile, plus <b>Unlinked locations</b> and <b>Sync all</b>.</figcaption></figure>
-    <figure class="shot"><img src="img/team-tool-lsa.jpg" alt="Local Services Ads overview" loading="lazy"><figcaption><b>LSA</b>: "Auto-fetch status" and <b>Reconcile all</b>.</figcaption></figure>
-    <figure class="shot"><img src="img/team-tool-content.jpg" alt="Content overview" loading="lazy"><figcaption><b>Content</b>: "Writing rules and settings" (admin + manager).</figcaption></figure>
-    <figure class="shot"><img src="img/team-tool-seo-fixes.jpg" alt="SEO Fixes overview" loading="lazy"><figcaption><b>SEO Fixes</b>: today's run count and "All clients (team view)".</figcaption></figure>
+    <figure class="shot"><img src="img/team-tool-gbp.jpg" width="1440" height="900" alt="Business Profile overview" loading="lazy"><figcaption><b>GBP</b>: every agency with Business Profile, plus <b>Unlinked locations</b> and <b>Sync all</b>.</figcaption></figure>
+    <figure class="shot"><img src="img/team-tool-lsa.jpg" width="1440" height="900" alt="Local Services Ads overview" loading="lazy"><figcaption><b>LSA</b>: "Auto-fetch status" and <b>Reconcile all</b>.</figcaption></figure>
+    <figure class="shot"><img src="img/team-tool-content.jpg" width="1440" height="900" alt="Content overview" loading="lazy"><figcaption><b>Content</b>: "Writing rules and settings" (admin + manager).</figcaption></figure>
+    <figure class="shot"><img src="img/team-tool-seo-fixes.jpg" width="1440" height="900" alt="SEO Fixes overview" loading="lazy"><figcaption><b>SEO Fixes</b>: today's run count and "All clients (team view)".</figcaption></figure>
   </div>
   <ul>
     <li><b>GBP</b>: "Unlinked locations" lists Google locations not assigned to any client; <b>Suggest matches</b> proposes which client each belongs to. <b>Sync all</b> refreshes every agency.</li>
@@ -409,9 +458,9 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Projects and My Tasks</h3>
   <p class="who"><span class="chip team">Team</span> <span class="chip mgr">New Project: admin + manager</span></p>
   <p class="lede">Project boards for client and internal work. Both pages follow the switcher.</p>
-  <figure class="shot"><img src="img/team-projects.jpg" alt="Projects list" loading="lazy"><figcaption>Projects with search, Status, Type and Member filters, progress and timeline.</figcaption></figure>
+  <figure class="shot"><img src="img/team-projects.jpg" width="1440" height="900" alt="Projects list" loading="lazy"><figcaption>Projects with search, Status, Type and Member filters, progress and timeline.</figcaption></figure>
   <h4>Create a project</h4>
-  <figure class="shot"><img src="img/team-create-project.jpg" alt="New project wizard, first step" loading="lazy"><figcaption><b>New Project</b> opens a short wizard.</figcaption></figure>
+  <figure class="shot"><img src="img/team-create-project.jpg" width="1440" height="900" alt="New project wizard, first step" loading="lazy"><figcaption><b>New Project</b> opens a short wizard.</figcaption></figure>
   <ol class="steps">
     <li><b>Projects</b> › <b>New Project</b>.</li>
     <li>Choose "Client project" or "Internal / team" and press <b>Continue</b>.</li>
@@ -420,7 +469,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ol>
   <p>On the list each row has Copy and Delete. A project page has <b>Board</b> and <b>Activity</b> tabs, plus <b>Finish setup</b> (the onboarding page), <b>New request</b>, Analytics and Settings.</p>
   <h4>My Tasks</h4>
-  <figure class="shot"><img src="img/team-my-tasks.jpg" alt="My Tasks board" loading="lazy"><figcaption>Your assigned tasks in To Do, In Progress and Done.</figcaption></figure>
+  <figure class="shot"><img src="img/team-my-tasks.jpg" width="1440" height="900" alt="My Tasks board" loading="lazy"><figcaption>Your assigned tasks in To Do, In Progress and Done.</figcaption></figure>
   <p>Filter by due date (overdue, today, this week, no date) and toggle <b>Show completed</b> / <b>Hide completed</b>.</p>
 </section>
 
@@ -429,8 +478,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip mgr">Admin + manager</span></p>
   <p class="lede">"Background agents that surface work for the team to act on." Each card shows when it last ran and runs next, what's new today, and an on/off switch.</p>
   <div class="shots two">
-    <figure class="shot"><img src="img/team-automations.jpg" alt="Automations list" loading="lazy"><figcaption>The automations list.</figcaption></figure>
-    <figure class="shot"><img src="img/team-automation-detail.jpg" alt="An automation's runs" loading="lazy"><figcaption>One automation: counts at the top, then tabs.</figcaption></figure>
+    <figure class="shot"><img src="img/team-automations.jpg" width="1440" height="900" alt="Automations list" loading="lazy"><figcaption>The automations list.</figcaption></figure>
+    <figure class="shot"><img src="img/team-automation-detail.jpg" width="1440" height="900" alt="An automation's runs" loading="lazy"><figcaption>One automation: counts at the top, then tabs.</figcaption></figure>
   </div>
   <p>Open one for its tabs: <b>How it works</b>, <b>Review</b> (highlights only), <b>Results</b> or <b>Runs</b>, <b>Clients</b> and <b>Settings</b>. An automation an agency doesn't have shows "Not turned on for this agency".</p>
   <aside class="note">Members see Automations in the sidebar, but clicking it sends them back to Health.</aside>
@@ -440,7 +489,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Admin settings</h3>
   <p class="who"><span class="chip admin">Admin</span> <span class="chip mgr">AI usage: admin + manager</span></p>
   <h4>Users</h4>
-  <figure class="shot"><img src="img/team-users.jpg" alt="Users page" loading="lazy"><figcaption>Counts by role at the top, then every team and client user.</figcaption></figure>
+  <figure class="shot"><img src="img/team-users.jpg" width="1440" height="900" alt="Users page" loading="lazy"><figcaption>Counts by role at the top, then every team and client user.</figcaption></figure>
   <ul>
     <li><b>Add User</b> creates the account straight away with a password you set. Use it while email is off.</li>
     <li><b>Invite User</b> emails a sign-up link (only once sending is on); the person sets their name and password. <b>Invite Client</b> does the same for a client.</li>
@@ -448,16 +497,16 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Per user: change the role (Admin, Manager, Member, Client), <b>Assign Projects</b>, <b>Copy ID</b>, reset the password, turn the account on or off.</li>
   </ul>
   <h4>AI usage</h4>
-  <figure class="shot"><img src="img/team-ai-usage.jpg" alt="AI usage page" loading="lazy"><figcaption>How much AI was used and what it cost (an estimate), by month.</figcaption></figure>
+  <figure class="shot"><img src="img/team-ai-usage.jpg" width="1440" height="900" alt="AI usage page" loading="lazy"><figcaption>How much AI was used and what it cost (an estimate), by month.</figcaption></figure>
   <p><b>This month</b> / <b>Last month</b>, an optional agency filter, and three tables: "By agency", "By source" and "Heaviest 20 calls".</p>
   <h4>System, WhatsApp, Onboarding templates</h4>
   <div class="shots three">
-    <figure class="shot"><img src="img/team-system.jpg" alt="System settings" loading="lazy"><figcaption><b>System</b>: Google Drive folders for task attachments.</figcaption></figure>
-    <figure class="shot"><img src="img/team-whatsapp.jpg" alt="WhatsApp integration" loading="lazy"><figcaption><b>WhatsApp</b>: each number <b>Read only</b> or <b>Full</b>; <b>Recover missed messages</b>.</figcaption></figure>
-    <figure class="shot"><img src="img/team-onboarding-templates.jpg" alt="Onboarding builder" loading="lazy"><figcaption><b>Onboarding templates</b>: the forms and questions clients fill in.</figcaption></figure>
+    <figure class="shot"><img src="img/team-system.jpg" width="1440" height="900" alt="System settings" loading="lazy"><figcaption><b>System</b>: Google Drive folders for task attachments.</figcaption></figure>
+    <figure class="shot"><img src="img/team-whatsapp.jpg" width="1440" height="900" alt="WhatsApp integration" loading="lazy"><figcaption><b>WhatsApp</b>: each number <b>Read only</b> or <b>Full</b>; <b>Recover missed messages</b>.</figcaption></figure>
+    <figure class="shot"><img src="img/team-onboarding-templates.jpg" width="1440" height="900" alt="Onboarding builder" loading="lazy"><figcaption><b>Onboarding templates</b>: the forms and questions clients fill in.</figcaption></figure>
   </div>
   <h4>Profile</h4>
-  <figure class="shot narrow"><img src="img/team-profile.jpg" alt="Profile page" loading="lazy"><figcaption>Open from your name at the bottom of the sidebar.</figcaption></figure>
+  <figure class="shot narrow"><img src="img/team-profile.jpg" width="1440" height="900" alt="Profile page" loading="lazy"><figcaption>Open from your name at the bottom of the sidebar.</figcaption></figure>
   <p>Shows your account information. Change your name (<b>Save name</b>), photo (<b>Change photo</b>) and password (current, new, confirm, then <b>Change password</b>).</p>
 </section>
 </section>
@@ -469,7 +518,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-nav" data-updated="2026-12-11">
   <h3>Getting around</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
-  <figure class="shot"><img src="img/agency-home.jpg" alt="Agency portal home with the setup checklist and clients" loading="lazy"><figcaption>The portal home (Clients). Team viewers also see "Team view", the switcher, health items and the "Get this agency ready" checklist.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-home.jpg" width="1440" height="900" alt="Agency portal home with the setup checklist and clients" loading="lazy"><figcaption>The portal home (Clients). Team viewers also see "Team view", the switcher, health items and the "Get this agency ready" checklist.</figcaption></figure>
   <ul>
     <li><b>Clients</b>: the home page.</li>
     <li><b>Projects</b>: only when Projects is on for the agency.</li>
@@ -485,14 +534,14 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li><b>Get this agency ready</b>: three steps (connect the Google logins, link each client's accounts, set a report day for each client) with buttons <b>Go to accounts</b> and <b>Add clients</b>.</li>
     <li>A <b>Board</b> tab next to Clients.</li>
   </ul>
-  <figure class="shot"><img src="img/agency-board.jpg" alt="Client board" loading="lazy"><figcaption>The <b>Board</b> (team only): each client's data sources, access link, report day and status in one grid.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-board.jpg" width="1440" height="900" alt="Client board" loading="lazy"><figcaption>The <b>Board</b> (team only): each client's data sources, access link, report day and status in one grid.</figcaption></figure>
 </section>
 
 <section class="topic" id="agency-settings" data-updated="2026-12-11">
   <h3>Settings › General</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager can change</span></p>
   <p class="where">Where: <b>Settings</b>. Tabs: General, Connected accounts, Team, Playbook, Intake form, Features.</p>
-  <figure class="shot"><img src="img/agency-settings-general.jpg" alt="Settings General tab" loading="lazy"><figcaption>General: the agency's brand and email details.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-settings-general.jpg" width="1440" height="900" alt="Settings General tab" loading="lazy"><figcaption>General: the agency's brand and email details.</figcaption></figure>
   <table>
     <tr><th>Field</th><th>What it does</th></tr>
     <tr><td>Agency name</td><td>What our team sees (team only).</td></tr>
@@ -509,7 +558,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Settings › Connected accounts</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
   <p class="lede">The agency's own logins. Each agency uses its own, never another agency's. Without one, Google services run on our platform account.</p>
-  <figure class="shot"><img src="img/agency-settings-accounts.jpg" alt="Connected accounts tab" loading="lazy"><figcaption>One row per service, each with its status and a <b>Connect</b> button.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-settings-accounts.jpg" width="1440" height="900" alt="Connected accounts tab" loading="lazy"><figcaption>One row per service, each with its status and a <b>Connect</b> button.</figcaption></figure>
   <table>
     <tr><th>Account</th><th>How to connect</th><th>Used for</th></tr>
     <tr><td>Google Analytics and Search Console</td><td><b>Sign in with Google</b></td><td>Reporting. After signing in you pick which clients' accounts to link.</td></tr>
@@ -530,7 +579,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-settings-team" data-updated="2026-12-11">
   <h3>Settings › Team: invite agency users</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
-  <figure class="shot"><img src="img/agency-settings-team.jpg" alt="Team tab with the invite form and people table" loading="lazy"><figcaption>Invite someone, then the people table with Role and Status.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-settings-team.jpg" width="1440" height="900" alt="Team tab with the invite form and people table" loading="lazy"><figcaption>Invite someone, then the people table with Role and Status.</figcaption></figure>
   <ol class="steps">
     <li>Under "Invite someone", enter <b>Name</b> and <b>Email</b>, then press <b>Invite</b>.</li>
     <li>A one-time link appears: "It works once and lasts 7 days. Copy it now; it is shown only this once." Press <b>Copy link</b> and send it yourself, or <b>Email invite</b> (only once sending is on; emailing makes a new link and replaces the one shown).</li>
@@ -550,7 +599,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-settings-other" data-updated="2026-12-11">
   <h3>Settings › Playbook and Intake form</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
-  <figure class="shot"><img src="img/agency-settings-playbook.jpg" alt="Agent playbook" loading="lazy"><figcaption><b>Playbook</b>: the agency's house rules for every AI agent run.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-settings-playbook.jpg" width="1440" height="900" alt="Agent playbook" loading="lazy"><figcaption><b>Playbook</b>: the agency's house rules for every AI agent run.</figcaption></figure>
   <ul>
     <li><b>Playbook</b>: a short <b>About the agency</b> (who you are and how you like work done), house voice, rules, deliverable format and things never to do. Press <b>Save playbook</b>. A client's Brain overrides it for that client.</li>
     <li><b>Intake form</b>: the link, questions and submissions of your client start form. See <a href="#agency-start-form">Client start form</a>.</li>
@@ -560,7 +609,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-settings-features" data-updated="2026-12-11">
   <h3>Settings › Features</h3>
   <p class="who"><span class="chip agency">Agency: read only</span> <span class="chip mgr">Team: switches</span></p>
-  <figure class="shot"><img src="img/agency-settings-features.jpg" alt="Features tab with tool switches" loading="lazy"><figcaption>Features as the team sees it: switches per tool, with "Agency can press Run now" under each.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-settings-features.jpg" width="1440" height="900" alt="Features tab with tool switches" loading="lazy"><figcaption>Features as the team sees it: switches per tool, with "Agency can press Run now" under each.</figcaption></figure>
   <ul>
     <li>Grouped under <b>Tools</b>, <b>Automations</b> and <b>AI agents</b>. AI agents is one switch for the whole AI agent.</li>
     <li>Agencies see On/Off pills. A feature that's off says "Contact your account manager to add this". One that's on but missing its login shows why, with a Connect link.</li>
@@ -601,7 +650,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
   <p class="lede">Bring clients in from the Google accounts the agency already manages: "Connect Google, check the matches, then create and link."</p>
   <p class="where">Where: <b>Clients</b> › <b>Add from Google</b> (or <b>Add clients</b> on the checklist)</p>
-  <figure class="shot"><img src="img/agency-add-clients.jpg" alt="Add clients page" loading="lazy"><figcaption>Three steps along the top; Google logins; then the matches to tick.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-add-clients.jpg" width="1440" height="900" alt="Add clients page" loading="lazy"><figcaption>Three steps along the top; Google logins; then the matches to tick.</figcaption></figure>
   <ol class="steps">
     <li>Under "Google logins", connect a login. <b>Connect another Google login</b> adds more.</li>
     <li>The page lists Search Console sites, Analytics properties, Business Profile locations and Ads accounts, and groups them into businesses. Each shows "Matched", "Already a client", "Not sure" or "Linked".</li>
@@ -616,7 +665,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-clients" data-updated="2026-12-11">
   <h3>Clients list</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
-  <figure class="shot"><img src="img/agency-clients.jpg" alt="Clients table" loading="lazy"><figcaption>Totals, search and filters, then one row per client.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-clients.jpg" width="1440" height="900" alt="Clients table" loading="lazy"><figcaption>Totals, search and filters, then one row per client.</figcaption></figure>
   <ul>
     <li>Search by business, contact or website; filter <b>All</b>, <b>Active</b> or <b>Cancelled</b>.</li>
     <li>Click a name to open the client. The arrow on the right expands details.</li>
@@ -637,7 +686,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 
   <h4>Setup tab</h4>
-  <figure class="shot"><img src="img/agency-client-setup.jpg" alt="Client Setup tab with goals and data sources" loading="lazy"><figcaption>Setup: Goals and strategy on the left, the client's accounts on the right. The team sees the full Data sources card shown here.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-setup.jpg" width="1440" height="900" alt="Client Setup tab with goals and data sources" loading="lazy"><figcaption>Setup: Goals and strategy on the left, the client's accounts on the right. The team sees the full Data sources card shown here.</figcaption></figure>
   <ul>
     <li><b>Goals and strategy</b>: Goal, "How we'll get there", First 90 days, Months 3 to 6, Months 7 to 9, Month 12 and on, Plan started on. Press <b>Save goals</b>. The client sees this on their report.</li>
     <li><b>Brain</b>: the client's profile for the AI agents. <b>Edit</b>, or <b>Fill from website</b> to draft it.</li>
@@ -648,7 +697,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 
   <h4>This month tab</h4>
-  <figure class="shot"><img src="img/agency-client-this-month.jpg" alt="This month tab" loading="lazy"><figcaption>This month: the plan, work added by hand, and automatic items.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-this-month.jpg" width="1440" height="900" alt="This month tab" loading="lazy"><figcaption>This month: the plan, work added by hand, and automatic items.</figcaption></figure>
   <ol class="steps">
     <li>Switch between <b>This month</b> and <b>Last month</b> at the top right.</li>
     <li>"Coming up": write what you plan to do next and press <b>Save plan</b>. <b>Open tasks</b> jumps to the project.</li>
@@ -658,7 +707,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ol>
 
   <h4>Results tab</h4>
-  <figure class="shot"><img src="img/agency-client-results.jpg" alt="Results tab" loading="lazy"><figcaption>Results: key numbers for 7 days, 30 days or month to date. Here no accounts are linked yet.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-results.jpg" width="1440" height="900" alt="Results tab" loading="lazy"><figcaption>Results: key numbers for 7 days, 30 days or month to date. Here no accounts are linked yet.</figcaption></figure>
   <p>Shows "Results show here once this client's accounts are linked" until then. <b>Open in Analytics</b> goes to the full charts. With Map grids on, the grids live here too: set up, edit and run them (competitors are "Not shown to the client").</p>
 </section>
 
@@ -667,7 +716,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">A no-login page where the client gives your logins access to their Business Profile, Search Console, Analytics, Ads and WordPress.</p>
   <p class="where">Where: client page › <b>Setup</b> › <b>Client access</b></p>
-  <figure class="shot"><img src="img/agency-client-access.jpg" alt="Client access panel" loading="lazy"><figcaption>The Client access panel: the link with <b>Copy link</b>, <b>Email link</b> and <b>New link</b>, then one row per account.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-access.jpg" width="1440" height="900" alt="Client access panel" loading="lazy"><figcaption>The Client access panel: the link with <b>Copy link</b>, <b>Email link</b> and <b>New link</b>, then one row per account.</figcaption></figure>
   <ol class="steps">
     <li><b>Copy link</b> and send it, or <b>Email link</b>. Emailing needs the client's contact email ("This client has no contact email, so copy the link and send it yourself") and only works once sending is on.</li>
     <li>The client follows the steps on their phone or computer (see <a href="#client-access">what they see</a>).</li>
@@ -681,8 +730,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Monthly reports</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">On each client's report day a draft is made automatically for last month. Nothing is published or emailed until you do it.</p>
-  <figure class="shot"><img src="img/agency-client-report.jpg" alt="Report tab with no report yet" loading="lazy"><figcaption>A month with no report yet: choose the dates and press <b>Draft report</b>.</figcaption></figure>
-  <figure class="shot"><img src="img/agency-client-report-editor.jpg" alt="Report editor with a live preview" loading="lazy"><figcaption>The editor: month chips on top, the actions, then fields on the left and a live preview on the right.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-report.jpg" width="1440" height="900" alt="Report tab with no report yet" loading="lazy"><figcaption>A month with no report yet: choose the dates and press <b>Draft report</b>.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-report-editor.jpg" width="1440" height="900" alt="Report editor with a live preview" loading="lazy"><figcaption>The editor: month chips on top, the actions, then fields on the left and a live preview on the right.</figcaption></figure>
   <ol class="steps">
     <li>Client page › <b>Report</b>. The month chips show each month's state: Draft, Published or Sent. The tab says "Draft ready" when one is waiting.</li>
     <li>No report for the month? Pick From and To dates and press <b>Draft report</b>.</li>
@@ -697,13 +746,13 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="agency-report-link" data-updated="2026-12-11">
   <h3>Report link and the client preview</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
-  <figure class="shot"><img src="img/agency-client-report-link.jpg" alt="Report day and Report link panels" loading="lazy"><figcaption>Setup tab: <b>Report day</b>, then <b>Report link</b> with Copy and Open.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-client-report-link.jpg" width="1440" height="900" alt="Report day and Report link panels" loading="lazy"><figcaption>Setup tab: <b>Report day</b>, then <b>Report link</b> with Copy and Open.</figcaption></figure>
   <ul>
     <li><b>Make report link</b> creates the client's standing link. <b>Copy</b> or <b>Open</b> it. "Anyone with the link can view this client's report."</li>
     <li><b>New link</b> replaces it; the old link keeps working for 30 days. <b>Turn off</b> stops it. <b>Old links</b> lists previous ones.</li>
     <li>Each emailed monthly report sends a fresh link, which becomes the current one.</li>
   </ul>
-  <figure class="shot"><img src="img/agency-see-what-client-sees.jpg" alt="Client report preview inside the app" loading="lazy"><figcaption><b>See what the client sees</b> shows the client's report inside the app.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-see-what-client-sees.jpg" width="1440" height="900" alt="Client report preview inside the app" loading="lazy"><figcaption><b>See what the client sees</b> shows the client's report inside the app.</figcaption></figure>
 </section>
 
 <section class="topic" id="agency-projects" data-updated="2026-12-11">
@@ -711,8 +760,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">One project per client, split into sub-projects, each with a board. Finished tasks can feed the client's report.</p>
   <div class="shots two">
-    <figure class="shot"><img src="img/agency-projects.jpg" alt="Projects overview" loading="lazy"><figcaption><b>Projects</b>: one row per client with Open, Overdue and Done counts.</figcaption></figure>
-    <figure class="shot"><img src="img/agency-project-board.jpg" alt="A client project" loading="lazy"><figcaption>A client's project with its first sub-project, "Agency tasks".</figcaption></figure>
+    <figure class="shot"><img src="img/agency-projects.jpg" width="1440" height="900" alt="Projects overview" loading="lazy"><figcaption><b>Projects</b>: one row per client with Open, Overdue and Done counts.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-project-board.jpg" width="1440" height="900" alt="A client project" loading="lazy"><figcaption>A client's project with its first sub-project, "Agency tasks".</figcaption></figure>
   </div>
   <ul>
     <li><b>New sub-project</b>. Its menu: Rename, Show on client report, Move up / down, Delete.</li>
@@ -720,7 +769,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Sub-projects with "Show on client report" feed the report: finished tasks go to "What we did", open tasks due within 30 days to "Coming up".</li>
     <li>The project is created on your first change, not when you look at it.</li>
   </ul>
-  <figure class="shot"><img src="img/agency-tasks.jpg" alt="Tasks across clients" loading="lazy"><figcaption><b>Tasks</b>: open tasks across every client.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-tasks.jpg" width="1440" height="900" alt="Tasks across clients" loading="lazy"><figcaption><b>Tasks</b>: open tasks across every client.</figcaption></figure>
   <p>Filter by client, sub-project, assignee (including "Mine") and due date (overdue, this week, no date). Done tasks from the last 30 days are behind a toggle.</p>
   <aside class="note">Comments are visible to the agency and our team. Attachments and subtasks aren't available in the portal yet.</aside>
 </section>
@@ -730,8 +779,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">All clients at a glance, or one client in depth, for 7 days, 30 days or month to date.</p>
   <div class="shots two">
-    <figure class="shot"><img src="img/agency-analytics.jpg" alt="Analytics across all clients" loading="lazy"><figcaption>All clients: leads, search, cost and the client list.</figcaption></figure>
-    <figure class="shot"><img src="img/agency-analytics-client.jpg" alt="Analytics for one client" loading="lazy"><figcaption>One client, with a tab per source and on-demand panels.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-analytics.jpg" width="1440" height="900" alt="Analytics across all clients" loading="lazy"><figcaption>All clients: leads, search, cost and the client list.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-analytics-client.jpg" width="1440" height="900" alt="Analytics for one client" loading="lazy"><figcaption>One client, with a tab per source and on-demand panels.</figcaption></figure>
   </div>
   <p>Pick a client from the dropdown at the top. On-demand panels: <b>Site Health</b>, <b>Rank tracker</b> and <b>Backlinks</b>; they show the last stored result and can be refreshed. <b>AI visibility</b> is checked monthly (see <a href="#agency-ai-visibility">AI visibility</a>).</p>
 </section>
@@ -741,7 +790,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
   <p class="lede">Do ChatGPT, Gemini and Google AI Mode recommend this client when customers ask for its services in its cities? Checked once a month, with a trend.</p>
   <p class="where">Where: <b>Analytics</b>, pick a client, then the <b>AI Visibility</b> tab</p>
-  <figure class="shot"><img src="img/agency-ai-visibility.jpg" alt="AI Visibility tab with the score, a trend, the three AI assistants and the questions grid" loading="lazy"><figcaption>The share of AI answers that recommend the client, its change since last month, one tile per AI assistant, then every question asked.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-ai-visibility.jpg" width="1440" height="900" alt="AI Visibility tab with the score, a trend, the three AI assistants and the questions grid" loading="lazy"><figcaption>The share of AI answers that recommend the client, its change since last month, one tile per AI assistant, then every question asked.</figcaption></figure>
   <ol class="steps">
     <li>Our team turns on <b>AI visibility</b> for the agency (Settings › Features). It's off until then, and each check is paid.</li>
     <li>Fill in the client's services and service areas in its <b>Brain</b> (client page › Setup › Brain, or <b>Fill from website</b>). The questions are built from them, up to 10, such as "Who's the best company for drain cleaning in Round Rock, TX?".</li>
@@ -756,7 +805,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Tools</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">Every tool page has the same shape: <b>To review</b>, <b>Clients</b> and <b>History</b> tabs, 50 rows per page. <b>Add clients</b> chooses which clients use the tool.</p>
-  <figure class="shot"><img src="img/agency-tool-gbp.jpg" alt="Business Profile tool, Clients tab" loading="lazy"><figcaption>Business Profile › Clients: Status, Last and Next run, Mode, and per-row <b>Fix</b> and <b>Run now</b>.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-tool-gbp.jpg" width="1440" height="900" alt="Business Profile tool, Clients tab" loading="lazy"><figcaption>Business Profile › Clients: Status, Last and Next run, Mode, and per-row <b>Fix</b> and <b>Run now</b>.</figcaption></figure>
   <p>The Clients tab lists active clients with Status (on, off, setup, problem; problems first), Last, Next and Mode. <b>Fix</b> links to what's missing.</p>
   <h4>Business Profile</h4>
   <p>"Google reviews and posts for your clients' Business Profiles."</p>
@@ -766,7 +815,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Per-client settings: reply mode, signature, style, alerts, and the posts schedule (cadence, topics, CTA button, "Auto-publish (fully automatic)").</li>
   </ul>
   <h4>Local Services Ads</h4>
-  <figure class="shot"><img src="img/agency-tool-lsa.jpg" alt="Local Services Ads tool" loading="lazy"><figcaption>Local Services Ads: lead replies and lead ratings.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-tool-lsa.jpg" width="1440" height="900" alt="Local Services Ads tool" loading="lazy"><figcaption>Local Services Ads: lead replies and lead ratings.</figcaption></figure>
   <ul>
     <li>To review shows lead rating proposals: <b>Submit to Google</b> or <b>Dismiss</b>.</li>
     <li><b>Leads</b> on a client row opens that client's lead inbox and lead details.</li>
@@ -774,27 +823,27 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
   <h4>Content and SEO Fixes</h4>
   <div class="shots two">
-    <figure class="shot"><img src="img/agency-tool-content.jpg" alt="Content tool" loading="lazy"><figcaption><b>Content</b>: blog posts for clients' websites.</figcaption></figure>
-    <figure class="shot"><img src="img/agency-tool-seo-fixes.jpg" alt="SEO Fixes tool" loading="lazy"><figcaption><b>SEO Fixes</b>: ready-to-paste fixes for existing pages.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-tool-content.jpg" width="1440" height="900" alt="Content tool" loading="lazy"><figcaption><b>Content</b>: blog posts for clients' websites.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-tool-seo-fixes.jpg" width="1440" height="900" alt="SEO Fixes tool" loading="lazy"><figcaption><b>SEO Fixes</b>: ready-to-paste fixes for existing pages.</figcaption></figure>
   </div>
   <ul>
     <li><b>Content</b>: "Draft waiting for approval" › <b>Review</b>, then <b>Publish now</b>, <b>Share with client</b>, <b>Reject post</b> or <b>Save changes</b>. "Choose ideas" picks topics. Client settings: WordPress site, username and <b>Test connection</b>, topic queue, "Publish without review". How often posts are written is set by our team.</li>
     <li><b>SEO Fixes</b>: open a fix and <b>Mark done</b> once it's on the site, or Skip, <b>Regenerate</b>, or copy the fix. Each client has a <b>Weekly scan</b> switch. "Results appear about 5 weeks after the fix was marked done."</li>
   </ul>
   <h4>Map grids</h4>
-  <figure class="shot"><img src="img/agency-tool-map-grids.jpg" alt="Map grids tool" loading="lazy"><figcaption>Map grids: where each client ranks on Google Maps across a grid of points.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-tool-map-grids.jpg" width="1440" height="900" alt="Map grids tool" loading="lazy"><figcaption>Map grids: where each client ranks on Google Maps across a grid of points.</figcaption></figure>
   <p><b>Set up a grid</b> (keyword, centre and size) or <b>View grids</b>. Each scan is paid, and each grid can be scanned once per 24 hours.</p>
   <aside class="note"><b>Run now</b> is off for agency users until our team turns it on per tool ("Ask your account manager to run this."). Then it's once per client per tool per 24 hours. It's disabled on rows still in setup. If the tool's automation is off, the page says "Automatic runs are off for your plan", but review and history still work.</aside>
 </section>
 
-<section class="topic" id="agency-agents" data-updated="2026-12-18">
-  <h3>AI agents</h3>
+<section class="topic" id="agency-agents" data-updated="2026-12-29">
+  <h3>AI agent for agencies</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">One AI agent that works across your clients on SEO, content and ads. It proposes changes; nothing goes live without approval.</p>
-  <figure class="shot"><img src="img/agency-agents.jpg" alt="AI agents page with usage and a chat" loading="lazy"><figcaption>AI agents: usage at the top (caps and cost are team only), then the chat.</figcaption></figure>
+  <figure class="shot"><img src="img/agency-agents.jpg" width="1440" height="900" alt="AI agents page with usage and a chat" loading="lazy"><figcaption>AI agents: usage at the top (caps and cost are team only), then the chat.</figcaption></figure>
   <ol class="steps">
     <li>Fill in each client's <b>Brain</b> first: client page › Setup › Brain, or <b>Draft Brains from websites</b> on Clients. The chat warns "Missing from Brain: …" when something is needed.</li>
-    <li>Open <b>AI agents</b> for agency-wide work ("The agent asks which client when it needs one"), or <b>Chat with AI</b> on a client.</li>
+    <li>Open <b>AI agent</b> in the sidebar for agency-wide work ("The agent asks which client when it needs one"). For one client, use the <b>AI agent</b> button on the client's page, or <b>Chat with AI</b> on its row in the Clients list.</li>
     <li>Press <b>New chat</b> or pick one from "Past chats", type in "Message the AI agent", and <b>Send</b>. <b>Stop</b> ends a reply. There is one agent and no tabs.</li>
     <li>Proposed actions (Business Profile posts or updates, WordPress drafts, review replies, social posts, suggested tasks, Brain suggestions) wait under "Agent actions" on the client's This month tab. <b>Approve</b> to carry them out. For a client with more than one Business Profile, a proposed post shows which location it goes to.</li>
     <li>Documents and images the AI agent makes appear under "Saved work", with <b>Save to Drive</b>.</li>
@@ -826,8 +875,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip anyone">Anyone with the link</span></p>
   <p class="lede">"Give &lt;Agency&gt; access", with "&lt;Business&gt; · X of Y done" and a progress bar. Built for a phone.</p>
   <div class="shots phone-row">
-    <figure class="shot"><img src="img/client-access-page.jpg" alt="Access page on a computer" loading="lazy"><figcaption>On a computer.</figcaption></figure>
-    <figure class="shot phone"><img src="img/client-access-phone.jpg" alt="Access page on a phone" loading="lazy"><figcaption>On a phone.</figcaption></figure>
+    <figure class="shot"><img src="img/client-access-page.jpg" width="1440" height="900" alt="Access page on a computer" loading="lazy"><figcaption>On a computer.</figcaption></figure>
+    <figure class="shot phone"><img src="img/client-access-phone.jpg" width="780" height="1688" alt="Access page on a phone" loading="lazy"><figcaption>On a phone.</figcaption></figure>
   </div>
   <ol class="steps">
     <li>The first unfinished row is open: Business Profile, Search Console, Google Analytics, Google Ads or WordPress. Only one is open at a time.</li>
@@ -849,14 +898,14 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Clients land on their report. Agency staff land in the portal.</li>
   </ol>
   <aside class="note">The page always says a code was sent, even for an unknown address. The code email only goes out once the agency's email is set up and sending is on. If the agency's email isn't set up, a client arriving from their welcome email sees "Your sign-in email isn't set up yet, contact your agency." Errors: "Invalid or expired code." and "Too many requests. Try again in a few minutes."</aside>
-  <figure class="shot narrow"><img src="img/client-forgot-password.jpg" alt="Forgot password page" loading="lazy"><figcaption>Team members who forget their password use <b>Forgot password?</b>: enter the email, press <b>Send reset link</b>, then set a new one (at least 6 characters).</figcaption></figure>
+  <figure class="shot narrow"><img src="img/client-forgot-password.jpg" width="1440" height="900" alt="Forgot password page" loading="lazy"><figcaption>Team members who forget their password use <b>Forgot password?</b>: enter the email, press <b>Send reset link</b>, then set a new one (at least 6 characters).</figcaption></figure>
 </section>
 
 <section class="topic" id="client-report" data-updated="2026-12-11">
   <h3>The report</h3>
   <p class="who"><span class="chip client">Client</span> <span class="chip anyone">Anyone with the report link</span></p>
   <p class="lede">The same report whether the client opens the report link or signs in. With no month picked it shows the latest published monthly report, or this month so far.</p>
-  <figure class="shot"><img src="img/client-report-overview.jpg" alt="Client report overview" loading="lazy"><figcaption>The header: agency logo, business name, month picker and <b>Save as PDF</b>; then the three tabs. With no data yet it says so instead of showing zeros.</figcaption></figure>
+  <figure class="shot"><img src="img/client-report-overview.jpg" width="1440" height="900" alt="Client report overview" loading="lazy"><figcaption>The header: agency logo, business name, month picker and <b>Save as PDF</b>; then the three tabs. With no data yet it says so instead of showing zeros.</figcaption></figure>
   <ul>
     <li><b>Header</b>: the month picker ("This month", "Last month"; months with a finished report are marked "Report") and <b>Save as PDF</b>, which prints all three tabs.</li>
     <li>A client with several businesses picks one first ("Choose a report"); "Choose another report" goes back.</li>
@@ -868,10 +917,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <tr><td><b>Work and goals</b></td><td>The plan (First 90 days → Month 12 and on) and how they'll get there, when a goal is written; work done grouped by week; coming up; notes.</td></tr>
   </table>
   <div class="shots two">
-    <figure class="shot"><img src="img/client-report-analytics.jpg" alt="Report Analytics tab" loading="lazy"><figcaption>Analytics tab.</figcaption></figure>
-    <figure class="shot"><img src="img/client-report-work.jpg" alt="Report Work and goals tab" loading="lazy"><figcaption>Work and goals tab.</figcaption></figure>
+    <figure class="shot"><img src="img/client-report-analytics.jpg" width="1440" height="900" alt="Report Analytics tab" loading="lazy"><figcaption>Analytics tab.</figcaption></figure>
+    <figure class="shot"><img src="img/client-report-work.jpg" width="1440" height="900" alt="Report Work and goals tab" loading="lazy"><figcaption>Work and goals tab.</figcaption></figure>
   </div>
-  <figure class="shot phone"><img src="img/client-report-phone.jpg" alt="Client report on a phone" loading="lazy"><figcaption>On a phone the tabs move to the bottom.</figcaption></figure>
+  <figure class="shot phone"><img src="img/client-report-phone.jpg" width="780" height="1688" alt="Client report on a phone" loading="lazy"><figcaption>On a phone the tabs move to the bottom.</figcaption></figure>
   <aside class="note">Missing numbers show "—", never 0. Sources that aren't connected are left out. A turned-off link says "This report link isn't active. Ask your agency for a new one."</aside>
 </section>
 
@@ -885,7 +934,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <tr><td>Sign-up link</td><td>Invited team members</td><td>Full name and password, then <b>Complete registration</b>.</td></tr>
     <tr><td>Unsubscribe link</td><td>Anyone from a notification email</td><td><b>Yes, unsubscribe me</b>.</td></tr>
   </table>
-  <figure class="shot narrow"><img src="img/client-join-inactive.jpg" alt="Invite no longer active message" loading="lazy"><figcaption>A used, expired or replaced invite: "This invite is no longer active." Ask for a new one.</figcaption></figure>
+  <figure class="shot narrow"><img src="img/client-join-inactive.jpg" width="1440" height="900" alt="Invite no longer active message" loading="lazy"><figcaption>A used, expired or replaced invite: "This invite is no longer active." Ask for a new one.</figcaption></figure>
 </section>
 </section>
 
@@ -938,9 +987,10 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="part" id="part-about">
 <header><h2>About this guide</h2></header>
 
-<section class="topic" id="about-changes" data-updated="2026-12-18">
+<section class="topic" id="about-changes" data-updated="2026-12-29">
   <h3>What changed</h3>
   <ul>
+    <li><b>29 Dec 2026</b>: added <a href="#team-ai-agent">AI agent for our team</a>: how to open it, who sees which chats, who approves, and the limits, with screenshots of each place you can open it. The top of the guide now links to both AI agent topics, and links to a topic now land in the right place.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
     <li><b>23 Dec 2026</b>: Search Console and GA4 no longer show "Broken" on the Agencies page when they run on the agency's own reporting login and that login is working.</li>
