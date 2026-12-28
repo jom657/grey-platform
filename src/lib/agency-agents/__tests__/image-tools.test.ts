@@ -9,14 +9,21 @@ const CLIENTS = [
 ]
 const created: Record<string, unknown>[] = []
 let running: { id: string } | null = { id: 'msg1' }
+let chatAccess = 'AGENCY'
+const nameReads: object[] = []
+/** Does this where-clause let a row of the chat through? */
+const seesChat = (where: { chat?: { access?: string } }) => !where.chat?.access || where.chat.access === chatAccess
 jest.mock('@/lib/tenant/db', () => ({
   tenantDb: (agencyId: string) => ({
     clientAccount: {
       findFirst: (a: { where: { id: string } }) => Promise.resolve(CLIENTS.find((r) => r.agencyId === agencyId && r.id === a.where.id) ?? null),
     },
-    agentChatMessage: { findFirst: () => Promise.resolve(running) },
+    agentChatMessage: { findFirst: (a: { where: object }) => Promise.resolve(seesChat(a.where) ? running : null) },
     agentFile: {
-      findMany: () => Promise.resolve([]),
+      findMany: (a: { where: object }) => {
+        nameReads.push(a.where)
+        return Promise.resolve(seesChat(a.where) ? [{ name: 'taken.png' }] : [])
+      },
       create: (a: { data: Record<string, unknown> }) => {
         created.push(a.data)
         return Promise.resolve(a.data)
@@ -36,19 +43,22 @@ jest.mock('@/lib/agency-agents/images', () => ({
 // A fake monthly counter with the same atomic conditional reserve as the real helper.
 const used: Record<string, number> = {}
 const CAPS: Record<string, number | null> = { agA: null, agB: 100 } // agA is the house agency
-const reserve = jest.fn(async (id: string) => {
+type Level = 'AGENCY' | 'TEAM'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the level and time are asserted from the calls
+const reserve = jest.fn(async (id: string, _access: Level, _now?: Date) => {
   const cap = CAPS[id]
   if (cap !== null && (used[id] ?? 0) >= cap) return false
   used[id] = (used[id] ?? 0) + 1
   return true
 })
-const release = jest.fn(async (id: string) => {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- same
+const release = jest.fn(async (id: string, _access: Level, _now?: Date) => {
   used[id] = Math.max(0, (used[id] ?? 0) - 1)
 })
 jest.mock('@/lib/agency-agents/usage', () => ({
   IMAGE_CAP_REACHED: "Your agency has used this month's images.",
-  reserveAgentImage: (id: string) => reserve(id),
-  releaseAgentImage: (id: string) => release(id),
+  reserveAgentImage: (...a: Parameters<typeof reserve>) => reserve(...a),
+  releaseAgentImage: (...a: Parameters<typeof release>) => release(...a),
 }))
 
 import sharp from 'sharp'
@@ -60,10 +70,10 @@ type Block = { type?: string; text?: string; resource?: { uri: string; mimeType:
 type Result = { content: Block[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
 let description = ''
-function setup(agencyId: string) {
+function setup(agencyId: string, access: RunContext['token']['access'] = 'AGENCY') {
   let handler!: Handler
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId: null, chatId: 'chat1', agentKey: 'content', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId: null, chatId: 'chat1', agentKey: 'assistant', access, exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agA' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentImageTools({ tool: (_n: string, d: string, _s: unknown, h: Handler) => { handler = h; description = d } } as never, ctx)
@@ -79,6 +89,8 @@ beforeEach(() => {
   created.length = 0
   for (const k of Object.keys(used)) delete used[k]
   running = { id: 'msg1' }
+  nameReads.length = 0
+  chatAccess = 'AGENCY'
   resolveModel.mockResolvedValue({ provider: 'OPENAI', model: 'gpt-image-1' })
   generateImage.mockImplementation(async () => ({ bytes: png, mimeType: 'image/png', modelUsed: 'm' }))
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -105,10 +117,26 @@ describe('generate_image', () => {
     generateImage.mockRejectedValue(new Error('upstream said: secret provider text'))
     const r = await setup('agB')({ clientAccountId: 'cB1', prompt: 'a roof' })
     expect(r.content[0].text).toBe(`Error: ${IMAGE_UNAVAILABLE}`)
-    expect(release).toHaveBeenCalledWith('agB')
+    expect(release).toHaveBeenCalledTimes(1)
     expect(used.agB).toBe(0)
     expect(JSON.stringify(r)).not.toContain('secret provider text')
     expect(created).toHaveLength(0)
+  })
+
+  it.each(['AGENCY', 'TEAM'] as const)('a failed image of level %s is given back at that level, on the month it was reserved in', async (access) => {
+    const at = new Date('2026-12-31T23:59:59Z')
+    jest.useFakeTimers({ now: at, doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      generateImage.mockImplementation(async () => {
+        jest.setSystemTime(new Date('2027-01-01T00:00:30Z'))
+        throw new Error('down')
+      })
+      await setup('agB', access)({ clientAccountId: 'cB1', prompt: 'a roof' })
+      expect(reserve.mock.calls).toEqual([['agB', access, at]])
+      expect(release.mock.calls).toEqual([['agB', access, at]])
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('a provider refusal gets the wording text; a 400 without a safety code does not', async () => {
@@ -143,6 +171,22 @@ describe('generate_image', () => {
 
   it('no running message still returns the file', async () => {
     running = null
+    const r = await setup('agB')({ clientAccountId: 'cB1', prompt: 'a roof' })
+    expect(created).toHaveLength(0)
+    expect(r.content[1].type).toBe('resource')
+  })
+
+  it.each(['AGENCY', 'TEAM'] as const)('a run of level %s stores its image in its own chat, past the names already taken', async (access) => {
+    chatAccess = access
+    await setup('agB', access)({ clientAccountId: 'cB1', prompt: 'a roof', name: 'taken' })
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({ messageId: 'msg1' })
+    expect(created[0].name).not.toBe('taken.png')
+    expect(nameReads).toEqual([{ chatId: 'chat1', chat: access === 'TEAM' ? {} : { access: 'AGENCY' }, messageId: 'msg1' }])
+  })
+
+  it('an AGENCY run never reads or writes a TEAM chat', async () => {
+    chatAccess = 'TEAM'
     const r = await setup('agB')({ clientAccountId: 'cB1', prompt: 'a roof' })
     expect(created).toHaveLength(0)
     expect(r.content[1].type).toBe('resource')

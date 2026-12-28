@@ -42,9 +42,7 @@ async function main(): Promise<void> {
     });
     if (!client) throw new Error(`No client ${clientId} in ${dbName}`);
     console.log(`Seeding demo agent actions in ${dbName} for ${client.businessName} (${client.agency.name})`);
-    for (const key of ["tool:agents", "agent:content"]) {
-      if (!client.agency.features.includes(key)) console.warn(`  note: ${key} is off for this agency, so the cards won't show`);
-    }
+    if (!client.agency.features.includes("tool:agents")) console.warn("  note: tool:agents is off for this agency, so the cards won't show");
 
     // A chat is created by someone: one of the agency's users, else a platform admin.
     const author =
@@ -60,7 +58,7 @@ async function main(): Promise<void> {
     const now = Date.now();
     const sentAt = new Date(now - 10 * 60_000);
     await prisma.agentChat.create({
-      data: { id: chatId, agencyId: client.agencyId, clientAccountId: client.id, agentKey: "content", title: "Demo: winter promotion", createdById: author.id },
+      data: { id: chatId, agencyId: client.agencyId, clientAccountId: client.id, agentKey: "assistant", access: "AGENCY", title: "Demo: winter promotion", createdById: author.id },
     });
     await prisma.agentChatMessage.create({
       data: { chatId, role: "USER", content: "Draft a winter promotion post and a social post, and a Google Doc with the plan.", createdById: author.id, createdAt: sentAt },
@@ -92,7 +90,7 @@ async function main(): Promise<void> {
       data: { chatId, messageId: reply.id, name: "winter-promo.png", size: png.byteLength, mimeType: "image/png", data: new Uint8Array(png) },
     });
 
-    const base = { clientAccountId: client.id, chatId, messageId: reply.id, agentKey: "content", kind: "ACTION" as const };
+    const base = { clientAccountId: client.id, chatId, messageId: reply.id, agentKey: "assistant", access: "AGENCY" as const, kind: "ACTION" as const };
     await prisma.agentProposal.create({
       data: {
         ...base,
@@ -155,7 +153,6 @@ async function main(): Promise<void> {
     await prisma.agentProposal.create({
       data: {
         ...base,
-        agentKey: "seo",
         actionKind: "gbp_profile_update",
         status: "PENDING",
         payload: {
@@ -189,7 +186,7 @@ async function main(): Promise<void> {
       },
     });
     console.log(`  chat ${chatId}: 1 reply with an image, 2 large files and 5 actions (2 PENDING, FAILED, DONE, DISMISSED)`);
-    console.log(`  open /portal/clients/${client.id}?tab=this-month (Agent actions) or ?agents=1 (Content agent chat)`);
+    console.log(`  open /portal/clients/${client.id}?tab=this-month (Agent actions) or ?agents=1 (the agent chat)`);
   } finally {
     await prisma.$disconnect();
   }

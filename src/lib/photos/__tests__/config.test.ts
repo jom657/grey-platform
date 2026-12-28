@@ -1,3 +1,5 @@
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { photoAutomationConfig: { upsert: jest.fn() } } }));
 jest.mock("@/lib/agents/security/crypto", () => ({
   encryptKey: (s: string) => `enc:${s}`,
@@ -61,4 +63,13 @@ describe("photo config", () => {
     expect(getWpCreds(base)).toEqual({ siteUrl: "https://x.com", username: "u", appPassword: "p" });
     expect(getWpCreds({ ...base, wpUsername: null })).toBeNull();
   });
+});
+
+it("refuses a WordPress address that isn't a public website", async () => {
+  const refused = new PhotoConfigError("That address can't be used. Enter the website's public address, like https://example.com");
+  for (const wpSiteUrl of ["https://127.0.0.1", "https://localhost", "https://acme.com:6379"])
+    await expect(buildConfigPatch({ wpSiteUrl }, geo)).rejects.toThrow(refused);
+  lookup.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
+  await expect(buildConfigPatch({ wpSiteUrl: "https://inside.example" }, geo)).rejects.toThrow(refused);
+  expect((await buildConfigPatch({ wpSiteUrl: "https://acme.com/" }, geo)).wpSiteUrl).toBe("https://acme.com");
 });

@@ -3,7 +3,8 @@ jest.mock("@/actions/onboarding-links", () => ({ findMatchingAccounts: jest.fn()
 jest.mock("@/actions/onboarding-services", () => ({ setServiceUnused: jest.fn() }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 
-import { driveRunSummary } from "../AgencyOnboarding";
+import type { Cells } from "@/lib/platform-health/onboarding";
+import { driveRunSummary, withFoldersMade } from "../AgencyOnboarding";
 
 const failed = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Client ${i + 1}`, error: "Drive said no" }));
 
@@ -27,4 +28,18 @@ it("says why it stopped when the agency has no Drive login", () => {
   expect(driveRunSummary({ created: 3, failed: [], stopped: "The connection dropped." }).text).toBe(
     "Created 3 folders, then stopped: The connection dropped.",
   );
+});
+
+it("shows clients whose folder was just made as connected, before the page reloads", () => {
+  const cells = (drive: string) => ({ DRIVE: drive, GOOGLE_GBP: "MISSING" }) as unknown as Cells;
+  const clients = [
+    { id: "c1", name: "A", cells: cells("MISSING"), complete: false },
+    { id: "c2", name: "B", cells: cells("MISSING"), complete: false },
+  ];
+  const out = withFoldersMade(clients, new Set(["c1"]));
+  expect(out.map((c) => c.cells.DRIVE)).toEqual(["CONNECTED", "MISSING"]);
+  expect(out[0].cells.GOOGLE_GBP).toBe("MISSING");
+  // Nothing made: the same rows, untouched.
+  expect(withFoldersMade(clients, new Set())).toBe(clients);
+  expect(clients[0].cells.DRIVE).toBe("MISSING");
 });

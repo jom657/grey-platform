@@ -11,7 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { saveAgentDeliverableToDrive, sendAgentDeliverableToWordPress } from '@/actions/agency-agent-work'
 import type { DeliverableView } from '@/lib/agency-agents/chat-read'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
-import { fileSizeLabel, kindLabel } from './chat-state'
+import { cn } from '@/lib/utils'
+import { AGENCY_CAN_OPEN, NEEDS_APPROVAL, fileSizeLabel, isTeamOnly, kindLabel, type CardRights } from './chat-state'
 import { Markdown } from './Markdown'
 
 const PREVIEW_CHARS = 600
@@ -21,7 +22,13 @@ const FAILED = 'Something went wrong. Please try again.'
 
 export const CHIP = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset'
 
-export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite: boolean }) {
+/** Whose chat or work it is (`chatTag`), in our team's chat list and on the client page. Nothing for an agency user. */
+export function ChatTag({ tag, className }: { tag: string | null; className?: string }) {
+  return tag && <span className={cn(CHIP, 'shrink-0 bg-muted text-muted-foreground ring-border', className)}>{tag}</span>
+}
+
+/** `tag` says whose work it is; a chat leaves it out, as the line above its composer says it. */
+export function DeliverableCard({ d, canWrite, needsApproval = false, tag = null }: { d: DeliverableView; tag?: string | null } & CardRights) {
   const [expanded, setExpanded] = useState(false)
   const [driveUrl, setDriveUrl] = useState(d.driveUrl)
   const [busy, setBusy] = useState<'drive' | 'wordpress' | null>(null)
@@ -70,13 +77,16 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
     }
   }
 
-  const wordpressBlock = !canWrite ? TEAM_READ_ONLY : !d.canWordPress ? NO_WORDPRESS : null
+  // Why a button is off: one line on the card when an approval is missing, else a tooltip on the button.
+  const readOnly = canWrite || needsApproval ? null : TEAM_READ_ONLY
+  const off = !canWrite || busy !== null
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`${CHIP} bg-primary/10 text-primary ring-primary/25`}>{kindLabel(d.kind)}</span>
         <span className="text-xs text-muted-foreground">{d.clientName}</span>
+        <ChatTag tag={tag} className="ml-auto" />
       </div>
       <h4 className="mt-2 flex items-start gap-2 text-sm font-semibold tracking-tight text-foreground">
         <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -100,7 +110,7 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
 
       {d.files.length > 0 && <FileLinks files={d.files} />}
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-start gap-2">
         <Button type="button" size="sm" variant="outline" onClick={copy}>
           <Copy /> Copy
         </Button>
@@ -111,16 +121,20 @@ export function DeliverableCard({ d, canWrite }: { d: DeliverableView; canWrite:
             </a>
           </Button>
         ) : (
-          <WriteButton block={canWrite ? null : TEAM_READ_ONLY} busy={busy === 'drive'} disabled={busy !== null} onClick={saveToDrive}>
-            <UploadCloud /> Save to Drive
-          </WriteButton>
+          <SaveToDriveButton block={readOnly} busy={busy === 'drive'} disabled={off} teamOnly={isTeamOnly(d.access)} onClick={saveToDrive} />
         )}
         {wordpressKind && (
-          <WriteButton block={wordpressBlock} busy={busy === 'wordpress'} disabled={busy !== null} onClick={sendToWordPress}>
+          <WriteButton
+            block={readOnly ?? (canWrite && !d.canWordPress ? NO_WORDPRESS : null)}
+            busy={busy === 'wordpress'}
+            disabled={off}
+            onClick={sendToWordPress}
+          >
             <Send /> Send to WordPress
           </WriteButton>
         )}
       </div>
+      {needsApproval && (!driveUrl || wordpressKind) && <p className="mt-2 text-xs text-muted-foreground">{NEEDS_APPROVAL}</p>}
     </div>
   )
 }
@@ -156,6 +170,27 @@ export function WriteButton({
       </TooltipTrigger>
       <TooltipContent>{block}</TooltipContent>
     </Tooltip>
+  )
+}
+
+/** Save to Drive; for our team's private work it says under the button who can open the file then. */
+export function SaveToDriveButton({
+  teamOnly,
+  ...button
+}: {
+  block: string | null
+  busy: boolean
+  disabled: boolean
+  teamOnly: boolean
+  onClick: () => void
+}) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <WriteButton {...button}>
+        <UploadCloud /> Save to Drive
+      </WriteButton>
+      {teamOnly && <span className="text-xs text-muted-foreground">{AGENCY_CAN_OPEN}</span>}
+    </div>
   )
 }
 

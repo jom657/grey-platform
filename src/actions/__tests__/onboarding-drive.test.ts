@@ -25,7 +25,7 @@ const role = (r: string) => {
 beforeEach(() => {
   jest.clearAllMocks();
   p.agency.findUnique.mockResolvedValue({ id: "a1" });
-  run.mockResolvedValue({ created: 2, failed: [], remaining: 0, stopped: null });
+  run.mockResolvedValue({ created: 2, createdIds: ["c1", "c2"], failed: [], remaining: 0, stopped: null });
 });
 
 it("refuses MEMBER, CLIENT and signed-out callers", async () => {
@@ -49,7 +49,7 @@ it("refuses a missing or unknown agency", async () => {
 it("ADMIN and MANAGER run it for that agency only and the page is refreshed", async () => {
   for (const r of ["ADMIN", "MANAGER"]) {
     role(r);
-    expect(await createMissingDriveFolders("a1")).toEqual({ ok: true, created: 2, failed: [], remaining: 0, stopped: null });
+    expect(await createMissingDriveFolders("a1")).toEqual({ ok: true, created: 2, createdIds: ["c1", "c2"], failed: [], remaining: 0, stopped: null });
   }
   expect(run).toHaveBeenCalledWith("a1", { skipIds: [] });
   expect(revalidatePath).toHaveBeenCalledWith("/admin/agencies");

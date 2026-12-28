@@ -146,9 +146,9 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 ## Agent MCP (internal)
 
-`/api/agent-mcp` is a separate MCP endpoint used only by the platform's own AI agents (Sonic, SEO, Content, Ads). It is not for external access keys: `Authorization: Bearer` takes a signed **run token** (agency, optional client, chat, agent, expiry of 30 minutes at most), not an API key. Rules: `.claude/rules/agency-agents.md`.
+`/api/agent-mcp` is a separate MCP endpoint used only by the platform's own AI agent. It is not for external access keys: `Authorization: Bearer` takes a signed **run token** (agency, optional client, chat, agent, access level `AGENCY` or `TEAM`, expiry of 30 minutes at most; a token without a level is refused), not an API key. Rules: `.claude/rules/agency-agents.md`.
 
-- **Auth and limits:** missing, expired or tampered token gives 401. The agency must have `tool:agents` and `agent:<key>`, checked on every request (403). 120 calls per 10 minutes per chat (429 with `Retry-After`). A token with a client reaches only that client; an agency-level token reaches any client of its agency. A client outside the agency gets "That client isn't available to this chat."
+- **Auth and limits:** missing, expired or tampered token gives 401. An `AGENCY` run needs the agency to have `tool:agents`, checked on every request (403); a `TEAM` run (our team's own chat) doesn't. The run sees only work of its own level. 120 calls per 10 minutes per chat (429 with `Retry-After`). A token with a client reaches only that client; an agency-level token reaches any client of its agency. A client outside the agency gets "That client isn't available to this chat."
 - **Reads (stored and live) or proposals.** Nothing changes live client data or sends anything. `keyword_data` and `serp_check` are paid reads under a monthly dollar limit per agency. Credentials are never returned.
 - **Files:** CSV exports and Drive files come back as C1 `resource` blocks (`agent-file:///<name>`) after a one-line summary, and the sidecar saves them to `./in/`. Inline results are cut at 50,000 characters with a next-page marker.
 
@@ -172,7 +172,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 | `propose_brain_update` | Suggests a replace or append to one Brain section for staff to accept (never credentials) |
 | `propose_task` | Suggests a task for staff to accept (needs `tool:tasks`) |
 | `propose_action` | Proposes one typed action (GBP post or review reply, Business Profile content update, social post, WordPress draft, SEO fix, Drive save, Google Doc) for staff to approve; saved as PENDING, nothing runs until approved; needs the kind's feature key; at most 25 per reply. A Business Profile update (`gbp_profile_update`) is checked against the live profile (category names to ids, services against the categories' service types, unchanged fields dropped), one open per client; products stay a manual step |
-| `generate_image` | Makes one image from a prompt (aspect ratio and file name optional) and returns it as a file the runner saves to `./in/`; name it in `propose_action` or `propose_deliverable`. Counted per agency per UTC month against the image cap (default 100; the house agency has none); at the cap it answers "Your agency has used this month's images." |
+| `generate_image` | Makes one image from a prompt (aspect ratio and file name optional) and returns it as a file the runner saves to `./in/`; name it in `propose_action` or `propose_deliverable`. Counted per agency per UTC month against the image cap (default 100; the house agency has none; our team's own runs have none and count apart, in `teamImages`); at the cap it answers "Your agency has used this month's images." |
 
 ### `propose_action` kinds
 
@@ -192,7 +192,7 @@ The workflow you'd use for clients onboarded before the in-app forms existed:
 
 `gbp_profile_update` is checked against the live profile when proposed (names turned into ids, services against the profile's categories' service types, fields that already match dropped, "Nothing would change" if none are left) and only one can be open per client. The result lists the fields that would change. Products can't be changed through Google's API: put them in `manualSteps` and tell staff in the answer to add them in Business Profile by hand.
 
-Local testing: `npm run agent:token -- --agency <id> [--client <id>] --agent <sonic|seo|content|ads>` prints a token and a `--mcp-config` snippet (team only).
+Local testing: `npm run agent:token -- --agency <id> [--client <id>] [--access agency|team]` prints a token and a `--mcp-config` snippet (team only).
 
 ## Team agent MCP (internal)
 

@@ -143,6 +143,9 @@ jobs:
       - name: Retention rules
         run: npm run test:retention
 
+      - name: Agent access migration
+        run: npm run test:agent-access
+
       - name: Platform health reconcile
         run: npm run test:health
 

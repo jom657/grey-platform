@@ -28,7 +28,9 @@ beforeEach(() => {
 
 it("creates a folder for each of the agency's active clients that has none", async () => {
   const r = await createMissingClientFolders("a1");
-  expect(r).toEqual({ created: 2, failed: [], remaining: 0, stopped: null });
+  expect(r).toEqual({ created: 2, createdIds: r.createdIds, failed: [], remaining: 0, stopped: null });
+  // The row shows these clients as done without waiting for the page to reload.
+  expect(r.createdIds).toHaveLength(2);
   expect(ensure.mock.calls.map((c) => c[0])).toEqual(["c1", "c2"]);
 });
 

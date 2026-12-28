@@ -9,8 +9,8 @@ export const CLIENT_SCOPE_REFUSAL = "That client isn't available to this chat."
 export type RunContext = { token: AgentRunToken; agency: { id: string; kind: string; name: string } }
 
 /**
- * Reads the run's agency fresh on every request, so switching an agent off stops a
- * running chat at its next call. A client-level token must still name a client of
+ * Reads the run's agency fresh on every request, so switching AI agents off stops an
+ * agency's running chat at its next call (our team's keep going). A client-level token must still name a client of
  * this agency.
  */
 export async function loadRunContext(token: AgentRunToken): Promise<RunContext | { error: string; status: 403 }> {
@@ -19,7 +19,7 @@ export async function loadRunContext(token: AgentRunToken): Promise<RunContext |
     select: { id: true, kind: true, name: true, features: true },
   })
   if (!agency) return { error: 'Agency not found.', status: 403 }
-  const blocked = agentAccessBlock(agency, token.agentKey)
+  const blocked = agentAccessBlock(agency, token.access)
   if (blocked) return { error: blocked, status: 403 }
   if (token.clientAccountId) {
     const client = await tenantDb(token.agencyId).clientAccount.findFirst({

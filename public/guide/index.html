@@ -202,7 +202,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 
 <div class="views">
   <a class="view t" href="#part-team"><b>Team view</b><span>Our staff. Watch every agency, set agencies up, fix what breaks.</span></a>
-  <a class="view a" href="#part-agency"><b>Agency portal</b><span>Each agency's own workspace. Clients, reports, tools, AI agents.</span></a>
+  <a class="view a" href="#part-agency"><b>Agency portal</b><span>Each agency's own workspace. Clients, reports, tools, AI agent.</span></a>
   <a class="view c" href="#part-client"><b>Client view</b><span>The end client. Fills in a form, gives access, reads a report.</span></a>
 </div>
 
@@ -473,7 +473,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <ul>
     <li><b>Clients</b>: the home page.</li>
     <li><b>Projects</b>: only when Projects is on for the agency.</li>
-    <li><b>Analytics</b>, and <b>AI agents</b> when at least one agent is on.</li>
+    <li><b>Analytics</b>, and <b>AI agent</b> when it is switched on.</li>
     <li><b>Tools</b>: <b>Business Profile</b>, <b>Local Services Ads</b>, <b>Content</b>, <b>SEO Fixes</b> and <b>Map grids</b>, each only if the agency has it.</li>
     <li><b>Settings</b>, for everyone.</li>
     <li>An agency user sees their agency's logo at the top and <b>Sign out</b>. A team viewer sees <b>All agencies</b> at the bottom to leave.</li>
@@ -562,7 +562,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency: read only</span> <span class="chip mgr">Team: switches</span></p>
   <figure class="shot"><img src="img/agency-settings-features.jpg" alt="Features tab with tool switches" loading="lazy"><figcaption>Features as the team sees it: switches per tool, with "Agency can press Run now" under each.</figcaption></figure>
   <ul>
-    <li>Grouped under <b>Tools</b>, <b>Automations</b> and <b>AI agents</b>.</li>
+    <li>Grouped under <b>Tools</b>, <b>Automations</b> and <b>AI agents</b>. AI agents is one switch for the whole AI agent.</li>
     <li>Agencies see On/Off pills. A feature that's off says "Contact your account manager to add this". One that's on but missing its login shows why, with a Connect link.</li>
     <li>Our team switches features on and off and decides per tool whether the "Agency can press Run now". That is off by default.</li>
   </ul>
@@ -654,7 +654,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>"Coming up": write what you plan to do next and press <b>Save plan</b>. <b>Open tasks</b> jumps to the project.</li>
     <li>"Work added by hand": enter the Date, what you did and an optional link, then <b>Add work</b>. <b>Delete</b> removes it.</li>
     <li>"Automatic items" (blog posts, Business Profile posts, review replies, SEO fixes and so on) appear by themselves. <b>Hide</b> anything the client shouldn't see; <b>Show</b> brings it back.</li>
-    <li>With AI agents on, "Agent actions" lists proposed changes to <b>Approve</b>, edit or dismiss, and "Saved work" lists what agents made.</li>
+    <li>With AI agents on, "Agent actions" lists proposed changes to <b>Approve</b>, edit or dismiss, and "Saved work" lists what the AI agent made. Changes your account team made for you show there as <b>Done by your account team</b>: they are already live, so there is nothing to approve.</li>
   </ol>
 
   <h4>Results tab</h4>
@@ -787,19 +787,21 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <aside class="note"><b>Run now</b> is off for agency users until our team turns it on per tool ("Ask your account manager to run this."). Then it's once per client per tool per 24 hours. It's disabled on rows still in setup. If the tool's automation is off, the page says "Automatic runs are off for your plan", but review and history still work.</aside>
 </section>
 
-<section class="topic" id="agency-agents" data-updated="2026-12-14">
+<section class="topic" id="agency-agents" data-updated="2026-12-18">
   <h3>AI agents</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
-  <p class="lede">SEO, Content and Ads agents that work across your clients. They propose changes; nothing goes live without your approval.</p>
+  <p class="lede">One AI agent that works across your clients on SEO, content and ads. It proposes changes; nothing goes live without approval.</p>
   <figure class="shot"><img src="img/agency-agents.jpg" alt="AI agents page with usage and a chat" loading="lazy"><figcaption>AI agents: usage at the top (caps and cost are team only), then the chat.</figcaption></figure>
   <ol class="steps">
     <li>Fill in each client's <b>Brain</b> first: client page › Setup › Brain, or <b>Draft Brains from websites</b> on Clients. The chat warns "Missing from Brain: …" when something is needed.</li>
     <li>Open <b>AI agents</b> for agency-wide work ("The agent asks which client when it needs one"), or <b>Chat with AI</b> on a client.</li>
-    <li>Pick the agent tab (SEO, Content, Ads), press <b>New chat</b> or pick one from "Past chats", type in "Message the … agent", and <b>Send</b>. <b>Stop</b> ends a reply.</li>
+    <li>Press <b>New chat</b> or pick one from "Past chats", type in "Message the AI agent", and <b>Send</b>. <b>Stop</b> ends a reply. There is one agent and no tabs.</li>
     <li>Proposed actions (Business Profile posts or updates, WordPress drafts, review replies, social posts, suggested tasks, Brain suggestions) wait under "Agent actions" on the client's This month tab. <b>Approve</b> to carry them out. For a client with more than one Business Profile, a proposed post shows which location it goes to.</li>
-    <li>Documents and images agents make appear under "Saved work", with <b>Save to Drive</b>.</li>
+    <li>Documents and images the AI agent makes appear under "Saved work", with <b>Save to Drive</b>.</li>
+    <li><b>Done by your account team</b>: when your account team has already made a change for a client (for example a Business Profile post that went out), it shows on the client's This month tab, under "Agent actions", with a preview and a link to the result. You can look but not change it. Nothing in it is waiting for you.</li>
+    <li>If another run is busy, your reply may say "Waiting its turn…". It starts by itself. If it waits more than 2 hours, it stops and you send the message again.</li>
   </ol>
-  <aside class="note">Agents need the AI agents feature plus each agent switched on. When off: "AI agents are off for this agency." Past chats stay readable. <b>Fill from website</b> counts as an agent run.</aside>
+  <aside class="note">The AI agent needs the AI agents feature switched on (one switch). When off: "AI agents are off for this agency." Past chats stay readable, and changes your account team made still show on the client page. <b>Fill from website</b> counts as an agent run.</aside>
 </section>
 </section>
 
@@ -936,12 +938,13 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="part" id="part-about">
 <header><h2>About this guide</h2></header>
 
-<section class="topic" id="about-changes" data-updated="2026-12-11">
+<section class="topic" id="about-changes" data-updated="2026-12-18">
   <h3>What changed</h3>
   <ul>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
     <li><b>23 Dec 2026</b>: Search Console and GA4 no longer show "Broken" on the Agencies page when they run on the agency's own reporting login and that login is working.</li>
+    <li><b>18 Dec 2026</b>: AI agents is now one AI agent, with no SEO, Content and Ads tabs and one switch. Changes your account team made for a client show as <b>Done by your account team</b>, and a reply may wait its turn when other runs are busy.</li>
     <li><b>17 Dec 2026</b>: <b>Invite User</b> now says why when an invite email can't be sent, and you can try again straight away.</li>
     <li><b>17 Dec 2026</b>: the client start form link now stays on <b>Settings › Intake form</b>, so you can copy or open it any time instead of only once.</li>
     <li><b>17 Dec 2026</b>: new logo and browser tab icon on the team's screens. Agency portals and client pages show the agency's own logo in the tab, or a plain icon if it has none.</li>

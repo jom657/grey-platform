@@ -14,7 +14,8 @@ import { adsCustomers, gaProperties, gbpLocations, gscSites } from "@/lib/platfo
 import { loadAccessItems, setItemSkipped, type AccessItemView } from "./items";
 import type { AccessItemKey, AccessState, AccessTarget } from "./types";
 
-export { normalizeWpUrl, saveWordPressCreds, submitWordPress } from "./wordpress";
+export { normalizeWpUrl } from "@/lib/wordpress/site-guard";
+export { saveWordPressCreds, submitWordPress } from "./wordpress";
 
 const GAP_MS = 60_000;
 const FORCE_GAP_MS = 10_000;

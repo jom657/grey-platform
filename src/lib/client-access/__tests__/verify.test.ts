@@ -192,7 +192,7 @@ const dnsLookup = jest.fn(async (host: string, opts: unknown) => (host && opts ?
 jest.mock("node:dns/promises", () => ({ lookup: (h: string, o: unknown) => dnsLookup(h, o) }));
 
 import { checkAccess, normalizeWpUrl, submitAdsCustomerId, submitWordPress } from "../verify";
-import { privateIp } from "../wordpress";
+import { privateIp } from "@/lib/wordpress/site-guard";
 import { accessSummary, loadAccessItems, resetItem, setItemSkipped } from "../items";
 
 const fetchMock = jest.fn();

@@ -8,6 +8,7 @@ import { parseDocument, DomUtils } from "htmlparser2";
 import type { ChildNode, Element } from "domhandler";
 import { looksBlocked } from "@/lib/video-editor/reference";
 import type { WpCreds } from "@/lib/wordpress/client";
+import { fetchPublicPage, fetchWpApi } from "@/lib/wordpress/site-guard";
 
 export type SeoPlugin = "yoast" | "rankmath" | null;
 
@@ -140,9 +141,8 @@ async function readViaWordPress(url: string, wp: WpCreds): Promise<PageHead | nu
   // The front page has no slug and REST can't tell us which page it is: don't guess.
   if (!slug) return null;
   const auth = `Basic ${Buffer.from(`${wp.username}:${wp.appPassword}`).toString("base64")}`;
-  const base = wp.siteUrl.replace(/\/+$/, "");
   for (const type of ["pages", "posts"]) {
-    const res = await fetch(`${base}/wp-json/wp/v2/${type}?slug=${encodeURIComponent(slug)}&_fields=yoast_head,content`, {
+    const res = await fetchWpApi(wp.siteUrl, `/wp-json/wp/v2/${type}?slug=${encodeURIComponent(slug)}&_fields=yoast_head,content`, {
       headers: { Authorization: auth },
       signal: AbortSignal.timeout(15_000),
     });
@@ -161,9 +161,8 @@ export async function readPage(url: string, opts: { wp?: WpCreds | null } = {}):
   let status: number;
   let html: string;
   try {
-    const res = await fetch(url, {
+    const res = await fetchPublicPage(url, {
       headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml" },
-      redirect: "follow",
       signal: AbortSignal.timeout(15_000),
     });
     status = res.status;

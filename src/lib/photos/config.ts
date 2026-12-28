@@ -2,6 +2,7 @@ import type { PhotoAutomationConfig, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { extractFolderIdFromUrl } from "@/lib/google-drive";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
+import { SiteAddressError, assertNotPrivateSite } from "@/lib/wordpress/site-guard";
 
 export type GeoPoint = { city: string; state: string; lat: number; lng: number };
 
@@ -91,6 +92,10 @@ export async function buildConfigPatch(
   if (input.wpSiteUrl !== undefined) {
     const v = input.wpSiteUrl?.trim().replace(/\/+$/, "") || null;
     if (v && !/^https:\/\//.test(v)) throw new PhotoConfigError("WordPress URL must start with https://");
+    if (v)
+      await assertNotPrivateSite(v).catch((e) => {
+        throw e instanceof SiteAddressError ? new PhotoConfigError(e.message) : e;
+      });
     patch.wpSiteUrl = v;
   }
   if (input.wpUsername !== undefined) patch.wpUsername = input.wpUsername?.trim() || null;

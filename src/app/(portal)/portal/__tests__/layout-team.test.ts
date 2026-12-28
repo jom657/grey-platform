@@ -20,8 +20,8 @@ jest.mock("@/lib/platform/agency-brand", () => ({ getAgencyBrand: jest.fn(async 
 jest.mock("@/lib/agencies/client-email-notice", () => ({ readClientEmailState: jest.fn(async () => ({ state: "NOT_READY", reason: "x" })) }));
 jest.mock("@/lib/agencies/features", () => ({ agencyFeatures: jest.fn(async () => ["tool:gbp"]) }));
 jest.mock("@/lib/agency-tasks/feature", () => ({ agencyHasTasks: jest.fn(async () => false) }));
-const loadEnabledAgents = jest.fn<Promise<string[]>, [string]>(async () => []);
-jest.mock("@/lib/agency-agents/enabled", () => ({ loadEnabledAgents: (id: string) => loadEnabledAgents(id) }));
+const loadAgentAvailable = jest.fn<Promise<boolean>, [string, string]>(async () => false);
+jest.mock("@/lib/agency-agents/enabled", () => ({ loadAgentAvailable: (id: string, viewer: string) => loadAgentAvailable(id, viewer) }));
 jest.mock("@/components/portal/PortalSidebar", () => ({ PortalSidebar: function PortalSidebar() { return null; } }));
 jest.mock("@/components/agencies/ClientEmailNotice", () => ({ ClientEmailNotice: function ClientEmailNotice() { return null; } }));
 
@@ -38,15 +38,18 @@ function propsOf(node: unknown, name: string): Record<string, unknown>[] {
 
 const render = () => PortalLayout({ children: null });
 
-it("shows the AI agents link only when the agency has an agent on", async () => {
+it("shows the AI agent link only to a viewer who has it", async () => {
   portalAuth.mockResolvedValue({ viewer: "agency", userId: "o1", agencyId: "agA", agencyRole: "OWNER", canWrite: true });
-  loadEnabledAgents.mockResolvedValueOnce(["content"]);
+  loadAgentAvailable.mockResolvedValueOnce(true);
   const on = propsOf(await render(), "PortalSidebar")[0];
-  expect(loadEnabledAgents).toHaveBeenCalledWith("agA");
+  expect(loadAgentAvailable).toHaveBeenCalledWith("agA", "agency");
   expect((on.navOptions as PortalNavOptions).agents).toBe(true);
-  loadEnabledAgents.mockResolvedValueOnce([]);
+  loadAgentAvailable.mockResolvedValueOnce(false);
   const off = propsOf(await render(), "PortalSidebar")[0];
   expect((off.navOptions as PortalNavOptions).agents).toBe(false);
+  portalAuth.mockResolvedValue({ viewer: "team", userId: "m1", agencyId: "agA", teamRole: "MEMBER", canWrite: false });
+  await render();
+  expect(loadAgentAvailable).toHaveBeenLastCalledWith("agA", "team");
 });
 
 beforeEach(() => jest.clearAllMocks());

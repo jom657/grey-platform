@@ -56,7 +56,7 @@ function firstError(e: z.ZodError): string {
   return e.issues[0]?.message || 'Invalid input.'
 }
 
-/** Propose-only tools: each saves a suggestion row; staff accept it later. Nothing live changes. */
+/** Propose-only tools: each saves a suggestion row at the run's access level; staff accept it later. Nothing live changes. */
 export function registerAgentProposeTools(server: AgentToolServer, ctx: RunContext): void {
   const { token } = ctx
   const db = () => tenantDb(token.agencyId)
@@ -81,6 +81,7 @@ export function registerAgentProposeTools(server: AgentToolServer, ctx: RunConte
           clientAccountId: scope.id,
           chatId: token.chatId,
           agentKey: token.agentKey,
+          access: token.access,
           kind: p.data.kind.toUpperCase() as 'BLOG_POST',
           title: p.data.title,
           body: p.data.body,
@@ -106,6 +107,7 @@ export function registerAgentProposeTools(server: AgentToolServer, ctx: RunConte
           clientAccountId: scope.id,
           chatId: token.chatId,
           agentKey: token.agentKey,
+          access: token.access,
           kind: 'BRAIN_UPDATE',
           payload: { section: p.data.section, mode: p.data.mode, text: p.data.text, reason: p.data.reason },
         },
@@ -129,7 +131,7 @@ export function registerAgentProposeTools(server: AgentToolServer, ctx: RunConte
       if (p.data.description) payload.description = p.data.description
       if (p.data.dueDate) payload.dueDate = p.data.dueDate
       const row = await db().agentProposal.create({
-        data: { clientAccountId: scope.id, chatId: token.chatId, agentKey: token.agentKey, kind: 'TASK', payload },
+        data: { clientAccountId: scope.id, chatId: token.chatId, agentKey: token.agentKey, access: token.access, kind: 'TASK', payload },
         select: { id: true },
       })
       return ok({ proposalId: row.id })

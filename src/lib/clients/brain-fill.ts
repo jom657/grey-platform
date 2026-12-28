@@ -63,7 +63,7 @@ export async function draftBrainFromFacts(c: {
   businessName: string
   website: string | null
   serviceArea: string | null
-}, usage?: { clientAccountId?: string; agencyId?: string }): Promise<BrainDraft> {
+}, usage?: { clientAccountId?: string; agencyId?: string; source?: string }): Promise<BrainDraft> {
   const website = withScheme(c.website)
   if (!website) throw new Error(FILL_NO_WEBSITE)
   if (!sidecarConfigured()) throw new Error(FILL_NO_SIDECAR)
@@ -81,7 +81,7 @@ export async function draftBrainFromFacts(c: {
   return draft
 }
 
-/** Team wrapper: reads the client row, drafts, saves nothing. */
+/** Team wrapper: reads the client row, drafts, saves nothing. Its usage is our team's, not the agency's. */
 export async function draftBrainFromWebsite(clientAccountId: string): Promise<BrainDraft> {
   const { default: prisma } = await import('@/lib/prisma')
   const row = await prisma.clientAccount.findUnique({
@@ -89,7 +89,8 @@ export async function draftBrainFromWebsite(clientAccountId: string): Promise<Br
     select: { businessName: true, website: true, serviceArea: true },
   })
   if (!row) throw new Error(FILL_CLIENT_NOT_FOUND)
-  return draftBrainFromFacts(row, { clientAccountId })
+  const { TEAM_FILL_SOURCE } = await import('@/lib/ai-usage/usage')
+  return draftBrainFromFacts(row, { source: TEAM_FILL_SOURCE, clientAccountId })
 }
 
 export const FILL_MAX_CLIENTS = 25
@@ -112,11 +113,13 @@ export type BrainFillDb = {
  * Bulk "Draft Brains from websites": one client at a time (each sidecar call takes minutes), at most 25 per call.
  * Fills only empty sections and lists (never filled ones, credentials or legacy), stamps them as `website`
  * and flags exactly those keys needsReview. A failure on one client is that client's skip reason.
+ * Pass TEAM_FILL_SOURCE as `source` for our own team's fill, which stays out of the agency's usage.
  */
 export async function fillBrainsFromWebsite(
   clientAccountIds: string[],
   by: string,
-  db?: BrainFillDb
+  db?: BrainFillDb,
+  source = 'brain-fill'
 ): Promise<{ filled: string[]; skipped: { id: string; reason: string }[] }> {
   const store: BrainFillDb = db ?? ((await import('@/lib/prisma')).default as unknown as BrainFillDb)
   const filled: string[] = []
@@ -155,7 +158,7 @@ export async function fillBrainsFromWebsite(
         businessName: first.businessName,
         website: first.website,
         serviceArea: first.serviceArea,
-      }, { clientAccountId: id })
+      }, { source, clientAccountId: id })
       // The draft took minutes: merge into the Brain as it is now, not as it was, and write only if the
       // row is still the one we read (compare-and-set on ClientAccount.updatedAt).
       const row = await store.clientAccount.findFirst({ where: { id }, select })

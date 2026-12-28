@@ -226,10 +226,10 @@ describe("features", () => {
     expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:lsa", "automation:blog-social"]);
   });
 
-  it("setAgencyFeatures keeps the AI agents keys and drops agent:nope", async () => {
+  it("setAgencyFeatures keeps tool:agents and drops the old per-agent keys", async () => {
     db.automation.findMany.mockResolvedValue([]);
-    await setAgencyFeatures("a1", ["tool:agents", "agent:seo", "agent:nope"]);
-    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:agents", "agent:seo"]);
+    await setAgencyFeatures("a1", ["tool:agents", "agent:seo", "agent:content", "agent:ads"]);
+    expect(db.agency.update.mock.calls[0][0].data.features).toEqual(["tool:agents"]);
   });
 
   it("setAgencyFeatures keeps stored automation keys the editor can't show (no Automation rows)", async () => {

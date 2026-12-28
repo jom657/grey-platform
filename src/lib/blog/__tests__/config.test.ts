@@ -1,3 +1,5 @@
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -239,5 +241,28 @@ describe("updateBlogConfigWith", () => {
     contentBlock.mockResolvedValueOnce("Content is off");
     const d = makeDb();
     expect(await updateBlogConfigWith(d as never, "c1", { autoPublish: true }, BLOG_AGENCY_FIELDS)).toEqual({ ok: false, error: "Content is off" });
+  });
+});
+
+describe("the WordPress address must be a public website", () => {
+  const { updateBlogConfigWith, BLOG_AGENCY_FIELDS } = jest.requireActual("@/lib/blog/config") as typeof import("@/lib/blog/config");
+  const REFUSED = { ok: false, error: "That address can't be used. Enter the website's public address, like https://example.com" };
+
+  it.each(["https://127.0.0.1", "https://localhost", "https://10.0.0.5", "https://169.254.169.254", "https://redis.railway.internal", "https://acme.com:6379"])(
+    "buildBlogConfigPatch refuses %s",
+    (wpSiteUrl) => {
+      expect(() => buildBlogConfigPatch({ wpSiteUrl })).toThrow(new BlogConfigError(REFUSED.error));
+    },
+  );
+
+  it("saving refuses a public name that points inside, and writes nothing", async () => {
+    const updateMany = jest.fn();
+    const d = {
+      clientAccount: { findFirst: jest.fn().mockResolvedValue({ id: "c1" }) },
+      blogAutomationConfig: { findFirst: jest.fn().mockResolvedValue({ id: "cfg", wpSiteUrl: null }), create: jest.fn(), updateMany },
+    };
+    lookup.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
+    expect(await updateBlogConfigWith(d as never, "c1", { wpSiteUrl: "https://inside.example" }, BLOG_AGENCY_FIELDS)).toEqual(REFUSED);
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });

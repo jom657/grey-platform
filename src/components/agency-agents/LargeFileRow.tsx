@@ -4,14 +4,14 @@
 // size, how long it keeps, and Save to Drive / Open in Drive. Saving is a write (the action checks
 // requirePortalWrite and the agent switch again server-side) and needs a client chat.
 import { useState } from 'react'
-import { ExternalLink, FileArchive, UploadCloud } from 'lucide-react'
+import { ExternalLink, FileArchive } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { saveAgentLargeFileToDrive } from '@/actions/agency-agent-work'
 import type { LargeFileView } from '@/lib/agency-agents/chat-read'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
-import { fileSizeLabel } from './chat-state'
-import { CHIP, WriteButton } from './DeliverableCard'
+import { NEEDS_APPROVAL, fileSizeLabel, type CardRights } from './chat-state'
+import { CHIP, SaveToDriveButton } from './DeliverableCard'
 
 const FAILED = 'Something went wrong. Please try again.'
 const NEEDS_CLIENT_CHAT = 'Save to Drive needs a client chat.'
@@ -25,13 +25,16 @@ export function LargeFileRow({
   messageId,
   file,
   canWrite,
+  needsApproval = false,
+  teamOnly,
   clientChat,
 }: {
   messageId: string
   file: LargeFileView
-  canWrite: boolean
+  /** The chat is our team's own. */
+  teamOnly: boolean
   clientChat: boolean
-}) {
+} & CardRights) {
   const [driveUrl, setDriveUrl] = useState(file.driveUrl)
   const [busy, setBusy] = useState(false)
 
@@ -50,7 +53,8 @@ export function LargeFileRow({
     }
   }
 
-  const block = !canWrite ? TEAM_READ_ONLY : !clientChat ? NEEDS_CLIENT_CHAT : file.expired ? EXPIRED : null
+  const readOnly = canWrite || needsApproval ? null : TEAM_READ_ONLY
+  const block = readOnly ?? (!clientChat ? NEEDS_CLIENT_CHAT : file.expired ? EXPIRED : null)
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted/50 px-3 py-2">
@@ -71,9 +75,7 @@ export function LargeFileRow({
           </a>
         </Button>
       ) : (
-        <WriteButton block={block} busy={busy} disabled={busy} onClick={save}>
-          <UploadCloud /> Save to Drive
-        </WriteButton>
+        <SaveToDriveButton block={block} busy={busy} disabled={!canWrite || busy} teamOnly={teamOnly && !block} onClick={save} />
       )}
     </li>
   )
@@ -83,22 +85,26 @@ export function LargeFileRow({
 export function LargeFileList({
   messageId,
   files,
-  canWrite,
+  teamOnly,
   clientChat,
+  ...rights
 }: {
   messageId: string
   files: LargeFileView[]
-  canWrite: boolean
+  teamOnly: boolean
   clientChat: boolean
-}) {
+} & CardRights) {
   return (
     <div className="max-w-[85%] rounded-2xl border border-border bg-card p-3">
       <p className="px-1 pb-2 text-xs font-medium text-muted-foreground">Large files</p>
       <ul className="space-y-2">
         {files.map((f) => (
-          <LargeFileRow key={f.name} messageId={messageId} file={f} canWrite={canWrite} clientChat={clientChat} />
+          <LargeFileRow key={f.name} messageId={messageId} file={f} teamOnly={teamOnly} clientChat={clientChat} {...rights} />
         ))}
       </ul>
+      {rights.needsApproval && clientChat && files.some((f) => !f.driveUrl && !f.expired) && (
+        <p className="px-1 pt-2 text-xs text-muted-foreground">{NEEDS_APPROVAL}</p>
+      )}
     </div>
   )
 }

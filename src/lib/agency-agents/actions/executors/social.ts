@@ -27,7 +27,8 @@ import {
 import { POST_IMAGE_TOO_LARGE_MESSAGE, PostImageError, savePostImage } from '@/lib/platform/post-images'
 import { loadRunFile } from '@/lib/agency-agents/run-files'
 import { AGENT_SOCIAL_CHANNELS } from '../kinds'
-import type { ActionCtx, ActionExecutor, ExecResult } from './types'
+import type { LiveTarget } from '../preview'
+import { isAhead, postLiveAt, type ActionCtx, type ActionExecutor, type ExecResult } from './types'
 
 export const SOCIAL_OFF = 'Posting to social channels is off right now.'
 export const SOCIAL_POST_FAILED = 'Posting to social channels failed. Try again.'
@@ -52,12 +53,23 @@ function readPost(db: TenantDb, postId: string) {
   return db.clientSocialPost.findFirst({ where: { id: postId }, select: { status: true, via: true, results: true } })
 }
 
+const sentChannels = (results: unknown): Set<SocialChannel> =>
+  new Set(parseSocialResults(results).filter((r) => r.status === 'PUBLISHED').map((r) => r.channel))
+
 /** Channels the post already published (an earlier attempt's target), so they aren't checked or sent again. */
 async function publishedChannels(db: TenantDb, postId: string | null): Promise<Set<SocialChannel>> {
-  if (!postId) return new Set()
-  const post = await readPost(db, postId)
-  return new Set(parseSocialResults(post?.results).filter((r) => r.status === 'PUBLISHED').map((r) => r.channel))
+  return postId ? sentChannels((await readPost(db, postId))?.results) : new Set()
 }
+
+/** Statuses in which a post may be out. HighLevel owns a post it has scheduled and reports no result back. */
+const LIVE_STATUSES: Record<NonNullable<LiveTarget['via']>, readonly string[]> = {
+  PLATFORM: ['PUBLISHED', 'PARTIAL', 'PUBLISHING'],
+  HIGHLEVEL: ['SCHEDULED', 'PUBLISHED'],
+}
+
+/** The payload's channel keys for stored channels. */
+const channelKeys = (sent: Set<SocialChannel>): string[] =>
+  Object.entries(AGENT_SOCIAL_CHANNELS).filter(([, channel]) => sent.has(channel)).map(([key]) => key)
 
 type ImageResult = { ok: true; driveFileId: string | null } | { ok: false; result: ExecResult }
 
@@ -159,11 +171,12 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
   },
 
   /**
-   * Takes the left-over post out (QUEUED, FAILED, PARTIAL or SCHEDULED). Already cancelled or gone is
-   * fine. A post that went out or may have (PUBLISHED, PUBLISHING: in flight, a crash mid-post or an
+   * Takes the left-over post out (QUEUED, FAILED or SCHEDULED). Already cancelled or gone is fine. A
+   * post with a channel already out (PARTIAL) is kept as it is, so it stays on record. A post that went out or may have (PUBLISHED, PUBLISHING: in flight, a crash mid-post or an
    * unclear HighLevel create; a HighLevel SCHEDULED post is HighLevel's now) is kept: nothing to take back.
    */
   async discardTarget(ctx) {
+    if ((await publishedChannels(ctx.db, ctx.targetId)).size > 0) return 'kept'
     const res = await cancelClientSocialPostWith(ctx.db, ctx.targetId)
     if (res.ok) return
     const post = await readPost(ctx.db, ctx.targetId)
@@ -184,5 +197,27 @@ export const socialPostExecutor: ActionExecutor<'social_post'> = {
 
   async hasPublishedParts(db, targetId) {
     return (await publishedChannels(db, targetId)).size > 0
+  },
+
+  live: {
+    async at(ctx, targetId) {
+      if (!targetId) return null
+      return postLiveAt(await ctx.db.clientSocialPost.findFirst({ where: { id: targetId }, select: { scheduledFor: true } }), ctx.now)
+    },
+    async holds(db, targetIds, now) {
+      const posts = await db.clientSocialPost.findMany({
+        where: { id: { in: targetIds } },
+        select: { id: true, via: true, status: true, results: true, scheduledFor: true, imageDriveFileId: true },
+      })
+      return new Map(
+        posts.flatMap((p) => {
+          const via = p.via as NonNullable<LiveTarget['via']>
+          const sent = sentChannels(p.results)
+          if (!LIVE_STATUSES[via]?.includes(p.status) || isAhead(p.scheduledFor, now) || sent.size === 0) return []
+          // Nothing changes a social post's text or image once it is made, so the rest is as proposed.
+          return [[p.id, { channels: channelKeys(sent), via, runImage: p.imageDriveFileId !== null }] as const]
+        }),
+      )
+    },
   },
 }

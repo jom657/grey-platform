@@ -10,13 +10,14 @@ import type { AgentRunToken } from '../run-token'
 
 const AGENCIES: Record<string, { id: string; kind: string; name: string; features: string[] }> = {
   agency_magnet: { id: 'agency_magnet', kind: 'HOUSE', name: 'House', features: [] },
-  agB: { id: 'agB', kind: 'WHITE_LABEL', name: 'B Co', features: ['tool:agents', 'agent:seo'] },
+  agB: { id: 'agB', kind: 'WHITE_LABEL', name: 'B Co', features: ['tool:agents'] },
+  agOff: { id: 'agOff', kind: 'WHITE_LABEL', name: 'Off Co', features: [] },
 }
 // Clients: cM belongs to the house agency, cB and cB2 to agency B.
 const CLIENT_OWNER: Record<string, string> = { cM: 'agency_magnet', cB: 'agB', cB2: 'agB' }
 
-function tok(agencyId: string, clientAccountId: string | null, agentKey: AgentRunToken['agentKey'] = 'seo'): AgentRunToken {
-  return { agencyId, clientAccountId, chatId: 'chat1', agentKey, exp: Date.now() + 60_000 }
+function tok(agencyId: string, clientAccountId: string | null, access: AgentRunToken['access'] = 'AGENCY'): AgentRunToken {
+  return { agencyId, clientAccountId, chatId: 'chat1', agentKey: 'assistant', access, exp: Date.now() + 60_000 }
 }
 
 beforeEach(() => {
@@ -41,13 +42,20 @@ describe('loadRunContext', () => {
   })
 
   it('house agency passes with no stored features', async () => {
-    const r = await loadRunContext(tok('agency_magnet', 'cM', 'ads'))
+    const r = await loadRunContext(tok('agency_magnet', 'cM'))
     expect('agency' in r).toBe(true)
   })
 
-  it('refuses when the agent is off or the agency is gone', async () => {
-    expect(await loadRunContext(tok('agB', null, 'ads'))).toEqual({ error: 'This agent is off for this agency.', status: 403 })
-    expect(await loadRunContext(tok('nope', null))).toEqual({ error: 'Agency not found.', status: 403 })
+  it('refuses an AGENCY run when AI agents are off, and any run when the agency is gone', async () => {
+    expect(await loadRunContext(tok('agOff', null))).toEqual({ error: 'AI agents are off for this agency.', status: 403 })
+    for (const access of ['AGENCY', 'TEAM'] as const) {
+      expect(await loadRunContext(tok('nope', null, access))).toEqual({ error: 'Agency not found.', status: 403 })
+    }
+  })
+
+  it('a TEAM run works when AI agents are off, still only on that agency\'s clients', async () => {
+    expect(await loadRunContext(tok('agOff', null, 'TEAM'))).toMatchObject({ agency: { id: 'agOff' } })
+    expect(await loadRunContext(tok('agOff', 'cB', 'TEAM'))).toEqual({ error: CLIENT_SCOPE_REFUSAL, status: 403 })
   })
 
   it('loadRunContext refuses a token whose client moved to another agency', async () => {

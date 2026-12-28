@@ -36,6 +36,7 @@ import {
   parseOrganizedBrain,
 } from "@/lib/clients/brain-organize";
 import { draftBrainFromWebsite, fillBrainsFromWebsite, type BrainDraft } from "@/lib/clients/brain-fill";
+import { TEAM_FILL_SOURCE } from "@/lib/ai-usage/usage";
 import { getAccountSnapshot } from "@/lib/stripe/snapshot";
 import { deriveBillingStatus } from "@/lib/stripe/derive";
 import type { LiveBillingDetail } from "@/lib/stripe/types";
@@ -518,7 +519,7 @@ export async function fillClientBrainsFromWebsite(
   const list = Array.isArray(ids) ? ids.filter((i): i is string => typeof i === "string" && !!i) : [];
   const session = await auth();
   const by = session?.user?.name || "Team";
-  const res = await fillBrainsFromWebsite(list, by, prisma);
+  const res = await fillBrainsFromWebsite(list, by, prisma, TEAM_FILL_SOURCE);
   revalidatePath("/analytics/clients");
   return res;
 }

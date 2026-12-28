@@ -1,9 +1,9 @@
 /**
  * Dev tool (team only): mint a 30-minute agent run token for local checks of
- * /api/agent-mcp, before the chat (Plan 5) and the sidecar runner (Plan 3) exist.
+ * /api/agent-mcp. --access is the level the run reads and works at (default agency).
  *
  * Usage:
- *   npm run agent:token -- --agency <Agency id> [--client <ClientAccount id>] --agent <sonic|seo|content|ads> [--chat <id>]
+ *   npm run agent:token -- --agency <Agency id> [--client <ClientAccount id>] [--access agency|team] [--chat <id>]
  *
  * Prints the token and a ready-to-use `--mcp-config` JSON for `claude -p`, pointing
  * at http://localhost:3000/api/agent-mcp. Prints no secret other than the run
@@ -11,9 +11,10 @@
  * Exit: 0 token printed, 1 bad input or unknown agency/client, 2 AUTH_SECRET unset.
  */
 import "dotenv/config";
+import { accessArg } from "../src/lib/agency-agents/dev-runner-frames";
 import { assertPlatformDatabase } from "../src/lib/platform/db-guard";
 
-type Args = { agency?: string; client?: string; agent?: string; chat?: string; help: boolean };
+type Args = { agency?: string; client?: string; access?: string; chat?: string; help: boolean };
 
 function parseArgs(argv: string[]): Args {
   const out: Args = { help: false };
@@ -22,14 +23,14 @@ function parseArgs(argv: string[]): Args {
     if (a === "--help" || a === "-h") out.help = true;
     else if (a === "--agency") out.agency = argv[++i];
     else if (a === "--client") out.client = argv[++i];
-    else if (a === "--agent") out.agent = argv[++i];
+    else if (a === "--access") out.access = argv[++i];
     else if (a === "--chat") out.chat = argv[++i];
   }
   return out;
 }
 
 const USAGE =
-  "Usage: npm run agent:token -- --agency <Agency id> [--client <ClientAccount id>] --agent <sonic|seo|content|ads> [--chat <id>]";
+  "Usage: npm run agent:token -- --agency <Agency id> [--client <ClientAccount id>] [--access agency|team] [--chat <id>]";
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
@@ -39,7 +40,7 @@ async function main(): Promise<number> {
   }
   assertPlatformDatabase(process.env.DATABASE_URL);
 
-  const { AGENT_KEYS } = await import("../src/lib/agency-agents/brain-profile");
+  const { ASSISTANT_KEY } = await import("../src/lib/agency-agents/brain-profile");
   const { signAgentRunToken } = await import("../src/lib/agency-agents/run-token");
 
   if (!process.env.AUTH_SECRET) {
@@ -50,9 +51,9 @@ async function main(): Promise<number> {
     console.error(`--agency is required.\n${USAGE}`);
     return 1;
   }
-  const agentKey = (AGENT_KEYS as readonly string[]).find((k) => k === args.agent);
-  if (!agentKey) {
-    console.error(`--agent must be one of: ${AGENT_KEYS.join(", ")}.\n${USAGE}`);
+  const access = accessArg(args.access);
+  if (!access) {
+    console.error(`--access must be agency or team.\n${USAGE}`);
     return 1;
   }
 
@@ -80,7 +81,8 @@ async function main(): Promise<number> {
       agencyId: agency.id,
       clientAccountId: args.client ?? null,
       chatId,
-      agentKey: agentKey as (typeof AGENT_KEYS)[number],
+      agentKey: ASSISTANT_KEY,
+      access,
     });
     if (!token) {
       console.error("AUTH_SECRET is not set; run tokens are signed with it.");
@@ -98,14 +100,12 @@ async function main(): Promise<number> {
     };
     console.log(`Agency: ${agency.name} (${agency.id})`);
     console.log(`Client: ${args.client ?? "(none, agency-level chat)"}`);
-    console.log(`Agent: ${agentKey}   Chat: ${chatId}   Valid for 30 minutes`);
+    console.log(`Access: ${access}   Chat: ${chatId}   Valid for 30 minutes`);
     console.log("\nToken:");
     console.log(token);
     console.log("\n--mcp-config JSON for claude -p:");
     console.log(JSON.stringify(mcpConfig));
-    console.log(
-      "\nThe agency still needs the features tool:agents and agent:" + agentKey + " (the house agency passes every key).",
-    );
+    if (access === "AGENCY") console.log("\nThe agency still needs the feature tool:agents (the house agency passes every key).");
     return 0;
   } finally {
     await prisma.$disconnect();

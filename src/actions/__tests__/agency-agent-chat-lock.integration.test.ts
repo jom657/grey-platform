@@ -51,10 +51,10 @@ run("sendAgentMessage lock against a real database", () => {
     });
     const usable = [];
     for (const ag of agencies) {
-      if (agentAccessBlock(ag, "seo") === null && (await agentRunCapBlock(ag.id)) === null) usable.push(ag);
+      if (agentAccessBlock(ag, "AGENCY") === null && (await agentRunCapBlock(ag.id)) === null) usable.push(ag);
     }
     const pick = usable.find((ag) => ag.kind === "HOUSE") ?? usable[0];
-    if (!pick) throw new Error("No agency in this database may run the SEO agent");
+    if (!pick) throw new Error("No agency in this database may run the AI agent");
     agencyId = pick.id;
     userId = (await prisma.user.findFirstOrThrow({ where: { role: "ADMIN", isActive: true }, select: { id: true } })).id;
     portalAuth.mockResolvedValue({ viewer: "team", userId, agencyId, teamRole: "ADMIN", canWrite: true });
@@ -74,7 +74,7 @@ run("sendAgentMessage lock against a real database", () => {
     for (let i = 0; i < ROUNDS; i++) {
       enqueueAgentRun.mockClear();
       const chat = await prisma.agentChat.create({
-        data: { agencyId, clientAccountId: null, agentKey: "seo", title: TITLE, createdById: userId },
+        data: { agencyId, clientAccountId: null, agentKey: "assistant", access: "AGENCY", title: TITLE, createdById: userId },
         select: { id: true },
       });
       made.push(chat.id);

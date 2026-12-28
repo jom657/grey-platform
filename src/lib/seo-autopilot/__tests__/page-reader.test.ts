@@ -1,5 +1,8 @@
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
+
 import { parsePageHead, detectSeoPluginFromHtml, readPage } from "@/lib/seo-autopilot/page-reader";
 
 const realFetch = global.fetch;
@@ -132,5 +135,34 @@ describe("readPage", () => {
   test("network failure → error with null status", async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error("ECONNRESET")) as unknown as typeof fetch;
     expect(await readPage("https://acme.com/")).toEqual({ status: "error", httpStatus: null });
+  });
+  test("an inside address, or a page that redirects to one, is an error and never read", async () => {
+    const f = mockFetchSequence([]);
+    expect(await readPage("http://169.254.169.254/latest")).toEqual({ status: "error", httpStatus: null });
+    lookup.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
+    expect(await readPage("https://acme.com/")).toEqual({ status: "error", httpStatus: null });
+    expect(f).not.toHaveBeenCalled();
+    f.mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://127.0.0.1:6379/" } }));
+    expect(await readPage("https://acme.com/")).toEqual({ status: "error", httpStatus: null });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  test("http to https and www redirects are still read", async () => {
+    const f = jest
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 301, headers: { location: "https://acme.com/x" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 301, headers: { location: "https://www.acme.com/x" } }))
+      .mockResolvedValueOnce(new Response(PAGE, { status: 200, headers: { "content-type": "text/html" } }));
+    global.fetch = f as unknown as typeof fetch;
+    expect((await readPage("http://acme.com/x")).status).toBe("ok");
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  test("the WordPress fallback never sends the login to another host", async () => {
+    const f = jest
+      .fn()
+      .mockResolvedValueOnce(new Response("denied", { status: 403, headers: { "content-type": "text/html" } }))
+      .mockImplementation(async () => new Response(null, { status: 302, headers: { location: "https://evil.example/" } }));
+    global.fetch = f as unknown as typeof fetch;
+    expect((await readPage("https://acme.com/x", { wp: { siteUrl: "https://acme.com", username: "u", appPassword: "p" } })).status).toBe("blocked");
+    expect(f.mock.calls.every(([url]) => new URL(String(url)).host === "acme.com")).toBe(true);
   });
 });

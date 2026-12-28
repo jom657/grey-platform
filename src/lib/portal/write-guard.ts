@@ -18,3 +18,12 @@ export async function requirePortalWrite(): Promise<{ ok: true; me: PortalWriter
   if (!me.canWrite) return { ok: false, error: TEAM_READ_ONLY };
   return { ok: true, me: me as PortalWriter };
 }
+
+// For agent chats only: any signed-in portal viewer, a team MEMBER included.
+// It does NOT check the role. The caller must check canWriteInChat(me, access)
+// (src/lib/agency-agents/visibility.ts) next, with the chat's access level.
+export async function requireTeamChatWrite(): Promise<{ ok: true; me: PortalContext } | { ok: false; error: string }> {
+  const me = await portalAuth();
+  if (!me) return { ok: false, error: "Please sign in again." };
+  return { ok: true, me };
+}

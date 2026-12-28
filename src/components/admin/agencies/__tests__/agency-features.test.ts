@@ -93,14 +93,13 @@ describe("AgencyFeatures groups", () => {
     expect(html).toMatch(/id="feature-tool:lsa"[^>]*>.*?Off</);
   });
 
-  it("an agent that is off says to contact the account manager in the read-only view", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(AgencyFeatures, { agency: agencyWith(["tool:agents"]), host: "portal", viewer: "agency", enabledModules: [] }),
-    );
-    // Three agents off, plus every tool and the agents feature itself is on.
-    const off = html.split("Contact your account manager to add this").length - 1;
-    expect(off).toBeGreaterThanOrEqual(3);
-    expect(html).toMatch(/SEO<\/span>.*?Contact your account manager to add this/);
+  it("AI agents that are off say to contact the account manager in the read-only view", () => {
+    const group = (features: string[]) =>
+      renderToStaticMarkup(
+        React.createElement(AgencyFeatures, { agency: agencyWith(features), host: "portal", viewer: "agency", enabledModules: [] }),
+      ).split('aria-label="AI agents"')[1];
+    expect(group([])).toContain("Contact your account manager to add this");
+    expect(group(["tool:agents"])).not.toContain("Contact your account manager to add this");
   });
 });
 
@@ -155,15 +154,14 @@ describe("visibleTools", () => {
 });
 
 describe("AgencyFeatures AI agents group", () => {
-  it("lists the feature and SEO, Content and Ads (not Sonic), checked from stored keys", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(AgencyFeatures, { agency: agencyWith(["tool:agents", "agent:seo"]) }),
-    );
-    expect(html).toContain("AI agents");
-    expect(html).toMatch(/aria-checked="true"[^>]*id="feature-tool:agents"/);
-    expect(html).toMatch(/aria-checked="true"[^>]*id="feature-agent:seo"/);
-    expect(html).toMatch(/aria-checked="false"[^>]*id="feature-agent:content"/);
-    expect(html).toContain('id="feature-agent:ads"');
-    expect(html).not.toContain("feature-agent:sonic");
+  it("is one switch, checked from tool:agents; the old per-agent keys show nothing", () => {
+    const group = (features: string[]) =>
+      renderToStaticMarkup(React.createElement(AgencyFeatures, { agency: agencyWith(features) })).split('aria-label="AI agents"')[1];
+    const on = group(["tool:agents", "agent:seo"]);
+    expect(on.match(/role="switch"/g)).toHaveLength(1);
+    expect(on).toMatch(/aria-checked="true"[^>]*id="feature-tool:agents"/);
+    expect(on).toContain("1 of 1 on");
+    expect(on).not.toContain("agent:seo");
+    expect(group(["agent:seo", "agent:content", "agent:ads"])).toMatch(/aria-checked="false"[^>]*id="feature-tool:agents"/);
   });
 });

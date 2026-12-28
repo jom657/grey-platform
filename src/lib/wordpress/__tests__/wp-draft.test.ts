@@ -1,4 +1,6 @@
 // wpCreateDraft: a draft post or page through wpFetch, which keeps the outbound guard.
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
 import { WpNotDraftError, wpCreateDraft, wpUpdateDraft } from "@/lib/wordpress/client";
 import { OutboundBlockedError } from "@/lib/platform/outbound";
 
