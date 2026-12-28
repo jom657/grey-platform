@@ -1,3 +1,6 @@
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
+
 import {
   insertImageIntoFirstGallery,
   wpUploadMedia,
@@ -6,6 +9,10 @@ import {
   wpDetectSeoPlugin,
   wpSlugTaken,
   wpListPosts,
+  wpListCategories,
+  wpPublicList,
+  wpRecentPostCards,
+  wpTestConnection,
 } from "@/lib/wordpress/client";
 
 const GALLERY = `<!-- wp:paragraph --><p>Hi</p><!-- /wp:paragraph -->
@@ -131,5 +138,53 @@ describe("blog helpers", () => {
       .spyOn(global, "fetch")
       .mockResolvedValue(json([{ id: 1, slug: "a", link: "https://acme.com/a/", title: { rendered: "A &amp; B" } }]));
     expect(await wpListPosts(creds, 5)).toEqual([{ id: 1, slug: "a", url: "https://acme.com/a/", title: "A & B" }]);
+  });
+});
+
+// Every call goes through the address guard (site-guard.test.ts covers the guard itself).
+describe("only public websites", () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const redirect = (location: string) => new Response(null, { status: 301, headers: { location } });
+  const at = (siteUrl: string) => ({ siteUrl, username: "u", appPassword: "p" });
+  const CALLS: [string, (site: string) => Promise<unknown>][] = [
+    ["wpListPosts", (s) => wpListPosts(at(s))],
+    ["wpListCategories", (s) => wpListCategories(at(s))],
+    ["wpSlugTaken", (s) => wpSlugTaken(at(s), "a")],
+    ["wpDetectSeoPlugin", (s) => wpDetectSeoPlugin(at(s))],
+    ["wpCreatePost", (s) => wpCreatePost(at(s), { title: "T", slug: "a", html: "", excerpt: "", seo: null })],
+    ["wpUploadMedia", (s) => wpUploadMedia(at(s), Buffer.from("x"), "a.jpg", { altText: "", caption: "", title: "" })],
+    ["wpRecentPostCards", (s) => wpRecentPostCards(s)],
+    ["wpPublicList", (s) => wpPublicList(s, "pages")],
+  ];
+  let f: jest.SpyInstance;
+  beforeEach(() => {
+    f = jest.spyOn(global, "fetch").mockImplementation(async () => json([]));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each(CALLS)("%s refuses an inside address without a request", async (_name, call) => {
+    await expect(call("https://10.0.0.5")).rejects.toThrow(/can't be used/);
+    lookup.mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }]);
+    await expect(call("https://acme.com")).rejects.toThrow(/can't be used/);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it.each(CALLS)("%s never goes on to another host", async (_name, call) => {
+    f.mockImplementation(async () => redirect("https://evil.example/collect"));
+    await expect(call("https://acme.com")).rejects.toThrow(/different address/);
+    expect(f.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(["acme.com"]);
+  });
+
+  it("the login follows a www redirect, so the connection test works there", async () => {
+    f.mockResolvedValueOnce(redirect("https://www.acme.com/wp-json/wp/v2/users/me?context=edit")).mockResolvedValueOnce(json({ name: "Ed" }));
+    expect(await wpTestConnection(at("https://acme.com"))).toEqual({ ok: true, user: "Ed" });
+    expect((f.mock.calls[1][1].headers as Record<string, string>).Authorization).toMatch(/^Basic /);
+  });
+
+  it("a failed connection test says what is wrong with the address in plain words", async () => {
+    expect(await wpTestConnection(at("https://169.254.169.254"))).toEqual({
+      ok: false,
+      error: "That address can't be used. Enter the website's public address, like https://example.com",
+    });
   });
 });

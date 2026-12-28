@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { encryptKey, decryptKey } from "@/lib/agents/security/crypto";
 import type { WpCreds } from "@/lib/wordpress/client";
 import { sameWpSite } from "@/lib/wordpress/same-site";
+import { NOT_PUBLIC_SITE, SiteAddressError, assertNotPrivateSite, normalizeWpUrl } from "@/lib/wordpress/site-guard";
 import { ALL_CHANNELS } from "@/lib/blog/constants";
 import { parseChannelInput } from "@/lib/youtube/channel";
 import { contentFeatureBlock } from "@/lib/blog/content-feature";
@@ -115,6 +116,7 @@ export function buildBlogConfigPatch(input: BlogConfigInput): Prisma.BlogAutomat
   if (input.wpSiteUrl !== undefined) {
     const v = input.wpSiteUrl?.trim().replace(/\/+$/, "") || null;
     if (v && !/^https:\/\//.test(v)) throw new BlogConfigError("WordPress URL must start with https://");
+    if (v && !normalizeWpUrl(v)) throw new BlogConfigError(NOT_PUBLIC_SITE);
     patch.wpSiteUrl = v;
   }
   if (input.wpUsername !== undefined) patch.wpUsername = input.wpUsername?.trim() || null;
@@ -187,6 +189,7 @@ export async function updateBlogConfigWith(
     const picked: BlogConfigInput = {};
     for (const k of allowed) if (input[k] !== undefined) (picked as Record<string, unknown>)[k] = input[k];
     const data = buildBlogConfigPatch(picked);
+    if (typeof data.wpSiteUrl === "string") await assertNotPrivateSite(data.wpSiteUrl);
     const existing = await db.blogAutomationConfig.findFirst({
       where: { clientAccountId },
       select: { id: true, wpSiteUrl: true, wpUsername: true, wpAppPasswordEnc: true },
@@ -209,7 +212,7 @@ export async function updateBlogConfigWith(
     if (res.count === 0) return { ok: false, error: "Already handled" };
     return { ok: true };
   } catch (e) {
-    if (e instanceof BlogConfigError) return { ok: false, error: e.message };
+    if (e instanceof BlogConfigError || e instanceof SiteAddressError) return { ok: false, error: e.message };
     throw e;
   }
 }

@@ -1,3 +1,5 @@
+const lookup: jest.Mock = jest.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+jest.mock("node:dns/promises", () => ({ lookup: (...a: unknown[]) => lookup(...a) }));
 import { fakeContentDb, type ContentTables } from "@/lib/tool-pages/__tests__/fake-content-db";
 
 let db: ReturnType<typeof fakeContentDb>;
@@ -598,6 +600,29 @@ describe("review fixes", () => {
       hasWpPassword: true,
     });
     expect(t.blogAutomationConfig[0]).toMatchObject({ wpSiteUrl: "https://new.example", wpUsername: "ed", wpAppPasswordEnc: "enc:fresh" });
+  });
+
+  it("an address inside our network is refused in plain words, on save and on test", async () => {
+    const error = "That address can't be used. Enter the website's public address, like https://example.com";
+    for (const url of ["https://127.0.0.1", "https://redis.railway.internal", "https://a.example:8443"]) {
+      expect(await savePortalBlogSettings(clientOfA, { wpSiteUrl: url })).toEqual({ ok: false, error });
+      expect(await testPortalBlogWordPress(clientOfA, { url, user: "x", password: "y" })).toEqual({ ok: false, error });
+    }
+    expect(wpTestConnection).not.toHaveBeenCalled();
+    lookup.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
+    expect(await savePortalBlogSettings(clientOfA, { wpSiteUrl: "https://inside.example" })).toEqual({ ok: false, error });
+    expect(t.blogAutomationConfig[0]).toMatchObject({ wpSiteUrl: "https://a.example", wpAppPasswordEnc: "enc:hunter2" });
+  });
+
+  it("what the address check found during a test reaches agency users as it is", async () => {
+    for (const error of [
+      "That address can't be used. Enter the website's public address, like https://example.com",
+      "We couldn't find that website. Check the address and try again.",
+      "That website sends visitors to a different address. Enter the address it opens at.",
+    ]) {
+      wpTestConnection.mockResolvedValue({ ok: false, error });
+      expect(await testPortalBlogWordPress(clientOfA, {})).toEqual({ ok: false, error });
+    }
   });
 
   it("N3: no website is told to agency users without the team's Clients page", async () => {

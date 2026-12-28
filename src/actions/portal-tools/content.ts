@@ -36,6 +36,7 @@ import type { ResearchRow } from "@/lib/blog/research/score";
 import { takeAgencyRunNow } from "@/lib/tool-pages/run-now";
 import { loadContentPage, type ContentPageData } from "@/lib/tool-pages/content";
 import { portalErrorText, type ToolTab } from "@/lib/tool-pages/types";
+import { NOT_PUBLIC_SITE, SITE_NOT_FOUND, SITE_REDIRECTS } from "@/lib/wordpress/site-guard";
 import type { BlogPostView, ChooserView, KeywordRunView, PortalBlogSettings } from "@/components/tools/content/content-actions";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -50,7 +51,7 @@ const FEATURE_OFF = "Content isn't turned on for your agency.";
 const AUTOMATION_OFF = "Automatic runs are off for your plan.";
 const ASK_TO_ADD = "Ask your account manager to add clients.";
 /** Helper texts an agency user may see as they are. Anything else is a provider or internal error. */
-const PLAIN = new Set([
+const PLAIN = new Set<string>([
   NOT_FOUND,
   ALREADY,
   "Choose at least one place to publish",
@@ -60,6 +61,9 @@ const PLAIN = new Set([
   "This topic is already being written, so it can't be removed",
   "This topic is already being written, so it can't be moved",
   "Enter a topic",
+  NOT_PUBLIC_SITE,
+  SITE_NOT_FOUND,
+  SITE_REDIRECTS,
 ]);
 /** Helper texts that mean someone else got there first. */
 const LOST_CLAIM = new Set([

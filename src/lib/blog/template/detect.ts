@@ -4,6 +4,7 @@
 // (--e-global-color-*), WordPress theme presets (--wp--preset--color--*), and the
 // <meta name="theme-color">. Read-only; nothing on the site is changed.
 import { normalize, luminance } from "@/lib/blog/template/brand";
+import { fetchPublicPage } from "@/lib/wordpress/site-guard";
 
 export type DetectedColor = { name: string; hex: string };
 export type DetectResult = { accent: string | null; dark: string | null; found: DetectedColor[] };
@@ -12,7 +13,7 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/
 
 async function get(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12_000), redirect: "follow" });
+    const res = await fetchPublicPage(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12_000) });
     if (!res.ok) return null;
     return (await res.text()).slice(0, 2_000_000);
   } catch {

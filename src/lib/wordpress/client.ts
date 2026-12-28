@@ -1,8 +1,11 @@
 import { assertOutboundAllowed } from "@/lib/platform/outbound";
+import { fetchWpApi } from "@/lib/wordpress/site-guard";
 // Minimal WordPress REST client (application-password Basic auth). Used by the
 // photo automation (media library + the first Gutenberg gallery on a chosen
 // page) and the blog automation (live posts). Never restructures a page:
 // no modern gallery block → we leave the page alone and report it.
+// Every request goes through fetchWpApi (public websites only, same-site redirects only):
+// the site address is typed by agencies. Never call fetch here.
 
 export type WpCreds = { siteUrl: string; username: string; appPassword: string };
 
@@ -19,7 +22,7 @@ async function wpFetch(
   init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}
 ) {
   if ((init.method ?? "GET").toUpperCase() !== "GET") assertOutboundAllowed("wordpress", creds.siteUrl);
-  const res = await fetch(`${creds.siteUrl}/wp-json/wp/v2${path}`, {
+  const res = await fetchWpApi(creds.siteUrl, `/wp-json/wp/v2${path}`, {
     ...init,
     headers: headers(creds, init.headers ?? {}),
     signal: AbortSignal.timeout(30_000),
@@ -131,9 +134,9 @@ type EmbeddedMedia = { source_url?: string; media_details?: { sizes?: Record<str
  * for the blog template's "Related Reading" cards. Non-WordPress sites return [].
  */
 export async function wpRecentPostCards(siteUrl: string, n = 30): Promise<{ title: string; url: string; image: string | null }[]> {
-  const base = siteUrl.replace(/\/+$/, "");
-  const res = await fetch(
-    `${base}/wp-json/wp/v2/posts?per_page=${n}&orderby=date&order=desc&_embed=wp:featuredmedia&_fields=link,title,_links,_embedded`,
+  const res = await fetchWpApi(
+    siteUrl,
+    `/wp-json/wp/v2/posts?per_page=${n}&orderby=date&order=desc&_embed=wp:featuredmedia&_fields=link,title,_links,_embedded`,
     { signal: AbortSignal.timeout(15_000) }
   );
   if (!res.ok) return [];
@@ -159,10 +162,9 @@ export async function wpRecentPostCards(siteUrl: string, n = 30): Promise<{ titl
  * already owns a keyword. Non-WordPress sites just return [].
  */
 export async function wpPublicList(siteUrl: string, type: "pages" | "posts"): Promise<{ title: string; url: string }[]> {
-  const base = siteUrl.replace(/\/+$/, "");
   const out: { title: string; url: string }[] = [];
   for (let page = 1; page <= 3; page++) {
-    const res = await fetch(`${base}/wp-json/wp/v2/${type}?per_page=100&page=${page}&_fields=link,title`, {
+    const res = await fetchWpApi(siteUrl, `/wp-json/wp/v2/${type}?per_page=100&page=${page}&_fields=link,title`, {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) break;
@@ -189,7 +191,7 @@ export async function wpListCategories(creds: WpCreds): Promise<{ id: number; na
 
 /** Yoast / RankMath register REST namespaces; the root index lists them. */
 export async function wpDetectSeoPlugin(creds: WpCreds): Promise<"yoast" | "rankmath" | null> {
-  const res = await fetch(`${creds.siteUrl}/wp-json/`, { headers: headers(creds), signal: AbortSignal.timeout(15_000) });
+  const res = await fetchWpApi(creds.siteUrl, "/wp-json/", { headers: headers(creds), signal: AbortSignal.timeout(15_000) });
   if (!res.ok) return null;
   const ns = ((await res.json()) as { namespaces?: string[] }).namespaces ?? [];
   if (ns.some((n) => n.startsWith("yoast/"))) return "yoast";

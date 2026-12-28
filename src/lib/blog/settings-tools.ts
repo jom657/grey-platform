@@ -5,6 +5,7 @@ import { detectSiteBrand } from "@/lib/blog/template/detect";
 import { buildPalette, type BlogDesign, type Palette } from "@/lib/blog/template/brand";
 import { siteSetupCss } from "@/lib/blog/template/site-css";
 import { sameWpSite } from "@/lib/wordpress/same-site";
+import { NOT_PUBLIC_SITE, normalizeWpUrl } from "@/lib/wordpress/site-guard";
 
 export { sameWpSite };
 
@@ -42,6 +43,7 @@ export async function testWordPressLogin(
   };
   if (!creds.siteUrl || !creds.username || !creds.appPassword) return { ok: false, error: "Enter the site URL, username and app password" };
   if (!/^https:\/\//.test(creds.siteUrl)) return { ok: false, error: "WordPress URL must start with https://" };
+  if (!normalizeWpUrl(creds.siteUrl)) return { ok: false, error: NOT_PUBLIC_SITE };
   const t = await wpTestConnection(creds);
   if (!t.ok) return { ok: false, error: t.error };
   const categories = await wpListCategories(creds).catch(() => []);
