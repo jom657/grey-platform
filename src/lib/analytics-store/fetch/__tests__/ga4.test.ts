@@ -101,9 +101,29 @@ it("a property whose quota is nearly spent is not called again", async () => {
 });
 
 describe("GA4 response shape", () => {
-  it("a report without metricHeaders is an unexpected shape (an empty report still has them)", async () => {
-    mockFetch([{ match: () => true, json: { rowCount: 0, kind: "analyticsData#runReport" } }]);
+  it("an answer that isn't a runReport answer is an unexpected shape", async () => {
+    mockFetch([{ match: () => true, json: {} }]);
     await expect(fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"))).rejects.toThrow(/unexpected response shape.*metricHeaders/);
+  });
+
+  it("a day with no visits (a runReport answer with no headers and no rows) loads as zeros", async () => {
+    // What GA sends for a day with nothing recorded: no metricHeaders, no rows, no rowCount.
+    const empty = { kind: "analyticsData#runReport", metadata: { currencyCode: "USD", timeZone: "America/New_York" } };
+    mockFetch([{ match: () => true, json: empty }]);
+    const res = await fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"));
+    expect(res.totals[0]).toMatchObject({ day: "2026-11-30", sessions: 0, total_users_distinct: 0 });
+    expect(res.rows).toEqual([]);
+    expect(res.also?.every((l) => l.rows.length === 0)).toBe(true);
+  });
+
+  it("no headers but a row count above zero is an unexpected shape, never a zero day", async () => {
+    mockFetch([{ match: () => true, json: { kind: "analyticsData#runReport", rowCount: 4 } }]);
+    await expect(fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"))).rejects.toThrow(/unexpected response shape/);
+  });
+
+  it("no headers but rows is an unexpected shape", async () => {
+    mockFetch([{ match: () => true, json: { kind: "analyticsData#runReport", rows: [{ metricValues: [{ value: "5" }] }] } }]);
+    await expect(fetchDay(source("GOOGLE_GA", "123"), "2026-11-30", googleLogin("t"))).rejects.toThrow(/unexpected response shape/);
   });
 
   it("rowCount > 0 with no rows is an unexpected shape", async () => {
