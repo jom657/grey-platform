@@ -494,7 +494,9 @@ describe('gbp_profile_update', () => {
 
   it('special hours need regular hours', async () => {
     gbpImpl.getLocationProfile = async () => ({ ...structuredClone(LIVE), regularHours: [] })
-    const r = await call({ specialHours: [{ date: '2026-12-25', closed: true }] })
+    // Special hours must be from today to a year ahead, so a fixed date would expire.
+    const date = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)
+    const r = await call({ specialHours: [{ date, closed: true }] })
     expect(r.content[0].text).toBe('Error: Special hours need regular hours. Add regularHours too.')
   })
 
