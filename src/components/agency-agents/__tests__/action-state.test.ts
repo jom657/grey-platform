@@ -18,6 +18,7 @@ const view = (over: Partial<Parameters<typeof actionButtons>[0]> = {}) => ({
   status: 'PENDING' as const,
   actionKind: 'gbp_post' as const,
   canCancel: false,
+  byAccountTeam: false,
   ...over,
 })
 
@@ -57,15 +58,27 @@ describe('actionButtons', () => {
   it('a kind with no edit fields has no Edit', () => {
     expect(actionButtons(view({ actionKind: 'seo_fix' }), true)).toMatchObject({ approve: true, edit: false, dismiss: true })
   })
+
+  it("our team's finished work has no buttons for the agency, whatever else the card says", () => {
+    for (const status of ['DONE', 'PENDING', 'FAILED'] as const) {
+      const b = actionButtons(view({ status, canCancel: true, byAccountTeam: true }), true)
+      expect([status, b.approve, b.edit, b.dismiss, b.cancel]).toEqual([status, false, false, false, false])
+    }
+  })
 })
 
 describe('actionChip', () => {
   it('names each status with its tone', () => {
-    expect(actionChip('PENDING')).toEqual({ label: 'Waiting for approval', tone: 'warn' })
-    expect(actionChip('RUNNING')).toEqual({ label: 'Running', tone: 'info' })
-    expect(actionChip('DONE')).toEqual({ label: 'Done', tone: 'good' })
-    expect(actionChip('FAILED')).toEqual({ label: 'Failed', tone: 'bad' })
-    expect(actionChip('DISMISSED')).toEqual({ label: 'Dismissed', tone: 'muted' })
+    const chip = (status: Parameters<typeof actionChip>[0]['status']) => actionChip({ status, byAccountTeam: false })
+    expect(chip('PENDING')).toEqual({ label: 'Waiting for approval', tone: 'warn' })
+    expect(chip('RUNNING')).toEqual({ label: 'Running', tone: 'info' })
+    expect(chip('DONE')).toEqual({ label: 'Done', tone: 'good' })
+    expect(chip('FAILED')).toEqual({ label: 'Failed', tone: 'bad' })
+    expect(chip('DISMISSED')).toEqual({ label: 'Dismissed', tone: 'muted' })
+  })
+
+  it("says who did our team's finished work", () => {
+    expect(actionChip({ status: 'DONE', byAccountTeam: true })).toEqual({ label: 'Done by your account team', tone: 'good' })
   })
 })
 
@@ -181,7 +194,7 @@ describe('Business Profile update approve body', () => {
   })
 
   it('profile update has Edit (description and reason)', () => {
-    expect(actionButtons({ status: 'PENDING', actionKind: 'gbp_profile_update', canCancel: false }, true)).toMatchObject({ approve: true, edit: true })
+    expect(actionButtons({ status: 'PENDING', actionKind: 'gbp_profile_update', canCancel: false, byAccountTeam: false }, true)).toMatchObject({ approve: true, edit: true })
   })
 
   it('wordDiff marks the words that changed on each side', () => {

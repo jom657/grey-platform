@@ -114,7 +114,7 @@ export function ClientsTable({
   clients: ClientAccountWithProject[];
   onEdit: (client: ClientAccountWithProject) => void;
   onEditAiContext: (client: ClientAccountWithProject) => void;
-  /** Opens the AI agents chat for the row's client. Omit to hide the button. */
+  /** Opens the AI agent's chat for the row's client. Omit to hide the button. */
   onChatWithAi?: (client: ClientAccountWithProject) => void;
   host?: ClientsHost;
   /** The team's table inside the agency's portal: rows open the portal client page. */

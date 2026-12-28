@@ -11,12 +11,7 @@ const FEATURES: Record<string, string[]> = { agA: ['tool:gbp'], agCanary: ['tool
 jest.mock('@/lib/prisma', () => ({
   __esModule: true,
   default: {
-    clientAccount: {
-      findUnique: jest.fn(async (a: { where: { id: string } }) => {
-        const agencyId = AGENCY_OF[a.where.id]
-        return agencyId ? { agency: { kind: 'WHITE_LABEL', name: 'Agency', features: FEATURES[agencyId] } } : null
-      }),
-    },
+    agency: { findUnique: jest.fn(async (a: { where: { id: string } }) => ({ kind: 'WHITE_LABEL', features: FEATURES[a.where.id] })) },
   },
 }))
 
@@ -150,6 +145,7 @@ const action = (clientAccountId: string, over: Row = {}): Row => ({
   chatId: `chat-${clientAccountId}`,
   messageId: 'm1',
   agentKey: 'seo',
+  access: 'AGENCY',
   kind: 'ACTION',
   actionKind: 'gbp_profile_update',
   payload: payloadFor(clientAccountId),

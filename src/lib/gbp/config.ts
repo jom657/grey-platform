@@ -11,6 +11,7 @@ export type GbpDb = {
   gbpPost: {
     findFirst(args: any): Promise<any>;
     updateMany(args: any): Promise<any>;
+    updateManyAndReturn(args: any): Promise<any[]>;
     update(args: any): Promise<any>;
     create(args: any): Promise<any>;
   };

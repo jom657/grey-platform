@@ -360,10 +360,12 @@ ANALYTICS_FETCH=""
 # production. Unset/anything else = off, and sends fail with "Agents are not running right now."
 # In live the worker always starts.
 AGENTS=""
-# Agent runs in parallel across all agencies (default 2). Per agency it is one at a time, except
-# the house agency (AGENT_HOUSE_CONCURRENT, default 3). In-process counters: single instance.
+# Agent runs in parallel across all agencies (default 2). Every agency, Magnet Marketing included,
+# gets one run of its own at a time. Our team's runs are counted apart, over all agencies together,
+# and take at most this number minus one, so they never fill every place. With 1, a team run can
+# still hold the only place and an agency waits for it. Must not be higher than the sidecar's SIDECAR_AGENT_MAX,
+# or the sidecar refuses the extra runs as busy. In-process counters: single instance.
 AGENT_MAX_CONCURRENT="2"
-AGENT_HOUSE_CONCURRENT="3"
 # Public URL of the agent MCP server the sidecar calls back (e.g. https://<app>/api/agent-mcp).
 AGENT_MCP_URL=""
 ```

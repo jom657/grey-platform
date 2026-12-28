@@ -3,7 +3,7 @@
  */
 // Daily AI usage alerts. Prisma is an in-memory fake; notifyDiscord runs for real
 // against a mocked fetch, so the OUTBOUND_MODE refusal is the real one.
-type Usage = { id: string; agencyId: string; month: string; runs: number; capWarnedAt: Date | null }
+type Usage = { id: string; agencyId: string; month: string; runs: number; teamImages: number; teamDataSpendUsd: number; capWarnedAt: Date | null }
 type Ev = {
   id: string
   agencyId: string | null
@@ -22,8 +22,16 @@ const events: Ev[] = []
 const settings = { aiUsageBudgetAlertedOn: null as string | null }
 const caps: Record<string, number | null> = {}
 
+// So a query that filters on the source is seen by the tests.
+type SourceFilter = { source?: { not: string } }
+const sourceFits = (e: Ev, where: SourceFilter) => !where.source || e.source !== where.source.not
+
 const prismaMock = {
   agentUsage: {
+    // Read by the real agentUsageSummary, like agency.findUnique below.
+    findUnique: jest.fn(async ({ where }: { where: { agencyId_month: { agencyId: string } } }) =>
+      usage.find((u) => u.agencyId === where.agencyId_month.agencyId) ?? null,
+    ),
     findMany: jest.fn(async ({ where }: { where: { month: string } }) =>
       usage.filter((u) => u.month === where.month && u.capWarnedAt === null && u.runs > 0),
     ),
@@ -34,27 +42,27 @@ const prismaMock = {
   },
   aiUsageEvent: {
     findMany: jest.fn(
-      async ({ where, take }: { where: { createdAt: { gte: Date }; costUsd: { gte: number } }; take: number }) =>
+      async ({ where, take }: { where: SourceFilter & { createdAt: { gte: Date }; costUsd: { gte: number } }; take: number }) =>
         events
           .filter(
             (e) =>
-              e.createdAt >= where.createdAt.gte && e.alertedAt === null && (e.costUsd ?? -1) >= where.costUsd.gte,
+              sourceFits(e, where) && e.createdAt >= where.createdAt.gte && e.alertedAt === null && (e.costUsd ?? -1) >= where.costUsd.gte,
           )
           .sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0))
           .slice(0, take),
     ),
     count: jest.fn(
-      async ({ where }: { where: { createdAt: { gte: Date }; costUsd: { gte: number } } }) =>
+      async ({ where }: { where: SourceFilter & { createdAt: { gte: Date }; costUsd: { gte: number } } }) =>
         events.filter(
-          (e) => e.createdAt >= where.createdAt.gte && e.alertedAt === null && (e.costUsd ?? -1) >= where.costUsd.gte,
+          (e) => sourceFits(e, where) && e.createdAt >= where.createdAt.gte && e.alertedAt === null && (e.costUsd ?? -1) >= where.costUsd.gte,
         ).length,
     ),
     updateMany: jest.fn(async ({ where, data }: { where: { id: { in: string[] } }; data: { alertedAt: Date } }) => {
       for (const e of events) if (where.id.in.includes(e.id)) e.alertedAt = data.alertedAt
       return { count: 0 }
     }),
-    aggregate: jest.fn(async ({ where }: { where: { createdAt: { gte: Date } } }) => ({
-      _sum: { costUsd: events.filter((e) => e.createdAt >= where.createdAt.gte).reduce((s, e) => s + (e.costUsd ?? 0), 0) },
+    aggregate: jest.fn(async ({ where }: { where: SourceFilter & { createdAt: { gte: Date } } }) => ({
+      _sum: { costUsd: events.filter((e) => sourceFits(e, where) && e.createdAt >= where.createdAt.gte).reduce((s, e) => s + (e.costUsd ?? 0), 0) },
     })),
   },
   systemSettings: {
@@ -65,6 +73,11 @@ const prismaMock = {
     }),
   },
   agency: {
+    findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+      kind: caps[where.id] === null ? 'HOUSE' : 'WHITE_LABEL',
+      agentMonthlyRunCap: caps[where.id],
+      agentMonthlyImageCap: 100,
+    })),
     findMany: jest.fn(async () => [
       { id: 'agA', name: 'Alpha Agency' },
       { id: 'agB', name: 'Beta Agency' },
@@ -73,13 +86,6 @@ const prismaMock = {
   },
 }
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: prismaMock, prisma: prismaMock }))
-jest.mock('@/lib/agency-agents/usage', () => ({
-  usageMonth: (d: Date) => d.toISOString().slice(0, 7),
-  agentUsageSummary: jest.fn(async (agencyId: string) => ({
-    runs: usage.find((u) => u.agencyId === agencyId)?.runs ?? 0,
-    cap: caps[agencyId] ?? null,
-  })),
-}))
 
 import { sendAiUsageAlerts } from '../alerts'
 
@@ -89,8 +95,8 @@ const fetchMock = jest.fn(async () => ({ ok: true, status: 204 }) as Response)
 const origEnv = process.env
 let n = 0
 
-function addUsage(agencyId: string, runs: number, cap: number | null) {
-  usage.push({ id: `u${++n}`, agencyId, month: '2026-12', runs, capWarnedAt: null })
+function addUsage(agencyId: string, runs: number, cap: number | null, team = 0) {
+  usage.push({ id: `u${++n}`, agencyId, month: '2026-12', runs, teamImages: team, teamDataSpendUsd: team, capWarnedAt: null })
   caps[agencyId] = cap
 }
 function addEvent(over: Partial<Ev> = {}): Ev {
@@ -155,6 +161,19 @@ describe('sendAiUsageAlerts', () => {
     fetchMock.mockClear()
     expect((await sendAiUsageAlerts(NOW)).sent).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("ignores our team's numbers in the cap warning", async () => {
+    addUsage('agA', 7, 10, 500)
+    addUsage('agB', 0, 10, 500)
+    expect((await sendAiUsageAlerts(NOW)).nearCap).toBe(0)
+  })
+
+  it("covers our team's runs in large calls and the weekly budget", async () => {
+    process.env.AI_USAGE_WEEKLY_BUDGET_USD = '5'
+    addEvent({ source: 'agent-chat-team', costUsd: 6.5 })
+    expect(await sendAiUsageAlerts(NOW)).toMatchObject({ sent: true, nearCap: 0, largeCalls: 1, overBudget: true })
+    expect(body().content).toContain('Alpha Agency, agent-chat-team:')
   })
 
   it('skips the house agency (no cap)', async () => {

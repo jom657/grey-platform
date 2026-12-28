@@ -8,6 +8,7 @@ import { agencyHasMapGrids } from '@/lib/map-grids/feature'
 import { agencyHasTasks } from '@/lib/agency-tasks/feature'
 import { listAgencyTasks } from '@/lib/agency-tasks/tasks'
 import { CLIENT_SCOPE_REFUSAL, assertClientInScope, type RunContext } from '@/lib/agency-agents/run-context'
+import { runSees } from '@/lib/agency-agents/visibility'
 import { err, ok, type AgentToolServer } from './tool-kit'
 import { parseDateRange } from './live-kit'
 
@@ -145,7 +146,7 @@ export function registerAgentDataTools(server: AgentToolServer, ctx: RunContext)
       const db = tenantDb(agencyId)
       const [deliverables, posts] = await Promise.all([
         db.agentDeliverable.findMany({
-          where: { clientAccountId: scope.id },
+          where: { clientAccountId: scope.id, ...runSees(token.access) },
           orderBy: { createdAt: 'desc' },
           take: MAX_PAST,
           select: { id: true, kind: true, title: true, agentKey: true, createdAt: true },

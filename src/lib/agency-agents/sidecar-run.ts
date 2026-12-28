@@ -2,15 +2,16 @@
 // send the prompt and a run token, relay the SSE frames, return what the `done` frame carries.
 // Take the result and session id ONLY from `done`: a resume that falls back to a fresh session
 // forwards the failed attempt's own system/init and an error `result` frame first.
+import type { AgentAccess } from "@prisma/client";
 import { sidecarPost, sidecarRefusal } from "@/lib/agents/skills/sidecar-request";
 import { parseSseFrames } from "@/lib/agents/skills/sidecar";
 import { isAgentFileName } from "@/lib/agency-agents/file-name";
 
 export type AgentChannel = "edge" | "stable";
 
-/** The house agency runs on the edge channel, every other agency on stable. */
-export function agentChannelFor(agency: { kind: string }): AgentChannel {
-  return agency.kind === "HOUSE" ? "edge" : "stable";
+/** Our team's chats run on the edge channel, agencies' (the house agency's too) on stable: the sidecar refuses AGENCY on edge. */
+export function agentChannelFor(access: AgentAccess): AgentChannel {
+  return access === "TEAM" ? "edge" : "stable";
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -67,7 +68,8 @@ export async function runAgencyAgent(o: {
   runId: string;
   agencyId: string;
   chatId: string;
-  agentKey: "seo" | "content" | "ads";
+  agentKey: "assistant";
+  access: AgentAccess;
   channel: AgentChannel;
   prompt: string;
   resume?: { sessionId: string; prompt: string };
@@ -91,6 +93,21 @@ export async function runAgencyAgent(o: {
   }
 }
 
+/** The sidecar answered with an HTTP error instead of a stream: the run never started. */
+export class RunRefusedError extends Error {}
+
+/** The sidecar's 400 when no skills version on this run's channel holds the agent (its src/agent/turn.ts). */
+export const AGENT_NOT_AVAILABLE = "agent not available";
+
+async function refusal(res: Response): Promise<RunRefusedError> {
+  if (res.status === 400) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    // Any other 400 is a bug in our request and keeps the generic text.
+    if (body?.error === AGENT_NOT_AVAILABLE) return new RunRefusedError(AGENT_NOT_AVAILABLE);
+  }
+  return new RunRefusedError(sidecarRefusal(res));
+}
+
 async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentRunResult> {
   const url = agentMcpUrl();
   if (!url) throw new Error("Agent MCP URL not configured");
@@ -101,6 +118,7 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
       agencyId: o.agencyId,
       chatId: o.chatId,
       agentKey: o.agentKey,
+      access: o.access,
       channel: o.channel,
       prompt: o.prompt,
       ...(o.resume ? { resume: o.resume } : {}),
@@ -110,7 +128,8 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
     new Date(),
     { timeoutMs: o.timeoutMs ?? AGENT_SIDECAR_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) },
   );
-  if (!res.ok || !res.body) throw new Error(sidecarRefusal(res));
+  if (!res.ok) throw await refusal(res);
+  if (!res.body) throw new Error(sidecarRefusal(res));
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

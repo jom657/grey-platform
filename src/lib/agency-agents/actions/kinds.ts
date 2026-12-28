@@ -20,7 +20,7 @@ export const ACTION_KINDS = [
 ] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
 
-/** The per-agency feature key that must be on to approve each kind. */
+/** The per-agency feature key each kind needs. Checked by `actionFeatureBlock` (features.ts), never by hand. */
 export const ACTION_FEATURE: Record<ActionKind, string> = {
   gbp_post: 'tool:gbp',
   gbp_review_reply: 'tool:gbp',

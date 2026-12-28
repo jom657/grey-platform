@@ -5,7 +5,7 @@ jest.mock("@/lib/agents/auth", () => ({
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: { gbpPost: { updateMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
+  default: { gbpPost: { updateMany: jest.fn(), updateManyAndReturn: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) } },
 }));
 jest.mock("@/lib/gbp/oauth", () => ({ isGbpConfigured: async () => true, isGbpSetUp: () => true }));
 jest.mock("@/lib/gbp/api", () => ({ createLocalPost: jest.fn(), uploadMedia: jest.fn() }));
@@ -18,7 +18,7 @@ import { featureBlockFor } from "@/lib/agencies/features";
 import { createLocalPost } from "@/lib/gbp/api";
 
 const db = prisma as unknown as {
-  gbpPost: { updateMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
+  gbpPost: { updateMany: jest.Mock; updateManyAndReturn: jest.Mock; findFirst: jest.Mock; findUnique: jest.Mock; update: jest.Mock };
 };
 
 const queuedPost = {
@@ -35,14 +35,14 @@ beforeEach(() => jest.clearAllMocks());
 
 it("publishes a queued post once and stamps the approver", async () => {
   db.gbpPost.findFirst.mockResolvedValue(queuedPost);
-  db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
+  db.gbpPost.updateManyAndReturn.mockResolvedValue([queuedPost]);
   (createLocalPost as jest.Mock).mockResolvedValue("accounts/1/locations/2/localPosts/9");
 
   const res = await approveGbpPost("p1");
   expect(res).toEqual({ ok: true });
-  expect(db.gbpPost.updateMany).toHaveBeenCalledWith(
+  expect(db.gbpPost.updateManyAndReturn).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { id: "p1", status: "QUEUED" },
+      where: { id: "p1", status: "QUEUED", scheduledFor: null },
       data: expect.objectContaining({ status: "PUBLISHED", publishedByUserId: "u1" }),
     })
   );
@@ -57,7 +57,7 @@ it("publishes a queued post once and stamps the approver", async () => {
 
 it("does not publish when the atomic claim is lost", async () => {
   db.gbpPost.findFirst.mockResolvedValue(queuedPost);
-  db.gbpPost.updateMany.mockResolvedValue({ count: 0 });
+  db.gbpPost.updateManyAndReturn.mockResolvedValue([]);
   const res = await approveGbpPost("p1");
   expect(res.ok).toBe(false);
   expect(createLocalPost).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ it("does not publish when the atomic claim is lost", async () => {
 
 it("reverts to QUEUED when the Google publish fails", async () => {
   db.gbpPost.findFirst.mockResolvedValue(queuedPost);
-  db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
+  db.gbpPost.updateManyAndReturn.mockResolvedValue([queuedPost]);
   (createLocalPost as jest.Mock).mockRejectedValue(new Error("google 403"));
 
   const res = await approveGbpPost("p1");
@@ -79,7 +79,7 @@ it("refuses a post that is not awaiting approval", async () => {
   db.gbpPost.findFirst.mockResolvedValue({ ...queuedPost, status: "PUBLISHED" });
   const res = await approveGbpPost("p1");
   expect(res.ok).toBe(false);
-  expect(db.gbpPost.updateMany).not.toHaveBeenCalled();
+  expect(db.gbpPost.updateManyAndReturn).not.toHaveBeenCalled();
 });
 
 it("refuses to attach an image when the client's agency has tool:gbp off", async () => {
@@ -88,4 +88,24 @@ it("refuses to attach an image when the client's agency has tool:gbp off", async
   const res = await attachGbpPostImage("p1", { publicUrl: "https://img" });
   expect(res).toEqual({ ok: false, error: "off" });
   expect(db.gbpPost.update).not.toHaveBeenCalled();
+});
+
+describe("attaching an image", () => {
+  const image = { driveFileId: "f2", publicUrl: "https://img/new" };
+  beforeEach(() => db.gbpPost.findUnique.mockResolvedValue({ clientAccountId: "c1" }));
+
+  it("writes only while the post hasn't gone out", async () => {
+    db.gbpPost.updateMany.mockResolvedValue({ count: 1 });
+    expect(await attachGbpPostImage("p1", image)).toEqual({ ok: true });
+    expect(db.gbpPost.updateMany).toHaveBeenCalledWith({
+      where: { id: "p1", status: { in: ["QUEUED", "FAILED", "SCHEDULED"] } },
+      data: { imageUrl: "https://img/new", imageDriveFileId: "f2", imageSource: "MANUAL" },
+    });
+  });
+
+  it("a post already sent is Already handled", async () => {
+    db.gbpPost.updateMany.mockResolvedValue({ count: 0 });
+    expect(await attachGbpPostImage("p1", image)).toEqual({ ok: false, error: "Already handled" });
+    expect(db.gbpPost.update).not.toHaveBeenCalled();
+  });
 });

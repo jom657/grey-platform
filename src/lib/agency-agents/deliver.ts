@@ -27,7 +27,7 @@ import { BrainApiError, applyBrainEdits } from "@/lib/clients/brain-api";
 import { agencyHasTasks } from "@/lib/agency-tasks/feature";
 import { AgencyTaskInputError, createAgencyTask, updateAgencyTask } from "@/lib/agency-tasks/tasks";
 import { AgencyTaskNotFound } from "@/lib/agency-tasks/board";
-import { AGENT_LABELS, type AgentKey } from "@/lib/agency-agents/brain-profile";
+import { AGENT_LABELS, ASSISTANT_KEY, type AgentKey } from "@/lib/agency-agents/brain-profile";
 import { fetchLargeRunFile, loadRunFile, mimeTypeFor, storedLargeFiles } from "@/lib/agency-agents/run-files";
 
 export type DeliverResult = { ok: true; url: string } | { ok: false; error: string };
@@ -75,8 +75,9 @@ function fileNames(files: unknown): string[] {
 }
 
 /**
- * <client Drive root>/AI agents/<Agent label>/<folderName>, made where missing (reason
- * agent-deliverable). Null when the client has no Drive folder.
+ * <client Drive root>/AI agents/<folderName>, made where missing (reason agent-deliverable). Work of
+ * the old SEO, Content and Ads agents keeps its "AI agents/<label>/<folderName>", so saving it again
+ * replaces the same files. Null when the client has no Drive folder.
  */
 export async function agentDeliveryFolder(
   clientAccountId: string,
@@ -87,12 +88,13 @@ export async function agentDeliveryFolder(
   if (!root) return null;
   const owner = { clientAccountId };
   const agents = await ensureFolder(root, AGENTS_FOLDER, owner, false, AGENT_DELIVERABLE);
-  const agentFolder = await ensureFolder(agents, agentLabel(agentKey), owner, false, AGENT_DELIVERABLE);
-  return { folderId: await ensureFolder(agentFolder, folderName, owner, false, AGENT_DELIVERABLE), owner };
+  const parent =
+    agentKey === ASSISTANT_KEY ? agents : await ensureFolder(agents, agentLabel(agentKey), owner, false, AGENT_DELIVERABLE);
+  return { folderId: await ensureFolder(parent, folderName, owner, false, AGENT_DELIVERABLE), owner };
 }
 
 /**
- * Saves the deliverable to <client Drive root>/AI agents/<Agent>/<YYYY-MM-DD title>/: the body as a
+ * Saves the deliverable to <client Drive root>/AI agents/<YYYY-MM-DD title>/: the body as a
  * Google Doc named after the title, plus every file the run stored for it (as-is). Saving again
  * reuses the same folder and replaces same-named files, so links keep working.
  */
@@ -141,7 +143,7 @@ export async function saveDeliverableToDrive(agencyId: string, deliverableId: st
 type RunFileSave = DeliverResult & { fileId?: string };
 
 /**
- * Saves one file of a run to <client Drive root>/AI agents/<Agent>/<folderName>/. A stored file goes
+ * Saves one file of a run to <client Drive root>/AI agents/<folderName>/. A stored file goes
  * up with uploadReplace. A large file is streamed from the sidecar straight into Drive (never into
  * memory or the database), hashed on the way, within 10 minutes; a hash that doesn't match the
  * sidecar's and the stored one trashes the upload. An expired file is refused before any fetch, and
@@ -251,7 +253,7 @@ export async function saveRunFileToDrive(
 }
 
 /**
- * Saves one of a reply's large files to <client Drive root>/AI agents/<Agent>/<YYYY-MM-DD Files>/
+ * Saves one of a reply's large files to <client Drive root>/AI agents/<YYYY-MM-DD Files>/
  * and records where on the reply's `largeFiles` entry. Saving again replaces the same Drive file.
  */
 export async function saveLargeFileToDrive(agencyId: string, messageId: string, name: string): Promise<DeliverResult> {
@@ -368,7 +370,7 @@ export async function updateWordPressDraftFor(
 }
 
 /**
- * Saves a Google Doc to <client Drive root>/AI agents/<Agent>/<folder or "YYYY-MM-DD title">/. With
+ * Saves a Google Doc to <client Drive root>/AI agents/<folder or "YYYY-MM-DD title">/. With
  * `fileId` it replaces that doc in place (same link). The caller has proven the client is its agency's.
  */
 export async function saveGoogleDocFor(

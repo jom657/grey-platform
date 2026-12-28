@@ -2,11 +2,14 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  accessArg,
   agentArgs,
+  folderIdFor,
   isJsonContentType,
   isLocalHost,
   parseRequest,
   readSharedSkills,
+  readSkillsFrom,
   redactor,
   outFiles,
   sseFrame,
@@ -17,7 +20,9 @@ const base = {
   runId: "run1",
   agencyId: "ag1",
   chatId: "chat1",
-  agentKey: "seo",
+  agentKey: "assistant",
+  access: "AGENCY",
+  channel: "stable",
   prompt: "hi",
   mcp: { url: "http://localhost:3000/api/agent-mcp", token: "tok-secret-1234567890-abcdefghijklmnop" },
 };
@@ -51,15 +56,29 @@ describe("dev runner frames", () => {
   });
 
   it("parses a good request and refuses bad ones", () => {
-    expect(parseRequest(base)).toMatchObject({ runId: "run1", agentKey: "seo" });
+    expect(parseRequest(base)).toMatchObject({ runId: "run1", agentKey: "assistant", access: "AGENCY" });
+    expect(parseRequest({ ...base, access: "TEAM", channel: "edge" })).toMatchObject({ access: "TEAM" });
     expect(parseRequest({ ...base, chatId: "../x" })).toBe("invalid chatId");
     expect(parseRequest({ ...base, agencyId: "a/b" })).toBe("invalid agencyId");
     expect(parseRequest({ ...base, resume: { sessionId: "bad id!", prompt: "p" } })).toBe("invalid resume");
     expect(parseRequest({ ...base, model: "gpt" })).toBe("invalid model");
-    expect(parseRequest({ ...base, agentKey: "sonic" })).toBe("invalid agentKey");
+    for (const agentKey of ["sonic", "seo", undefined]) expect(parseRequest({ ...base, agentKey })).toBe("invalid agentKey");
+    for (const access of [undefined, "team", "ADMIN"]) expect(parseRequest({ ...base, access })).toBe("invalid access");
+    expect(parseRequest({ ...base, channel: "edge" })).toBe("invalid channel");
+    expect(parseRequest({ ...base, channel: undefined })).toBe("invalid channel");
+    expect(parseRequest({ ...base, agencyId: "ag1-team" })).toBe("invalid agencyId");
     expect(parseRequest({ ...base, mcp: { url: "http://evil.example/x", token: "t".repeat(32) } })).toBe("mcp url not allowed");
     expect(parseRequest({ ...base, mcp: { ...base.mcp, token: "t".repeat(31) } })).toBe("invalid mcp");
     expect(parseRequest({ ...base, mcp: { ...base.mcp, token: "t".repeat(32) } })).not.toBe("invalid mcp");
+  });
+
+  it("keeps team runs in their own folder", () => {
+    expect(folderIdFor({ agencyId: "ag1", access: "AGENCY" })).toBe("ag1");
+    expect(folderIdFor({ agencyId: "ag1", access: "TEAM" })).toBe("ag1-team");
+  });
+
+  it("reads the scripts' --access, the agency's level by default", () => {
+    expect([accessArg(undefined), accessArg("agency"), accessArg("team"), accessArg("seo")]).toEqual(["AGENCY", "AGENCY", "TEAM", null]);
   });
 
   it("builds the sidecar's claude args", () => {
@@ -69,9 +88,10 @@ describe("dev runner frames", () => {
     expect(args).toContain("Write(./out/**)");
     expect(args).toEqual(expect.arrayContaining(["--resume", "s-1"]));
   });
-  it("reads sharedSkills from the front matter like the sidecar", () => {
-    const md = ["---", "brainSections: [a]", "sharedSkills: [client-voice-rules, 'x-y']", "---", "# A"].join("\n");
+  it("reads sharedSkills and skillsFrom from the front matter like the sidecar", () => {
+    const md = ["---", "brainSections: [a]", "skillsFrom: [seo, ads]", "sharedSkills: [client-voice-rules, 'x-y']", "---", "# A"].join("\n");
     expect(readSharedSkills(md)).toEqual(["client-voice-rules", "x-y"]);
+    expect(readSkillsFrom(md)).toEqual(["seo", "ads"]);
     expect(readSharedSkills("# no front matter")).toEqual([]);
     expect(readSharedSkills(["---", "skills: [a]", "---", ""].join("\n"))).toEqual([]);
   });

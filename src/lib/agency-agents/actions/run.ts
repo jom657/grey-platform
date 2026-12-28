@@ -1,9 +1,8 @@
-import type { Prisma } from '@prisma/client'
+import type { AgentAccess, Prisma } from '@prisma/client'
 import { tenantDb, type TenantDb } from '@/lib/tenant/db'
-import { featureBlockFor } from '@/lib/agencies/features'
+import prisma from '@/lib/prisma'
+import { actionFeatureBlock } from '@/lib/agency-agents/features'
 import {
-  ACTION_FEATURE,
-  ACTION_FEATURE_LABEL,
   SCHEDULE_FAR,
   SCHEDULE_PAST,
   isActionKind,
@@ -19,7 +18,8 @@ import type { ActionCtx, ActionExecutor, ExecResult } from './executors/types'
  * dismiss, cancel a schedule, and the 15-minute stale sweep.
  *
  * Approve runs inline. Guards, in order (the portal action has already done requirePortalWrite, the
- * row through tenantDb and agentAccessBlock): status and executor exist, the feature key, the client is
+ * row through tenantDb and agentAccessBlock): status and executor exist, the kind's feature at
+ * the row's own access level (actionFeatureBlock), the client is
  * ACTIVE, the stored payload still parses (schedule window included), the approval options parse, then
  * the claim PENDING|FAILED → RUNNING on the version the card showed, the executor's preflight, the
  * executor. Every refusal before the claim leaves the row unchanged. Stored errors are fixed public
@@ -74,6 +74,7 @@ const ACTION_SELECT = {
   chatId: true,
   messageId: true,
   agentKey: true,
+  access: true,
   actionKind: true,
   payload: true,
   status: true,
@@ -155,6 +156,27 @@ function buildCtx(
   }
 }
 
+/**
+ * The row's `wentLiveAt` after an attempt, as data for its last write: when a finished action goes live,
+ * or the finish time when a failed one had already posted to some channels. Empty when nothing went live
+ * or an earlier attempt already set it (read again here: only this claim can be writing it now). A read
+ * that fails leaves it unset, so the agency doesn't see the action; the action's own result stands.
+ */
+async function liveTime(ctx: ActionCtx, executor: ActionExecutor, ok: boolean, finishedAt: Date): Promise<{ wentLiveAt?: Date }> {
+  if (!executor.live) return {}
+  const { id, targetId } = ctx.proposal
+  try {
+    const partly = !ok && targetId !== null && (await executor.hasPublishedParts?.(ctx.db, targetId)) === true
+    const at = ok ? await executor.live.at({ ...ctx, now: finishedAt }, targetId) : partly ? finishedAt : null
+    if (!at) return {}
+    const cur = await ctx.db.agentProposal.findFirst({ where: { id }, select: { wentLiveAt: true } })
+    return cur?.wentLiveAt ? {} : { wentLiveAt: at }
+  } catch (e) {
+    console.error(`[agent-actions] the live time of ${id} couldn't be read:`, thrownDetail(e))
+    return {}
+  }
+}
+
 /** Options staff sent on Approve, through the executor's schema and its own rule. */
 function parseApproval(
   executor: ActionExecutor,
@@ -173,13 +195,14 @@ function parseApproval(
 /** RUNNING actions started more than 15 minutes ago become FAILED with the check-first text. */
 export async function failStaleActions(
   db: TenantDb,
-  where: { chatId?: string; clientAccountId?: string },
+  where: { chatId?: string; clientAccountId?: string; access?: AgentAccess },
   now: Date = new Date(),
 ): Promise<number> {
   const res = await db.agentProposal.updateMany({
     where: {
       ...(where.chatId !== undefined ? { chatId: where.chatId } : {}),
       ...(where.clientAccountId !== undefined ? { clientAccountId: where.clientAccountId } : {}),
+      ...(where.access !== undefined ? { access: where.access } : {}),
       kind: 'ACTION',
       status: 'RUNNING',
       startedAt: { lt: new Date(now.getTime() - STALE_ACTION_MS) },
@@ -220,9 +243,11 @@ export async function approveAction(
   if (!found?.executor) return refuse(NOT_AVAILABLE, row.status)
   const { kind, executor } = found
 
-  if (await featureBlockFor(row.clientAccountId, [ACTION_FEATURE[kind]], ACTION_FEATURE_LABEL[kind])) {
-    return refuse(`${ACTION_FEATURE_LABEL[kind]} is off for this agency.`, row.status)
-  }
+  // Agency is platform-only, so raw prisma; the row above proved the agency.
+  const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } })
+  if (!agency) return refuse(NOT_FOUND)
+  const blocked = actionFeatureBlock(agency, kind, row.access)
+  if (blocked) return refuse(blocked, row.status)
   const client = await db.clientAccount.findFirst({ where: { id: row.clientAccountId, status: 'ACTIVE' }, select: { id: true } })
   if (!client) return refuse(CLIENT_INACTIVE, row.status)
 
@@ -278,18 +303,19 @@ export async function approveAction(
   }
 
   const finishedAt = clock()
+  const live = await liveTime(ctx, executor, result.ok, finishedAt)
   if (result.ok) {
     const url = result.url ?? null
     const note = result.note ?? null
     await db.agentProposal.updateMany({
       where: mine,
-      data: { status: 'DONE', resultUrl: url, resultNote: note, error: null, errorDetail: null, finishedAt },
+      data: { status: 'DONE', resultUrl: url, resultNote: note, error: null, errorDetail: null, finishedAt, ...live },
     })
     return { ok: true, status: 'DONE', url, note }
   }
   await db.agentProposal.updateMany({
     where: mine,
-    data: { status: 'FAILED', error: result.error, errorDetail: cut(result.detail), finishedAt },
+    data: { status: 'FAILED', error: result.error, errorDetail: cut(result.detail), finishedAt, ...live },
   })
   return refuse(result.error, 'FAILED')
 }
@@ -455,6 +481,6 @@ export async function cancelActionSchedule(
     if (result.detail) console.error(`[agent-actions] cancelling the schedule of ${row.id} failed:`, result.detail)
     return refuse(result.error, row.status)
   }
-  await db.agentProposal.updateMany({ where: { id: row.id, status: 'DONE' }, data: { resultNote: SCHEDULE_CANCELLED } })
+  await db.agentProposal.updateMany({ where: { id: row.id, status: 'DONE' }, data: { resultNote: SCHEDULE_CANCELLED, wentLiveAt: null } })
   return { ok: true, status: 'DONE', url: row.resultUrl ?? null, note: SCHEDULE_CANCELLED }
 }

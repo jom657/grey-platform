@@ -6,14 +6,15 @@
 // stored credentials are never returned and never writable from here, and the stored sectionMeta /
 // legacy / updatedAt always win over the input, so an agency user can't forge "updated by" history.
 import { revalidatePath } from "next/cache";
-import type { Prisma } from "@prisma/client";
+import type { AgentAccess, Prisma } from "@prisma/client";
 import { agencyUserName, portalAuth } from "@/lib/auth";
 import { requirePortalWrite } from "@/lib/portal/write-guard";
 import { tenantDb } from "@/lib/tenant/db";
 import prisma from "@/lib/prisma";
-import { agencyHasFeature } from "@/lib/agencies/features";
-import { AGENTS_FEATURE } from "@/lib/agency-agents/features";
+import { agentAccessBlock } from "@/lib/agency-agents/features";
 import { agentRunCapBlock, recordAgentRun } from "@/lib/agency-agents/usage";
+import { accessFor } from "@/lib/agency-agents/visibility";
+import { TEAM_FILL_SOURCE } from "@/lib/ai-usage/usage";
 import {
   BrainConflictError,
   clearReviewFlags,
@@ -53,13 +54,13 @@ async function readerAgencyId(): Promise<string> {
 
 const AGENTS_OFF = "AI agents are off for this agency.";
 
-// Fills spend the agency's agent runs: they need `tool:agents` (the house agency passes) and
-// the monthly cap. Agency is platform-only, so this reads it with raw prisma.
-async function fillBlock(agencyId: string): Promise<string | null> {
+// An agency's fills spend its agent runs: they need `tool:agents` (the house agency passes) and
+// the monthly cap. Our team's need neither and are never counted, like its chats.
+// Agency is platform-only, so this reads it with raw prisma.
+async function fillBlock(agencyId: string, access: AgentAccess): Promise<string | null> {
   const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { kind: true, features: true } });
   if (!agency) return AGENTS_OFF;
-  if (agency.kind !== "HOUSE" && !agencyHasFeature(agency, AGENTS_FEATURE)) return AGENTS_OFF;
-  return agentRunCapBlock(agencyId);
+  return agentAccessBlock(agency, access) ?? (access === "AGENCY" ? agentRunCapBlock(agencyId) : null);
 }
 
 async function loadOwned(
@@ -150,7 +151,8 @@ export async function updatePortalClientBrain(
 }
 
 // Fill from website: Claude drafts the Brain from the client's site. Nothing is saved here; the
-// editor shows the draft for review. Spends the agency's sidecar run, so it needs the write guard.
+// editor shows the draft for review. Spends a sidecar run (the agency's own, unless our team
+// fills), so it needs the write guard.
 export async function draftPortalClientBrainFromWebsite(
   clientAccountId: string
 ): Promise<{ draft: BrainDraft } | { error: string }> {
@@ -162,15 +164,17 @@ export async function draftPortalClientBrainFromWebsite(
     select: { id: true, businessName: true, website: true, serviceArea: true },
   });
   if (!row) throw new Error(FORBIDDEN);
-  const blocked = await fillBlock(gate.me.agencyId);
+  const access = accessFor(gate.me);
+  const blocked = await fillBlock(gate.me.agencyId, access);
   if (blocked) return { error: blocked };
   // Checked before the run is counted: without a website or the sidecar nothing is sent.
   if (!withScheme(row.website)) return { error: FILL_NO_WEBSITE };
   if (!sidecarConfigured()) return { error: FILL_NO_SIDECAR };
   try {
     // The run counts when it is sent, whether or not the draft comes back usable.
-    await recordAgentRun(gate.me.agencyId, 0);
-    return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }, { clientAccountId: row.id, agencyId: gate.me.agencyId }) };
+    if (access === "AGENCY") await recordAgentRun(gate.me.agencyId, 0);
+    const usage = { clientAccountId: row.id, agencyId: gate.me.agencyId, ...(access === "TEAM" ? { source: TEAM_FILL_SOURCE } : {}) };
+    return { draft: await draftBrainFromFacts({ businessName: row.businessName, website: row.website, serviceArea: row.serviceArea }, usage) };
   } catch (e) {
     // Only our own messages reach the agency; a sidecar failure's text stays in the server.
     return { error: e instanceof Error && FILL_MESSAGES.has(e.message) ? e.message : FILL_UNUSABLE };
@@ -204,24 +208,26 @@ export async function fillPortalClientBrainsFromWebsite(
     else skipped.push({ id, reason: "Not your client" });
   }
   // Refuse up front at the cap or without the feature, before any sidecar call.
-  const blocked = await fillBlock(agencyId);
+  const access = accessFor(gate.me);
+  const countsForAgency = access === "AGENCY";
+  const blocked = await fillBlock(agencyId, access);
   if (blocked) return { error: blocked };
   const by = await actorName(gate.me.userId);
   const res: { filled: string[]; skipped: { id: string; reason: string }[] } = { filled: [], skipped: [] };
-  // One client at a time: each one sent to the sidecar counts as one run, and the batch stops at
-  // the cap (the rest are skipped with the cap message) instead of overshooting it.
+  // One client at a time: each one an agency sends to the sidecar counts as one run, and its batch
+  // stops at the cap (the rest are skipped with the cap message) instead of overshooting it.
   for (let i = 0; i < mine.length; i++) {
-    const stop = i === 0 ? null : await agentRunCapBlock(agencyId);
+    const stop = i === 0 || !countsForAgency ? null : await agentRunCapBlock(agencyId);
     if (stop) {
       for (const id of mine.slice(i)) res.skipped.push({ id, reason: stop });
       break;
     }
-    const one = await fillBrainsFromWebsite([mine[i]], by, db);
+    const one = await fillBrainsFromWebsite([mine[i]], by, db, countsForAgency ? undefined : TEAM_FILL_SOURCE);
     res.filled.push(...one.filled);
     res.skipped.push(...one.skipped);
     // A client that never reached the sidecar (missing, a Brain needing a team fix, no website, or
     // no sidecar) costs no run.
-    if (!one.skipped.some((s) => FILL_NO_RUN.has(s.reason))) {
+    if (countsForAgency && !one.skipped.some((s) => FILL_NO_RUN.has(s.reason))) {
       await recordAgentRun(agencyId, 0);
     }
   }

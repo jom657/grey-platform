@@ -5,7 +5,6 @@ import { isGbpConfigured } from "./oauth";
 import { LOCATION_UNLINKED, publishClaimedGbpPost } from "./post-actions";
 import { getPostProvider } from "./content";
 import { pickPostImage } from "./media";
-import { createLocalPost } from "./api";
 import { notifyGbpPost } from "./notify";
 import { getClientGbpLocationNames } from "./linkage";
 import { parseTopics } from "./content/topic-calendar";
@@ -142,26 +141,20 @@ export async function tickGbpPosts(): Promise<{
       }
       await prisma.gbpAutomationConfig.update({ where: { id: config.id }, data: cfgUpdate });
 
-      // 5) Auto-publish only when fully-auto AND an image is present.
+      // 5) Auto-publish only when fully-auto AND an image is present. The post is already in the
+      // approval queue, so take it out first: someone may have approved, edited or discarded it.
       if (config.postAutoPublish && image) {
-        try {
-          const name = await createLocalPost(locationName, {
-            summary: draft.body,
-            cta: ctaUrl ? { actionType: ctaType, url: ctaUrl } : null,
-            mediaSourceUrl: image.publicUrl,
-          });
-          const pub = await prisma.gbpPost.update({
-            where: { id: rec.id },
-            data: { status: "PUBLISHED", googlePostName: name, publishedAt: new Date(), autoPublished: true },
-          });
-          await notifyGbpPost({ config, post: pub, kind: "published" });
+        const [claimed] = await prisma.gbpPost.updateManyAndReturn({
+          where: { id: rec.id, status: "QUEUED" },
+          data: { status: "PUBLISHED", publishedAt: new Date() },
+        });
+        if (!claimed) continue;
+        const res = await publishClaimedGbpPost(prisma, claimed, { onFail: "FAILED", auto: true });
+        if (res.ok) {
+          await notifyGbpPost({ config, post: claimed, kind: "published" });
           published++;
-        } catch (e) {
-          const errd = await prisma.gbpPost.update({
-            where: { id: rec.id },
-            data: { status: "FAILED", error: e instanceof Error ? e.message : String(e) },
-          });
-          await notifyGbpPost({ config, post: errd, kind: "failed" });
+        } else {
+          await notifyGbpPost({ config, post: { ...claimed, error: res.error }, kind: "failed" });
           failed++;
         }
       } else {
@@ -214,12 +207,13 @@ export async function publishDueGbpPosts(now: Date = new Date()): Promise<{ publ
         if (res.count === 1) failed++;
         continue;
       }
-      const claim = await prisma.gbpPost.updateMany({
+      // Google gets the row as claimed: its image may have changed since the list was read.
+      const [claimed] = await prisma.gbpPost.updateManyAndReturn({
         where: { id: post.id, status: "SCHEDULED" },
         data: { status: "PUBLISHED", publishedAt: now },
       });
-      if (claim.count !== 1) continue; // cancelled or taken by another tick
-      const res = await publishClaimedGbpPost(prisma, post, { onFail: "FAILED" });
+      if (!claimed) continue; // cancelled or taken by another tick
+      const res = await publishClaimedGbpPost(prisma, claimed, { onFail: "FAILED" });
       if (res.ok) published++;
       else failed++;
     } catch (err) {

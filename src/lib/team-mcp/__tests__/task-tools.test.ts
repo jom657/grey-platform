@@ -11,6 +11,7 @@ const AGENCIES: Record<string, { id: string; name: string; kind: string }> = {
 }
 const CLIENTS = [
   { id: 'cA1', agencyId: 'A' },
+  { id: 'cA2', agencyId: 'A' },
   { id: 'cB1', agencyId: 'B' },
 ]
 jest.mock('@/lib/tenant/db', () => ({
@@ -30,6 +31,7 @@ const agencyHasTasks = jest.fn()
 jest.mock('@/lib/agency-tasks/feature', () => ({ agencyHasTasks: (...a: unknown[]) => agencyHasTasks(...a) }))
 const listAgencyTasks = jest.fn()
 const createAgencyTask = jest.fn()
+const createAgencyTasks = jest.fn()
 const updateAgencyTask = jest.fn()
 const moveAgencyTask = jest.fn()
 const addAgencyTaskComment = jest.fn()
@@ -37,6 +39,14 @@ jest.mock('@/lib/agency-tasks/tasks', () => ({
   AgencyTaskInputError: class AgencyTaskInputError extends Error {},
   listAgencyTasks: (...a: unknown[]) => listAgencyTasks(...a),
   createAgencyTask: (...a: unknown[]) => createAgencyTask(...a),
+  createAgencyTasks: (...a: unknown[]) => createAgencyTasks(...a),
+  cleanBulkTasks: (items: { title: string }[]) => {
+    const { AgencyTaskInputError: E } = jest.requireMock('@/lib/agency-tasks/tasks')
+    items.forEach((t, i) => {
+      if (!t.title.trim()) throw new E(`Task ${i + 1}: Give the task a title`)
+    })
+    return items.map((t) => ({ ...t, title: t.title.trim() }))
+  },
   updateAgencyTask: (...a: unknown[]) => updateAgencyTask(...a),
   moveAgencyTask: (...a: unknown[]) => moveAgencyTask(...a),
   addAgencyTaskComment: (...a: unknown[]) => addAgencyTaskComment(...a),
@@ -85,6 +95,7 @@ beforeEach(() => {
   loadClientProject.mockResolvedValue({ projectId: 'p1', subprojects: SUBS })
   loadSubprojectBoard.mockResolvedValue({ projectId: 'p1', subprojectId: 'sp1', columns: COLS })
   createAgencyTask.mockResolvedValue({ id: 'new1' })
+  createAgencyTasks.mockResolvedValue({ created: 2, skipped: 0 })
   updateAgencyTask.mockResolvedValue(undefined)
   moveAgencyTask.mockResolvedValue(undefined)
   addAgencyTaskComment.mockResolvedValue({ id: 'cm1' })
@@ -94,20 +105,22 @@ beforeEach(() => {
 
 const WRITES = [
   ['create_task', { agencyId: 'A', clientId: 'cA1', title: 'T' }],
+  ['create_tasks', { agencyId: 'A', clientIds: ['cA1'], tasks: [{ title: 'T' }] }],
   ['update_task', { agencyId: 'A', taskId: 't1', title: 'T' }],
   ['move_task', { agencyId: 'A', taskId: 't1', column: 'Done' }],
   ['comment_on_task', { agencyId: 'A', taskId: 't1', text: 'hi' }],
 ] as const
 const noWrites = () => {
   expect(createAgencyTask).not.toHaveBeenCalled()
+  expect(createAgencyTasks).not.toHaveBeenCalled()
   expect(updateAgencyTask).not.toHaveBeenCalled()
   expect(moveAgencyTask).not.toHaveBeenCalled()
   expect(addAgencyTaskComment).not.toHaveBeenCalled()
 }
 
 describe('scope and switches', () => {
-  it('registers five tools', () => {
-    expect([...setup(onlyA).tools.keys()].sort()).toEqual(['comment_on_task', 'create_task', 'list_tasks', 'move_task', 'update_task'])
+  it('registers six tools', () => {
+    expect([...setup(onlyA).tools.keys()].sort()).toEqual(['comment_on_task', 'create_task', 'create_tasks', 'list_tasks', 'move_task', 'update_task'])
   })
 
   it('create_task refuses agency B client under agency A and creates nothing', async () => {
@@ -135,7 +148,7 @@ describe('scope and switches', () => {
     updateAgencyTask.mockRejectedValue(new AgencyTaskNotFound())
     addAgencyTaskComment.mockRejectedValue(new AgencyTaskNotFound())
     const c = setup(onlyA).call
-    for (const [name, args] of WRITES.slice(1)) {
+    for (const [name, args] of WRITES.slice(2)) {
       const r = await c(name, args)
       expect(r.isError).toBe(true)
       expect(text(r)).toBe("That task isn't available.")
@@ -198,6 +211,76 @@ describe('list_tasks', () => {
     const r = await setup(onlyA).call('list_tasks', { agencyId: 'A', clientId: 'cB1' })
     expect(text(r)).toBe(TEAM_CLIENT_REFUSAL)
     expect(listAgencyTasks).not.toHaveBeenCalled()
+  })
+})
+
+describe('create_tasks', () => {
+  const TASKS = [{ title: 'Blog 1', dueDate: '2027-01-15', priority: 'HIGH' }, { title: ' Report ', description: 'Monthly' }]
+  const call = (args: Record<string, unknown> = {}) => setup(onlyA).call('create_tasks', { agencyId: 'A', clientIds: ['cA1', 'cA2'], tasks: TASKS, ...args })
+
+  it('adds the list to every client on the first non-system board and column', async () => {
+    const r = await call()
+    const items = [{ title: 'Blog 1', description: undefined, priority: 'HIGH', dueDate: new Date('2027-01-15T00:00:00.000Z') }, { title: 'Report', description: 'Monthly', priority: undefined }]
+    expect(createAgencyTasks).toHaveBeenCalledTimes(2)
+    expect(createAgencyTasks).toHaveBeenCalledWith('A', 'cA1', 'col1', items, 'u1')
+    expect(createAgencyTasks).toHaveBeenCalledWith('A', 'cA2', 'col1', items, 'u1')
+    expect(json(r)).toMatchObject({ created: 4, skipped: 0, clientsDone: 2, clientsNotDone: 0 })
+    expect(json(r).clients[0]).toEqual({ clientId: 'cA1', status: 'done', created: 2, skipped: 0, board: 'Agency tasks', column: 'To Do', onReport: true })
+    expect(createAgencyTask).not.toHaveBeenCalled()
+  })
+
+  it("skips another agency's client and still does the rest", async () => {
+    const r = await call({ clientIds: ['cB1', 'cA1', 'nope', 'cA1'] })
+    expect(createAgencyTasks).toHaveBeenCalledTimes(1)
+    expect(createAgencyTasks.mock.calls[0][1]).toBe('cA1')
+    expect(json(r).clients).toEqual([
+      { clientId: 'cB1', status: 'unavailable' },
+      expect.objectContaining({ clientId: 'cA1', status: 'done' }),
+      { clientId: 'nope', status: 'unavailable' },
+    ])
+    expect(json(r)).toMatchObject({ clientsDone: 1, clientsNotDone: 2 })
+  })
+
+  it('reports skipped duplicates from the helper', async () => {
+    createAgencyTasks.mockResolvedValue({ created: 0, skipped: 2 })
+    expect(json(await call({ clientIds: ['cA1'] }))).toMatchObject({ created: 0, skipped: 2 })
+  })
+
+  it('checks the whole list before touching a client', async () => {
+    expect(text(await call({ tasks: [{ title: 'ok' }, { title: 'x', dueDate: '2027-02-30' }] }))).toBe('Dates must be YYYY-MM-DD.')
+    expect(text(await call({ tasks: [{ title: 'ok' }, { title: '  ' }] }))).toBe('Task 2: Give the task a title')
+    expect(loadClientProject).not.toHaveBeenCalled()
+    noWrites()
+  })
+
+  it('refuses more than 1,000 tasks in one call', async () => {
+    const r = await call({ clientIds: Array.from({ length: 21 }, (_, i) => `c${i}`), tasks: Array.from({ length: 50 }, (_, i) => ({ title: `T${i}` })) })
+    expect(text(r)).toBe('That is more than 1,000 tasks in one call. Send fewer clients at a time.')
+    noWrites()
+  })
+
+  it('a client without the named board or column is skipped with its names', async () => {
+    const b = json(await call({ clientIds: ['cA1'], board: 'Nope' }))
+    expect(b.clients).toEqual([{ clientId: 'cA1', status: 'no_board', boards: ['Client requests', 'Agency tasks', 'Website'] }])
+    const c = json(await call({ clientIds: ['cA1'], column: 'Later' }))
+    expect(c.clients).toEqual([{ clientId: 'cA1', status: 'no_column', columns: ['To Do', 'In Progress', 'Done'] }])
+    noWrites()
+  })
+
+  it('one failing client does not stop the others, and its error text is not returned or logged', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    createAgencyTasks.mockRejectedValueOnce(new Error('secret task text')).mockResolvedValueOnce({ created: 2, skipped: 0 })
+    const r = await call()
+    expect(json(r).clients.map((c: { status: string }) => c.status)).toEqual(['failed', 'done'])
+    expect(JSON.stringify(json(r)) + JSON.stringify(log.mock.calls)).not.toContain('secret task text')
+    log.mockRestore()
+  })
+
+  it('refuses when tasks are off, before the actor', async () => {
+    agencyHasTasks.mockResolvedValue(false)
+    expect(text(await call())).toBe('Tasks are off for this agency.')
+    expect(teamMayConnectReportingLogin).not.toHaveBeenCalled()
+    noWrites()
   })
 })
 

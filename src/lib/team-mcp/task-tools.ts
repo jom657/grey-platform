@@ -10,7 +10,9 @@ import { assertProjectTask, loadClientProject, loadSubprojectBoard } from '@/lib
 import {
   addAgencyTaskComment,
   AgencyTaskInputError,
+  cleanBulkTasks,
   createAgencyTask,
+  createAgencyTasks,
   listAgencyTasks,
   moveAgencyTask,
   updateAgencyTask,
@@ -24,6 +26,10 @@ const BOARD_REFUSAL = "That client's task board isn't available. Try again."
 const BAD_DATE = 'Dates must be YYYY-MM-DD.'
 const DETAILS_NOTE = 'The task was created, but its details could not be saved.'
 const LIST_MAX = 100
+export const BULK_MAX_CLIENTS = 50
+export const BULK_MAX_TASKS = 50
+export const BULK_MAX_TOTAL = 1000
+const BULK_TOO_MANY = `That is more than ${BULK_MAX_TOTAL.toLocaleString('en-US')} tasks in one call. Send fewer clients at a time.`
 
 const agencyId = z.string().describe('Agency id, from list_agencies')
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT'])
@@ -160,6 +166,99 @@ export function registerTeamTaskTools(server: AgentToolServer, ctx: TeamContext)
       } catch (e) {
         return helperError(e, BOARD_REFUSAL)
       }
+    },
+  )
+
+  server.tool(
+    'create_tasks',
+    `Adds the same list of tasks to several clients of one agency in one call (up to ${BULK_MAX_TASKS} tasks, ${BULK_MAX_CLIENTS} clients, ${BULK_MAX_TOTAL.toLocaleString('en-US')} tasks in all). Use it instead of create_task whenever a list goes to more than one client or has more than a few tasks. Read the list and the client count back and get a yes first. Each task goes on the client's first non-system board and its first column unless board and column names are given. A task whose title and due date match an open task of that client is skipped, so sending a list again adds nothing twice; a monthly task needs a different due date for each month. Titles can show on the client's report. Nothing is emailed.`,
+    {
+      agencyId,
+      clientIds: z.array(z.string()).min(1).max(BULK_MAX_CLIENTS).describe('Client ids of this agency, from list_clients'),
+      tasks: z
+        .array(
+          z.object({
+            title: z.string().max(200).describe('Task title, written for the client to read'),
+            description: z.string().max(5000).optional().describe('Details of the task; the agency can read them'),
+            dueDate: dueDate.optional(),
+            priority: priority.optional().describe('How urgent the task is'),
+          }),
+        )
+        .min(1)
+        .max(BULK_MAX_TASKS)
+        .describe('The tasks every listed client gets, in board order'),
+      column: z.string().optional().describe('Column name, e.g. In Progress; a client without it is skipped'),
+      board: z.string().optional().describe('Board name; a client without it is skipped'),
+    },
+    async (args: {
+      agencyId: string
+      clientIds: string[]
+      tasks: { title: string; description?: string; dueDate?: string; priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' }[]
+      column?: string
+      board?: string
+    }) => {
+      const agency = await assertAgency(ctx, args.agencyId)
+      if ('error' in agency) return err(agency.error)
+      const off = await tasksOn(agency)
+      if (off) return off
+      const actor = await keyActor(ctx)
+      if ('error' in actor) return err(actor.error)
+      const clientIds = [...new Set(args.clientIds)]
+      if (clientIds.length * args.tasks.length > BULK_MAX_TOTAL) return err(BULK_TOO_MANY)
+      // The whole list is checked before any client is touched.
+      let items
+      try {
+        const parsed = args.tasks.map((t) => {
+          const due = t.dueDate === undefined ? undefined : parseDay(t.dueDate)
+          if (due === null) throw new AgencyTaskInputError(BAD_DATE)
+          return { title: t.title, description: t.description, priority: t.priority, ...(due ? { dueDate: due } : {}) }
+        })
+        items = cleanBulkTasks(parsed)
+      } catch (e) {
+        return helperError(e)
+      }
+      type Row = { clientId: string; status: 'done' | 'unavailable' | 'no_board' | 'no_column' | 'failed'; created?: number; skipped?: number; board?: string; column?: string; onReport?: boolean; boards?: string[]; columns?: string[] }
+      const rows: Row[] = []
+      // One client at a time: a failure stops that client only, and the list can be sent again.
+      for (const clientId of clientIds) {
+        const client = await assertClient(ctx, agency.id, clientId)
+        if ('error' in client) {
+          rows.push({ clientId, status: 'unavailable' })
+          continue
+        }
+        try {
+          const project = await loadClientProject(agency.id, client.id)
+          const boards = project.subprojects
+          const sub = args.board
+            ? boards.find((b) => sameName(b.name, args.board as string))
+            : (boards.find((b) => b.system === null) ?? boards[0])
+          if (!sub) {
+            rows.push({ clientId, status: 'no_board', boards: boards.map((b) => b.name) })
+            continue
+          }
+          const board = await loadSubprojectBoard(agency.id, sub.id, client.id)
+          const col = args.column ? board.columns.find((c) => sameName(c.name, args.column as string)) : board.columns[0]
+          if (!col) {
+            rows.push({ clientId, status: 'no_column', columns: board.columns.map((c) => c.name) })
+            continue
+          }
+          const res = await createAgencyTasks(agency.id, client.id, col.id, items, actor.userId)
+          rows.push({ clientId, status: 'done', ...res, board: sub.name, column: col.name, onReport: sub.showOnReport })
+        } catch (e) {
+          // The error's name or Prisma code only: its message may quote a task's text.
+          const code = (e as { code?: unknown })?.code
+          console.error(`[team-mcp] create_tasks failed for agency ${agency.id}: ${typeof code === 'string' ? code : (e as Error)?.name}`)
+          rows.push({ clientId, status: 'failed' })
+        }
+      }
+      const done = rows.filter((r) => r.status === 'done')
+      return ok({
+        created: done.reduce((n, r) => n + (r.created ?? 0), 0),
+        skipped: done.reduce((n, r) => n + (r.skipped ?? 0), 0),
+        clientsDone: done.length,
+        clientsNotDone: rows.length - done.length,
+        clients: rows,
+      })
     },
   )
 

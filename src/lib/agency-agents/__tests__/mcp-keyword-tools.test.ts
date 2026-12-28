@@ -50,10 +50,10 @@ type Block = { type?: string; text?: string; resource?: { uri: string; blob: str
 type Result = { content: Block[]; isError?: boolean }
 type Handler = (args: Record<string, unknown>) => Promise<Result>
 const descriptions: string[] = []
-function setup(agencyId: string, clientAccountId: string | null) {
+function setup(agencyId: string, clientAccountId: string | null, access: RunContext['token']['access'] = 'AGENCY') {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'seo', exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId, chatId: 'c', agentKey: 'assistant', access, exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agency_magnet' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentKeywordTools({ tool: (n: string, d: string, _s: unknown, h: Handler) => { handlers[n] = h; descriptions.push(d) } } as never, ctx)
@@ -103,16 +103,16 @@ describe('keyword_data', () => {
   })
   it('reserves the estimate, then settles the real cost on the same month', async () => {
     await call()
-    expect(reserveDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0.05, '2026-12')
+    expect(reserveDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD)
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD, 0.05, '2026-12')
   })
   it('ideas reserve the related-keywords estimate and slice to limit', async () => {
     relatedKeywords.mockResolvedValue({ rows: [row('a'), row('b'), row('c')], costUsd: null })
     const b = body(await call({ mode: 'ideas', seed: 'roofer', limit: 2 }))
-    expect(reserveDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100))
+    expect(reserveDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', relatedKeywordsEstimate(100))
     expect(relatedKeywords.mock.calls[0][0]).toMatchObject({ seed: 'roofer', limit: 100 })
     expect(b.keywords).toHaveLength(2)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100), relatedKeywordsEstimate(100), '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', relatedKeywordsEstimate(100), relatedKeywordsEstimate(100), '2026-12')
   })
   it('the ideas estimate for 100 items is 0.024', () => {
     expect(relatedKeywordsEstimate(100)).toBeCloseTo(0.024, 6)
@@ -121,7 +121,7 @@ describe('keyword_data', () => {
   it('no cost in the response settles the estimate', async () => {
     searchVolume.mockResolvedValue({ rows: ROWS, costUsd: null })
     await call()
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, KEYWORD_VOLUME_EST_USD, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD, KEYWORD_VOLUME_EST_USD, '2026-12')
   })
   it('a provider error refunds and returns the neutral text', async () => {
     searchVolume.mockRejectedValue(new Error('DataForSEO /v3/... → 40100: auth'))
@@ -129,7 +129,7 @@ describe('keyword_data', () => {
     const t = text(await call())
     spy.mockRestore()
     expect(t).toBe(`Error: ${KEYWORD_DATA_FAILED}`)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
   })
   it('a rejected location refunds and explains the format, without the vendor text', async () => {
     searchVolume.mockRejectedValue(new Error("DataForSEO /v3/x → 40501: Invalid Field: 'location_name'. Secret vendor words"))
@@ -139,7 +139,7 @@ describe('keyword_data', () => {
     expect(t).toBe(`Error: ${LOCATION_NOT_RECOGNISED}`)
     expect(t).toMatch(/Austin,Texas,United States/)
     expect(t).not.toMatch(/vendor|40501/i)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD, 0, '2026-12')
   })
   it('ideas mode rejection asks for a country only, refunds, and hides the vendor text', async () => {
     relatedKeywords.mockRejectedValue(new Error("DataForSEO /v3/labs → 40501: Invalid Field: 'location_name'. vendor words"))
@@ -148,7 +148,7 @@ describe('keyword_data', () => {
     spy.mockRestore()
     expect(t).toBe(`Error: ${IDEAS_LOCATION_NOT_RECOGNISED}`)
     expect(t).not.toMatch(/City,Region|vendor|40501/)
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', relatedKeywordsEstimate(100), 0, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', relatedKeywordsEstimate(100), 0, '2026-12')
   })
   it('the description says volume takes a city form and ideas a country only', () => {
     setup('agB', null)
@@ -161,7 +161,7 @@ describe('keyword_data', () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
     await call()
     spy.mockRestore()
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', KEYWORD_VOLUME_EST_USD, KEYWORD_VOLUME_EST_USD, '2026-12')
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', KEYWORD_VOLUME_EST_USD, KEYWORD_VOLUME_EST_USD, '2026-12')
   })
   it('the same call again is cached: no reservation, no paid call', async () => {
     const first = body(await call())
@@ -218,8 +218,8 @@ describe('serp_check', () => {
     const b = body(await serp())
     expect(b.client).toMatchObject({ position: 3 })
     expect(JSON.stringify(b)).not.toMatch(/cost/i)
-    expect(reserveDataSpend).toHaveBeenCalledWith('agB', serpEstimate(20))
-    expect(settleDataSpend).toHaveBeenCalledWith('agB', serpEstimate(20), 0.004, '2026-12')
+    expect(reserveDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', serpEstimate(20))
+    expect(settleDataSpend).toHaveBeenCalledWith('agB', 'AGENCY', serpEstimate(20), 0.004, '2026-12')
   })
   it('maps with a point sends the coordinate and defaults to mobile', async () => {
     await serp({ type: 'maps', lat: 30.2, lng: -97.7 })
@@ -235,16 +235,16 @@ describe('serp_check', () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
     expect(text(await serp({ locationName: 'Nowhere' }))).toBe(`Error: ${LOCATION_NOT_RECOGNISED}`)
     spy.mockRestore()
-    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', serpEstimate(20), 0, '2026-12')
+    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', 'AGENCY', serpEstimate(20), 0, '2026-12')
   })
   it('a provider error refunds and a timeout keeps', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
     organicSerp.mockRejectedValueOnce(new Error('boom'))
     expect(text(await serp())).toBe(`Error: ${KEYWORD_DATA_FAILED}`)
-    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', serpEstimate(20), 0, '2026-12')
+    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', 'AGENCY', serpEstimate(20), 0, '2026-12')
     organicSerp.mockRejectedValueOnce(Object.assign(new Error('t'), { name: 'AbortError' }))
     await serp()
-    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', serpEstimate(20), serpEstimate(20), '2026-12')
+    expect(settleDataSpend).toHaveBeenLastCalledWith('agB', 'AGENCY', serpEstimate(20), serpEstimate(20), '2026-12')
     spy.mockRestore()
   })
   it('bounds the result by MAX_INLINE_CHARS with a marker', async () => {
@@ -253,6 +253,15 @@ describe('serp_check', () => {
     expect(text(r).length).toBeLessThanOrEqual(MAX_INLINE_CHARS)
     expect(body(r).truncated).toBeDefined()
   })
+})
+
+it("a TEAM run's paid calls are reserved and settled at its own level", async () => {
+  const h = setup('agB', null, 'TEAM')
+  await h.keyword_data({ clientAccountId: 'cB1', mode: 'volume', keywords: ['a'] })
+  await h.keyword_data({ clientAccountId: 'cB1', mode: 'ideas', seed: 'roofer' })
+  await h.serp_check({ clientAccountId: 'cB1', keyword: 'roofer austin' })
+  expect(reserveDataSpend.mock.calls.map((c) => c[1])).toEqual(['TEAM', 'TEAM', 'TEAM'])
+  expect(settleDataSpend.mock.calls.map((c) => c[1])).toEqual(['TEAM', 'TEAM', 'TEAM'])
 })
 
 it('no vendor or house names in descriptions or errors', () => {

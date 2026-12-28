@@ -1,7 +1,7 @@
 import "server-only";
 import prisma from "@/lib/prisma";
 import type { Catalog } from "@/lib/onboarding/catalog";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadIntakeCatalog } from "./catalog";
 import { swapAccessEmail } from "@/lib/platform/access-email";
 import {
   ALWAYS_REQUIRED,
@@ -60,7 +60,7 @@ export function buildBasicForm(catalog: Catalog, commonKeys: string[], agencyFor
 /** Reads SystemSettings.intakeCommonFields + the catalog; agency.intakeForm is parsed here. */
 export async function loadBasicIntakeForm(agency: { intakeForm: unknown }): Promise<BasicForm> {
   const [catalog, settings] = await Promise.all([
-    loadCatalog(),
+    loadIntakeCatalog(),
     prisma.systemSettings.findUnique({ where: { id: "singleton" }, select: { intakeCommonFields: true } }),
   ]);
   return buildBasicForm(catalog, settings?.intakeCommonFields ?? [], parseAgencyIntakeForm(agency.intakeForm));

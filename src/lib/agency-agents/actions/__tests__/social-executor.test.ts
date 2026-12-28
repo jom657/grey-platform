@@ -17,6 +17,7 @@ type Tables = {
   clientDataSource: Row[]
   clientDataSourceId: Row[]
   ghlLocation: Row[]
+  agentProposal: Row[]
 }
 let db: ReturnType<typeof fakeToolDb<Tables>>
 jest.mock('@/lib/prisma', () => ({
@@ -67,11 +68,14 @@ jest.mock('@/lib/platform/post-images', () => {
 })
 const loadRunFile = jest.fn()
 jest.mock('@/lib/agency-agents/run-files', () => ({ loadRunFile: (...a: unknown[]) => loadRunFile(...a) }))
+jest.mock('@/lib/tenant/db', () => ({ tenantDb: (agencyId: string) => db.scoped(agencyId) }))
 
 import { PostImageError } from '@/lib/platform/post-images'
 import { SocialPlannerAmbiguousError } from '@/lib/crm/social-planner'
+import { ALREADY_DISMISSED, approveAction, dismissAction } from '../run'
 import { SOCIAL_IMAGE_TOO_LARGE, SOCIAL_OFF, SOCIAL_POST_FAILED, socialPostExecutor } from '../executors/social'
 import { ACTION_EXECUTORS } from '../executors'
+import { isScheduleNote } from '../executors/types'
 
 const HOUSE = 'agency_magnet'
 const CANARY = 'agCanary'
@@ -93,6 +97,7 @@ function tables(): Tables {
       { id: 'cL', agencyId: CANARY, businessName: 'Linked Client', status: 'ACTIVE' },
     ],
     clientSocialPost: [],
+    agentProposal: [],
     // The canary's client cL is linked to HighLevel location locL; cC and the house client cH are not.
     clientDataSource: [{ id: 'dsC', clientAccountId: 'cL', service: 'GHL' }],
     clientDataSourceId: [{ id: 'idC', dataSourceId: 'dsC', service: 'GHL', externalId: 'locL', active: true, releasedAt: null }],
@@ -390,6 +395,94 @@ describe('cancel and discard', () => {
     await expect(socialPostExecutor.execute(ctx)).rejects.toThrow('claim lost')
     expect(publish.FACEBOOK).not.toHaveBeenCalled()
     expect(posts()[0].status).toBe('QUEUED')
+  })
+})
+
+describe('dismissing a failed post', () => {
+  const payload = { text: 'Hello', channels: ['facebook', 'instagram'], imageFile: IMG }
+  async function failedAction() {
+    const ctx = ctxFor(CANARY, 'cC', payload)
+    expect((await socialPostExecutor.execute(ctx)).ok).toBe(false)
+    t.agentProposal.push({
+      id: 'a1', clientAccountId: 'cC', chatId: 'chat1', messageId: 'm1', agentKey: 'content', kind: 'ACTION', actionKind: 'social_post',
+      payload, status: 'FAILED', version: 0, targetId: posts()[0].id, approval: null,
+    })
+    return t.agentProposal[0]
+  }
+
+  it('partly sent: the post stays PARTIAL and linked, and the action can not be approved again', async () => {
+    publish.INSTAGRAM.mockRejectedValueOnce(new Error('down'))
+    const row = await failedAction()
+    expect(await dismissAction(CANARY, 'a1', 'u1')).toEqual({ ok: true })
+    expect(posts()[0].status).toBe('PARTIAL')
+    expect(row).toMatchObject({ status: 'DISMISSED', targetId: posts()[0].id })
+    expect(await approveAction(CANARY, 'a1', 'u1', 0)).toMatchObject({ ok: false, error: ALREADY_DISMISSED })
+    expect(publish.INSTAGRAM).toHaveBeenCalledTimes(1)
+  })
+
+  it('nothing sent: the post is still cancelled and unlinked', async () => {
+    publish.FACEBOOK.mockRejectedValueOnce(new Error('down'))
+    publish.INSTAGRAM.mockRejectedValueOnce(new Error('down'))
+    const row = await failedAction()
+    expect(await dismissAction(CANARY, 'a1', 'u1')).toEqual({ ok: true })
+    expect(posts()[0].status).toBe('CANCELLED')
+    expect(row).toMatchObject({ status: 'DISMISSED', targetId: null })
+  })
+})
+
+describe('live', () => {
+  it('isScheduleNote knows the note of a scheduled post on both routes, and no other', async () => {
+    const note = async (clientId: string, scheduledFor?: string) => {
+      const res = await socialPostExecutor.execute(ctxFor(CANARY, clientId, { text: 'Hi', channels: ['facebook'], scheduledFor }))
+      return res.ok ? (res.note ?? null) : null
+    }
+    const later = FUTURE.toISOString()
+    expect([await note('cC', later), await note('cL', later), await note('cC'), await note('cL'), null].map(isScheduleNote)).toEqual([true, true, false, false, false])
+  })
+
+  const FUTURE = new Date('2026-12-20T09:00:00Z')
+  const ok = (channel: string) => ({ channel, status: 'PUBLISHED' })
+  const bad = (channel: string) => ({ channel, status: 'FAILED', error: 'raw' })
+  const seed = (id: string, over: Row) => {
+    t.clientSocialPost.push({ id, clientAccountId: 'cC', via: 'PLATFORM', channels: ['FACEBOOK', 'GBP'], scheduledFor: null, status: 'PUBLISHED', results: [], imageDriveFileId: null, ...over })
+  }
+  const held = async (agencyId = CANARY) =>
+    Object.fromEntries(await socialPostExecutor.live!.holds!(db.scoped(agencyId) as unknown as TenantDb, posts().map((p) => p.id as string), NOW))
+
+  it('at: now when it went out, the scheduled time when it waits, null without a post', async () => {
+    seed('out', {})
+    seed('waits', { status: 'SCHEDULED', scheduledFor: FUTURE })
+    seed('wasDue', { scheduledFor: new Date('2026-12-01T09:00:00Z') })
+    const at = (id: string | null) => socialPostExecutor.live!.at(ctxFor(CANARY, 'cC', {}, id), id)
+    expect([await at('out'), await at('waits'), await at('wasDue'), await at('gone'), await at(null)]).toEqual([NOW, FUTURE, NOW, null, null])
+  })
+
+  it('holds: PLATFORM when PUBLISHED, PARTIAL, or PUBLISHING with a channel already out; with the channels that went out', async () => {
+    for (const status of ['QUEUED', 'SCHEDULED', 'FAILED', 'CANCELLED']) seed(status, { status, results: [ok('FACEBOOK')] })
+    seed('PUBLISHED', { results: [ok('FACEBOOK'), ok('GBP')] })
+    seed('PARTIAL', { status: 'PARTIAL', imageDriveFileId: 'drive1', results: [bad('FACEBOOK'), ok('GBP')] })
+    seed('retry', { status: 'PUBLISHING', results: [ok('FACEBOOK'), bad('GBP')] })
+    seed('firstTry', { status: 'PUBLISHING', results: [bad('FACEBOOK')] })
+    expect(await held()).toEqual({ 
+      PUBLISHED: { channels: ['facebook', 'gbp'], via: 'PLATFORM', runImage: false },
+      PARTIAL: { channels: ['gbp'], via: 'PLATFORM', runImage: true },
+      retry: { channels: ['facebook'], via: 'PLATFORM', runImage: false },
+    })
+  })
+
+  it('holds: HIGHLEVEL when SCHEDULED or PUBLISHED, nothing else', async () => {
+    for (const status of ['QUEUED', 'SCHEDULED', 'PUBLISHING', 'PUBLISHED', 'PARTIAL', 'FAILED', 'CANCELLED']) {
+      seed(status, { via: 'HIGHLEVEL', status, results: [ok('FACEBOOK'), ok('GBP')] })
+    }
+    const out = { channels: ['facebook', 'gbp'], via: 'HIGHLEVEL', runImage: false }
+    expect(await held()).toEqual({ SCHEDULED: out, PUBLISHED: out })
+  })
+
+  it("holds: never before the post's own time, nor for another agency", async () => {
+    seed('early', { via: 'HIGHLEVEL', status: 'SCHEDULED', scheduledFor: FUTURE, results: [ok('FACEBOOK')] })
+    seed('due', { via: 'HIGHLEVEL', status: 'SCHEDULED', scheduledFor: NOW, results: [ok('FACEBOOK')] })
+    expect(Object.keys(await held())).toEqual(['due'])
+    expect(await held(HOUSE)).toEqual({})
   })
 })
 

@@ -52,10 +52,10 @@ jest.mock('@/lib/agencies/sign-in-links', () => ({
   signInLinkUrl: (t: string) => `https://app.test/connect/google/${t}`,
 }))
 const rotateIntakeLink = jest.fn()
-const hasIntakeLink = jest.fn()
+const currentIntakeLink = jest.fn()
 jest.mock('@/lib/intake/links', () => ({
   rotateIntakeLink: (...a: unknown[]) => rotateIntakeLink(...a),
-  hasIntakeLink: (...a: unknown[]) => hasIntakeLink(...a),
+  currentIntakeLink: (...a: unknown[]) => currentIntakeLink(...a),
 }))
 
 import { registerTeamOnboardingTools } from '../onboarding-tools'
@@ -112,28 +112,34 @@ describe('create_agency_sign_in_link', () => {
 
 describe('get_start_form_link', () => {
   const EXISTS =
-    "This agency already has a start form link, and it can't be shown again. Pass replace: true to make a new one; the old link stops working."
+    "This agency already has a start form link, and it was made before links could be shown again. Pass replace: true to make a new one; the old link stops working."
   it('refuses another agency before reading', async () => {
     const r = await setup(onlyA).call('get_start_form_link', { agencyId: 'B', replace: true })
     expect(text(r)).toBe(TEAM_AGENCY_REFUSAL)
-    expect(hasIntakeLink).not.toHaveBeenCalled()
+    expect(currentIntakeLink).not.toHaveBeenCalled()
     expect(rotateIntakeLink).not.toHaveBeenCalled()
   })
   it('makes a link when there is none', async () => {
-    hasIntakeLink.mockResolvedValue(null)
+    currentIntakeLink.mockResolvedValue(null)
     rotateIntakeLink.mockResolvedValue({ url: 'https://app.test/start/x' })
     const r = await setup(onlyA).call('get_start_form_link', { agencyId: 'A' })
     expect(JSON.parse(r.content[0].text)).toEqual({ url: 'https://app.test/start/x' })
   })
-  it('refuses to replace without replace: true and does not rotate', async () => {
-    hasIntakeLink.mockResolvedValue({ createdAt: new Date(), rotatedAt: null })
+  it('returns the existing link and does not rotate', async () => {
+    currentIntakeLink.mockResolvedValue({ url: 'https://app.test/start/old', createdAt: new Date(), rotatedAt: null })
+    const r = await setup(onlyA).call('get_start_form_link', { agencyId: 'A' })
+    expect(JSON.parse(r.content[0].text)).toEqual({ url: 'https://app.test/start/old' })
+    expect(rotateIntakeLink).not.toHaveBeenCalled()
+  })
+  it('refuses to replace an old link that cannot be shown without replace: true', async () => {
+    currentIntakeLink.mockResolvedValue({ url: null, createdAt: new Date(), rotatedAt: null })
     const r = await setup(onlyA).call('get_start_form_link', { agencyId: 'A' })
     expect(r.isError).toBe(true)
     expect(text(r)).toBe(EXISTS)
     expect(rotateIntakeLink).not.toHaveBeenCalled()
   })
   it('rotates with replace: true', async () => {
-    hasIntakeLink.mockResolvedValue({ createdAt: new Date(), rotatedAt: null })
+    currentIntakeLink.mockResolvedValue({ url: 'https://app.test/start/old', createdAt: new Date(), rotatedAt: null })
     rotateIntakeLink.mockResolvedValue({ url: 'https://app.test/start/y' })
     const r = await setup(onlyA).call('get_start_form_link', { agencyId: 'A', replace: true })
     expect(rotateIntakeLink).toHaveBeenCalledWith('A')

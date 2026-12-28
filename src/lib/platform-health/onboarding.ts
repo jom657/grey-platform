@@ -7,11 +7,14 @@
 // read from open problems (reconcile): a pinned login if set, else the client's
 // own login for that service, else the agency's, else the grey account. So a
 // broken agency login or a disconnected grey account never reads "75 of 75".
+// GA and Search Console have no AgencyConnection: the agency's own login for
+// them is its reporting login (AgencyGoogleLogin), read from the rows themselves.
 // The summary on the Health page (onboardingSummary, I8) is one grouped SQL
 // count that applies the same rule without building any cell.
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { agencyHasFeature } from "@/lib/agencies/features";
+import { isPlatformGrant } from "@/lib/agencies/google-oauth";
 import { ensureFreshIssues } from "./reconcile";
 
 export type CellState = "CONNECTED" | "MISSING" | "BROKEN" | "NOT_USED" | "NOT_APPLICABLE";
@@ -32,6 +35,8 @@ const REQUIRED_GOOGLE = ["GOOGLE_GBP", "GOOGLE_GSC", "GOOGLE_GA"] as const;
 const CLIENT_CONN = "login:ClientConnection:";
 const AGENCY_CONN = "login:AgencyConnection:";
 const PLATFORM_CONN = "login:PlatformConnection:";
+/** Services whose agency login is a reporting login (REPORTING_LOGIN_SERVICES in the resolver). */
+const REPORTING_SERVICES: readonly string[] = ["GOOGLE_GA", "GOOGLE_GSC"];
 const digits = (s: string) => s.replace(/\D/g, "");
 /** Same test as the summary's SQL `!~ '^[[:space:]]*$'`: some non-space character. */
 const filled = (s: string | null | undefined) => !!s && /\S/.test(s);
@@ -72,22 +77,57 @@ export async function readBrokenLogins(): Promise<BrokenLogins> {
 }
 
 /**
+ * Agency reporting logins (AgencyGoogleLogin): the working ones as
+ * `<agencyId>:<loginId>`, and which agencies have any / a working one.
+ * Working = CONNECTED on the platform OAuth client, the resolver's test.
+ */
+export type ReportingLogins = { working: Set<string>; agenciesWithAny: Set<string>; agenciesWithWorking: Set<string> };
+
+/** One query, whatever the number of agencies. */
+export async function readReportingLogins(agencyWhere: { agencyId?: string | { in: string[] } } = {}): Promise<ReportingLogins> {
+  const rows = await prisma.agencyGoogleLogin.findMany({
+    where: agencyWhere,
+    select: { id: true, agencyId: true, status: true, oauthClientId: true },
+  });
+  const out: ReportingLogins = { working: new Set(), agenciesWithAny: new Set(), agenciesWithWorking: new Set() };
+  for (const r of rows) {
+    out.agenciesWithAny.add(r.agencyId);
+    if (r.status === "CONNECTED" && isPlatformGrant(r.oauthClientId)) {
+      out.working.add(`${r.agencyId}:${r.id}`);
+      out.agenciesWithWorking.add(r.agencyId);
+    }
+  }
+  return out;
+}
+
+/**
  * Is the login this client's service resolves to broken? The resolver's order
- * (src/lib/platform/client-login.ts): a pinned login only; else the client's
- * own row, else the agency's, else the grey account (grey Ads also needs the
- * grey Ads row). A pinned login that doesn't exist is broken (the resolver errors).
+ * (src/lib/platform/client-login.ts): the reporting login the source is tied to
+ * alone; else a pinned login only; else the client's own row, else the
+ * agency's, else the grey account (grey Ads also needs the grey Ads row). The
+ * agency's login for GA and Search Console is its reporting login: none at all
+ * goes on to grey, some but none working is broken. A pinned or tied login
+ * that doesn't exist is broken (the resolver errors).
  */
 export function resolvedLoginBroken(input: {
   service: string;
+  agencyId: string;
   pinned: string | null;
+  agencyLoginId: string | null;
   clientConnId: string | null;
   agencyConnId: string | null;
   broken: BrokenLogins;
+  reporting: ReportingLogins;
 }): boolean {
-  const { broken: b } = input;
+  const { broken: b, reporting: r } = input;
+  if (input.agencyLoginId) return !r.working.has(`${input.agencyId}:${input.agencyLoginId}`);
   const grey = b.greyDown || (input.service === "GOOGLE_ADS" && b.greyAdsDown);
   const client = input.clientConnId ? b.clientConns.has(input.clientConnId) : null;
-  const agency = input.agencyConnId ? b.agencyConns.has(input.agencyConnId) : null;
+  const agency = input.agencyConnId
+    ? b.agencyConns.has(input.agencyConnId)
+    : REPORTING_SERVICES.includes(input.service) && r.agenciesWithAny.has(input.agencyId)
+      ? !r.agenciesWithWorking.has(input.agencyId)
+      : null;
   if (input.pinned === "CLIENT") return client ?? true;
   if (input.pinned === "AGENCY") return agency ?? true;
   if (input.pinned === "GREY") return grey;
@@ -103,7 +143,7 @@ export async function onboardingMatrix(scope: { agencyId: string | null; agencyI
       ? { agencyId: scope.agencyId }
       : {};
 
-  const [agencies, clients, broken, clientConns, agencyConns] = await Promise.all([
+  const [agencies, clients, broken, clientConns, agencyConns, reporting] = await Promise.all([
     prisma.agency.findMany({
       where: scope.agencyIds ? { id: { in: scope.agencyIds } } : scope.agencyId ? { id: scope.agencyId } : {},
       select: { id: true, name: true, kind: true, features: true },
@@ -120,7 +160,7 @@ export async function onboardingMatrix(scope: { agencyId: string | null; agencyI
         lsaCustomerId: true,
         unusedServices: true,
         dataSources: {
-          select: { service: true, pinned: true, ids: { where: { active: true, releasedAt: null }, select: { externalId: true } } },
+          select: { service: true, pinned: true, agencyLoginId: true, ids: { where: { active: true, releasedAt: null }, select: { externalId: true } } },
         },
       },
       orderBy: { businessName: "asc" },
@@ -134,6 +174,7 @@ export async function onboardingMatrix(scope: { agencyId: string | null; agencyI
       where: { service: { in: [...GOOGLE_CELLS] }, ...agencyWhere },
       select: { id: true, agencyId: true, service: true },
     }),
+    readReportingLogins(agencyWhere),
   ]);
 
   const clientConn = new Map(clientConns.map((c) => [`${c.clientAccountId}:${c.service}`, c.id]));
@@ -154,10 +195,13 @@ export async function onboardingMatrix(scope: { agencyId: string | null; agencyI
     for (const s of GOOGLE_CELLS) {
       const isBroken = resolvedLoginBroken({
         service: s,
+        agencyId: c.agencyId,
         pinned: source(s)?.pinned ?? null,
+        agencyLoginId: source(s)?.agencyLoginId ?? null,
         clientConnId: clientConn.get(`${c.id}:${s}`) ?? null,
         agencyConnId: agencyConn.get(`${c.agencyId}:${s}`) ?? null,
         broken,
+        reporting,
       });
       cells[s] = idsFor(s).length === 0 ? "MISSING" : isBroken ? "BROKEN" : "CONNECTED";
     }
@@ -183,23 +227,33 @@ export async function onboardingMatrix(scope: { agencyId: string | null; agencyI
 }
 
 /** SQL for "this required Google service has an id and its resolved login works" (same rule as resolvedLoginBroken). */
-function googleOk(service: (typeof REQUIRED_GOOGLE)[number], b: BrokenLogins): Prisma.Sql {
+function googleOk(service: (typeof REQUIRED_GOOGLE)[number], b: BrokenLogins, r: ReportingLogins): Prisma.Sql {
   const t = service.toLowerCase().replace("google_", "");
   const d = Prisma.raw(`d_${t}`);
   const cc = Prisma.raw(`cc_${t}`);
   const ac = Prisma.raw(`ac_${t}`);
   const clientBroken = [...b.clientConns];
   const agencyBroken = [...b.agencyConns];
+  // The agency's login: its connection row, else (GA and Search Console) its
+  // reporting logins; NULL when it has none, so the walk goes on to grey.
+  const agency = REPORTING_SERVICES.includes(service)
+    ? Prisma.sql`(CASE
+        WHEN ${ac}.id IS NOT NULL THEN ${ac}.id = ANY(${agencyBroken}::text[])
+        WHEN c."agencyId" = ANY(${[...r.agenciesWithAny]}::text[]) THEN NOT c."agencyId" = ANY(${[...r.agenciesWithWorking]}::text[])
+      END)`
+    : Prisma.sql`(CASE WHEN ${ac}.id IS NOT NULL THEN ${ac}.id = ANY(${agencyBroken}::text[]) END)`;
   return Prisma.sql`(
     EXISTS (SELECT 1 FROM "ClientDataSourceId" i WHERE i."dataSourceId" = ${d}.id AND i.active AND i."releasedAt" IS NULL)
-    AND NOT (CASE ${d}.pinned
-      WHEN 'CLIENT' THEN ${cc}.id IS NULL OR ${cc}.id = ANY(${clientBroken}::text[])
-      WHEN 'AGENCY' THEN ${ac}.id IS NULL OR ${ac}.id = ANY(${agencyBroken}::text[])
-      WHEN 'GREY' THEN ${b.greyDown}::boolean
-      ELSE CASE
-        WHEN ${cc}.id IS NOT NULL THEN ${cc}.id = ANY(${clientBroken}::text[])
-        WHEN ${ac}.id IS NOT NULL THEN ${ac}.id = ANY(${agencyBroken}::text[])
-        ELSE ${b.greyDown}::boolean
+    AND NOT (CASE
+      WHEN ${d}."agencyLoginId" IS NOT NULL THEN NOT (c."agencyId" || ':' || ${d}."agencyLoginId") = ANY(${[...r.working]}::text[])
+      ELSE CASE ${d}.pinned
+        WHEN 'CLIENT' THEN ${cc}.id IS NULL OR ${cc}.id = ANY(${clientBroken}::text[])
+        WHEN 'AGENCY' THEN coalesce(${agency}, true)
+        WHEN 'GREY' THEN ${b.greyDown}::boolean
+        ELSE CASE
+          WHEN ${cc}.id IS NOT NULL THEN ${cc}.id = ANY(${clientBroken}::text[])
+          ELSE coalesce(${agency}, ${b.greyDown}::boolean)
+        END
       END
     END)
   )`;
@@ -225,17 +279,18 @@ export async function onboardingSummary(
 ): Promise<
   Array<{ agencyId: string; agencyName: string; complete: number; total: number; none: number; ok: Record<"GOOGLE_GBP" | "GOOGLE_GSC" | "GOOGLE_GA" | "WEBSITE" | "DRIVE", number> }>
 > {
-  const [agencies, broken] = await Promise.all([
+  const [agencies, broken, reporting] = await Promise.all([
     prisma.agency.findMany({
       where: scope.agencyId ? { id: scope.agencyId } : {},
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
     readBrokenLogins(),
+    readReportingLogins(scope.agencyId ? { agencyId: scope.agencyId } : {}),
   ]);
   const website = Prisma.sql`coalesce(c.website, '') !~ '^[[:space:]]*$'`;
   const drive = Prisma.sql`coalesce(c."clientDrive", '') !~ '^[[:space:]]*$'`;
-  const [gbp, gsc, ga] = REQUIRED_GOOGLE.map((s) => googleOk(s, broken));
+  const [gbp, gsc, ga] = REQUIRED_GOOGLE.map((s) => googleOk(s, broken, reporting));
   const complete = Prisma.join([website, drive, gbp, gsc, ga], " AND ");
   // A client with none of the five linked and working. coalesce: a NULL from the
   // LEFT JOINs counts as not linked, so NOT (NULL OR false) can't drop the row.

@@ -8,7 +8,7 @@ import { TeamAgentKeysCard } from "@/components/admin/agencies/TeamAgentKeysCard
 import { listTeamKeys } from "@/lib/team-mcp/keys";
 import { IntakeCommonFieldsCard, type CommonFieldRow } from "@/components/admin/agencies/IntakeCommonFieldsCard";
 import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates } from "@/lib/intake/basic-form";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadIntakeCatalog } from "@/lib/intake/catalog";
 import { agentsLaunched } from "@/lib/agency-agents/launch";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -19,7 +19,7 @@ import type { AgencyOnboardingData } from "@/components/health/AgencyOnboarding"
 // order; unticked ones follow in catalog order.
 async function loadCommonRows(): Promise<CommonFieldRow[]> {
   const [catalog, settings] = await Promise.all([
-    loadCatalog(),
+    loadIntakeCatalog(),
     prisma.systemSettings.findUnique({ where: { id: "singleton" }, select: { intakeCommonFields: true } }),
   ]);
   const candidates = commonCandidates(catalog);

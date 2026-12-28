@@ -254,6 +254,14 @@ describe("deliverableFolderName", () => {
   });
 });
 
+it('assistant work saves to "AI agents/<date title>"; work from an old seo chat keeps "AI agents/SEO/<date title>"', async () => {
+  process.env.AGENTS = "on";
+  store.deliverables.push({ ...store.deliverables[1], id: "d3", agentKey: "assistant" });
+  await saveDeliverableToDrive("A", "d3");
+  await saveDeliverableToDrive("A", "d2");
+  expect(uploadReplace.mock.calls.map((c) => c[0])).toEqual(["root/AI agents/2026-12-09 Audit", "root/AI agents/SEO/2026-12-09 Audit"]);
+});
+
 describe("saveDeliverableToDrive", () => {
   it("under off with AGENTS=on saves the Doc and the stored files with reason agent-deliverable, and stores driveFileId", async () => {
     process.env.AGENTS = "on";

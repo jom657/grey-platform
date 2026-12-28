@@ -4,7 +4,7 @@
 import { z } from 'zod'
 import { err, ok, type AgentToolServer } from '@/lib/agency-agents/mcp/tool-kit'
 import { createReportingSignInLink, signInLinkUrl } from '@/lib/agencies/sign-in-links'
-import { hasIntakeLink, rotateIntakeLink } from '@/lib/intake/links'
+import { currentIntakeLink, rotateIntakeLink } from '@/lib/intake/links'
 import { platformGoogleClient } from '@/lib/platform/google'
 import { approveSubmission } from '@/lib/intake/submissions'
 import { buildAccessPanel } from '@/lib/client-access/panel'
@@ -47,7 +47,7 @@ function errorKind(e: unknown): string {
 const ARCHIVED = "That client is archived, so its access link wouldn't work."
 
 const START_FORM_EXISTS =
-  "This agency already has a start form link, and it can't be shown again. Pass replace: true to make a new one; the old link stops working."
+  "This agency already has a start form link, and it was made before links could be shown again. Pass replace: true to make a new one; the old link stops working."
 
 export function registerTeamOnboardingTools(server: AgentToolServer, ctx: TeamContext): void {
   server.tool(
@@ -71,7 +71,7 @@ export function registerTeamOnboardingTools(server: AgentToolServer, ctx: TeamCo
 
   server.tool(
     'get_start_form_link',
-    "Gives the link where an agency's customers fill in the start form. The link can only be shown when it is made, so if the agency already has one, pass replace: true to make a new link (the old one stops working).",
+    "Gives the link where an agency's customers fill in the start form. Returns the agency's link, and makes one if it has none. Pass replace: true only to cancel the old link and make a new one.",
     {
       agencyId: z.string().describe('Agency id, from list_agencies'),
       replace: z.boolean().optional().describe('Make a new link even if one exists; the old link stops working'),
@@ -79,7 +79,10 @@ export function registerTeamOnboardingTools(server: AgentToolServer, ctx: TeamCo
     async (args: { agencyId: string; replace?: boolean }) => {
       const agency = await assertAgency(ctx, args.agencyId)
       if ('error' in agency) return err(agency.error)
-      if (!args.replace && (await hasIntakeLink(agency.id))) return err(START_FORM_EXISTS)
+      if (!args.replace) {
+        const link = await currentIntakeLink(agency.id)
+        if (link) return link.url ? ok({ url: link.url }) : err(START_FORM_EXISTS)
+      }
       const { url } = await rotateIntakeLink(agency.id)
       return ok({ url })
     },

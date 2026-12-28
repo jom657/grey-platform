@@ -45,7 +45,7 @@ export function matches(rec: Row | undefined, where: Row | undefined): boolean {
       }
     } else if (isPlain(cond)) {
       if (!matches(v, cond)) return false;
-    } else if (v !== cond) {
+    } else if (v !== cond && !(cond === null && v === undefined)) {
       return false;
     }
   }
@@ -125,6 +125,11 @@ export function delegate(all: () => Row[], push: (r: Row) => void, canParent: (d
       const rows = all().filter((r) => matches(r, where));
       for (const r of rows) Object.assign(r, data);
       return { count: rows.length };
+    }),
+    updateManyAndReturn: jest.fn(async ({ where, data }: Row) => {
+      const rows = all().filter((r) => matches(r, where));
+      for (const r of rows) Object.assign(r, data);
+      return rows.map((r) => ({ ...r }));
     }),
   };
 }

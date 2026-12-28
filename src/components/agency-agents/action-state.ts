@@ -35,15 +35,20 @@ export type ActionButtons = {
 /**
  * Which buttons a card enables. Approve, Edit and Dismiss on PENDING and FAILED (FAILED says
  * "Approve again"); Edit only for kinds with edit fields; Cancel on DONE when the target can still be
- * cancelled. A read-only viewer gets none enabled (the card still shows them, disabled).
+ * cancelled. A read-only viewer gets none enabled (the card still shows them, disabled). Our team's
+ * finished work, as an agency sees it, has none at all.
  */
-export function actionButtons(v: Pick<ActionView, 'status' | 'actionKind' | 'canCancel'>, canWrite: boolean): ActionButtons {
-  const open = canWrite && (v.status === 'PENDING' || v.status === 'FAILED')
+export function actionButtons(
+  v: Pick<ActionView, 'status' | 'actionKind' | 'canCancel' | 'byAccountTeam'>,
+  canWrite: boolean,
+): ActionButtons {
+  const mayAct = canWrite && !v.byAccountTeam
+  const open = mayAct && (v.status === 'PENDING' || v.status === 'FAILED')
   return {
     approve: open,
     edit: open && (ACTION_EDIT_FIELDS[v.actionKind]?.length ?? 0) > 0,
     dismiss: open,
-    cancel: canWrite && v.status === 'DONE' && v.canCancel,
+    cancel: mayAct && v.status === 'DONE' && v.canCancel,
     approveLabel: v.status === 'FAILED' ? 'Approve again' : 'Approve',
   }
 }
@@ -58,8 +63,9 @@ const CHIPS: Record<ActionStatus, { label: string; tone: ChipTone }> = {
   DISMISSED: { label: 'Dismissed', tone: 'muted' },
 }
 
-export function actionChip(status: ActionStatus): { label: string; tone: ChipTone } {
-  return CHIPS[status] ?? { label: status, tone: 'muted' }
+export function actionChip(v: Pick<ActionView, 'status' | 'byAccountTeam'>): { label: string; tone: ChipTone } {
+  if (v.byAccountTeam) return { label: 'Done by your account team', tone: 'good' }
+  return CHIPS[v.status] ?? { label: v.status, tone: 'muted' }
 }
 
 // ---- Edit dialog values ----------------------------------------------------------------------

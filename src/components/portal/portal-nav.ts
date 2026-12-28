@@ -23,7 +23,7 @@ export type PortalNavOptions = {
   features: string[];
   viewer: "agency" | "team";
   tasks: boolean;
-  /** At least one AI agent is on for this agency (enabledAgents is not empty). */
+  /** This viewer has the AI agent here (loadAgentAvailable). */
   agents: boolean;
   toolPages?: typeof PORTAL_TOOL_PAGES;
 };
@@ -36,7 +36,7 @@ export function portalNav(opts: PortalNavOptions): PortalNav {
       { title: "Clients", href: "/portal", icon: Users },
       ...(opts.tasks ? [{ title: "Projects", href: "/portal/projects", icon: FolderKanban }] : []),
       { title: "Analytics", href: "/portal/analytics", icon: BarChart3 },
-      ...(opts.agents ? [{ title: "AI agents", href: "/portal/agents", icon: Bot }] : []),
+      ...(opts.agents ? [{ title: "AI agent", href: "/portal/agents", icon: Bot }] : []),
     ],
     tools: pages
       .filter((p) => opts.features.includes(p.feature))

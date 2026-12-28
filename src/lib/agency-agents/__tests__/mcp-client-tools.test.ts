@@ -52,7 +52,7 @@ type Handler = (args: Record<string, unknown>) => Promise<Result>
 function setup(agencyId: string, clientAccountId: string | null, agentKey: 'seo' | 'content' = 'seo') {
   const handlers: Record<string, Handler> = {}
   const ctx: RunContext = {
-    token: { agencyId, clientAccountId, chatId: 'c', agentKey, exp: Date.now() + 60000 },
+    token: { agencyId, clientAccountId, chatId: 'c', agentKey, access: 'AGENCY', exp: Date.now() + 60000 },
     agency: { id: agencyId, kind: agencyId === 'agency_magnet' ? 'HOUSE' : 'WHITE_LABEL', name: 'N' },
   }
   registerAgentClientTools({ tool: (n: string, _d: string, _s: unknown, h: Handler) => { handlers[n] = h } } as never, ctx)

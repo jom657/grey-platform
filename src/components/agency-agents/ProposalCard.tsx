@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { acceptAgentProposal, dismissAgentProposal } from '@/actions/agency-agent-work'
 import type { ProposalView } from '@/lib/agency-agents/chat-read'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
+import { NEEDS_APPROVAL, type CardRights } from './chat-state'
 import { CHIP } from './DeliverableCard'
 
 const PREVIEW_CHARS = 400
@@ -19,7 +20,7 @@ const STATUS_CHIP: Record<string, { label: string; className: string }> = {
   DISMISSED: { label: 'Dismissed', className: 'bg-muted text-muted-foreground ring-border' },
 }
 
-export function ProposalCard({ p, canWrite }: { p: ProposalView; canWrite: boolean }) {
+export function ProposalCard({ p, canWrite, needsApproval = false }: { p: ProposalView } & CardRights) {
   const [status, setStatus] = useState(p.status)
   const [busy, setBusy] = useState<'accept' | 'dismiss' | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -43,6 +44,7 @@ export function ProposalCard({ p, canWrite }: { p: ProposalView; canWrite: boole
   }
 
   const chip = STATUS_CHIP[status]
+  const title = canWrite || needsApproval ? undefined : TEAM_READ_ONLY
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -69,7 +71,7 @@ export function ProposalCard({ p, canWrite }: { p: ProposalView; canWrite: boole
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {status === 'PENDING' ? (
           <>
-            <Button type="button" size="sm" disabled={!canWrite || busy !== null} title={canWrite ? undefined : TEAM_READ_ONLY} onClick={() => decide('accept')}>
+            <Button type="button" size="sm" disabled={!canWrite || busy !== null} title={title} onClick={() => decide('accept')}>
               {busy === 'accept' ? <Loader2 className="animate-spin" /> : <Check />} Accept
             </Button>
             <Button
@@ -77,12 +79,12 @@ export function ProposalCard({ p, canWrite }: { p: ProposalView; canWrite: boole
               size="sm"
               variant="outline"
               disabled={!canWrite || busy !== null}
-              title={canWrite ? undefined : TEAM_READ_ONLY}
+              title={title}
               onClick={() => decide('dismiss')}
             >
               {busy === 'dismiss' ? <Loader2 className="animate-spin" /> : <X />} Dismiss
             </Button>
-            {!canWrite && <span className="text-xs text-muted-foreground">{TEAM_READ_ONLY}</span>}
+            {!canWrite && <span className="text-xs text-muted-foreground">{needsApproval ? NEEDS_APPROVAL : TEAM_READ_ONLY}</span>}
           </>
         ) : (
           <span className={`${CHIP} ${chip?.className ?? 'bg-muted text-muted-foreground ring-border'}`}>{chip?.label ?? status}</span>

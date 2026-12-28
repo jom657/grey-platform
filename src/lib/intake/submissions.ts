@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { loadCatalog } from "@/lib/onboarding/load-catalog";
+import { loadIntakeCatalog } from "./catalog";
 import type { Catalog } from "@/lib/onboarding/catalog";
 import { createClientRecord } from "@/lib/clients/create";
 import { portalClientCreateSchema } from "@/lib/clients/portal-schema";
@@ -146,13 +146,13 @@ export async function listSubmissions(agencyId: string, status?: Status): Promis
           take: RECENTLY_REVIEWED,
         }),
       ];
-  const [lists, catalog] = await Promise.all([Promise.all(queries), loadCatalog()]);
+  const [lists, catalog] = await Promise.all([Promise.all(queries), loadIntakeCatalog()]);
   return lists.flat().map((r) => toRow(r, catalog));
 }
 
 export async function getSubmission(agencyId: string, id: string): Promise<SubmissionRow | null> {
   const row = await prisma.intakeSubmission.findFirst({ where: { id, agencyId } });
-  return row ? toRow(row, await loadCatalog()) : null;
+  return row ? toRow(row, await loadIntakeCatalog()) : null;
 }
 
 export type ApproveResult =
@@ -196,7 +196,7 @@ export async function approveSubmission(
   if (!row) return { ok: false, error: "not_found" };
   if (row.status !== "PENDING") return { ok: false, error: "already_reviewed" };
 
-  const { labels, order } = answerKeysFor(await loadCatalog(), row.questions);
+  const { labels, order } = answerKeysFor(await loadIntakeCatalog(), row.questions);
   const { client, snapshot, lines } = splitApprovedAnswers(answersOf(row), labels, order);
   // Old long-form rows may lack the basic keys; the row's own columns fill in.
   if (!client.businessName) client.businessName = row.businessName;

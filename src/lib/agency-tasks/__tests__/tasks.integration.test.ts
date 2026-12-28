@@ -66,6 +66,35 @@ run("agency task writes against canary data", () => {
     await expect(t.createAgencyTask(A, aClient, "virtual:0", { title: "x".repeat(201) }, u)).rejects.toThrow();
   });
 
+  it("adds a list in bulk, skips repeats, and never reaches another agency's client", async () => {
+    const jan = new Date("2027-01-15T00:00:00.000Z");
+    const feb = new Date("2027-02-15T00:00:00.000Z");
+    const list = t.cleanBulkTasks([
+      { title: `${P}bulk blog`, dueDate: jan, priority: "HIGH", description: " monthly " },
+      { title: `${P}bulk blog`, dueDate: feb },
+      { title: `${P}BULK blog`, dueDate: jan }, // same title and day as row 1: skipped
+      { title: `${P}bulk audit` },
+    ]);
+    // `other` has no project yet: the board is made by the bulk write.
+    expect(await t.createAgencyTasks(A, other, "virtual:0", list, u)).toEqual({ created: 3, skipped: 1 });
+    const rows = await prisma.task.findMany({ where: { title: { startsWith: `${P}bulk` }, project: { clientAccountId: other } }, orderBy: { position: "asc" } });
+    expect(rows.map((r: { title: string }) => r.title)).toEqual([`${P}bulk blog`, `${P}bulk blog`, `${P}bulk audit`]);
+    expect(rows[0]).toMatchObject({ priority: "HIGH", description: "monthly", creatorId: u });
+    expect(rows[0].dueDate.toISOString()).toBe(jan.toISOString());
+    expect(new Set(rows.map((r: { position: number }) => r.position)).size).toBe(3);
+    expect(await prisma.activityLog.count({ where: { taskId: { in: rows.map((r: { id: string }) => r.id) }, type: "TASK_CREATED" } })).toBe(3);
+    // Sending the same list again adds nothing.
+    expect(await t.createAgencyTasks(A, other, rows[0].columnId, list, u)).toEqual({ created: 0, skipped: 4 });
+    // A finished task no longer blocks a new one with the same title and day.
+    await prisma.task.update({ where: { id: rows[2].id }, data: { completedAt: new Date() } });
+    expect(await t.createAgencyTasks(A, other, rows[0].columnId, list, u)).toEqual({ created: 1, skipped: 3 });
+    // Agency A can't write to B's client, by a virtual column or by A's own column id.
+    await expect(t.createAgencyTasks(A, bClient, "virtual:0", list, u)).rejects.toThrow(b.AgencyTaskNotFound);
+    await expect(t.createAgencyTasks(B, bClient, rows[0].columnId, list, u)).rejects.toThrow(b.AgencyTaskNotFound);
+    expect(await prisma.task.count({ where: { title: { startsWith: `${P}bulk` }, project: { clientAccountId: bClient } } })).toBe(0);
+    expect(() => t.cleanBulkTasks([{ title: "ok" }, { title: "  " }])).toThrow("Task 2: Give the task a title");
+  });
+
   it("moves keep positions dense and Done sets completedAt", async () => {
     const board = await track(A, aClient);
     const [todo, , done] = await cols(board.subprojectId);
@@ -198,7 +227,7 @@ run("agency task writes against canary data", () => {
 
     const all = await t.listAgencyTasks(A, {}, NOW);
     expect(mine(all)).toEqual([name("far"), name("late"), name("nodue"), name("today"), name("week")]);
-    expect(all.find((r) => r.id === late)).toMatchObject({ clientAccountId: aClient, columnName: "To do", isDone: false, onReport: true, boardOnReport: true });
+    expect(all.find((r) => r.id === late)).toMatchObject({ clientAccountId: aClient, columnName: "To Do", isDone: false, onReport: true, boardOnReport: true });
     expect(all.some((r) => r.id === foreign)).toBe(false);
     expect(mine(await t.listAgencyTasks(A, { clientAccountId: other }, NOW))).toEqual([name("nodue")]);
     expect(mine(await t.listAgencyTasks(A, { due: "overdue" }, NOW))).toEqual([name("late")]);

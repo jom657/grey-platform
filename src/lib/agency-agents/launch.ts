@@ -1,7 +1,7 @@
 import prisma from '@/lib/prisma'
-import { AGENTS_FEATURE, AGENT_FEATURE_KEYS } from '@/lib/agency-agents/features'
+import { AGENTS_FEATURE } from '@/lib/agency-agents/features'
 
-const LAUNCH_KEYS: string[] = [AGENTS_FEATURE, ...AGENT_FEATURE_KEYS]
+const LAUNCH_KEYS: string[] = [AGENTS_FEATURE]
 
 function withLaunchKeys(features: readonly string[]): string[] {
   return [...new Set([...features, ...LAUNCH_KEYS])]
@@ -13,10 +13,10 @@ export async function agentsLaunched(): Promise<boolean> {
 }
 
 /**
- * Sets the launch switch, then gives every agency the AI agents keys. The switch goes first so an
- * agency created during the backfill already gets the keys by default. The backfill is one SQL
+ * Sets the launch switch, then gives every agency the AI agents key. The switch goes first so an
+ * agency created during the backfill already gets the key by default. The backfill is one SQL
  * statement, atomic per row, so a concurrent feature save is never overwritten with a stale copy:
- * it appends only the missing keys and keeps existing ones in order. Safe to run again.
+ * it appends the key only where it is missing and keeps the others in order. Safe to run again.
  * Returns the number of agencies that changed.
  */
 export async function launchAgents(): Promise<{ agencies: number }> {
@@ -32,7 +32,7 @@ export async function launchAgents(): Promise<{ agencies: number }> {
   return { agencies }
 }
 
-/** A new agency's starting features: after launch it also gets the AI agents keys. */
+/** A new agency's starting features: after launch it also gets the AI agents key. */
 export async function defaultFeaturesForNewAgency(base: string[]): Promise<string[]> {
   return (await agentsLaunched()) ? withLaunchKeys(base) : base
 }

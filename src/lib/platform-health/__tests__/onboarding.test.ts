@@ -10,12 +10,15 @@ jest.mock("@/lib/prisma", () => ({
     platformIssue: { findMany: jest.fn() },
     clientConnection: { findMany: jest.fn() },
     agencyConnection: { findMany: jest.fn() },
+    agencyGoogleLogin: { findMany: jest.fn() },
     platformConnection: { findMany: jest.fn(), findUnique: jest.fn() },
     user: { findMany: jest.fn() },
     $queryRaw: jest.fn(),
   },
 }));
+jest.mock("@/lib/agencies/google-oauth", () => ({ isPlatformGrant: (id: string | null) => id === "platform" }));
 
+import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { ensureFreshIssues } from "../reconcile";
 import { agencyChecklists, onboardingMatrix, onboardingSummary } from "../onboarding";
@@ -49,6 +52,7 @@ beforeEach(() => {
   p.platformIssue.findMany.mockResolvedValue([]);
   p.clientConnection.findMany.mockResolvedValue([]);
   p.agencyConnection.findMany.mockResolvedValue([]);
+  p.agencyGoogleLogin.findMany.mockResolvedValue([]);
   p.platformConnection.findMany.mockResolvedValue([]);
   p.$queryRaw.mockResolvedValue([]);
 });
@@ -196,6 +200,84 @@ describe("BROKEN follows the login the client resolves to", () => {
     ]);
     const c = await first();
     expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+  });
+});
+
+// GA and Search Console have no AgencyConnection: the agency's own login for them
+// is its reporting login (AgencyGoogleLogin), as in the resolver's agency step.
+describe("GA and Search Console follow the agency's reporting login", () => {
+  const login = (id: string, o: Record<string, unknown> = {}) => ({ id, agencyId: "a1", status: "CONNECTED", oauthClientId: "platform", ...o });
+  const withGa = (ga: Record<string, unknown>) =>
+    full({
+      dataSources: [
+        { service: "GOOGLE_GBP", pinned: null, agencyLoginId: null, ids: ids("loc1") },
+        { service: "GOOGLE_GSC", pinned: null, agencyLoginId: null, ids: ids("sc-domain:alpha.test") },
+        { service: "GOOGLE_GA", pinned: null, agencyLoginId: null, ids: ids("123"), ...ga },
+      ],
+    });
+
+  it("pinned to the agency, which has a working reporting login → CONNECTED", async () => {
+    p.clientAccount.findMany.mockResolvedValue([withGa({ pinned: "AGENCY" })]);
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1")]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("CONNECTED");
+    expect(c.complete).toBe(true);
+  });
+
+  it("pinned to the agency, whose only reporting login is broken → BROKEN", async () => {
+    p.clientAccount.findMany.mockResolvedValue([withGa({ pinned: "AGENCY" })]);
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1", { status: "BROKEN" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("BROKEN");
+  });
+
+  it("a reporting login made on another OAuth client needs reconnecting → BROKEN", async () => {
+    p.clientAccount.findMany.mockResolvedValue([withGa({ pinned: "AGENCY" })]);
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1", { oauthClientId: "old" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("BROKEN");
+  });
+
+  it("not pinned: a broken reporting login never drops to the working grey account", async () => {
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1", { status: "BROKEN" })]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("BROKEN");
+    expect(c.cells.GOOGLE_GSC).toBe("BROKEN");
+    expect(c.cells.GOOGLE_GBP).toBe("CONNECTED"); // Business Profile doesn't use the reporting login
+  });
+
+  it("not pinned: a working reporting login keeps GA up while the grey account is down", async () => {
+    p.platformIssue.findMany.mockResolvedValue([{ subjectKey: "grey:GOOGLE", clientAccountId: null }]);
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1")]);
+    const c = await first();
+    expect(c.cells.GOOGLE_GA).toBe("CONNECTED");
+    expect(c.cells.GOOGLE_GBP).toBe("BROKEN");
+  });
+
+  it("tied to one reporting login: only that login counts", async () => {
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1", { status: "BROKEN" }), login("l2")]);
+    p.clientAccount.findMany.mockResolvedValue([withGa({ agencyLoginId: "l1" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("BROKEN");
+    p.clientAccount.findMany.mockResolvedValue([withGa({ agencyLoginId: "l2" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("CONNECTED");
+  });
+
+  it("another agency's reporting login never counts", async () => {
+    p.clientAccount.findMany.mockResolvedValue([withGa({ pinned: "AGENCY" })]);
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l9", { agencyId: "a2" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("BROKEN");
+    p.clientAccount.findMany.mockResolvedValue([withGa({ agencyLoginId: "l9" })]);
+    expect((await first()).cells.GOOGLE_GA).toBe("BROKEN");
+  });
+
+  it("the summary applies the same rule in its one grouped count", async () => {
+    p.agencyGoogleLogin.findMany.mockResolvedValue([login("l1"), login("l2", { status: "BROKEN" })]);
+    await onboardingSummary({ agencyId: null });
+    const call = (p.$queryRaw as unknown as jest.Mock).mock.calls[0];
+    // Flatten the nested fragments into one statement and its values.
+    const query = Prisma.sql(call[0] as string[], ...call.slice(1));
+    expect(query.sql).toMatch(/"agencyLoginId"/);
+    expect(query.values).toContainEqual(["a1:l1"]); // working logins only
+    expect(query.values).toContainEqual(["a1"]);
+    expect(p.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });
 
