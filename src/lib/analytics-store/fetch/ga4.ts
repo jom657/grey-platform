@@ -21,6 +21,7 @@ import { UnexpectedShapeError, assertDay, int, type FetchDayResult, type FetchLo
 const BASE = "https://analyticsdata.googleapis.com/v1beta";
 
 export interface Ga4Report {
+  kind?: string;
   dimensionHeaders?: { name?: string }[];
   metricHeaders?: { name?: string; type?: string }[];
   rows?: { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] }[];
@@ -187,14 +188,26 @@ function reportFlags(report: Ga4Report): QualityFlags {
 }
 
 /**
- * A runReport answer always carries metricHeaders, even with no rows (GA then
- * omits `rows` and reports rowCount 0). Without metricHeaders every metric
- * would read 0, and rowCount > 0 without rows would drop real data: both are
- * an unexpected shape, never a zero day (Phase C re-review).
+ * A runReport answer with data carries metricHeaders; without them every metric
+ * would read 0, and rowCount > 0 without rows would drop real data: both are an
+ * unexpected shape, never a zero day (Phase C re-review).
+ *
+ * The one answer without metricHeaders that is fine is a day with nothing
+ * recorded: GA then sends only `kind` (and metadata / quota), no headers, no
+ * rows, no rowCount (seen in production, 2026-12: quiet properties failed every
+ * night). It must be a runReport answer and claim no rows at all; it reads as
+ * zeros.
  */
 export function assertGa4Shape(r: Ga4Report): void {
-  if (!r || !Array.isArray(r.metricHeaders)) throw new UnexpectedShapeError("GA4", "runReport without metricHeaders");
+  if (!r || !Array.isArray(r.metricHeaders)) {
+    if (isEmptyDayAnswer(r)) return;
+    throw new UnexpectedShapeError("GA4", "runReport without metricHeaders");
+  }
   if ((r.rowCount ?? 0) > 0 && !Array.isArray(r.rows)) throw new UnexpectedShapeError("GA4", `rowCount ${r.rowCount} but no rows`);
+}
+
+function isEmptyDayAnswer(r: Ga4Report | null | undefined): boolean {
+  return !!r && r.kind === "analyticsData#runReport" && r.metricHeaders === undefined && r.rows === undefined && (r.rowCount ?? 0) === 0;
 }
 
 export async function fetchDay(source: SourceRow, day: string, login: FetchLogin): Promise<FetchDayResult> {
