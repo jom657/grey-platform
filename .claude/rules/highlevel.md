@@ -18,7 +18,7 @@ OAuth-based integration with HighLevel (GHL) sub-accounts. Surfaces messages, ca
 - **Token storage**: `GhlLocation.{accessToken, refreshToken}` are AES-256-GCM encrypted with `AGENT_ENCRYPTION_KEY` (reuses `src/lib/agents/security/crypto.ts`). `tokenExpiresAt` drives proactive refresh in `crmFetch()`.
 - **API client** (`src/lib/crm/client.ts`): `crmFetch(locationId, path, init)` loads the row, refreshes the token if it's within 60s of expiry, attaches `Authorization: Bearer ...` + `Version: 2021-07-28`, and stamps `lastSyncAt` on every 2xx response. `crmFetchJson<T>()` adds JSON decoding + error-on-non-2xx.
 - **Install flow**:
-  1. Admin opens `/admin/integrations/crm` → clicks **Install on HighLevel** (opens `/api/integrations/crm/oauth/start` in a new tab, ADMIN only: it sets a 10-minute httpOnly cookie with a signed state and goes on to `buildInstallUrl(state)`)
+  1. Admin opens `/admin/integrations/crm` → clicks **Install on HighLevel** (opens `/api/integrations/crm/oauth/start` in a new tab, ADMIN only, and only from a click on our own page (`Sec-Fetch-Site: same-origin`): it sets a 10-minute httpOnly cookie with a signed state and goes on to `buildInstallUrl(state)`)
   2. HighLevel consent screen → user authorizes scopes
   3. GHL redirects to `/api/integrations/crm/oauth/callback?code=...&locationId=...`
   4. Callback needs a signed-in ADMIN and their own cookie from step 1 (HighLevel doesn't document that it returns `state`; when it does, it must match). An install begun on HighLevel's own site is refused: start it here. It then exchanges code for tokens (`exchangeCodeForToken`), fetches location name, upserts `GhlLocation`, redirects back to settings with `?status=success&message=...`

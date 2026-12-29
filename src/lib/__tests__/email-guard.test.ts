@@ -466,6 +466,12 @@ describe("requested mail is not held by the 7-day notice (E2 follow-up)", () => 
     expect(sent).toHaveLength(0);
   });
 
+  it("a switched-off user gets no password reset, and the same answer", async () => {
+    db.user.findUnique.mockResolvedValue({ id: "E2_client_user", role: "CLIENT", isActive: false, agencyId: null, email: "owner@bravo-client.test", clientOf: [{ id: "E2_project_bravo", agencyId: BRAVO }] });
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(sent).toHaveLength(0);
+  });
+
   it("OUTBOUND_MODE=off still refuses the code and the reset", async () => {
     inNotice();
     process.env.OUTBOUND_MODE = "off";

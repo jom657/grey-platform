@@ -14,7 +14,6 @@ All mutations go through `src/actions/`:
 - `tasks.ts` - Task CRUD, moveTask with position handling, assignment emails
 - `subtasks.ts` - Subtask CRUD
 - `comments.ts` - Comment CRUD with @mention detection and email notifications
-- `email.ts` - Email queue management, digest sending, unsubscribe handling
 - `notifications.ts` - In-app notification CRUD
 - `reminders.ts` - Task reminders and user preferences
 - `attachments.ts` - File attachments with local/Google Drive storage

@@ -31,8 +31,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+const open = (site: string | null = "same-origin") =>
+  start(new NextRequest("https://app.test/api/integrations/crm/oauth/start", { headers: site ? { "sec-fetch-site": site } : {} }));
 async function begin() {
-  const res = await start();
+  const res = await open();
   const cookie = res.cookies.getAll()[0];
   const to = new URL(res.headers.get("location")!);
   return { res, cookie, to, state: to.searchParams.get("state")! };
@@ -75,6 +77,13 @@ it("refuses an install that wasn't started here, or by someone else, or with ano
   expectRefused(await back({ code: "c1" }, cookie));
 });
 
+it.each(["cross-site", "same-site", "none", null])("start leaves no proof when the click didn't come from our own page (%s)", async (site) => {
+  const res = await open(site);
+  expect(where(res).pathname).toBe("/admin/integrations/crm");
+  expect(where(res).searchParams.get("status")).toBe("error");
+  expect(res.cookies.getAll()).toEqual([]);
+});
+
 it("refuses one that took longer than ten minutes", async () => {
   const { cookie } = await begin();
   jest.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60 * 1000);
@@ -84,7 +93,7 @@ it("refuses one that took longer than ten minutes", async () => {
 it.each([["a manager", "MANAGER"], ["a member", "MEMBER"]])("403s for %s, at the start and on the way back", async (_who, role) => {
   const { cookie, state } = await begin();
   as("admin1", role);
-  expect((await start()).status).toBe(403);
+  expect((await open()).status).toBe(403);
   expect((await back({ code: "c1", state }, cookie)).status).toBe(403);
   expect(exchangeCodeForToken).not.toHaveBeenCalled();
 });
@@ -92,12 +101,12 @@ it.each([["a manager", "MANAGER"], ["a member", "MEMBER"]])("403s for %s, at the
 it("sends anyone signed out to sign-in, storing nothing", async () => {
   const { cookie, state } = await begin();
   auth.mockResolvedValue(null);
-  expect(where(await start()).pathname).toBe("/login");
+  expect(where(await open()).pathname).toBe("/login");
   expect(where(await back({ code: "c1", state }, cookie)).pathname).toBe("/login");
   expect(upsert).not.toHaveBeenCalled();
 });
 
 it("says so when HighLevel isn't set up", async () => {
   delete process.env.GHL_CLIENT_ID;
-  expect(where(await start()).searchParams.get("status")).toBe("error");
+  expect(where(await open()).searchParams.get("status")).toBe("error");
 });
