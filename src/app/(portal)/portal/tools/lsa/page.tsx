@@ -35,7 +35,15 @@ export default async function PortalLsaPage({
         header={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">Lead replies and lead ratings for your clients&apos; Local Services Ads.</p>
-            <AddClientsDialog candidates={data.candidates} onAdd={addPortalLsaClients} disabledReason={canWrite ? undefined : TEAM_READ_ONLY} />
+            <AddClientsDialog
+              candidates={data.candidates}
+              onAdd={addPortalLsaClients}
+              disabledReason={canWrite ? undefined : TEAM_READ_ONLY}
+              verb="Set up"
+              done="set up"
+              description="Picked clients get a starter reply. Auto-reply stays off until you switch it on."
+              emptyText="Every client is already set up."
+            />
           </div>
         }
       >

@@ -10,6 +10,7 @@ import { lsaClientRowsFor } from "@/lib/lsa/clients";
 import { humanizeService } from "@/lib/lsa/format";
 import {
   PAGE_SIZE,
+  allRows,
   mergedPage,
   sortClientRows,
   type Paged,
@@ -166,10 +167,7 @@ export async function loadLsaPage(
   };
 
   if (tab === "clients") {
-    const rows = await clientRows(byClient, accounts);
-    const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-    const p = Math.min(Math.max(1, Math.floor(page) || 1), pages);
-    data.clients = { items: rows.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE), page: p, pages, total: rows.length };
+    data.clients = allRows(await clientRows(byClient, accounts));
   }
 
   if (tab === "review") {

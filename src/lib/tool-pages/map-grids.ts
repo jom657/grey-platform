@@ -8,6 +8,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { NEUTRAL_SCAN_ERROR } from "@/lib/map-grids/read";
 import {
   PAGE_SIZE,
+  allRows,
   sortClientRows,
   type Paged,
   type ToolClientRow,
@@ -144,9 +145,7 @@ export async function loadMapGridsPage(
   const data: MapGridsPageData = { counts: { review: null, clients: clients.length, history } };
 
   if (tab === "clients") {
-    const rows = await clientRows(db, clients, grids, opts);
-    const p = clampTo(page, rows.length);
-    data.clients = { items: rows.slice((p.page - 1) * PAGE_SIZE, p.page * PAGE_SIZE), page: p.page, pages: p.pages, total: rows.length };
+    data.clients = allRows(await clientRows(db, clients, grids, opts));
   }
 
   if (tab === "history") {

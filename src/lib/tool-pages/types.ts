@@ -49,6 +49,11 @@ export function pageSlice<T>(items: T[], page: number): Paged<T> {
   return { items: items.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE), page: p, pages, total };
 }
 
+/** Every row on one page: the Clients tab searches, filters and pages in the browser. */
+export function allRows<T>(items: T[]): Paged<T> {
+  return { items, page: 1, pages: 1, total: items.length };
+}
+
 export function portalErrorText(kind: "publish" | "other"): string {
   return kind === "publish"
     ? "Publishing failed. Try again, or ask your account manager."

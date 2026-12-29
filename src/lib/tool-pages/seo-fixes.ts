@@ -8,6 +8,7 @@ import { DEFAULT_CAP, SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
 import { fixRowOf, type FixRow } from "@/lib/seo-autopilot/fix-actions";
 import {
   PAGE_SIZE,
+  allRows,
   sortClientRows,
   type Paged,
   type ToolClientRow,
@@ -139,9 +140,7 @@ export async function loadSeoFixesPage(
   const data: SeoFixesPageData = { counts: { review, clients: clients.length, history } };
 
   if (tab === "clients") {
-    const rows = await clientRows(db, clients, { rawErrors: opts.rawErrors, next: await nextWeeklyRun(opts.automationOn) });
-    const p = clampTo(page, rows.length);
-    data.clients = { items: rows.slice((p.page - 1) * PAGE_SIZE, p.page * PAGE_SIZE), page: p.page, pages: p.pages, total: rows.length };
+    data.clients = allRows(await clientRows(db, clients, { rawErrors: opts.rawErrors, next: await nextWeeklyRun(opts.automationOn) }));
   }
 
   if (tab === "review" || tab === "history") {

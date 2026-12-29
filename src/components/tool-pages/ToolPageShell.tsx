@@ -45,13 +45,21 @@ export function ToolPageShell({ title, tab, counts, automationOff, header, empty
             href={`?tab=${t.key}`}
             aria-current={t.key === tab ? "page" : undefined}
             className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              "-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring",
               t.key === tab
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             )}
           >
-            {t.label} <span className="text-xs text-muted-foreground">{t.count}</span>
+            {t.label}
+            <span
+              className={cn(
+                "rounded-full px-1.5 text-xs tabular-nums",
+                t.key === "review" && t.count > 0 ? "bg-foreground text-background" : "bg-muted text-muted-foreground",
+              )}
+            >
+              {t.count}
+            </span>
           </Link>
         ))}
       </nav>

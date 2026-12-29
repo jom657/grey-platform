@@ -2,7 +2,7 @@
 
 // The Clients tab of the portal's Map grids page: one row per ACTIVE client with its grid count and
 // last / next scan. "View grids" (or "Set up a grid" when it has none) opens that client's
-// MapGridPanel under the table, with the portal's grid actions bound to the client exactly as on the
+// MapGridPanel right under its row, with the portal's grid actions bound to the client exactly as on the
 // client page. A team MEMBER is read-only (canEdit false hides every write button).
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -68,26 +68,27 @@ export function MapGridsClientsTab({
   canWrite: boolean;
   canRunNow: boolean;
 }) {
-  const [open, setOpen] = useState<ToolClientRow | null>(null);
-  const toggle = (r: ToolClientRow) => setOpen((cur) => (cur?.clientAccountId === r.clientAccountId ? null : r));
+  const [open, setOpen] = useState<string | null>(null);
+  const toggle = (r: ToolClientRow) => setOpen((cur) => (cur === r.clientAccountId ? null : r.clientAccountId));
 
   return (
     <div className="space-y-4">
       <ToolClientsTable
         rows={paged.items}
-        paged={paged}
         canWrite={canWrite}
         canRunNow={false}
-        onOpen={toggle}
+        onOpen={(r) => (r.status === "setup" && !canWrite ? undefined : toggle(r))}
+        settingsButton={false}
+        expandedKey={open}
+        renderExpanded={(r) => <ClientGrids row={r} canWrite={canWrite} canRunNow={canRunNow} />}
         rowActions={(r) =>
           r.status === "setup" && !canWrite ? null : (
-            <Button size="sm" variant="outline" aria-expanded={open?.clientAccountId === r.clientAccountId} onClick={() => toggle(r)}>
-              {r.status === "setup" ? "Set up a grid" : open?.clientAccountId === r.clientAccountId ? "Hide grids" : "View grids"}
+            <Button size="sm" variant="outline" aria-expanded={open === r.clientAccountId} onClick={() => toggle(r)}>
+              {r.status === "setup" ? (open === r.clientAccountId ? "Close" : "Set up a grid") : open === r.clientAccountId ? "Hide grids" : "View grids"}
             </Button>
           )
         }
       />
-      {open ? <ClientGrids key={open.clientAccountId} row={open} canWrite={canWrite} canRunNow={canRunNow} /> : null}
     </div>
   );
 }

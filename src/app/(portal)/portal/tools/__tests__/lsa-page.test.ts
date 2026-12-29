@@ -124,7 +124,7 @@ it("passes the tab and page through and renders that tab only", async () => {
   expect(named(els, "LsaHistory")).toHaveLength(0);
 });
 
-it("a read-only MEMBER gets Add clients disabled", async () => {
+it("a read-only MEMBER gets the Set up clients button disabled", async () => {
   portalAuth.mockResolvedValue({ viewer: "team", agencyId: "agA", userId: "m1", teamRole: "MEMBER", canWrite: false });
   getPortalLsaPage.mockResolvedValue(data({ canWrite: false }));
   expect(named(await render(), "AddClientsDialog")[0].props.disabledReason).toBe("Only admins and managers can change this");

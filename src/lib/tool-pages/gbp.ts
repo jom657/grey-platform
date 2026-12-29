@@ -8,7 +8,7 @@ import { externalIdsByClient } from "@/lib/platform/data-source-ids";
 import { isGbpSetUp } from "@/lib/gbp/oauth";
 import { checkClientLogins } from "@/lib/platform/client-login";
 import {
-  PAGE_SIZE,
+  allRows,
   mergedPage,
   portalErrorText,
   sortClientRows,
@@ -196,10 +196,7 @@ export async function loadGbpPage(
   };
 
   if (tab === "clients") {
-    const rows = await clientRows(db, clients, now);
-    const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-    const p = Math.min(Math.max(1, Math.floor(page) || 1), pages);
-    data.clients = { items: rows.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE), page: p, pages, total: rows.length };
+    data.clients = allRows(await clientRows(db, clients, now));
   }
 
   if (tab === "review") {

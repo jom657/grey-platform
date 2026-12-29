@@ -86,7 +86,7 @@ export function GbpClientSettingsSheet({ client, onClose, host, readOnly }: {
           ) : config === undefined ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : config === null || !clientId ? (
-            <p className="text-sm text-muted-foreground">This client doesn&apos;t use Business Profile yet. Add it with Add clients.</p>
+            <p className="text-sm text-muted-foreground">These settings aren&apos;t available.</p>
           ) : (
             <>
               <SettingsTab key={`s-${config.id}-${String(config.updatedAt)}`} clientId={clientId} config={config} actions={actions} host={host} readOnly={readOnly} onSaved={() => router.refresh()} />
