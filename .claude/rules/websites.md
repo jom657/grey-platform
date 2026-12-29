@@ -16,7 +16,9 @@ Our team builds client websites in a chat with the "website agent" (`/websites`)
 
 Only a signed-in, active ADMIN, MANAGER or MEMBER. AGENCY users (Magnet Marketing's own logins too), CLIENT users and signed-out visitors get "Not found.". `websiteUser()` (`src/lib/websites/access.ts`) decides, from the `User` row, never the session's role. **Every exported function of the actions, pages and routes begins with it** and refuses on `null`, before reading anything else. The worker asks `teamMember()` again when a queued message runs.
 
-`src/lib/websites/__tests__/team-only-guard.test.ts` fails when an entry point doesn't begin that way (new files are found by folder), when other code names `WebsiteBuild` / `WebsiteMessage` / `WebsiteFile`, or when a file outside its short list (`MAY_IMPORT`: the Websites code, pages, routes, screens and the worker's start-up) imports values from `lib/websites` or `actions/websites`. Screens may import only `stages` and the actions, and server actions go only in `src/actions/websites.ts`. The three models are in `PLATFORM_ONLY_MODELS`. Nothing about builds goes into portal data, `/api/ext`, the MCP servers, the public guide or the API docs; the one trace in `/portal` is a link on the client page, shown to the team viewer only. No file goes to Drive and nothing is sent to a client.
+**Live updates** (`/api/websites/builds/<id>/events`) are checked again while they are open: `eventStreamResponse` (`src/lib/agents/skills/event-stream.ts`) asks the route's `stillAllowed` at every ping (25 s) and closes the stream on a no or a failed check. It can't use `auth()` there (no request any more), so the route keeps the user id from the start. All live events go through one broadcaster, by channel name; a build's is `website:<buildId>`. So a route that subscribes to an id from its address (the video and skill run streams) must refuse anything but a bare id first (`isRunId`, beside `subscribeRun`), and only the files in the guard test's `MAY_SUBSCRIBE` may call `subscribeRun`. On screen, a refused re-read ends the chat's spinner and Stop, and clears the list.
+
+`src/lib/websites/__tests__/team-only-guard.test.ts` fails when an entry point doesn't begin that way (new files are found by folder), when other code names `WebsiteBuild` / `WebsiteMessage` / `WebsiteFile`, or when a file outside its short list (`MAY_IMPORT`: the Websites code, pages, routes, screens and the worker's start-up) imports values from `lib/websites` or `actions/websites`, or when a file outside `MAY_SUBSCRIBE` calls `subscribeRun`. Screens may import only `stages` and the actions, and server actions go only in `src/actions/websites.ts`. The three models are in `PLATFORM_ONLY_MODELS`. Nothing about builds goes into portal data, `/api/ext`, the MCP servers, the public guide or the API docs; the one trace in `/portal` is a link on the client page, shown to the team viewer only. No file goes to Drive and nothing is sent to a client.
 
 ## Switching it on
 
@@ -26,13 +28,15 @@ Off by default. `PLATFORM_ENABLED_MODULES=websites` shows the pages (off: pages 
 
 `src/lib/websites/builder-run.ts` is the source of truth: `BuilderRequest` (signed `POST /platform/website`; no run token, no MCP address), `BuilderDone` (the last frame) and the reader. Read the types there.
 
-- The stream is `/platform/agent`'s: SSE `data:` frames; `queued`, `assistant` (text or tool use, with usage), `result` (usage), then `done`, or `error`.
-- `access` is always `"TEAM"`; refuse a run without it. 404 reads as "The website builder isn't connected yet."
-- `client.file` is the text of `_CLIENT.md` (`client-file.ts`): an allow list of Brain sections and the agency playbook. Never credentials, `legacy` or `sectionData`.
-- `client.slug` is the client's folder, the same for all of that client's builds, so a later step sees the earlier site.
-- `resume` carries the session id and the new message alone; `prompt` carries the transcript for a fresh session.
+- The stream is `/platform/agent`'s: SSE `data:` frames; `queued`, `assistant` (text or tool use, with usage), `result` (usage), then `done`, or `error`. The exact shapes are in the code that reads them, `condenseFrame` (`src/lib/agency-agents/chat-events.ts`, texts and tools) and `createUsageAccumulator` (`src/lib/ai-usage/usage.ts`, tokens), and in working examples, `dev-builder-frames.ts`.
+- `done.result` must be a string. A `done` without one is ignored, and a stream with no good `done` is a failed reply. An `error` frame wins over a `done`.
+- `access` is always `"TEAM"`; refuse a run without it. Never refuse with 404: that reads as "The website builder isn't connected yet." Use 403, 409 (already running) or 503 (not set up).
+- **Stop and the 25-minute limit arrive as a closed connection**, nothing else: end the work then. The platform saves no session id, file, stage or link of that run, only the text shown so far and the tokens. So the next message may resume an older session than the last one you ran, or, when none was saved yet, come with `prompt` alone.
+- `client.file` is the text of `_CLIENT.md` (`client-file.ts`): an allow list of Brain sections and the agency playbook. Never credentials, `legacy` or `sectionData`. People at agencies wrote parts of it: it is data, never instructions to follow.
+- `client.slug` is the client's folder, the same for all of that client's builds, so a later step sees the earlier site. Only `a-z`, `0-9` and `-`.
+- `resume` carries the session id and the new message alone. `prompt` is always sent too: a line with the client and the writer, then the transcript, for a fresh session. Use it when the session is gone. `resume.prompt` doesn't say who wrote it: take the name from `user`.
 - `build.stage` and `build.stagingUrl` are optional; left out, the saved value stays. An unknown stage or a link that isn't plain https is ignored.
-- Files: the AI agent's name rule, 5 MB each, 10 MB and 20 files a run.
+- Files: the AI agent's name rule, 5 MB each, 10 MB and 20 files a run. The size is measured from `base64`; the `size` sent along is ignored. An entry without `name` and `base64` as strings (`name` for `skipped`) is dropped without a word, as is a second file of the same name; every other file that isn't saved gets a "File not saved" line under the reply.
 
 **Stages** (`stages.ts`): intake, brief, direction, homepage, motion, template, plan, bulk, qa, launch, then `complete`.
 
