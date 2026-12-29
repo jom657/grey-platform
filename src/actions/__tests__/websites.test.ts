@@ -367,14 +367,16 @@ describe("getWebsiteBuild", () => {
       status: "DONE", content: "Done", toolEvents: ["Writing a file…", 5], startedAt: ago(2), finishedAt: ago(1), createdAt: ago(2),
       inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 7, costUsd: 0.5, numTurns: 3,
     });
-    const file = { messageId: "r1", size: 3, mimeType: "image/png", data: "BYTES" };
+    const savedAt = ago(1);
+    const file = { messageId: "r1", size: 3, mimeType: "image/png", data: "BYTES", createdAt: savedAt };
     mockDb.add("websiteFile", { ...file, id: "f1", buildId: "b1", name: "home.png" });
     mockDb.add("websiteFile", { ...file, id: "f2", buildId: "b2", messageId: "other", name: "else.png" });
 
     const view = ok(await getWebsiteBuild("b1"));
-    const home = { id: "f1", name: "home.png", size: 3 };
+    const home = { id: "f1", name: "home.png", size: 3, createdAt: savedAt.toISOString() };
     expect(view).toEqual({
-      id: "b1", title: "New chat", clientName: "Ace", agencyName: "North Star", clientAccountId: "c1", stage: "homepage",
+      // Its stored title is still "New chat": nobody has written yet when a build starts.
+      id: "b1", title: "New build", clientName: "Ace", agencyName: "North Star", clientAccountId: "c1", stage: "homepage",
       stagingUrl: "https://ace.example.test/", running: false, updatedAt: expect.any(String), files: [home],
       messages: [
         { id: "m1", role: "USER", content: "Go", status: null, statusLines: [], error: null, files: [], usage: null, by: "member" },

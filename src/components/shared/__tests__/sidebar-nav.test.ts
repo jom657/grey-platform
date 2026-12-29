@@ -1,3 +1,4 @@
+import { Globe } from "lucide-react";
 import { buildSidebarNav } from "../sidebar-nav";
 import { isPathHidden } from "@/lib/platform/modules";
 
@@ -83,6 +84,17 @@ describe("agency-first sidebar (team roles)", () => {
     );
     expect(hrefs(build("MEMBER", [], { agencyView: true }).troubleshoot)).not.toContain("/tools/gbp");
     expect(hrefs(build("MANAGER", [], { agencyView: true }).troubleshoot)).toContain("/tools/gbp");
+  });
+});
+
+describe("Websites", () => {
+  it("sits right after the tools, with and without an agency picked", () => {
+    const order = ["/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa", "/websites", "/projects", "/my-tasks"];
+    for (const agencyView of [false, true]) {
+      const items = build("ADMIN", ["websites"], { agencyView }).troubleshoot;
+      expect(hrefs(items)).toEqual(order);
+      expect(items.find((i) => i.href === "/websites")).toMatchObject({ title: "Websites", icon: Globe });
+    }
   });
 });
 

@@ -130,10 +130,21 @@ describe("sidebar menus", () => {
   it("switching modules back on shows them again", () => {
     const all = PLATFORM_MODULES.map((m) => m.key);
     const hrefs = hrefsOf(build("ADMIN", all));
-    // /plan is a CLIENT-only entry, checked below. /websites has no sidebar entry until its page exists.
-    const elsewhere = ["/plan", "/websites"];
+    // /plan is a CLIENT-only entry, checked below.
+    const elsewhere = ["/plan"];
     for (const m of PLATFORM_MODULES) for (const h of m.nav.filter((h) => !elsewhere.includes(h))) expect(hrefs).toContain(h);
     expect(build("CLIENT", ["billing"]).accountItems.map((i) => i.href)).toEqual(["/plan"]);
+  });
+
+  it("Websites is for our team's three roles, only while its module is on", () => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
+      // Not a per-agency feature: an agency's feature list doesn't hide it.
+      for (const features of [null, ["tool:content"]]) {
+        expect(build(role, ["websites"], { features }).troubleshoot.map((i) => i.href)).toContain("/websites");
+        expect(hrefsOf(build(role, [], { features }))).not.toContain("/websites");
+      }
+    }
+    for (const enabled of [[], ["websites"]]) expect(hrefsOf(build("CLIENT", enabled))).not.toContain("/websites");
   });
 });
 

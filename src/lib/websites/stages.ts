@@ -21,6 +21,21 @@ export function isWebsiteStage(v: unknown): v is WebsiteStage {
   return v === "complete" || (WEBSITE_STAGES as readonly unknown[]).includes(v);
 }
 
+/** Where a build is, for the list and the panel: "Homepage (4 of 10)". */
+export function stageLabel(stage: string | null): string {
+  if (!isWebsiteStage(stage)) return "No stage yet";
+  if (stage === "complete") return STAGE_LABELS.complete;
+  return `${STAGE_LABELS[stage]} (${WEBSITE_STAGES.indexOf(stage) + 1} of ${WEBSITE_STAGES.length})`;
+}
+
+export type StageStep = { key: string; label: string; state: "done" | "current" | "next" };
+
+/** The ten stages in order, each done, current or still to come. */
+export function stageSteps(stage: string | null): StageStep[] {
+  const at = stage === "complete" ? WEBSITE_STAGES.length : (WEBSITE_STAGES as readonly (string | null)[]).indexOf(stage);
+  return WEBSITE_STAGES.map((key, i) => ({ key, label: STAGE_LABELS[key], state: i < at ? "done" : i === at ? "current" : "next" }));
+}
+
 const MAX_URL_LENGTH = 300;
 
 /** A staging link safe to show and click: https, no login in it, not overlong. Null otherwise. */

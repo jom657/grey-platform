@@ -3,6 +3,7 @@
 import type { ChatMessageView, FileView } from "@/lib/agency-agents/chat-read";
 import {
   ACTIVE_RUN_STATUSES,
+  NEW_CHAT_TITLE,
   STALE_QUEUED_ERROR,
   STALE_QUEUED_MS,
   STALE_RUN_ERROR,
@@ -21,11 +22,9 @@ export type BuildSummary = {
   running: boolean;
   updatedAt: string;
 };
-export type WebsiteFileView = FileView;
-export type WebsiteMessageView = Pick<
-  ChatMessageView,
-  "id" | "role" | "content" | "status" | "statusLines" | "error" | "files" | "usage"
-> & {
+export type WebsiteFileView = FileView & { createdAt: string };
+export type WebsiteMessageView = Pick<ChatMessageView, "id" | "role" | "content" | "status" | "statusLines" | "error" | "usage"> & {
+  files: WebsiteFileView[];
   /** Who wrote it; null for the agent's replies. */
   by: string | null;
 };
@@ -89,10 +88,13 @@ type SummaryRow = {
   agency: { name: string };
 };
 
+/** A build keeps the stored "New chat" title until its first message; every screen calls that a new build. */
+const shownTitle = (title: string) => (title === NEW_CHAT_TITLE ? "New build" : title);
+
 function toSummary(b: SummaryRow, running: boolean): BuildSummary {
   return {
     id: b.id,
-    title: b.title,
+    title: shownTitle(b.title),
     clientName: b.clientAccount.businessName,
     agencyName: b.agency.name,
     stage: b.stage,
@@ -153,7 +155,7 @@ export async function loadBuildView(buildId: string): Promise<BuildView | null> 
     prisma.websiteFile.findMany({
       where: { buildId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, name: true, size: true, messageId: true },
+      select: { id: true, name: true, size: true, messageId: true, createdAt: true },
     }),
   ]);
   rows.reverse();
@@ -164,7 +166,12 @@ export async function loadBuildView(buildId: string): Promise<BuildView | null> 
     select: { id: true, name: true, email: true },
   });
   const nameOf = new Map(writers.map((u) => [u.id, u.name || u.email]));
-  const fileView = ({ id, name, size }: WebsiteFileView): WebsiteFileView => ({ id, name, size });
+  const fileView = ({ id, name, size, createdAt }: FileView & { createdAt: Date }): WebsiteFileView => ({
+    id,
+    name,
+    size,
+    createdAt: createdAt.toISOString(),
+  });
 
   return {
     ...toSummary(
