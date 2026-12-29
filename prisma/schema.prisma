@@ -322,6 +322,7 @@ model ClientAccount {
   agentDeliverables AgentDeliverable[]
   agentProposals    AgentProposal[]
   agentChats        AgentChat[]
+  websiteBuilds     WebsiteBuild[]
   files             ClientFile[]
 
   // Target of Project's composite foreign key (keeps Project.agencyId equal to its client's).
@@ -3095,6 +3096,7 @@ model Agency {
   clients           ClientAccount[]
   projects          Project[]          @relation("AgencyProjects")
   agentChats        AgentChat[]        @relation("AgencyAgentChats")
+  websiteBuilds     WebsiteBuild[]
   connections       AgencyConnection[]
   googleLogins      AgencyGoogleLogin[]
   accentColor       String?
@@ -4250,6 +4252,81 @@ model AgentFile {
 
   @@index([chatId, name])
   @@index([messageId, chatId])
+}
+
+// Platform-only (our team's website builds). Portal code can't read these.
+model WebsiteBuild {
+  id              String           @id @default(cuid())
+  agencyId        String
+  agency          Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  clientAccountId String
+  clientAccount   ClientAccount    @relation(fields: [clientAccountId, agencyId], references: [id, agencyId], onUpdate: Cascade, onDelete: Cascade)
+  // The client's folder in the builder. The same for all of a client's builds; never changes.
+  slug            String
+  title           String
+  // One of WEBSITE_STAGES, null until the builder reports one.
+  stage           String?
+  stagingUrl      String?
+  // The builder's Claude session, resumed on the next message.
+  sessionId       String?
+  createdById     String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  messages        WebsiteMessage[]
+  files           WebsiteFile[]
+
+  @@index([agencyId, updatedAt])
+  // Leads with the composite foreign key's columns (fk-index-coverage).
+  @@index([clientAccountId, agencyId])
+  @@index([slug])
+  // The retention rule WebsiteBuild.idle (src/lib/retention/rules.ts) orders by it.
+  @@index([updatedAt])
+}
+
+model WebsiteMessage {
+  id          String          @id @default(cuid())
+  buildId     String
+  build       WebsiteBuild    @relation(fields: [buildId], references: [id], onDelete: Cascade)
+  role        AgentChatRole
+  content     String          @default("")
+  toolEvents  Json            @default("[]")
+  // Null for USER messages.
+  status      AgentRunStatus?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  error       String?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  // Usage of the run that wrote this reply (null on USER messages).
+  inputTokens      Int?
+  outputTokens     Int?
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+  costUsd          Float?
+  numTurns         Int?
+  files       WebsiteFile[]
+
+  @@index([buildId, createdAt])
+  @@index([status, startedAt])
+  // Target of WebsiteFile's composite foreign key (a file's message is in the file's build).
+  @@unique([id, buildId])
+}
+
+model WebsiteFile {
+  id        String         @id @default(cuid())
+  buildId   String
+  build     WebsiteBuild   @relation(fields: [buildId], references: [id], onDelete: Cascade)
+  messageId String
+  // Composite: the message must be in this file's build.
+  message   WebsiteMessage @relation(fields: [messageId, buildId], references: [id, buildId], onUpdate: Cascade, onDelete: Cascade)
+  name      String
+  size      Int
+  mimeType  String
+  data      Bytes
+  createdAt DateTime       @default(now())
+
+  @@index([buildId, name])
+  @@index([messageId, buildId])
 }
 
 // Platform-only monthly agent usage per agency (month = UTC YYYY-MM). No relations.

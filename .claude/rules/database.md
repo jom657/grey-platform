@@ -30,6 +30,7 @@ paths:
 - **ClientPlan** - the "Coming up" text on the client's report (one per client, ≤2000): clientAccountId unique, body, updatedById. TENANT.
 - **ClientGoals** - the client's goal, strategy and 4-step roadmap (`goal` <=200, `strategy`/`roadmap90`/`roadmap3to6`/`roadmap7to9`/`roadmap12` <=4000, `startedOn` date; default the day the client was added): clientAccountId unique, updatedById. TENANT. Shown on the report's Overview and Work and goals views.
 - **ClientWorkHidden** - an automatic work item the agency hides from the client: clientAccountId, kind (`WorkKind`: BLOG_POST SOCIAL_POST GBP_POST REVIEW_REPLY SEO_FIX PHOTO TASK; TASK = an agency-board task, `refId` the task id), refId, hiddenById; unique per (client, kind, refId). TENANT.
+- **WebsiteBuild / WebsiteMessage / WebsiteFile** - our team's website builds (the Websites page): one build per client job (`slug` is the client's folder in the builder), its chat messages and stored files. Platform-only, not for portal code; retention rule `WebsiteBuild.idle` (2 years).
 
 **AI Agents Module models:**
 - **Client** - tenant for the agents module (name, slug, slogan, websiteUrl, primaryColor, contactEmail, ccEmails, preferredChannel, etc.)
