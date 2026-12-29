@@ -1,6 +1,7 @@
 // The SSE response of the live pages: a snapshot first, then a channel's events, and a `: ping`
 // comment every 25 s to keep proxies from closing the connection. The route checks who is asking
-// before it calls this. In-memory broadcaster kept on globalThis (Next loads separate module
+// before it calls this; one whose reader can lose the right to it while it is open passes
+// `stillAllowed`, asked at every ping. In-memory broadcaster kept on globalThis (Next loads separate module
 // copies for the worker and the route): relies on both running in one process (single Railway
 // instance); the chat panel reloads the chat when a run ends and polls while one is live.
 import { subscribeRun, unsubscribeRun, type RunSink } from "@/lib/agents/skills/run-broadcaster";
@@ -8,7 +9,13 @@ import type { ChatEvent } from "@/lib/agency-agents/chat-events";
 
 const PING_MS = 25_000;
 
-export async function eventStreamResponse(o: { channel: string; snapshot: () => Promise<ChatEvent> }): Promise<Response> {
+export async function eventStreamResponse(o: {
+  channel: string;
+  snapshot: () => Promise<ChatEvent>;
+  /** May the reader still see this? A no, or a check that fails, closes the stream. There is no request
+   *  any more when it runs, so it can't use auth(). */
+  stillAllowed?: () => Promise<boolean>;
+}): Promise<Response> {
   // Subscribe before reading the snapshot, holding events until the snapshot is sent, so a
   // `done` or `error` broadcast between the read and the subscription isn't lost.
   const encoder = new TextEncoder();
@@ -34,6 +41,23 @@ export async function eventStreamResponse(o: { channel: string; snapshot: () => 
     unsubscribeRun(channel, sink);
   };
 
+  let asking = false;
+  const checkReader = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (!o.stillAllowed || asking) return;
+    asking = true;
+    let allowed = false;
+    try {
+      allowed = await o.stillAllowed();
+    } catch (e) {
+      console.error("[event-stream] reader not checked, stream closed:", e);
+    }
+    asking = false;
+    // No timer: the reader left while this was asked, and the stream is closed already.
+    if (allowed || !ping) return;
+    stop();
+    controller.close();
+  };
+
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(snapshot)}\n\n`));
@@ -44,7 +68,9 @@ export async function eventStreamResponse(o: { channel: string; snapshot: () => 
           controller.enqueue(encoder.encode(": ping\n\n"));
         } catch {
           stop();
+          return;
         }
+        void checkReader(controller);
       }, PING_MS);
     },
     cancel() {

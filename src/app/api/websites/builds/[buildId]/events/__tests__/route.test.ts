@@ -153,4 +153,39 @@ describe("GET /api/websites/builds/[buildId]/events", () => {
       jest.useRealTimers();
     }
   });
+
+  // The stream outlives the check at the door, so it is made again at every ping.
+  it.each([
+    ["became a client", () => void (mockDb.row("user", "member").role = "CLIENT")],
+    ["became an agency user", () => void (mockDb.row("user", "member").role = "AGENCY")],
+    ["was switched off", () => void (mockDb.row("user", "member").isActive = false)],
+    ["was deleted", () => void (mockDb.rows.user.length = 0)],
+    ["can't be checked", () => void mockDb.client.user.findUnique.mockRejectedValueOnce(new Error("database down"))],
+    ["lost the module", () => void (process.env.PLATFORM_ENABLED_MODULES = "")],
+  ])("closes an open stream at the next ping when its reader %s", async (_case, change) => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.useFakeTimers({ doNotFake: ["setImmediate"] });
+    try {
+      const reader = (await get("b1")).body!.getReader();
+      await reader.read(); // snapshot
+      auth.mockRejectedValue(new Error("there is no request any more"));
+
+      jest.advanceTimersByTime(25_000);
+      await new Promise((r) => setImmediate(() => setImmediate(r)));
+      expect(unsubscribeSpy).not.toHaveBeenCalled();
+      await reader.read(); // ping
+
+      change();
+      jest.advanceTimersByTime(25_000);
+      await new Promise((r) => setImmediate(() => setImmediate(r)));
+      expect(unsubscribeSpy).toHaveBeenCalledWith("website:b1", subscribeSpy.mock.calls[0][1]);
+      expect(jest.getTimerCount()).toBe(0);
+      broadcastRunEvent("website:b1", { type: "text", text: "Not for them" });
+      await reader.read(); // ping
+      expect((await reader.read()).done).toBe(true);
+    } finally {
+      jest.useRealTimers();
+      error.mockRestore();
+    }
+  });
 });

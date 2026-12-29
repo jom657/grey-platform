@@ -4,7 +4,8 @@
 //   refusing on a null answer, so nothing (params, the database, a loader) is read before it,
 // - a file elsewhere names one of the three website models,
 // - a file that isn't listed imports the builds code, or the portal's side imports its screens,
-// - the Websites code, pages, routes or screens hold a 'use server' of their own.
+// - the Websites code, pages, routes or screens hold a 'use server' of their own,
+// - a file that isn't listed listens to the live events: every channel, a build's too, is in one place.
 // The entry points are found by folder, so a new one is checked without editing this file.
 import fs from 'fs'
 import path from 'path'
@@ -44,6 +45,14 @@ const ONLY: Record<string, string[]> = {
 const NO_SERVER_ACTIONS = ['lib/websites/', 'components/websites/', ...ENTRY_DIRS]
 /** The portal's side shows none of our screens either. */
 const NO_WEBSITE_SCREENS = ['app/(portal)/', 'lib/portal/', 'components/portal/']
+
+/** Who may call subscribeRun(), and why. It hands over any channel by name, also `website:<buildId>`. */
+const MAY_SUBSCRIBE: Record<string, string> = {
+  'lib/agents/skills/event-stream.ts': 'the live pages; its routes check who asks and name the channel themselves',
+  'app/api/video/runs/[runId]/events/route.ts': 'takes a bare run id only (isRunId)',
+  'app/api/agents/skills/runs/[runId]/events/route.ts': 'takes a bare run id only (isRunId)',
+}
+const BROADCASTER = 'lib/agents/skills/run-broadcaster.ts'
 
 const ACCESS = 'lib/websites/access'
 const MODEL = /^website(?:Build|Message|File)s?$/
@@ -141,6 +150,9 @@ const namesModel = (sf: ts.SourceFile) =>
     return text !== null && (MODEL.test(text) || TABLE.test(text))
   })
 
+const subscribes = (sf: ts.SourceFile) =>
+  some(sf, (n) => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === 'subscribeRun')
+
 /** Everything this file does wrong. `file` is its path under src. */
 function problems(file: string, src: string): string[] {
   const sf = parse(file, src)
@@ -171,6 +183,9 @@ function problems(file: string, src: string): string[] {
   if (NO_WEBSITE_SCREENS.some((d) => file.startsWith(d)) && imported('components/websites')) {
     out.push("imports our team's Websites screens")
   }
+  if (file !== BROADCASTER && !(file in MAY_SUBSCRIBE) && subscribes(sf)) {
+    out.push('listens to live events, which only the listed streams may')
+  }
   return out
 }
 
@@ -179,7 +194,7 @@ function problems(file: string, src: string): string[] {
 const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8')
 const all = walk(SRC).map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
 // Only a file in these folders, or one whose text holds the word, can break a rule; the rest aren't parsed.
-const files = all.filter((f) => NO_SERVER_ACTIONS.some((d) => f.startsWith(d)) || /website/i.test(read(f)))
+const files = all.filter((f) => NO_SERVER_ACTIONS.some((d) => f.startsWith(d)) || /website|subscribeRun/i.test(read(f)))
 
 describe('Websites in the repo', () => {
   it('no file breaks a rule', () => {
@@ -203,6 +218,10 @@ describe('Websites in the repo', () => {
   it('lists no one who no longer imports the builds code', () => {
     const importers = files.filter((f) => valueImports(f, parse(f, read(f))).some((i) => isBuildsCode(i.module)))
     expect(Object.keys(MAY_IMPORT).filter((entry) => !importers.some((f) => isUnder(f, entry)))).toEqual([])
+  })
+
+  it('lists no one who no longer listens to live events', () => {
+    expect(Object.keys(MAY_SUBSCRIBE).filter((f) => !subscribes(parse(f, read(f))))).toEqual([])
   })
 
   it('still has the portal folders', () => {
@@ -344,5 +363,14 @@ describe('the guard', () => {
   it.each(NO_WEBSITE_SCREENS)('refuses our actions and screens in %s', (dir) => {
     expect(problems(`${dir}new.tsx`, "import { x } from '@/actions/websites'")).toEqual(OUTSIDE)
     expect(problems(`${dir}new.tsx`, "import { x } from '@/components/websites/BuildChat'")).toEqual(["imports our team's Websites screens"])
+  })
+
+  it.each([
+    ['by name', "import { subscribeRun } from '@/lib/agents/skills/run-broadcaster'\nexport const f = (id: string) => subscribeRun(id, { enqueue() {} })"],
+    ['under another name', "import { subscribeRun as s } from '@/lib/agents/skills/run-broadcaster'\nexport const f = (id: string) => s(id, { enqueue() {} })"],
+    ['through the whole module', "import * as b from '@/lib/agents/skills/run-broadcaster'\nexport const f = (id: string) => b['subscribeRun'](id, { enqueue() {} })"],
+  ])('refuses a new listener to live events, %s', (_case, src) => {
+    expect(problems('app/api/clients/live/route.ts', src)).toEqual(['listens to live events, which only the listed streams may'])
+    for (const file of Object.keys(MAY_SUBSCRIBE)) expect(problems(file, src)).toEqual([])
   })
 })
