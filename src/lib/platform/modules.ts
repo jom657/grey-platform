@@ -32,6 +32,8 @@ export const PLATFORM_MODULES: readonly PlatformModule[] = [
   { key: "api-keys", label: "API keys", prefixes: ["/admin/api-keys"], nav: ["/admin/api-keys"] },
   // Jom, 2026-12-08: task templates hidden for now (the page, and the pickers on new projects and boards).
   { key: "templates", label: "Templates", prefixes: ["/templates"], nav: ["/templates"] },
+  // Our team's website builds (2026-12-29). Off until switched on; see src/lib/websites/access.ts.
+  { key: "websites", label: "Websites", prefixes: ["/websites", "/api/websites"], nav: ["/websites"] },
 ];
 
 /** Keys switched back on by PLATFORM_ENABLED_MODULES. Unknown keys are ignored. */

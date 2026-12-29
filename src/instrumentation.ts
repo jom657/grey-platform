@@ -6,7 +6,22 @@ export async function register() {
     // send layer (src/lib/platform/outbound.ts), for the inline fallbacks.
     const { shouldStartBackgroundJobs, getOutboundMode, analyticsFetchOnly, analyticsBackfillOnly, agentsCarveOut } = await import("@/lib/platform/outbound");
 
-    // AGENTS=on outside live: only the agency-agent worker. No scheduler, no sender.
+    // Our team's website builds: started where the agent worker is, and only while the module is on.
+    const startWebsiteWorker = async () => {
+      const { isModuleEnabled } = await import("@/lib/platform/modules");
+      if (!isModuleEnabled("websites")) return;
+      try {
+        const { startWebsiteWorker: start } = await import("@/lib/websites/worker");
+        start().on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "ECONNREFUSED" && err.code !== "ENOTFOUND") console.error("[website-builder] worker error:", err.message);
+        });
+        console.log("[website-builder] worker started");
+      } catch (err) {
+        console.error("[website-builder] worker failed to start:", err);
+      }
+    };
+
+    // AGENTS=on outside live: only the agent, website and transcribe workers. No scheduler, no sender.
     const startAgentWorkerOnly = async () => {
       if (shouldStartBackgroundJobs() || !agentsCarveOut()) return;
       const { redisMissingInProduction } = await import("@/lib/platform/redis-config");
@@ -24,6 +39,7 @@ export async function register() {
       } catch (err) {
         console.error("[instrumentation] agent worker failed to start:", err);
       }
+      await startWebsiteWorker();
       // Team MCP transcripts: started exactly where the agent worker is.
       try {
         const { startTranscribeWorker } = await import("@/lib/team-mcp/transcribe-worker");
@@ -211,6 +227,7 @@ export async function register() {
       } catch (err) {
         console.warn("[agency-agent] worker could not start — inline fallback active:", (err as Error).message);
       }
+      await startWebsiteWorker();
     }
 
     // Team MCP transcripts: started under the same rule as the agent worker above.

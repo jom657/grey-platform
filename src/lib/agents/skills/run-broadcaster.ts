@@ -7,6 +7,13 @@ const g = globalThis as typeof globalThis & { __runChannels?: Map<string, Set<Ru
 const channels = (g.__runChannels ??= new Map<string, Set<RunSink>>())
 const encoder = new TextEncoder()
 
+/**
+ * Is this a bare run id? Channels with a prefix (`website:<buildId>`, `agent-chat:<chatId>`) belong to
+ * pages with a stricter check of their own, so a route that subscribes to an id from its address must
+ * refuse everything else first, or it would hand out those pages' events.
+ */
+export const isRunId = (id: string): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(id)
+
 export function subscribeRun(runId: string, sink: RunSink): void {
   let set = channels.get(runId)
   if (!set) {

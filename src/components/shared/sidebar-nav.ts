@@ -156,6 +156,8 @@ export function buildSidebarNav({
     { title: "SEO Fixes", href: "/tools/seo-fixes", icon: Wrench },
     ...(isAdminOrManager ? [{ title: "LSA", href: "/tools/lsa", icon: Megaphone }] : []),
   ], enabledFeatures));
+  // Our team's website builds, for every agency's clients: not a per-agency feature, so only its module hides it.
+  const websiteItems = shown<NavItemDef>([{ title: "Websites", href: "/websites", icon: Globe }]);
   const pmItems: NavItemDef[] = isWhiteLabelView
     ? []
     : shown<NavItemDef>([
@@ -164,7 +166,7 @@ export function buildSidebarNav({
         { title: "My Tasks", href: "/my-tasks", icon: CheckSquare },
       ]);
   const otherTools = toolsItems.filter((t) => !["/tools/content", "/tools/gbp", "/tools/seo-fixes", "/tools/lsa"].includes(t.href));
-  const troubleshoot: NavItemDef[] = [...troubleshootTools, ...pmItems, ...otherTools];
+  const troubleshoot: NavItemDef[] = [...troubleshootTools, ...websiteItems, ...pmItems, ...otherTools];
 
   // The settings group is ADMIN only, except AI usage, which ADMIN and MANAGER both get.
   const settings: NavItemDef[] = shown<NavItemDef>([

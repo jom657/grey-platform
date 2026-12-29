@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { rejectIfClient } from "@/lib/role-guards";
-import { subscribeRun, unsubscribeRun, type RunSink } from "@/lib/agents/skills/run-broadcaster";
+import { isRunId, subscribeRun, unsubscribeRun, type RunSink } from "@/lib/agents/skills/run-broadcaster";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
   const s = await rejectIfClient();
   if (!s.ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { runId } = await ctx.params;
+  if (!isRunId(runId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const encoder = new TextEncoder();
   let sink: RunSink;
   const stream = new ReadableStream<Uint8Array>({

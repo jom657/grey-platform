@@ -149,3 +149,42 @@ describe("pre-launch fetch mode (OUTBOUND_MODE=off + ANALYTICS_FETCH=on)", () =>
     expect(crons.length).toBe(7);
   });
 });
+
+describe("the website worker", () => {
+  // The analytics jobs are covered above; here they would only try a database that isn't there.
+  let analytics: jest.SpyInstance;
+  beforeEach(async () => {
+    analytics = jest.spyOn(await import("@/lib/analytics-store/jobs"), "startAnalyticsJobs").mockResolvedValue(undefined);
+  });
+  afterEach(() => analytics.mockRestore());
+
+  const started = async (over: Record<string, string | undefined>) => {
+    setEnv({ OUTBOUND_MODE: "off", ANALYTICS_FETCH: undefined, WHATSAPP_PROVIDER: "whapi", ...over });
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    const err = jest.spyOn(console, "error").mockImplementation(() => {});
+    await register();
+    log.mockRestore();
+    err.mockRestore();
+    return workers.filter((w) => w === "agency-agent" || w === "website-builder");
+  };
+  const on = { PLATFORM_ENABLED_MODULES: "websites" };
+
+  it.each([
+    ["AGENTS=on outside live", { AGENTS: "on" }],
+    ["AGENTS=on with the analytics fetch", { AGENTS: "on", ANALYTICS_FETCH: "on" }],
+    ["AGENTS=on with the analytics backfill", { AGENTS: "on", ANALYTICS_FETCH: "backfill" }],
+    ["live", { OUTBOUND_MODE: "live" }],
+  ])("%s: starts next to the agent worker, only while the module is on", async (_case, env) => {
+    expect(await started({ ...env, ...on })).toEqual(["agency-agent", "website-builder"]);
+    workers.length = 0;
+    expect(await started({ ...env, PLATFORM_ENABLED_MODULES: undefined })).toEqual(["agency-agent"]);
+  });
+
+  it.each([
+    ["off without AGENTS", {}],
+    ["no Redis in production", { AGENTS: "on", REDIS_URL: undefined }],
+    ["live without Redis in production", { OUTBOUND_MODE: "live", REDIS_URL: undefined }],
+  ])("%s: starts neither", async (_case, env) => {
+    expect(await started({ ...env, ...on })).toEqual([]);
+  });
+});

@@ -51,6 +51,22 @@ describe("retention rules cover every model", () => {
     expect(CASCADES_WITH.AgentFile).toBe("AgentChat");
   });
 
+  it("website build messages and files really cascade from their build", () => {
+    for (const model of ["WebsiteMessage", "WebsiteFile"]) {
+      const block = schema.match(new RegExp(`model ${model} \\{[\\s\\S]*?\\n\\}`))![0];
+      expect(block).toMatch(/build\s+WebsiteBuild\s+@relation\([^)]*onDelete: Cascade/);
+      expect(CASCADES_WITH[model]).toBe("WebsiteBuild");
+    }
+  });
+
+  it("a website build goes after 730 days, and never while it has a message from that time", () => {
+    const rule = RETENTION_RULES.find((r) => r.name === "WebsiteBuild.idle");
+    expect(rule).toMatchObject({ table: "WebsiteBuild", action: "delete", olderThan: { column: "updatedAt", days: 730 } });
+    expect(rule?.extraWhere).toBe(
+      `NOT EXISTS (SELECT 1 FROM "WebsiteMessage" m WHERE m."buildId" = "WebsiteBuild"."id" AND m."createdAt" >= $1)`,
+    );
+  });
+
   it("rule names are unique, batch is 5000 and every rule's table and time column exist in the schema", () => {
     expect(new Set(RETENTION_RULES.map((r) => r.name)).size).toBe(RETENTION_RULES.length);
     for (const r of RETENTION_RULES) {

@@ -160,6 +160,8 @@ export const PLATFORM_ONLY_MODELS: readonly string[] = Object.freeze([
   // Templates and team libraries
   "ProjectTemplate", "TemplateColumn", "TemplateTask", "TemplateSubtask", "TemplateSubtaskLink", "EmailTemplate",
   "VideoPreset", "AutomationRuleVersion",
+  // Website builds (our team only)
+  "WebsiteBuild", "WebsiteMessage", "WebsiteFile",
   // AI Agents module (platform team only)
   "Client", "Agent", "GlobalAgentProject", "ClientProjectLink", "KnowledgeDocument", "KnowledgeChunk",
   "AgentConversation", "AgentMessage", "AgentMemory", "Skill", "ScheduledSkill", "AgentSkill", "SkillRun", "ContentOutput",

@@ -26,11 +26,11 @@ import {
   MCP_SERVER,
   agentArgs,
   folderIdFor,
-  isJsonContentType,
-  isLocalHost,
   isSharedSkillName,
+  localPostRefusal,
   outFiles,
   parseRequest,
+  readJsonBody,
   readSharedSkills,
   readSkillsFrom,
   redactor,
@@ -39,8 +39,6 @@ import {
   type AgentRequest,
 } from "../src/lib/agency-agents/dev-runner-frames";
 
-const MAX_BODY = 1_000_000;
-const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const MISSING_SESSION = /^No conversation found with session ID/m;
 
 /** The sidecar's settings.json allow and deny lists (the Linux-only deny paths are dropped). */
@@ -230,30 +228,6 @@ function runClaude(o: {
   });
 }
 
-function readBody(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => {
-      size += c.length;
-      if (size > MAX_BODY) {
-        reject(new Error("too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        reject(new Error("invalid json"));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
 function main(): void {
   if (process.env.NODE_ENV === "production") {
     console.error("[dev-agent-runner] refusing to start: NODE_ENV is production. This is a local dev tool.");
@@ -271,21 +245,9 @@ function main(): void {
   const busy = new Set<string>();
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
-    const remote = req.socket.remoteAddress ?? "";
-    if (!LOOPBACK.has(remote)) {
-      res.writeHead(403).end();
-      return;
-    }
-    if (!isLocalHost(req.headers.host)) {
-      res.writeHead(403).end();
-      return;
-    }
-    if (req.method !== "POST" || req.url?.split("?")[0] !== "/platform/agent") {
-      res.writeHead(404).end();
-      return;
-    }
-    if (!isJsonContentType(req.headers["content-type"])) {
-      res.writeHead(415).end();
+    const refused = localPostRefusal(req, "/platform/agent");
+    if (refused) {
+      res.writeHead(refused).end();
       return;
     }
     const fail = (code: number, error: string) => {
@@ -293,7 +255,7 @@ function main(): void {
     };
     let parsed: AgentRequest | string;
     try {
-      parsed = parseRequest(await readBody(req));
+      parsed = parseRequest(await readJsonBody(req));
     } catch (e) {
       return fail(400, (e as Error).message);
     }
