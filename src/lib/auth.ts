@@ -5,6 +5,7 @@ import { compare } from "bcryptjs";
 import prisma from "./prisma";
 import { getAgencyScope } from "./agencies/scope";
 import { teamMayConnectReportingLogin } from "./agency-workspace/team-access";
+import { activeTeamRole, isTeamRole, type TeamRole } from "./team-role";
 
 type AgencyUserRole = "OWNER" | "STAFF";
 
@@ -187,17 +188,24 @@ export const { handlers, signIn, signOut } = nextAuth;
  */
 export const baseAuth = nextAuth.auth;
 
+// One read per server request, however many times auth() is called (as portalAuth below).
+const teamRoleNow = cache(activeTeamRole);
+
 /**
- * The session for team code. Returns null for AGENCY staff and CLIENT users,
+ * The session for team code: an active ADMIN, MANAGER or MEMBER. The cookie only says who is asking;
+ * the user row decides, on every request, so someone who is switched off, deleted or taken off the
+ * team is signed out at once, and a changed role counts at once (session.user.role is the row's).
+ *
+ * Returns null for AGENCY staff and CLIENT users,
  * so every existing check that relies on auth() (server actions, /api routes,
  * pages) treats them as signed out, however the request got there (spec §6.4).
  * End clients are view-only: their one page, /my-report, uses clientAuth().
  */
 export async function auth(): Promise<Session | null> {
   const session = await baseAuth();
-  const role = session?.user?.role;
-  if (role === "AGENCY" || role === "CLIENT") return null;
-  return session;
+  if (!session?.user?.id || !isTeamRole(session.user.role)) return null;
+  const role = await teamRoleNow(session.user.id);
+  return role ? { ...session, user: { ...session.user, role } } : null;
 }
 
 /**
@@ -225,8 +233,12 @@ export async function clientAuth(): Promise<{ userId: string } | null> {
 export async function agencyAuth(): Promise<{ userId: string; agencyId: string; agencyRole: AgencyUserRole } | null> {
   const session = await baseAuth();
   if (session?.user?.role !== "AGENCY" || !session.user.id) return null;
+  return activeAgencyUser(session.user.id);
+}
+
+async function activeAgencyUser(userId: string) {
   const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
+    where: { id: userId },
     select: { id: true, role: true, isActive: true, agencyId: true, agencyRole: true },
   });
   if (!user || user.role !== "AGENCY" || !user.isActive || !user.agencyId || !user.agencyRole) return null;
@@ -248,14 +260,10 @@ export type PortalContext =
   | { viewer: "agency"; userId: string; agencyId: string; agencyRole: AgencyUserRole; canWrite: true }
   | { viewer: "team"; userId: string; agencyId: string; teamRole: TeamRole; canWrite: boolean };
 
-type TeamRole = "ADMIN" | "MANAGER" | "MEMBER";
-const TEAM_ROLES: readonly string[] = ["ADMIN", "MANAGER", "MEMBER"];
-
 /**
  * The portal's one auth call. A real AGENCY user gets their own agency, as
  * agencyAuth() returns it (never the switcher's cookie). Otherwise an active
- * team user (ADMIN / MANAGER / MEMBER, re-read from the database with the same
- * role as the session) works in the agency picked in the sidebar switcher
+ * team user (ADMIN / MANAGER / MEMBER, from auth()) works in the agency picked in the sidebar switcher
  * (getAgencyScope(), which checks the agency exists). They may write only if
  * teamMayConnectReportingLogin() says so (active ADMIN or MANAGER); a MEMBER
  * is read-only (portal writes refuse through requirePortalWrite). No agency
@@ -275,14 +283,19 @@ export async function portalAuthUncached(): Promise<PortalContext | null> {
 export const portalAuth: () => Promise<PortalContext | null> = cache(portalAuthUncached);
 
 async function teamPortalAuth(): Promise<PortalContext | null> {
-  const session = await baseAuth();
-  const role = session?.user?.role;
-  const userId = session?.user?.id;
-  if (!userId || !role || !TEAM_ROLES.includes(role)) return null;
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
-  if (!user || !user.isActive || user.role !== role) return null;
+  const user = (await auth())?.user;
+  if (!user || !isTeamRole(user.role)) return null;
   const agencyId = await getAgencyScope();
   if (!agencyId) return null;
-  const canWrite = await teamMayConnectReportingLogin(userId);
-  return { viewer: "team", userId, agencyId, teamRole: role as TeamRole, canWrite };
+  const canWrite = await teamMayConnectReportingLogin(user.id);
+  return { viewer: "team", userId: user.id, agencyId, teamRole: user.role, canWrite };
+}
+
+/**
+ * May this portal viewer still see the agency they opened a live stream in? Asked while the stream is
+ * open, when there is no request (and so no cookie) any more.
+ */
+export async function portalViewerActive(me: PortalContext): Promise<boolean> {
+  if (me.viewer === "team") return (await activeTeamRole(me.userId)) !== null;
+  return (await activeAgencyUser(me.userId))?.agencyId === me.agencyId;
 }

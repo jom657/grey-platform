@@ -1,6 +1,9 @@
 ---
 paths:
   - "src/actions/**"
+  - "src/lib/auth.ts"
+  - "src/lib/team-role.ts"
+  - "src/lib/agents/skills/event-stream.ts"
 ---
 
 # Server actions
@@ -25,3 +28,9 @@ All mutations go through `src/actions/`:
 - `agents/system-defaults.ts` (and `lib/agents/system-defaults.ts`) - admin-editable System Default LLM (provider + model) used by anything that has no agent context: Test Run, scheduled runs, fallback for skills with no override
 
 Actions check auth via `auth()` or `requireAdminOrManager()` / `requireProjectMembership(projectId)`, validate inputs, and call `revalidatePath()` for ISR updates.
+
+**Who is signed in** (`src/lib/auth.ts`): the sign-in cookie only says who is asking. `auth()` reads the user row on every request (`activeTeamRole` in `src/lib/team-role.ts`, once per request) and answers `null` unless they are an active ADMIN, MANAGER or MEMBER right now, so a team member who is switched off, deleted or taken off the team is out on their next click, and a changed role counts at once. `session.user.role` is the row's role. If the database can't answer it throws; it never lets anyone in on the cookie alone. `src/proxy.ts` still routes by the cookie's role, so the proxy is never the check: every page, action and route needs its own (a layout isn't enough, Next.js doesn't run it again between pages).
+
+**A live stream (SSE) checks again while it is open.** Use `liveStreamResponse` or `eventStreamResponse` (`src/lib/agents/skills/event-stream.ts`), which require `stillAllowed`: asked every 25 s, and a no or a failed check closes the stream. There is no request any more by then, so it can't use `auth()`: keep the user id and ask `activeTeamRole(userId)`, or `portalViewerActive(me)` for a portal viewer. Answers that end by themselves (an agent's reply, the HighLevel re-check) finish.
+
+Access keys (`TeamAgentKey`, `AgentAccessKey`, `MuseKey`) belong to the agent, not the person: they keep working when the person who made them is switched off, until someone revokes them.

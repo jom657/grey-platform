@@ -7,11 +7,11 @@ const PING_MS = 25_000
 const decode = (v: Uint8Array | undefined) => new TextDecoder().decode(v)
 const channels = () => (globalThis as { __runChannels?: Map<string, unknown> }).__runChannels!
 
-async function open(stillAllowed?: () => Promise<boolean>) {
+async function open(stillAllowed: () => Promise<boolean>) {
   const res = await eventStreamResponse({
     channel: 'c1',
     snapshot: async () => ({ type: 'snapshot', status: '', content: '' }),
-    ...(stillAllowed ? { stillAllowed } : {}),
+    stillAllowed,
   })
   const reader = res.body!.getReader()
   await reader.read() // snapshot
@@ -77,12 +77,4 @@ it('leaves a stream alone that the reader closed before the answer', async () =>
   await jest.advanceTimersByTimeAsync(0) // closing a closed stream would throw here
   expect(error).not.toHaveBeenCalled()
   expect(jest.getTimerCount()).toBe(0)
-})
-
-it('only pings when nothing is to be asked', async () => {
-  const reader = await open()
-  await jest.advanceTimersByTimeAsync(PING_MS)
-  expect(decode((await reader.read()).value)).toBe(': ping\n\n')
-  expect(channels().has('c1')).toBe(true)
-  await reader.cancel()
 })

@@ -26,11 +26,17 @@ jest.mock("@/lib/agencies/scope", () => ({
   projectScopeWhere: jest.fn(() => ({})),
 }));
 
+// The page's task window loads next-auth's browser build, which Jest can't read.
+jest.mock("@/components/task/task-modal", () => ({ TaskModal: () => null }));
+jest.mock("@/components/board/my-tasks-board", () => ({ MyTasksBoard: () => null }));
+
 import { agencyAuth, auth, clientAuth } from "@/lib/auth";
 
 beforeEach(() => jest.clearAllMocks());
 
 const session = (role: string, id = "u1") => ({ user: { id, email: "a@b.test", role }, expires: "2099-01-01" });
+
+const row = (role: string) => ({ name: "Pat", email: "a@b.test", role, isActive: true });
 
 describe("auth()", () => {
   it("returns null for an active CLIENT session", async () => {
@@ -38,12 +44,56 @@ describe("auth()", () => {
     await expect(auth()).resolves.toBeNull();
   });
 
-  it("still returns team sessions", async () => {
+  it("returns the session of an active team member", async () => {
     for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
       const s = session(role);
       mockBaseAuth.mockResolvedValue(s);
-      await expect(auth()).resolves.toBe(s);
+      userFindUnique.mockResolvedValue(row(role));
+      await expect(auth()).resolves.toEqual(s);
     }
+  });
+
+  it.each([
+    ["switched off", { isActive: false }],
+    ["now an agency user", { role: "AGENCY" }],
+    ["now a client", { role: "CLIENT" }],
+  ])("is null for a team session whose user is %s", async (_case, change) => {
+    for (const role of ["ADMIN", "MANAGER", "MEMBER"]) {
+      mockBaseAuth.mockResolvedValue(session(role));
+      userFindUnique.mockResolvedValue({ ...row(role), ...change });
+      await expect(auth()).resolves.toBeNull();
+    }
+  });
+
+  it("is null for a deleted user, and for a session without an id or role", async () => {
+    mockBaseAuth.mockResolvedValue(session("ADMIN"));
+    userFindUnique.mockResolvedValue(null);
+    await expect(auth()).resolves.toBeNull();
+    userFindUnique.mockResolvedValue(row("ADMIN"));
+    for (const s of [session("ADMIN", ""), { user: { id: "u1" }, expires: "2099-01-01" }]) {
+      mockBaseAuth.mockResolvedValue(s);
+      await expect(auth()).resolves.toBeNull();
+    }
+  });
+
+  it("gives the role the user has now, not the one they signed in with", async () => {
+    mockBaseAuth.mockResolvedValue(session("ADMIN"));
+    userFindUnique.mockResolvedValue(row("MEMBER"));
+    await expect(auth()).resolves.toMatchObject({ user: { id: "u1", role: "MEMBER" } });
+  });
+
+  it("lets nobody in when the database can't answer", async () => {
+    mockBaseAuth.mockResolvedValue(session("ADMIN"));
+    userFindUnique.mockRejectedValue(new Error("database down"));
+    await expect(auth()).rejects.toThrow("database down");
+  });
+
+  it("reads nothing for AGENCY, CLIENT and no session", async () => {
+    for (const s of [session("AGENCY"), session("CLIENT"), null]) {
+      mockBaseAuth.mockResolvedValue(s);
+      await expect(auth()).resolves.toBeNull();
+    }
+    expect(userFindUnique).not.toHaveBeenCalled();
   });
 
   it("is still null for AGENCY", async () => {
@@ -102,6 +152,7 @@ describe("legacy CLIENT paths now refuse", () => {
 
   it("loadProjectsPage still serves the team", async () => {
     mockBaseAuth.mockResolvedValue(session("MEMBER"));
+    userFindUnique.mockResolvedValue(row("MEMBER"));
     mockListProjectsPage.mockResolvedValue({ items: [{ id: "p1" }], nextCursor: null, total: 1 });
     const { loadProjectsPage } = await import("@/actions/projects-list");
     await expect(loadProjectsPage()).resolves.toMatchObject({ total: 1 });
@@ -113,6 +164,40 @@ describe("legacy CLIENT paths now refuse", () => {
     const res = await GET(new Request("http://localhost/api/projects/p1"), { params: Promise.resolve({ projectId: "p1" }) });
     expect(res.status).toBe(401);
     expect(projectFindUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("a team member who was switched off", () => {
+  beforeEach(() => {
+    mockBaseAuth.mockResolvedValue(session("MEMBER"));
+    userFindUnique.mockResolvedValue({ ...row("MEMBER"), isActive: false });
+  });
+
+  it("gets nothing from a server action", async () => {
+    const { loadProjectsPage } = await import("@/actions/projects-list");
+    await expect(loadProjectsPage()).resolves.toEqual({ items: [], nextCursor: null, total: 0 });
+    expect(mockListProjectsPage).not.toHaveBeenCalled();
+  });
+
+  it("gets 401 from an API route", async () => {
+    const { GET } = await import("@/app/api/projects/[projectId]/route");
+    const res = await GET(new Request("http://localhost/api/projects/p1"), { params: Promise.resolve({ projectId: "p1" }) });
+    expect(res.status).toBe(401);
+    expect(projectFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("is sent to sign-in from a page", async () => {
+    const { default: MyTasksPage } = await import("@/app/(dashboard)/my-tasks/page");
+    await expect((MyTasksPage as (p: unknown) => Promise<unknown>)({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({
+      digest: expect.stringContaining("/login"),
+    });
+  });
+
+  it("is refused by the shared team checks", async () => {
+    const { rejectIfClient } = await import("@/lib/role-guards");
+    await expect(rejectIfClient()).resolves.toEqual({ ok: false, error: "Unauthorized" });
+    const { requireAdminOrManager } = await import("@/lib/agents/auth");
+    await expect(requireAdminOrManager()).rejects.toMatchObject({ digest: expect.stringContaining("/login") });
   });
 });
 

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 const portalAuth = jest.fn();
-jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth() }));
+const portalViewerActive = jest.fn();
+jest.mock("@/lib/auth", () => ({ portalAuth: () => portalAuth(), portalViewerActive: (me: unknown) => portalViewerActive(me) }));
 
 // Real broadcaster, with unsubscribeRun wrapped so the test can see the route let go.
 const subscribeSpy = jest.fn();
@@ -50,6 +51,7 @@ const memberInA = { viewer: "team", userId: "t1", agencyId: "A", teamRole: "MEMB
 
 beforeEach(() => {
   jest.clearAllMocks();
+  portalViewerActive.mockResolvedValue(true);
   duringSnapshotRead = () => {};
 });
 
@@ -145,6 +147,23 @@ describe("GET /api/agency-agents/chats/[chatId]/events", () => {
       await reader.cancel();
       // The ping interval is cleared on cancel.
       expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([["an agency user", staffA], ["our team", adminInA]])("closes at the next ping when %s may no longer see the agency", async (_who, me) => {
+    jest.useFakeTimers();
+    try {
+      portalAuth.mockResolvedValue(me);
+      const reader = (await GET(new Request("http://x"), ctx("chatA"))).body!.getReader();
+      await reader.read(); // snapshot
+      portalViewerActive.mockResolvedValue(false);
+      await jest.advanceTimersByTimeAsync(25_000);
+      await reader.read(); // the ping that asked
+      expect((await reader.read()).done).toBe(true);
+      expect(portalViewerActive).toHaveBeenCalledWith(me);
+      expect(unsubscribeSpy).toHaveBeenCalledWith("agent-chat:chatA", expect.anything());
     } finally {
       jest.useRealTimers();
     }

@@ -22,7 +22,7 @@ jest.mock("@/lib/agency-workspace/team-access", () => ({
   teamMayConnectReportingLogin: (id: string) => teamMayConnectReportingLogin(id),
 }));
 
-import { agencyAuth, portalAuth } from "@/lib/auth";
+import { agencyAuth, portalAuth, portalViewerActive, type PortalContext } from "@/lib/auth";
 
 const session = (id: string, role: string) => ({ user: { id, email: `${id}@b.test`, role }, expires: "2099-01-01" });
 
@@ -100,10 +100,10 @@ describe("team viewer", () => {
     await expect(portalAuth()).resolves.toBeNull();
   });
 
-  it("a session whose database role differs from the JWT gets null", async () => {
+  it("a changed team role counts at once, without signing in again", async () => {
     mockBaseAuth.mockResolvedValue(session("mgr1", "MEMBER"));
     userFindUnique.mockResolvedValue({ id: "mgr1", role: "ADMIN", isActive: true });
-    await expect(portalAuth()).resolves.toBeNull();
+    await expect(portalAuth()).resolves.toMatchObject({ viewer: "team", teamRole: "ADMIN" });
   });
 
   it("a missing user gets null", async () => {
@@ -124,5 +124,26 @@ describe("everyone else", () => {
   it("no session gets null", async () => {
     mockBaseAuth.mockResolvedValue(null);
     await expect(portalAuth()).resolves.toBeNull();
+  });
+});
+
+describe("portalViewerActive(), asked while a live stream is open", () => {
+  const staff: PortalContext = { viewer: "agency", userId: "staff1", agencyId: "agA", agencyRole: "STAFF", canWrite: true };
+  const team: PortalContext = { viewer: "team", userId: "mgr1", agencyId: "agB", teamRole: "MANAGER", canWrite: true };
+  const agencyRow = { id: "staff1", role: "AGENCY", isActive: true, agencyId: "agA", agencyRole: "STAFF" };
+
+  it.each([
+    ["an active agency user", staff, agencyRow, true],
+    ["a switched-off agency user", staff, { ...agencyRow, isActive: false }, false],
+    ["an agency user moved to another agency", staff, { ...agencyRow, agencyId: "agB" }, false],
+    ["a deleted agency user", staff, null, false],
+    ["an active team member", team, { role: "MEMBER", isActive: true }, true],
+    ["a switched-off team member", team, { role: "MANAGER", isActive: false }, false],
+    ["a team member turned into an agency user", team, { ...agencyRow, agencyId: "agB" }, false],
+    ["a deleted team member", team, null, false],
+  ])("%s", async (_who, me, row, allowed) => {
+    userFindUnique.mockResolvedValue(row);
+    await expect(portalViewerActive(me)).resolves.toBe(allowed);
+    expect(mockBaseAuth).not.toHaveBeenCalled(); // there is no request to read a cookie from
   });
 });

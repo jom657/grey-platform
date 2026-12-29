@@ -1,47 +1,33 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
-import prisma from '@/lib/prisma'
-import { isRunId, subscribeRun, unsubscribeRun, type RunSink } from '@/lib/agents/skills/run-broadcaster'
+import { activeTeamRole } from '@/lib/team-role'
+import { liveStreamResponse, sseData } from '@/lib/agents/skills/event-stream'
+import { isRunId, subscribeRun, unsubscribeRun } from '@/lib/agents/skills/run-broadcaster'
 
 export const dynamic = 'force-dynamic'
+
+const maySee = async (userId: string) => {
+  const role = await activeTeamRole(userId)
+  return role === 'ADMIN' || role === 'MANAGER'
+}
 
 // SSE stream of live events for a single skill run. The CLAUDE_CODE executor
 // branch relays sidecar frames here via broadcastRunEvent. In-memory broadcaster
 // → relies on the worker + this route sharing one process (single Railway instance).
 export async function GET(_req: Request, ctx: { params: Promise<{ runId: string }> }) {
-  const session = await auth()
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  }
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  })
-  if (!dbUser || !['ADMIN', 'MANAGER'].includes(dbUser.role)) {
+  const userId = (await auth())?.user?.id
+  if (!userId || !(await maySee(userId))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const { runId } = await ctx.params
   if (!isRunId(runId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const encoder = new TextEncoder()
-
-  let sink: RunSink
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      sink = { enqueue: (chunk) => controller.enqueue(chunk) }
+  return liveStreamResponse({
+    first: sseData({ type: 'subscribed', runId }),
+    listen: (sink) => {
       subscribeRun(runId, sink)
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'subscribed', runId })}\n\n`))
+      return () => unsubscribeRun(runId, sink)
     },
-    cancel() {
-      if (sink) unsubscribeRun(runId, sink)
-    },
-  })
-
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    },
+    stillAllowed: () => maySee(userId),
   })
 }
