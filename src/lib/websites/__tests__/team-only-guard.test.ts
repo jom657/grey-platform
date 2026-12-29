@@ -1,0 +1,278 @@
+/** @jest-environment node */
+// Websites is our team's only. This test reads the source (as TypeScript sees it) and fails when:
+// - an exported function of a Websites page, route or action doesn't start by asking websiteUser() and
+//   refusing on a null answer, so nothing (params, the database, a loader) is read before it,
+// - a file elsewhere names one of the three website models,
+// - an agency, portal or outside-tool surface imports the Websites code.
+// The entry points are found by folder, so a new one is checked without editing this file.
+import fs from 'fs'
+import path from 'path'
+import ts from 'typescript'
+import { exportedFunctions, parse, some, valueImports, walk } from '../../__tests__/helpers/source-reading'
+
+const SRC = path.resolve(__dirname, '../../..')
+
+// ---- where the rules apply -----------------------------------------------------------------------
+
+const ENTRY_DIRS = ['app/(dashboard)/websites/', 'app/api/websites/']
+/** Next's files that are handed no data. */
+const NO_DATA = /\/(?:loading|error|not-found)\.tsx$/
+
+/** Outside the Websites code and its entry points, only these name the models. They return no row to anyone. */
+const MAY_NAME_MODELS = ['lib/tenant/model-paths.ts', 'lib/retention/rules.ts']
+
+/** Outside connections and agency code: nothing of lib/websites may be imported here. */
+const NO_WEBSITE_CODE = [
+  'app/(portal)/',
+  'lib/portal/',
+  'lib/agency-agents/mcp/',
+  'lib/team-mcp/',
+  'app/api/ext/',
+  'app/api/mcp/',
+  'app/api/agent-mcp/',
+  'app/api/team-mcp/',
+]
+/** The portal's side: neither our actions nor our screens. */
+const NO_WEBSITE_SCREENS = ['app/(portal)/', 'lib/portal/', 'components/portal/']
+
+const ACCESS = 'lib/websites/access'
+const MODEL = /^website(?:Build|Message|File)s?$/
+const TABLE = /(?:^|")Website(?:Build|Message|File)(?:"|$)/
+
+// ---- the rules -----------------------------------------------------------------------------------
+
+type Imports = ReturnType<typeof valueImports>
+
+const isModule = (module: string, path: string) => module === path || module.startsWith(`${path}/`)
+
+/** A page, route or action of Websites: every function it exports is checked. */
+function isEntry(file: string, imports: Imports): boolean {
+  if (ENTRY_DIRS.some((d) => file.startsWith(d))) return !NO_DATA.test(file)
+  if (!file.startsWith('actions/')) return false
+  return path.posix.basename(file).startsWith('website') || imports.some((i) => isModule(i.module, 'lib/websites'))
+}
+
+/** The local names under which a file imports `name` from a module that `from` accepts. */
+const localNames = (imports: Imports, from: (module: string) => boolean, name: string) =>
+  new Set(imports.filter((i) => from(i.module)).flatMap((i) => [...i.names].filter(([, n]) => n === name).map(([local]) => local)))
+
+const bare = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) ? bare(e.expression) : e)
+const callOf = (e: ts.Node, names: Set<string>) => ts.isCallExpression(e) && ts.isIdentifier(e.expression) && names.has(e.expression.text)
+const awaitOf = (e: ts.Expression, names: Set<string>) => {
+  const a = bare(e)
+  return ts.isAwaitExpression(a) && callOf(bare(a.expression), names)
+}
+
+/** Does this statement leave the function? `stops` are next/navigation's notFound and redirect. */
+function leaves(st: ts.Statement, stops: Set<string>): boolean {
+  if (ts.isBlock(st)) return st.statements.length > 0 && leaves(st.statements[st.statements.length - 1], stops)
+  return ts.isReturnStatement(st) || ts.isThrowStatement(st) || (ts.isExpressionStatement(st) && callOf(st.expression, stops))
+}
+
+/**
+ * The function begins `if (!(await websiteUser())) leave`, or `const me = await websiteUser()` then
+ * `if (!me) leave`. Being first, it comes before any use of params, the database or a loader.
+ */
+function refusesFirst(node: ts.Node, sf: ts.SourceFile, guards: Set<string>, stops: Set<string>): boolean {
+  const fn = ts.isVariableDeclaration(node) ? node.initializer : node
+  if (!fn || !(ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) return false
+  if (!fn.body || !ts.isBlock(fn.body)) return false
+  const [first, second] = fn.body.statements
+  const refusal = (st: ts.Statement | undefined, asks: (e: ts.Expression) => boolean) => {
+    if (!st || !ts.isIfStatement(st)) return false
+    const not = bare(st.expression)
+    return ts.isPrefixUnaryExpression(not) && not.operator === ts.SyntaxKind.ExclamationToken && asks(not.operand) && leaves(st.thenStatement, stops)
+  }
+  if (refusal(first, (e) => awaitOf(e, guards))) return true
+  if (!first || !ts.isVariableStatement(first) || first.declarationList.declarations.length !== 1) return false
+  const { name, initializer } = first.declarationList.declarations[0]
+  if (!initializer || !awaitOf(initializer, guards)) return false
+  return refusal(second, (e) => ts.isIdentifier(bare(e)) && bare(e).getText(sf) === name.getText(sf))
+}
+
+const isData = (e: ts.Expression): boolean =>
+  ts.isStringLiteralLike(e) ||
+  ts.isNumericLiteral(e) ||
+  e.kind === ts.SyntaxKind.TrueKeyword ||
+  e.kind === ts.SyntaxKind.FalseKeyword ||
+  ((ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e)) && !some(e, (n) => ts.isFunctionLike(n) || ts.isCallExpression(n))) ||
+  (ts.isAsExpression(e) && isData(e.expression))
+
+/** Exports that may run code but that exportedFunctions() doesn't list, so nothing above checked them. */
+function unreadable(sf: ts.SourceFile, listed: Set<string>): string[] {
+  const exported = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+  return sf.statements.flatMap((st) => {
+    if (ts.isExportAssignment(st)) return listed.has('default') ? [] : ['default']
+    if (ts.isClassDeclaration(st) && exported(st)) return [st.name?.text ?? 'default']
+    if (!ts.isVariableStatement(st) || !exported(st)) return []
+    return st.declarationList.declarations
+      .filter((d) => !listed.has(d.name.getText(sf)) && !(d.initializer && isData(d.initializer)))
+      .map((d) => d.name.getText(sf))
+  })
+}
+
+const namesModel = (sf: ts.SourceFile) =>
+  some(sf, (n) => {
+    if (ts.isIdentifier(n)) return MODEL.test(n.text)
+    const text = ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n) ? n.text : null
+    return text !== null && (MODEL.test(text) || TABLE.test(text))
+  })
+
+/** Everything this file does wrong. `file` is its path under src. */
+function problems(file: string, src: string): string[] {
+  const sf = parse(file, src)
+  const imports = valueImports(file, sf)
+  const entry = isEntry(file, imports)
+  const imported = (path: string) => imports.some((i) => isModule(i.module, path))
+  const out: string[] = []
+
+  if (entry) {
+    const guards = localNames(imports, (m) => m === ACCESS, 'websiteUser')
+    const stops = new Set(['notFound', 'redirect'].flatMap((n) => [...localNames(imports, (m) => m.endsWith('next/navigation'), n)]))
+    const functions = exportedFunctions(sf)
+    for (const { name, node } of functions) {
+      if (!node || !refusesFirst(node, sf, guards, stops)) out.push(`${name} doesn't start by refusing everyone outside our team`)
+    }
+    for (const name of unreadable(sf, new Set(functions.map((f) => f.name)))) {
+      out.push(`${name} is exported in a way this guard can't check`)
+    }
+  }
+
+  if (!entry && !file.startsWith('lib/websites/') && !MAY_NAME_MODELS.includes(file) && namesModel(sf)) {
+    out.push('names a website model outside the Websites code')
+  }
+  if (NO_WEBSITE_CODE.some((d) => file.startsWith(d)) && imported('lib/websites')) {
+    out.push('imports lib/websites, which is our team only')
+  }
+  if (NO_WEBSITE_SCREENS.some((d) => file.startsWith(d)) && (imported('actions/websites') || imported('components/websites'))) {
+    out.push("imports our team's Websites actions or screens")
+  }
+  return out
+}
+
+// ---- the repo ------------------------------------------------------------------------------------
+
+const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8')
+const all = walk(SRC).map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
+// Only an entry point, or a file whose text holds the word, can break a rule; the rest aren't parsed.
+const files = all.filter((f) => ENTRY_DIRS.some((d) => f.startsWith(d)) || /website/i.test(read(f)))
+
+describe('Websites in the repo', () => {
+  it('no file breaks a rule', () => {
+    expect(files.flatMap((f) => problems(f, read(f)).map((p) => `${f}: ${p}`))).toEqual([])
+  })
+
+  it('sees the entry points and their functions', () => {
+    const found = files.filter((f) => isEntry(f, valueImports(f, parse(f, read(f)))))
+    expect(found).toEqual(
+      expect.arrayContaining([
+        'actions/websites.ts',
+        'app/(dashboard)/websites/page.tsx',
+        'app/(dashboard)/websites/[buildId]/page.tsx',
+        'app/api/websites/builds/[buildId]/events/route.ts',
+        'app/api/websites/files/[fileId]/route.ts',
+      ]),
+    )
+    expect(exportedFunctions(parse('a.ts', read('actions/websites.ts'))).length).toBeGreaterThanOrEqual(6)
+  })
+
+  it('still has the folders it keeps the Websites code out of', () => {
+    for (const dir of [...NO_WEBSITE_CODE, ...NO_WEBSITE_SCREENS]) expect([dir, all.some((f) => f.startsWith(dir))]).toEqual([dir, true])
+  })
+})
+
+// ---- the guard itself ----------------------------------------------------------------------------
+
+const ACTION = 'actions/websites.ts'
+const PAGE = 'app/(dashboard)/websites/new/page.tsx'
+const ROUTE = 'app/api/websites/new/route.ts'
+const HEAD = [
+  "import { notFound } from 'next/navigation'",
+  "import { websiteUser } from '@/lib/websites/access'",
+  "import { loadBuilds } from '@/lib/websites/read'",
+  'declare const prisma: any',
+  '',
+].join('\n')
+const refused = (name: string) => [`${name} doesn't start by refusing everyone outside our team`]
+
+describe('the guard', () => {
+  it.each([
+    ['an action', ACTION, 'export async function f() { if (!(await websiteUser())) return { error: 1 }\n return loadBuilds({}) }'],
+    ['an action that keeps the user', ACTION, 'export async function f() { const me = await websiteUser()\n if (!me) return { error: 1 }\n return me }'],
+    ['a page', PAGE, 'export default async function P({ params }: any) { if (!(await websiteUser())) notFound()\n return await params }'],
+    ['a route', ROUTE, 'const no = () => null\nexport async function GET() { if (!(await websiteUser())) { return no() }\n return null }'],
+    ['an arrow route', ROUTE, 'export const GET = async () => { if (!(await websiteUser())) return null\n return 1 }'],
+    ['settings next to a page', PAGE, "export const dynamic = 'force-dynamic'\nexport const metadata = { title: 'x' }"],
+  ])('accepts %s', (_case, file, src) => {
+    expect(problems(file, HEAD + src)).toEqual([])
+  })
+
+  it.each([
+    ['no check at all', ACTION, 'export async function f() { return loadBuilds({}) }'],
+    ['a second action without it', ACTION, 'export async function ok() { if (!(await websiteUser())) return null\n return 1 }\nexport async function f() { return 1 }'],
+    ['a new action file', 'actions/website-extra.ts', 'export async function f() { return loadBuilds({}) }'],
+    ['a new action file of another name', 'actions/extra.ts', 'export async function f() { return loadBuilds({}) }'],
+    ['a read before the check', ACTION, 'export async function f() { const b = await loadBuilds({})\n if (!(await websiteUser())) return null\n return b }'],
+    ['a query without await before it', ACTION, 'export async function f() { const b = prisma.user.findMany()\n if (!(await websiteUser())) return null\n return b }'],
+    ['params before it', PAGE, 'export default async function f({ params }: any) { const p = await params\n if (!(await websiteUser())) notFound()\n return p }'],
+    ['an answer nobody looks at', ACTION, 'export async function f() { await websiteUser()\n return loadBuilds({}) }'],
+    ['a user nobody looks at', ACTION, 'export async function f() { const me = await websiteUser()\n return loadBuilds({}) }'],
+    ['the wrong way round', ACTION, 'export async function f() { if (await websiteUser()) return null\n return loadBuilds({}) }'],
+    ['no await', ACTION, 'export async function f() { if (!websiteUser()) return null\n return loadBuilds({}) }'],
+    ['a refusal that carries on', ACTION, 'export async function f() { if (!(await websiteUser())) console.log(1)\n return loadBuilds({}) }'],
+    ['an arrow page without it', PAGE, 'const f = async () => loadBuilds({})\nexport { f }'],
+  ])('refuses %s', (_case, file, src) => {
+    expect(problems(file, HEAD + src)).toEqual(refused('f'))
+  })
+
+  it('refuses a check of its own with the same name', () => {
+    const src = 'const websiteUser = async () => 1\nexport async function f() { if (!(await websiteUser())) return null\n return 1 }'
+    expect(problems(ACTION, src)).toEqual(refused('f'))
+  })
+
+  it('refuses a local notFound() that may return', () => {
+    const src = "import { websiteUser } from '@/lib/websites/access'\nconst notFound = () => null\nexport default async function f() { if (!(await websiteUser())) notFound()\n return 1 }"
+    expect(problems(PAGE, src)).toEqual(refused('f'))
+  })
+
+  it.each([
+    ['generateMetadata', 'export async function generateMetadata() { return loadBuilds({}) }', 'generateMetadata'],
+    ['a handler from elsewhere', "export { GET } from './other'", 'GET'],
+    ['everything from elsewhere', "export * from './other'", '*'],
+  ])('refuses %s', (_case, src, name) => {
+    expect(problems(ROUTE, HEAD + src)).toEqual(refused(name))
+  })
+
+  it.each([
+    ['a wrapped handler', 'export const GET = wrap(handler)', 'GET'],
+    ['a handler under another name', "import { handler } from './other'\nexport const GET = handler", 'GET'],
+    ['a wrapped default', 'export default wrap(handler)', 'default'],
+    ['a class', 'export class Thing {}', 'Thing'],
+  ])('refuses %s it cannot read', (_case, src, name) => {
+    expect(problems(ROUTE, HEAD + src)).toEqual([`${name} is exported in a way this guard can't check`])
+  })
+
+  const NAMES = ['names a website model outside the Websites code']
+  it.each([
+    ['a query', 'export const f = (db: any) => db.websiteBuild.findMany()'],
+    ['brackets', "export const f = (db: any) => db['websiteFile'].findMany()"],
+    ['a relation', 'export const f = (db: any) => db.clientAccount.findMany({ include: { websiteBuilds: true } })'],
+    ['raw SQL', 'export const q = `select * from "WebsiteMessage"`'],
+  ])('refuses %s of a website model elsewhere', (_case, src) => {
+    expect(problems('lib/some/new.ts', src)).toEqual(NAMES)
+    expect(problems('lib/websites/new.ts', src)).toEqual([])
+  })
+
+  it.each(NO_WEBSITE_CODE)('refuses the Websites code in %s', (dir) => {
+    for (const src of ["import { loadBuilds } from '@/lib/websites/read'", "export const f = () => import('@/lib/websites/queue')"]) {
+      expect(problems(`${dir}new.ts`, src)).toEqual(['imports lib/websites, which is our team only'])
+    }
+    expect(problems(`${dir}new.ts`, "import type { BuildView } from '@/lib/websites/read'")).toEqual([])
+  })
+
+  it.each(NO_WEBSITE_SCREENS)('refuses our actions and screens in %s', (dir) => {
+    for (const from of ['@/actions/websites', '@/components/websites/BuildChat']) {
+      expect(problems(`${dir}new.tsx`, `import { x } from '${from}'`)).toEqual(["imports our team's Websites actions or screens"])
+    }
+  })
+})

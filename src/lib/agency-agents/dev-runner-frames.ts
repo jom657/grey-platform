@@ -1,6 +1,7 @@
 // Pure helpers for scripts/dev-agent-runner.ts (the local agent runner). Kept under src/ so
 // tsc and jest cover them. Same limits as the sidecar's collectOutFiles.
 import { readdir, open } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import type { AgentAccess } from "@prisma/client";
 import { isAgentFileName } from "./file-name";
@@ -104,6 +105,41 @@ export function isLocalHost(host: string | undefined): boolean {
 
 export function isJsonContentType(ct: string | undefined): boolean {
   return /^application\/json\s*(;|$)/i.test(ct ?? "");
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const MAX_BODY = 1_000_000;
+
+/** The gate of a local stand-in (this runner and scripts/dev-website-builder.ts): the status to refuse a
+ *  request with, or null for a JSON POST to `path` from this machine. */
+export function localPostRefusal(req: IncomingMessage, path: string): 403 | 404 | 415 | null {
+  if (!LOOPBACK.has(req.socket.remoteAddress ?? "") || !isLocalHost(req.headers.host)) return 403;
+  if (req.method !== "POST" || req.url?.split("?")[0] !== path) return 404;
+  return isJsonContentType(req.headers["content-type"]) ? null : 415;
+}
+
+export function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error("too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new Error("invalid json"));
+      }
+    });
+    req.on("error", reject);
+  });
 }
 
 /** On Windows the claude .cmd shim needs a shell: one command string, every argument double-quoted. */
