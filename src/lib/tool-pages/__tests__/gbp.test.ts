@@ -105,6 +105,15 @@ describe("loadGbpPage", () => {
     expect(db.root.clientAccount.findMany).not.toHaveBeenCalled();
   });
 
+  it("a client switched off shows no next automatic post, only one already scheduled", async () => {
+    const t = tables();
+    t.gbpAutomationConfig[0].enabled = false;
+    db = fakeGbpDb(t);
+    const alpha = (await loadGbpPage(A, "clients", 1, { rawErrors: false })).clients!.items.find((r) => r.clientAccountId === "cA1");
+    expect(alpha).toMatchObject({ status: "off", next: null });
+    expect(alpha!.mode).not.toContain("posts need approval");
+  });
+
   it("a client with a GBP id but no working login needs setup at the accounts page", async () => {
     const d = await loadGbpPage(B, "clients", 1, { rawErrors: false });
     expect(d.clients!.items).toEqual([

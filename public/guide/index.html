@@ -982,7 +982,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="setup-gbp" data-updated="2026-12-29">
   <h3>Set up Business Profile (GBP): reviews and posts</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
-  <p class="lede">Watches a client's Google reviews, writes or posts replies, and drafts Business Profile posts. Reviews and posts are set up separately.</p>
+  <p class="lede">Watches a client's Google reviews, writes or posts replies, and drafts Business Profile posts. Reviews and posts each have their own settings.</p>
   <p class="where">Where: <b>Tools › Business Profile</b> in the agency portal. Team: <b>GBP</b> in the sidebar, then <b>Open</b> on the agency.</p>
 
   <h4>1. Connect and turn on</h4>
@@ -996,7 +996,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h4>2. Set up review replies</h4>
   <figure class="shot"><img src="img/agency-tool-gbp-settings.jpg" width="1440" height="900" alt="Business Profile settings with Automation, Reply mode and Reply voice" loading="lazy"><figcaption>Press <b>Settings</b> on the client's row. Review settings are at the top.</figcaption></figure>
   <ol class="steps">
-    <li>Under Automation, check that <b>Enabled</b> is on. It turns the client's review replies and alerts on or off.</li>
+    <li>Under Automation, check that <b>Enabled</b> is on. It's the master switch: review replies, alerts and automatic posts only run while it's on.</li>
     <li>Turn on <b>Background monitoring</b>. It looks for new reviews every 15 minutes. Without it, new reviews only come in when someone presses <b>Run now</b>.</li>
     <li>Pick a <b>Reply mode</b>:
       <ul>
@@ -1023,7 +1023,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Press <b>Save post settings</b>.</li>
   </ol>
   <aside class="note"><b>Posts need a photo to publish by themselves.</b> With no photo folder, or no unused photos left, a post waits in To review even with Auto-publish on. Scheduled posts go to the client's first linked location only.</aside>
-  <aside class="warn"><b>Posts have their own switch.</b> Turning a client off on the Clients tab stops its review replies and alerts, but not its posts. To stop posts, turn off <b>Posts enabled</b> as well.</aside>
+  <aside class="note"><b>Turning a client off stops its automatic posts too.</b> To stop only the posts and keep review replies, turn off <b>Posts enabled</b>. Posts already approved for a set date still go out.</aside>
 
   <h4>4. Check it works</h4>
   <ol class="steps">
@@ -1242,6 +1242,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-29">
   <h3>What changed</h3>
   <ul>
+    <li><b>29 Dec 2026</b>: turning a client off on <b>Business Profile</b> now stops its automatic posts too, not only its review replies.</li>
     <li><b>29 Dec 2026</b>: added <a href="#part-setup">Set up tools and automations</a>: step-by-step setup for Business Profile, Local Services Ads, Content, SEO Fixes, Map grids, AI visibility and the team's automations.</li>
     <li><b>29 Dec 2026</b>: on the <b>Tools</b> pages, <b>Add clients</b> is now <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) and has a search box. The Clients tab shows how many clients are on or off, with search, filters, sorting and a switch on each row. Business Profile settings now open for any client, even one that isn't turned on.</li>
     <li><b>29 Dec 2026</b>: new pictures across the guide, with made-up agency and client names.</li>

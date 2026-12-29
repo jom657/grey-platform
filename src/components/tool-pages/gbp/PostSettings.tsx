@@ -67,7 +67,7 @@ export function PostSettings({ clientId, config, actions, host, readOnly, onSave
   return (
     <fieldset disabled={readOnly} className="space-y-4 min-w-0">
       <SettingsSection title="Local posts automation" icon={Megaphone}>
-        <Toggle label="Posts enabled" checked={pf.postsEnabled} onChange={(v) => setField("postsEnabled", v)} hint="Draft posts on a schedule for this client. Fully independent of review automation." />
+        <Toggle label="Posts enabled" checked={pf.postsEnabled} onChange={(v) => setField("postsEnabled", v)} hint="Draft posts on a schedule for this client. Only runs while Enabled is on." />
         <div className="pt-3">
           <p className="text-[12.5px] font-medium mb-1.5">Content source</p>
           <div className="flex gap-1.5 flex-wrap">

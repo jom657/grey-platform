@@ -172,6 +172,14 @@ it("provider throws: records FAILED and still runs the next client", async () =>
   expect(r.queued).toBe(1);
 });
 
+it("only sweeps clients whose master switch is on: a client switched off gets no posts", async () => {
+  db.gbpAutomationConfig.findMany.mockResolvedValue([]);
+  await tickGbpPosts();
+  expect(db.gbpAutomationConfig.findMany).toHaveBeenCalledWith({
+    where: expect.objectContaining({ enabled: true, postsEnabled: true }),
+  });
+});
+
 it("skips a client whose nextPostAt is in the future", async () => {
   db.gbpAutomationConfig.findMany.mockResolvedValue([baseCfg({ nextPostAt: new Date(Date.now() + 3_600_000) })]);
   const r = await tickGbpPosts();

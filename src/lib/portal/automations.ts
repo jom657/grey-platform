@@ -66,8 +66,8 @@ export async function getPortalAutomations(agencyId: string, clientId: string): 
     rows.push({
       key: "gbp-posts",
       label: "Google Business Profile posts",
-      state: g ? onOff(g.postsEnabled) : "not_set_up",
-      details: g && g.postsEnabled ? [cadence(g.postCadence), g.postAutoPublish ? "Published automatically" : "Approved before publishing"].filter(Boolean) : [],
+      state: g ? onOff(g.enabled && g.postsEnabled) : "not_set_up",
+      details: g && g.enabled && g.postsEnabled ? [cadence(g.postCadence), g.postAutoPublish ? "Published automatically" : "Approved before publishing"].filter(Boolean) : [],
     });
   }
 

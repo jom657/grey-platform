@@ -73,7 +73,7 @@ export function SettingsTab({ clientId, config, actions, host, readOnly, onSaved
   return (
     <fieldset disabled={readOnly} className="space-y-4 min-w-0">
       <SettingsSection title="Automation" icon={Settings2}>
-        <Toggle label="Enabled" checked={form.enabled} onChange={(v) => set("enabled", v)} hint="Master switch. When off, nothing runs for this client." />
+        <Toggle label="Enabled" checked={form.enabled} onChange={(v) => set("enabled", v)} hint="Master switch. When off, no replies, alerts or automatic posts run for this client. Posts already scheduled for a date still go out." />
         <Toggle label="Background monitoring" checked={form.monitorEnabled} onChange={(v) => set("monitorEnabled", v)} hint="Poll for new reviews every 15 minutes and alert on new ones." />
         <div className="pt-3">
           <p className="text-[12.5px] font-medium mb-1.5">Reply mode</p>
