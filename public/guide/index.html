@@ -36,6 +36,8 @@
   - Screenshots live in img/ as JPEG, 1440x900, light mode. Name them by view:
     team-*, agency-*, client-*. Wrap two or three in <div class="shots two|three">;
     phone shots get class "shot phone". Clicking any screenshot opens it full size.
+  - This page is public: never show a real agency, client, website or live link in a screenshot.
+    Use made-up names (Example Agency, Bright Electric, brightelectric.example).
   - Add a line to the "What changed" list at the end and bump the date in the header.
 -->
 <style>
@@ -198,7 +200,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <div class="hero">
   <h1>How to use the platform</h1>
   <p>A walk-through of every screen: our team's console, an agency's portal, and what an end client sees. Button names in <b>bold</b> match the app. Click any screenshot to see it full size.</p>
-  <p class="meta">Last updated 29 December 2026. Screenshots use demo agencies (such as MorningDove and Canary A), so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
+  <p class="meta">Last updated 29 December 2026. The agencies and clients in the pictures are made up or test accounts, so most numbers are empty. They were taken by a team admin, so a few team-only extras appear on agency screens.</p>
 </div>
 
 <div class="views">
@@ -343,7 +345,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ol>
   <h4>Platform account</h4>
   <p class="who"><span class="chip admin">Admin</span></p>
-  <figure class="shot"><img src="img/team-platform-account.jpg" width="1440" height="900" alt="Platform Google account and AI agents cards" loading="lazy"><figcaption>Below the list: <b>AI agents for every agency</b>, <b>Platform Google account</b> and <b>Platform GBP account</b>.</figcaption></figure>
+  <figure class="shot"><img src="img/team-platform-account.jpg" width="1440" height="900" alt="Platform Google account and Platform GBP account cards" loading="lazy"><figcaption><b>Platform Google account</b> and <b>Platform GBP account</b> are at the bottom of the Agencies page.</figcaption></figure>
   <ul>
     <li><b>Platform Google account</b>: used for Business Profile, Drive and email for agencies that haven't connected their own login. Buttons: <b>Connect</b>, <b>Reconnect</b>, <b>Disconnect</b>. Status "Connected", or "Broken: reconnect it".</li>
     <li>Once it's connected, a field for our Google Ads manager account ID appears (used to link clients' Ads accounts). Saving shows "Ads manager saved".</li>
@@ -622,6 +624,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
   <p class="lede">A short public form a new client fills in. You choose the questions, share the link, and approve what comes back.</p>
   <p class="where">Where: <b>Settings › Intake form</b></p>
+  <figure class="shot"><img src="img/agency-settings-intake.jpg" width="1440" height="900" alt="Intake form tab with the start form link and the questions" loading="lazy"><figcaption>The form's link on the left, its questions on the right.</figcaption></figure>
   <h4>Choose the questions</h4>
   <ol class="steps">
     <li>Under <b>Start form questions</b>, "Common questions" lists what every form asks. Switch <b>Show</b> off to leave a question out, or <b>Required</b> on to make the client answer it. Business name and email are marked "Always asked" and can't be changed.</li>
@@ -866,7 +869,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 
 <!-- ============================================================ -->
 <section class="part" id="part-client">
-<header><h2>Client view</h2><p>What the end client sees. Everything carries their agency's brand, here "MorningDove". Clients can look, never change.</p></header>
+<header><h2>Client view</h2><p>What the end client sees. Everything carries their agency's brand, here "Example Agency". Clients can look, never change.</p></header>
 
 <section class="topic" id="client-intake" data-updated="2026-12-15">
   <h3>The start form</h3>
@@ -1000,7 +1003,8 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-29">
   <h3>What changed</h3>
   <ul>
-    <li><b>29 Dec 2026</b>: on the <b>Tools</b> pages, <b>Add clients</b> is now <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) and has a search box. The Clients tab shows how many clients are on or off, with search, filters, sorting and a switch on each row. Business Profile settings now open for any client, even one that isn't turned on. The pictures on the Tools topics are new.</li>
+    <li><b>29 Dec 2026</b>: on the <b>Tools</b> pages, <b>Add clients</b> is now <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) and has a search box. The Clients tab shows how many clients are on or off, with search, filters, sorting and a switch on each row. Business Profile settings now open for any client, even one that isn't turned on.</li>
+    <li><b>29 Dec 2026</b>: new pictures across the guide, with made-up agency and client names.</li>
     <li><b>29 Dec 2026</b>: added <a href="#team-ai-agent">AI agent for our team</a>: how to open it, who sees which chats, who approves, and the limits, with screenshots of each place you can open it. The top of the guide now links to both AI agent topics, and links to a topic now land in the right place.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
