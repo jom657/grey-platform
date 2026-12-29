@@ -6,37 +6,13 @@ import { sidecarGet, sidecarRefusal } from '@/lib/agents/skills/sidecar-request'
 import { parseLargeFiles, type LargeRunFile } from '@/lib/agency-agents/sidecar-run'
 import type { TenantDb } from '@/lib/tenant/db'
 
+export { mimeTypeFor } from '@/lib/agency-agents/run-shared'
+
 export const LARGE_FILE_DAYS = 7
 
 /** When the sidecar drops a large file: 7 days after the run finished. */
 export function largeFileExpiresAt(finishedAt: Date): Date {
   return new Date(finishedAt.getTime() + LARGE_FILE_DAYS * 24 * 60 * 60 * 1000)
-}
-
-const MIME_TYPES: Record<string, string> = {
-  md: 'text/markdown',
-  html: 'text/html',
-  txt: 'text/plain',
-  csv: 'text/csv',
-  json: 'application/json',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-  pdf: 'application/pdf',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
-  zip: 'application/zip',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-}
-
-export function mimeTypeFor(name: string): string {
-  const dot = name.lastIndexOf('.')
-  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-  return MIME_TYPES[ext] ?? 'application/octet-stream'
 }
 
 /** A `largeFiles` entry as stored on the reply: the sidecar's fields plus where it was saved in Drive. */

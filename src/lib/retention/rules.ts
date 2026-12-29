@@ -66,6 +66,16 @@ export const RETENTION_RULES: RetentionRule[] = [
     extraWhere: `NOT EXISTS (SELECT 1 FROM "AgentChatMessage" m WHERE m."chatId" = "AgentChat"."id" AND m."createdAt" >= $1)`,
     batch: BATCH,
   },
+  // Website builds: messages and stored files go with the build (WebsiteMessage.buildId and
+  // WebsiteFile.buildId ON DELETE CASCADE). Idle = no update to the build and no message in 2 years.
+  {
+    name: "WebsiteBuild.idle",
+    table: "WebsiteBuild",
+    action: "delete",
+    olderThan: { column: "updatedAt", days: 730 },
+    extraWhere: `NOT EXISTS (SELECT 1 FROM "WebsiteMessage" m WHERE m."buildId" = "WebsiteBuild"."id" AND m."createdAt" >= $1)`,
+    batch: BATCH,
+  },
   { name: "WhatsappMessage", table: "WhatsappMessage", action: "delete", olderThan: { column: "timestamp", days: 730 }, batch: BATCH },
   { name: "ActivityLog", table: "ActivityLog", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
   { name: "VaultAudit", table: "VaultAudit", action: "delete", olderThan: { column: "createdAt", days: 730 }, batch: BATCH },
@@ -86,6 +96,8 @@ export const CASCADES_WITH: Record<string, string> = {
   AgentMessage: "AgentConversation",
   AgentChatMessage: "AgentChat",
   AgentFile: "AgentChat",
+  WebsiteMessage: "WebsiteBuild",
+  WebsiteFile: "WebsiteBuild",
 };
 
 const CONFIG = "configuration or lookup data: one row per user, agency, client or setting, it does not grow with activity";

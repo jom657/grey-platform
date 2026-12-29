@@ -7,6 +7,7 @@ import { TenantModelError } from "@/lib/tenant/model-paths";
 describe("assertSafeRelations", () => {
   it.each([
     ["ClientAccount", { include: { agency: true } }],
+    ["ClientAccount", { include: { websiteBuilds: true } }],
     ["ClientAccount", { include: { agency: { include: { connections: true } } } }],
     ["Task", { include: { creator: true } }],
     ["Task", { select: { id: true, creator: { select: { email: true } } } }],

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
-import { ArrowLeft, ClipboardList, ExternalLink, Eye, FolderKanban, FolderOpen, LineChart, Zap } from "lucide-react";
+import { ArrowLeft, ClipboardList, ExternalLink, Eye, FolderKanban, FolderOpen, Globe, LineChart, Zap } from "lucide-react";
 import { portalAuth } from "@/lib/auth";
 import { getPortalClient } from "@/lib/portal/clients";
 import { getPortalOnboarding } from "@/lib/portal/onboarding";
@@ -41,6 +41,7 @@ import { getPortalMapGridLocations, getPortalMapGrids } from "@/lib/portal/map-g
 import { loadTeamGbpPicks } from "@/lib/agencies/team-portal";
 import { portalMayRunNow } from "@/lib/agencies/features";
 import { agencyHasMapGrids } from "@/lib/map-grids/feature";
+import { isModuleEnabled } from "@/lib/platform/modules";
 import { MapGridPanel } from "@/components/map-grids/MapGridPanel";
 import { loadAgentAvailable } from "@/lib/agency-agents/enabled";
 import { listClientActions, listClientDeliverables } from "@/actions/agency-agent-chat";
@@ -229,6 +230,16 @@ export default async function PortalClientPage({
             >
               <FolderKanban className="h-4 w-4 text-primary" />
               Open project
+            </Link>
+          )}
+          {/* Our team's website builds. Only a link: the portal reads nothing about them. */}
+          {team && isModuleEnabled("websites") && (
+            <Link
+              href={`/websites?client=${encodeURIComponent(client.id)}`}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border/60 bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <Globe className="h-4 w-4 text-primary" />
+              Websites
             </Link>
           )}
           <Link

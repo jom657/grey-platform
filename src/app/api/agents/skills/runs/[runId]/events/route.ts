@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
-import { subscribeRun, unsubscribeRun, type RunSink } from '@/lib/agents/skills/run-broadcaster'
+import { isRunId, subscribeRun, unsubscribeRun, type RunSink } from '@/lib/agents/skills/run-broadcaster'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +22,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
   }
 
   const { runId } = await ctx.params
+  if (!isRunId(runId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const encoder = new TextEncoder()
 
   let sink: RunSink

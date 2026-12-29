@@ -132,6 +132,21 @@ describe("our team's runs", () => {
   })
 })
 
+describe('website builds', () => {
+  it("are missing from the agency's report and present on the platform's", async () => {
+    const usage = [g({ source: 'agent-chat' }, 1, 100), g({ source: 'website' }, 1, 5000)]
+    groupBy.mockImplementation(async ({ by, where }: { by: string[]; where: { source?: { notIn: string[] } } }) =>
+      by[0] === 'source' ? usage.filter((u) => !where.source?.notIn.includes((u as unknown as { source: string }).source)) : [],
+    )
+    findMany.mockResolvedValue([])
+    const sources = (r: { bySource: { source: string }[] }) => r.bySource.map((s) => s.source)
+    expect(sources(await agencyUsageReport('A', '2026-12'))).toEqual(['agent-chat'])
+    expect(sources(await platformUsageReport('2026-12', 'A'))).toEqual(['website', 'agent-chat'])
+    // The counts per agent and per client leave them out too.
+    for (const [call] of groupBy.mock.calls.slice(0, 3)) expect(call.where.source.notIn).toContain('website')
+  })
+})
+
 describe('withoutCost', () => {
   it('removes every costUsd key', () => {
     const row = { calls: 1, tokens: 2, cacheReads: 0, costUsd: 3 }

@@ -12,14 +12,18 @@ import { AGENT_LABELS, missingForAgent, type AgentKey } from '@/lib/agency-agent
 import { canWriteInChat, liveTeamWork, visibleWork } from '@/lib/agency-agents/visibility'
 import { BRAIN_LISTS, BRAIN_SECTIONS } from '@/lib/clients/brain'
 import type { TenantDb } from '@/lib/tenant/db'
-import { newTokens } from '@/lib/ai-usage/usage'
+import { toUsageView } from '@/lib/ai-usage/usage'
 import { largeFileExpiresAt, storedLargeFiles } from '@/lib/agency-agents/run-files'
+import { STALE_QUEUED_ERROR, STALE_QUEUED_MS, STALE_RUN_ERROR, STALE_RUN_MS } from '@/lib/agency-agents/run-shared'
 import { isActionKind, type ActionKind, type ActionPayloadMap } from '@/lib/agency-agents/actions/kinds'
 import { describeAction, describeTeamWork, type ActionPreview, type DescribeExtras, type LiveTarget } from '@/lib/agency-agents/actions/preview'
 import { ACTION_EXECUTORS } from '@/lib/agency-agents/actions/executors'
 import { isScheduleNote } from '@/lib/agency-agents/actions/executors/types'
 import { failStaleActions } from '@/lib/agency-agents/actions/run'
 import { resolveSocialRoute } from '@/lib/blog/social-posts'
+
+export { ACTIVE_RUN_STATUSES, chatTitleFrom, NEW_CHAT_TITLE } from '@/lib/agency-agents/run-shared'
+export { STALE_QUEUED_ERROR, STALE_QUEUED_MS, STALE_RUN_ERROR, STALE_RUN_MS, toUsageView }
 
 /**
  * Whose chat or work a row is. Only present for the platform team; the key is left out entirely for
@@ -140,24 +144,8 @@ export type ChatView = ForTeam & {
   missingBrain: string[]
 }
 
-export const NEW_CHAT_TITLE = 'New chat'
-export const STALE_RUN_MS = 30 * 60 * 1000
-export const STALE_RUN_ERROR = 'The agent stopped before finishing. Please try again.'
-/** Longer than a run: a reply may wait its turn behind other runs. */
-export const STALE_QUEUED_MS = 2 * 60 * 60 * 1000
-export const STALE_QUEUED_ERROR = "The agent didn't get to this message in time. Please send it again."
-export const ACTIVE_RUN_STATUSES = ['QUEUED', 'RUNNING'] as const
-
 const MESSAGES_SHOWN = 200
 const UNNAMED_CLIENT = 'Unnamed client'
-
-/**
- * The chat's title after its first message: the text's first 60 characters, on one line. Counted
- * by code point, so an emoji is never cut in half.
- */
-export function chatTitleFrom(text: string): string {
-  return Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 60).join('') || NEW_CHAT_TITLE
-}
 
 export function toChatSummary(
   c: { id: string; title: string; agentKey: string; access: AgentAccess; clientAccountId: string | null; updatedAt: Date },
@@ -707,36 +695,6 @@ export async function loadClientDeliverables(db: TenantDb, clientAccountId: stri
     select: DELIVERABLE_SELECT,
   })
   return toDeliverableViews(db, rows as DeliverableRow[], me)
-}
-
-type UsageRow = {
-  inputTokens: number | null
-  outputTokens: number | null
-  cacheReadTokens: number | null
-  cacheWriteTokens: number | null
-  costUsd: number | null
-  numTurns: number | null
-  startedAt: Date | null
-  finishedAt: Date | null
-}
-
-/** A reply's usage for the screen; null when the run recorded none. The cost is decided here, on the server. */
-export function toUsageView(r: UsageRow, showCost: boolean): ReplyUsageView | null {
-  if (r.inputTokens === null && r.outputTokens === null && r.cacheWriteTokens === null && r.cacheReadTokens === null) return null
-  const inputTokens = r.inputTokens ?? 0
-  const outputTokens = r.outputTokens ?? 0
-  const cacheWrites = r.cacheWriteTokens ?? 0
-  const view: ReplyUsageView = {
-    tokens: newTokens({ inputTokens, outputTokens, cacheWriteTokens: cacheWrites }),
-    cacheReads: r.cacheReadTokens ?? 0,
-    inputTokens,
-    outputTokens,
-    cacheWrites,
-    steps: r.numTurns,
-    seconds: r.startedAt && r.finishedAt ? Math.max(0, Math.round((r.finishedAt.getTime() - r.startedAt.getTime()) / 1000)) : null,
-  }
-  if (showCost && r.costUsd !== null) view.costUsd = r.costUsd
-  return view
 }
 
 /**
