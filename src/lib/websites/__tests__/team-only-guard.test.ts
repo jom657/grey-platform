@@ -3,7 +3,7 @@
 // - an exported function of a Websites page, route or action doesn't start by asking websiteUser() and
 //   refusing on a null answer, so nothing (params, the database, a loader) is read before it,
 // - a file elsewhere names one of the three website models,
-// - an agency, portal or outside-tool surface imports the Websites code.
+// - a file that isn't listed imports the builds code, or the portal's side imports its screens.
 // The entry points are found by folder, so a new one is checked without editing this file.
 import fs from 'fs'
 import path from 'path'
@@ -21,18 +21,20 @@ const NO_DATA = /\/(?:loading|error|not-found)\.tsx$/
 /** Outside the Websites code and its entry points, only these name the models. They return no row to anyone. */
 const MAY_NAME_MODELS = ['lib/tenant/model-paths.ts', 'lib/retention/rules.ts']
 
-/** Outside connections and agency code: nothing of lib/websites may be imported here. */
-const NO_WEBSITE_CODE = [
-  'app/(portal)/',
-  'lib/portal/',
-  'lib/agency-agents/mcp/',
-  'lib/team-mcp/',
-  'app/api/ext/',
-  'app/api/mcp/',
-  'app/api/agent-mcp/',
-  'app/api/team-mcp/',
-]
-/** The portal's side: neither our actions nor our screens. */
+/**
+ * Who may import values (types are free) from lib/websites or actions/websites, and why; a path ending
+ * in / is a folder. So nothing of the agencies', the portal's, a client's or an outside tool's can.
+ */
+const MAY_IMPORT: Record<string, string> = {
+  'lib/websites/': 'the Websites code itself',
+  'actions/websites.ts': 'our actions; each function is checked above',
+  'app/(dashboard)/websites/': 'our pages; each is checked above',
+  'app/api/websites/': 'our routes; each is checked above',
+  'components/websites/': 'our screens: the actions check for themselves, and stages.ts is plain lists',
+  'instrumentation.ts': 'starts the worker at start-up, and may import nothing else',
+}
+const WORKER = 'lib/websites/worker'
+/** The portal's side shows none of our screens either. */
 const NO_WEBSITE_SCREENS = ['app/(portal)/', 'lib/portal/', 'components/portal/']
 
 const ACCESS = 'lib/websites/access'
@@ -44,6 +46,15 @@ const TABLE = /(?:^|")Website(?:Build|Message|File)(?:"|$)/
 type Imports = ReturnType<typeof valueImports>
 
 const isModule = (module: string, path: string) => module === path || module.startsWith(`${path}/`)
+const isUnder = (file: string, entry: string) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)
+const isBuildsCode = (module: string) => isModule(module, 'lib/websites') || isModule(module, 'actions/websites')
+
+/** Imports of the builds code that this file has no right to. */
+function outsideImports(file: string, imports: Imports): Imports {
+  const found = imports.filter((i) => isBuildsCode(i.module))
+  if (file === 'instrumentation.ts') return found.filter((i) => i.module !== WORKER)
+  return Object.keys(MAY_IMPORT).some((entry) => isUnder(file, entry)) ? [] : found
+}
 
 /** A page, route or action of Websites: every function it exports is checked. */
 function isEntry(file: string, imports: Imports): boolean {
@@ -141,11 +152,9 @@ function problems(file: string, src: string): string[] {
   if (!entry && !file.startsWith('lib/websites/') && !MAY_NAME_MODELS.includes(file) && namesModel(sf)) {
     out.push('names a website model outside the Websites code')
   }
-  if (NO_WEBSITE_CODE.some((d) => file.startsWith(d)) && imported('lib/websites')) {
-    out.push('imports lib/websites, which is our team only')
-  }
-  if (NO_WEBSITE_SCREENS.some((d) => file.startsWith(d)) && (imported('actions/websites') || imported('components/websites'))) {
-    out.push("imports our team's Websites actions or screens")
+  if (outsideImports(file, imports).length) out.push("imports the builds code, which only our team's pages may")
+  if (NO_WEBSITE_SCREENS.some((d) => file.startsWith(d)) && imported('components/websites')) {
+    out.push("imports our team's Websites screens")
   }
   return out
 }
@@ -176,8 +185,13 @@ describe('Websites in the repo', () => {
     expect(exportedFunctions(parse('a.ts', read('actions/websites.ts'))).length).toBeGreaterThanOrEqual(6)
   })
 
-  it('still has the folders it keeps the Websites code out of', () => {
-    for (const dir of [...NO_WEBSITE_CODE, ...NO_WEBSITE_SCREENS]) expect([dir, all.some((f) => f.startsWith(dir))]).toEqual([dir, true])
+  it('lists no one who no longer imports the builds code', () => {
+    const importers = files.filter((f) => valueImports(f, parse(f, read(f))).some((i) => isBuildsCode(i.module)))
+    expect(Object.keys(MAY_IMPORT).filter((entry) => !importers.some((f) => isUnder(f, entry)))).toEqual([])
+  })
+
+  it('still has the portal folders', () => {
+    for (const dir of NO_WEBSITE_SCREENS) expect([dir, all.some((f) => f.startsWith(dir))]).toEqual([dir, true])
   })
 })
 
@@ -186,6 +200,7 @@ describe('Websites in the repo', () => {
 const ACTION = 'actions/websites.ts'
 const PAGE = 'app/(dashboard)/websites/new/page.tsx'
 const ROUTE = 'app/api/websites/new/route.ts'
+const OUTSIDE = ["imports the builds code, which only our team's pages may"]
 const HEAD = [
   "import { notFound } from 'next/navigation'",
   "import { websiteUser } from '@/lib/websites/access'",
@@ -210,8 +225,6 @@ describe('the guard', () => {
   it.each([
     ['no check at all', ACTION, 'export async function f() { return loadBuilds({}) }'],
     ['a second action without it', ACTION, 'export async function ok() { if (!(await websiteUser())) return null\n return 1 }\nexport async function f() { return 1 }'],
-    ['a new action file', 'actions/website-extra.ts', 'export async function f() { return loadBuilds({}) }'],
-    ['a new action file of another name', 'actions/extra.ts', 'export async function f() { return loadBuilds({}) }'],
     ['a read before the check', ACTION, 'export async function f() { const b = await loadBuilds({})\n if (!(await websiteUser())) return null\n return b }'],
     ['a query without await before it', ACTION, 'export async function f() { const b = prisma.user.findMany()\n if (!(await websiteUser())) return null\n return b }'],
     ['params before it', PAGE, 'export default async function f({ params }: any) { const p = await params\n if (!(await websiteUser())) notFound()\n return p }'],
@@ -223,6 +236,11 @@ describe('the guard', () => {
     ['an arrow page without it', PAGE, 'const f = async () => loadBuilds({})\nexport { f }'],
   ])('refuses %s', (_case, file, src) => {
     expect(problems(file, HEAD + src)).toEqual(refused('f'))
+  })
+
+  // Both rules: it has no check, and it isn't on the list of importers.
+  it.each(['actions/website-extra.ts', 'actions/extra.ts'])('refuses a new action file, %s', (file) => {
+    expect(problems(file, `${HEAD}export async function f() { return loadBuilds({}) }`)).toEqual([...refused('f'), ...OUTSIDE])
   })
 
   it('refuses a check of its own with the same name', () => {
@@ -263,16 +281,43 @@ describe('the guard', () => {
     expect(problems('lib/websites/new.ts', src)).toEqual([])
   })
 
-  it.each(NO_WEBSITE_CODE)('refuses the Websites code in %s', (dir) => {
+  it.each([
+    ['a page elsewhere', 'app/my-report/page.tsx', "import { loadBuildView } from '@/lib/websites/read'"],
+    ['a company page', 'app/(dashboard)/clients/new.tsx', "import { loadBuilds as l } from '../../../lib/websites/read'"],
+    ['an action of ours from elsewhere', 'components/clients/New.tsx', "import { listWebsiteBuilds } from '@/actions/websites'"],
+    ['a route elsewhere', 'app/api/clients/new/route.ts', "export { websiteChannel } from '@/lib/websites/read'"],
+    ['more than the worker at start-up', 'instrumentation.ts', "export const f = () => import('@/lib/websites/read')"],
+  ])('refuses %s', (_case, file, src) => {
+    expect(problems(file, src)).toEqual(OUTSIDE)
+  })
+
+  it.each([
+    ['the worker at start-up', 'instrumentation.ts', "export const f = () => import('@/lib/websites/worker')"],
+    ['a screen of ours', 'components/websites/New.tsx', "import { stageLabel } from '@/lib/websites/stages'\nimport { listWebsiteBuilds } from '@/actions/websites'"],
+    ['a type anywhere', 'app/my-report/page.tsx', "import type { BuildView } from '@/lib/websites/read'"],
+  ])('lets in %s', (_case, file, src) => {
+    expect(problems(file, src)).toEqual([])
+  })
+
+  // The surfaces of agencies, clients and outside tools.
+  it.each([
+    'app/(portal)/',
+    'lib/portal/',
+    'lib/agency-agents/mcp/',
+    'lib/team-mcp/',
+    'app/api/ext/',
+    'app/api/mcp/',
+    'app/api/agent-mcp/',
+    'app/api/team-mcp/',
+  ])('refuses the builds code in %s', (dir) => {
     for (const src of ["import { loadBuilds } from '@/lib/websites/read'", "export const f = () => import('@/lib/websites/queue')"]) {
-      expect(problems(`${dir}new.ts`, src)).toEqual(['imports lib/websites, which is our team only'])
+      expect(problems(`${dir}new.ts`, src)).toEqual(OUTSIDE)
     }
     expect(problems(`${dir}new.ts`, "import type { BuildView } from '@/lib/websites/read'")).toEqual([])
   })
 
   it.each(NO_WEBSITE_SCREENS)('refuses our actions and screens in %s', (dir) => {
-    for (const from of ['@/actions/websites', '@/components/websites/BuildChat']) {
-      expect(problems(`${dir}new.tsx`, `import { x } from '${from}'`)).toEqual(["imports our team's Websites actions or screens"])
-    }
+    expect(problems(`${dir}new.tsx`, "import { x } from '@/actions/websites'")).toEqual(OUTSIDE)
+    expect(problems(`${dir}new.tsx`, "import { x } from '@/components/websites/BuildChat'")).toEqual(["imports our team's Websites screens"])
   })
 })
