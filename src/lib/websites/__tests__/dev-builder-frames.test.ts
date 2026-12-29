@@ -3,7 +3,7 @@
 import { inflateSync } from 'zlib'
 import { condenseFrame } from '@/lib/agency-agents/chat-events'
 import { sseFrame } from '@/lib/agency-agents/dev-runner-frames'
-import { errorText, mimeTypeFor, pickFiles } from '@/lib/agency-agents/run-shared'
+import { buildTranscript, errorText, mimeTypeFor, pickFiles } from '@/lib/agency-agents/run-shared'
 import { createUsageAccumulator } from '@/lib/ai-usage/usage'
 import { runWebsiteBuilder, type BuilderResult } from '@/lib/websites/builder-run'
 import { parseBuilderRequest, planBuilderRun, type BuilderPlan, type StandInRequest } from '@/lib/websites/dev-builder-frames'
@@ -28,6 +28,11 @@ afterAll(() => {
 type Frame = { type: string; build?: unknown }
 type Run = { plan: BuilderPlan; frames: Frame[]; result: BuilderResult | Error; request: StandInRequest; url: string }
 
+const EARLIER = [
+  { role: 'USER' as const, content: 'earlier' },
+  { role: 'ASSISTANT' as const, content: 'ok' },
+]
+
 /** One build step through the platform's own client, with the stand-in's frames as the answer. */
 async function run(message: string, before: WebsiteStage | null = null, resume = false): Promise<Run> {
   let plan!: BuilderPlan
@@ -49,8 +54,8 @@ async function run(message: string, before: WebsiteStage | null = null, resume =
     clientAccountId: 'client1',
     user: { name: 'Sam Example', role: 'MEMBER' },
     client: { slug: 'acme-1', file: '# Acme Test Plumbing\n\n## Basics\n- Slug: acme-1\n' },
-    // As run.ts builds it (buildTranscript): the new message is the last block.
-    prompt: `This is a website build for Acme Test Plumbing. The message is from Sam Example.\n\nUser: earlier\n\nAgent: ok\n\nUser: ${message}`,
+    // As run.ts builds it: its opening line, then the real transcript.
+    prompt: `This is a website build for Acme Test Plumbing. The message is from Sam Example.\n\n${buildTranscript(EARLIER, message)}`,
     ...(resume ? { resume: { sessionId: 'standin-build1', prompt: message } } : {}),
     onFrame: (f) => frames.push(f as Frame),
   }).catch((e: Error) => e)

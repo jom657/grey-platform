@@ -3,7 +3,8 @@
 // - an exported function of a Websites page, route or action doesn't start by asking websiteUser() and
 //   refusing on a null answer, so nothing (params, the database, a loader) is read before it,
 // - a file elsewhere names one of the three website models,
-// - a file that isn't listed imports the builds code, or the portal's side imports its screens.
+// - a file that isn't listed imports the builds code, or the portal's side imports its screens,
+// - the Websites code, pages, routes or screens hold a 'use server' of their own.
 // The entry points are found by folder, so a new one is checked without editing this file.
 import fs from 'fs'
 import path from 'path'
@@ -31,9 +32,16 @@ const MAY_IMPORT: Record<string, string> = {
   'app/(dashboard)/websites/': 'our pages; each is checked above',
   'app/api/websites/': 'our routes; each is checked above',
   'components/websites/': 'our screens: the actions check for themselves, and stages.ts is plain lists',
-  'instrumentation.ts': 'starts the worker at start-up, and may import nothing else',
+  'instrumentation.ts': 'starts the worker at start-up',
 }
-const WORKER = 'lib/websites/worker'
+/** Listed importers that may import these modules and nothing else of the builds code. */
+const ONLY: Record<string, string[]> = {
+  // A screen can be put on any page, so it may not load builds itself.
+  'components/websites/': ['lib/websites/stages', 'actions/websites'],
+  'instrumentation.ts': ['lib/websites/worker'],
+}
+/** A 'use server' here would be an action the entry checks never see. */
+const NO_SERVER_ACTIONS = ['lib/websites/', 'components/websites/', ...ENTRY_DIRS]
 /** The portal's side shows none of our screens either. */
 const NO_WEBSITE_SCREENS = ['app/(portal)/', 'lib/portal/', 'components/portal/']
 
@@ -52,9 +60,13 @@ const isBuildsCode = (module: string) => isModule(module, 'lib/websites') || isM
 /** Imports of the builds code that this file has no right to. */
 function outsideImports(file: string, imports: Imports): Imports {
   const found = imports.filter((i) => isBuildsCode(i.module))
-  if (file === 'instrumentation.ts') return found.filter((i) => i.module !== WORKER)
-  return Object.keys(MAY_IMPORT).some((entry) => isUnder(file, entry)) ? [] : found
+  const listed = Object.keys(MAY_IMPORT).find((entry) => isUnder(file, entry))
+  if (!listed) return found
+  return listed in ONLY ? found.filter((i) => !ONLY[listed].includes(i.module)) : []
 }
+
+const hasUseServer = (sf: ts.SourceFile) =>
+  some(sf, (n) => ts.isExpressionStatement(n) && ts.isStringLiteral(n.expression) && n.expression.text === 'use server')
 
 /** A page, route or action of Websites: every function it exports is checked. */
 function isEntry(file: string, imports: Imports): boolean {
@@ -152,6 +164,9 @@ function problems(file: string, src: string): string[] {
   if (!entry && !file.startsWith('lib/websites/') && !MAY_NAME_MODELS.includes(file) && namesModel(sf)) {
     out.push('names a website model outside the Websites code')
   }
+  if (NO_SERVER_ACTIONS.some((d) => file.startsWith(d)) && hasUseServer(sf)) {
+    out.push("has a 'use server' of its own: server actions belong in actions/websites.ts")
+  }
   if (outsideImports(file, imports).length) out.push("imports the builds code, which only our team's pages may")
   if (NO_WEBSITE_SCREENS.some((d) => file.startsWith(d)) && imported('components/websites')) {
     out.push("imports our team's Websites screens")
@@ -163,8 +178,8 @@ function problems(file: string, src: string): string[] {
 
 const read = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8')
 const all = walk(SRC).map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
-// Only an entry point, or a file whose text holds the word, can break a rule; the rest aren't parsed.
-const files = all.filter((f) => ENTRY_DIRS.some((d) => f.startsWith(d)) || /website/i.test(read(f)))
+// Only a file in these folders, or one whose text holds the word, can break a rule; the rest aren't parsed.
+const files = all.filter((f) => NO_SERVER_ACTIONS.some((d) => f.startsWith(d)) || /website/i.test(read(f)))
 
 describe('Websites in the repo', () => {
   it('no file breaks a rule', () => {
@@ -286,6 +301,7 @@ describe('the guard', () => {
     ['a company page', 'app/(dashboard)/clients/new.tsx', "import { loadBuilds as l } from '../../../lib/websites/read'"],
     ['an action of ours from elsewhere', 'components/clients/New.tsx', "import { listWebsiteBuilds } from '@/actions/websites'"],
     ['a route elsewhere', 'app/api/clients/new/route.ts', "export { websiteChannel } from '@/lib/websites/read'"],
+    ['a screen that loads builds itself', 'components/websites/ClientBuildsCard.tsx', "import { loadBuilds } from '@/lib/websites/read'"],
     ['more than the worker at start-up', 'instrumentation.ts', "export const f = () => import('@/lib/websites/read')"],
   ])('refuses %s', (_case, file, src) => {
     expect(problems(file, src)).toEqual(OUTSIDE)
@@ -297,6 +313,15 @@ describe('the guard', () => {
     ['a type anywhere', 'app/my-report/page.tsx', "import type { BuildView } from '@/lib/websites/read'"],
   ])('lets in %s', (_case, file, src) => {
     expect(problems(file, src)).toEqual([])
+  })
+
+  it.each([
+    ['at the top of a file', "'use server'\nexport async function f() { return 1 }"],
+    ['inside a function', "export default function C() { async function f() { 'use server' }\n return f }"],
+  ])("refuses 'use server' %s", (_case, src) => {
+    for (const dir of ['lib/websites/', 'components/websites/', 'app/(dashboard)/websites/', 'app/api/websites/']) {
+      expect(problems(`${dir}loading.tsx`, src)).toEqual(["has a 'use server' of its own: server actions belong in actions/websites.ts"])
+    }
   })
 
   // The surfaces of agencies, clients and outside tools.
