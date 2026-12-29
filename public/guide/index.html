@@ -437,13 +437,13 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 </section>
 
-<section class="topic" id="team-tools" data-updated="2026-12-11">
+<section class="topic" id="team-tools" data-updated="2026-12-29">
   <h3>Tool overviews: Content, GBP, SEO Fixes, LSA</h3>
   <p class="who"><span class="chip team">Team</span> <span class="chip mgr">GBP and LSA in the sidebar for admin + manager</span></p>
   <p class="lede">Each tool has one overview across agencies: one row per agency that has the tool, with Status, Needs setup, Problem and To review counts. <b>Open</b> takes you to that agency's tool page in its portal.</p>
   <div class="shots two">
     <figure class="shot"><img src="img/team-tool-gbp.jpg" width="1440" height="900" alt="Business Profile overview" loading="lazy"><figcaption><b>GBP</b>: every agency with Business Profile, plus <b>Unlinked locations</b> and <b>Sync all</b>.</figcaption></figure>
-    <figure class="shot"><img src="img/team-tool-lsa.jpg" width="1440" height="900" alt="Local Services Ads overview" loading="lazy"><figcaption><b>LSA</b>: "Auto-fetch status" and <b>Reconcile all</b>.</figcaption></figure>
+    <figure class="shot"><img src="img/team-tool-lsa.jpg" width="1440" height="900" alt="Local Services Ads overview" loading="lazy"><figcaption><b>LSA</b>: <b>Auto-fetch</b> and <b>Reconcile all</b>.</figcaption></figure>
     <figure class="shot"><img src="img/team-tool-content.jpg" width="1440" height="900" alt="Content overview" loading="lazy"><figcaption><b>Content</b>: "Writing rules and settings" (admin + manager).</figcaption></figure>
     <figure class="shot"><img src="img/team-tool-seo-fixes.jpg" width="1440" height="900" alt="SEO Fixes overview" loading="lazy"><figcaption><b>SEO Fixes</b>: today's run count and "All clients (team view)".</figcaption></figure>
   </div>
@@ -801,12 +801,21 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <aside class="note">Clients only see the score, the trend and the questions. They never see what the answers said, the other businesses or the sites. A published report keeps the check it was published with.</aside>
 </section>
 
-<section class="topic" id="agency-tools" data-updated="2026-12-11">
+<section class="topic" id="agency-tools" data-updated="2026-12-29">
   <h3>Tools</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
-  <p class="lede">Every tool page has the same shape: <b>To review</b>, <b>Clients</b> and <b>History</b> tabs, 50 rows per page. <b>Add clients</b> chooses which clients use the tool.</p>
-  <figure class="shot"><img src="img/agency-tool-gbp.jpg" width="1440" height="900" alt="Business Profile tool, Clients tab" loading="lazy"><figcaption>Business Profile › Clients: Status, Last and Next run, Mode, and per-row <b>Fix</b> and <b>Run now</b>.</figcaption></figure>
-  <p>The Clients tab lists active clients with Status (on, off, setup, problem; problems first), Last, Next and Mode. <b>Fix</b> links to what's missing.</p>
+  <p class="lede">Every tool page has the same shape: <b>To review</b>, <b>Clients</b> and <b>History</b> tabs. <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) chooses which of your clients use the tool. It doesn't create new clients.</p>
+  <figure class="shot"><img src="img/agency-tool-gbp.jpg" width="1440" height="900" alt="Business Profile tool, Clients tab" loading="lazy"><figcaption>Business Profile › Clients: the counts and search on top, then one row per client with its switch, <b>Settings</b> and <b>Run now</b>. The clients in these pictures are made up.</figcaption></figure>
+  <p>The Clients tab starts with how many clients are <b>On</b>, <b>Off</b>, <b>Needs setup</b> or have a <b>Problem</b>. Click one to see only those clients, or type a name in <b>Search clients</b>.</p>
+  <ul>
+    <li>On Business Profile, Local Services Ads and SEO Fixes, the switch on a row turns that client on or off straight away. <b>Undo</b> in the message takes it back.</li>
+    <li>On Business Profile, Local Services Ads and Content, click a client's name or <b>Settings</b> to choose what runs for them. On a phone, tap the name.</li>
+    <li>Click a column name to sort. <b>Fix</b> links to what's missing.</li>
+  </ul>
+  <div class="shots two">
+    <figure class="shot"><img src="img/agency-tool-turn-on.jpg" width="1440" height="900" alt="Turn on clients window with a search box and two clients ticked" loading="lazy"><figcaption><b>Turn on clients</b>: search, tick clients or <b>Pick all</b>, then press the red button. It lists only clients that are off.</figcaption></figure>
+    <figure class="shot"><img src="img/agency-tool-gbp-settings.jpg" width="1440" height="900" alt="Business Profile settings of a client that is off" loading="lazy"><figcaption>A client's settings. They open even if the client is off, so you can fill them in first.</figcaption></figure>
+  </div>
   <h4>Business Profile</h4>
   <p>"Google reviews and posts for your clients' Business Profiles."</p>
   <ul>
@@ -818,6 +827,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <figure class="shot"><img src="img/agency-tool-lsa.jpg" width="1440" height="900" alt="Local Services Ads tool" loading="lazy"><figcaption>Local Services Ads: lead replies and lead ratings.</figcaption></figure>
   <ul>
     <li>To review shows lead rating proposals: <b>Submit to Google</b> or <b>Dismiss</b>.</li>
+    <li><b>Set up clients</b> gives the picked clients a starter reply and leaves auto-reply off. Check the reply in <b>Settings</b> before you use the switch: once it's on, new message leads get that reply.</li>
     <li><b>Leads</b> on a client row opens that client's lead inbox and lead details.</li>
     <li>Settings: auto-reply, follow-up sequence, reply templates, business hours and timezone, auto-rate.</li>
   </ul>
@@ -828,11 +838,11 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </div>
   <ul>
     <li><b>Content</b>: "Draft waiting for approval" › <b>Review</b>, then <b>Publish now</b>, <b>Share with client</b>, <b>Reject post</b> or <b>Save changes</b>. "Choose ideas" picks topics. Client settings: WordPress site, username and <b>Test connection</b>, topic queue, "Publish without review". How often posts are written is set by our team.</li>
-    <li><b>SEO Fixes</b>: open a fix and <b>Mark done</b> once it's on the site, or Skip, <b>Regenerate</b>, or copy the fix. Each client has a <b>Weekly scan</b> switch. "Results appear about 5 weeks after the fix was marked done."</li>
+    <li><b>SEO Fixes</b>: open a fix and <b>Mark done</b> once it's on the site, or Skip, <b>Regenerate</b>, or copy the fix. The switch on a client's row turns its weekly scan on or off. "Results appear about 5 weeks after the fix was marked done."</li>
   </ul>
   <h4>Map grids</h4>
   <figure class="shot"><img src="img/agency-tool-map-grids.jpg" width="1440" height="900" alt="Map grids tool" loading="lazy"><figcaption>Map grids: where each client ranks on Google Maps across a grid of points.</figcaption></figure>
-  <p><b>Set up a grid</b> (keyword, centre and size) or <b>View grids</b>. Each scan is paid, and each grid can be scanned once per 24 hours.</p>
+  <p><b>Set up a grid</b> (keyword, centre and size) or <b>View grids</b>, which open right under the client. Each scan is paid, and each grid can be scanned once per 24 hours.</p>
   <aside class="note"><b>Run now</b> is off for agency users until our team turns it on per tool ("Ask your account manager to run this."). Then it's once per client per tool per 24 hours. It's disabled on rows still in setup. If the tool's automation is off, the page says "Automatic runs are off for your plan", but review and history still work.</aside>
 </section>
 
@@ -966,7 +976,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Setup tab › <b>Client access</b> › <b>Copy link</b> and send it. Wait for the rows to turn Done; pick a property where asked.</li>
     <li>Setup tab: write the goal and plan (<b>Save goals</b>), set the <b>Report day</b>, <b>Make report link</b>.</li>
     <li>Fill the <b>Brain</b> (<b>Fill from website</b>, then check and Save) if you use AI agents.</li>
-    <li>Add the client to the tools they get (each tool page › <b>Add clients</b>).</li>
+    <li>Add the client to the tools they get (each tool page › <b>Turn on clients</b>).</li>
   </ul>
 </section>
 
@@ -990,6 +1000,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-29">
   <h3>What changed</h3>
   <ul>
+    <li><b>29 Dec 2026</b>: on the <b>Tools</b> pages, <b>Add clients</b> is now <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) and has a search box. The Clients tab shows how many clients are on or off, with search, filters, sorting and a switch on each row. Business Profile settings now open for any client, even one that isn't turned on. The pictures on the Tools topics are new.</li>
     <li><b>29 Dec 2026</b>: added <a href="#team-ai-agent">AI agent for our team</a>: how to open it, who sees which chats, who approves, and the limits, with screenshots of each place you can open it. The top of the guide now links to both AI agent topics, and links to a topic now land in the right place.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Link matching accounts</b> button (admins and managers). It finds the Search Console site and GA4 property that match each client and links the ones you confirm.</li>
     <li><b>23 Dec 2026</b>: on <b>Agencies</b>, an opened agency row has a <b>Create missing Drive folders</b> button (admins and managers). It makes the Drive folder for every client of that agency that doesn't have one.</li>
