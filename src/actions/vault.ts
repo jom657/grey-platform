@@ -10,13 +10,13 @@ import { checkRevealLimit } from "@/lib/vault/rate-limit";
 import { recordVaultAudit } from "@/lib/vault/audit";
 import {
   revealClientPassword,
-  listAgencyItems,
   revealAgencyPassword,
   createLogin,
   syncVault,
   VaultBridgeError,
   type AgencyItem,
 } from "@/lib/vault/bridge";
+import { agencyItems, clearAgencyItems } from "@/lib/vault/agency-items";
 import { requireAdmin, requireAdminOrManager } from "@/lib/agents/auth";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { ensureClientVaultCollection } from "@/lib/vault/collections";
@@ -244,21 +244,6 @@ function bridgeMessage(e: unknown): string {
   return "The vault bridge isn't responding right now — it may be restarting. Try again in a moment.";
 }
 
-const AGENCY_TTL_MS = 60_000;
-let agencyCache: { at: number; items: AgencyItem[] } | null = null;
-
-/** Test-only reset. */
-export async function __resetAgencyCache() {
-  agencyCache = null;
-}
-
-async function agencyItems(): Promise<AgencyItem[]> {
-  if (agencyCache && Date.now() - agencyCache.at < AGENCY_TTL_MS) return agencyCache.items;
-  const items = await listAgencyItems();
-  agencyCache = { at: Date.now(), items };
-  return items;
-}
-
 /** Agency/Tools → any team role; Agency/Company → admins and managers. */
 const canRevealTier = (role: string, collection: string) =>
   collection === AGENCY_COLLECTION.AGENCY_TOOLS ? TEAM_ROLES.has(role) : role === "ADMIN" || role === "MANAGER";
@@ -282,7 +267,7 @@ export async function listAgencyCredentials(opts: { refresh?: boolean } = {}): P
   const { role } = await requireAdminOrManager();
   if (!isAgencyVaultConfigured()) return { ok: true, rows: [] };
   if (opts.refresh) {
-    agencyCache = null;
+    clearAgencyItems();
     try {
       await syncVault("agency");
     } catch (e) {
@@ -380,7 +365,7 @@ export async function saveVaultLogin(
     await recordVaultAudit({
       action: "CREATE", role, source: "ui", userId, vaultItemId: res.itemId, collectionName, vaultEntryId: entry.id,
     });
-    agencyCache = null;
+    clearAgencyItems();
     revalidatePath("/tools/vault");
     return { ok: true, entryId: entry.id };
   } catch (e) {

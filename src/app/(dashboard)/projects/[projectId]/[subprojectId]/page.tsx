@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
@@ -19,9 +19,7 @@ export default async function SubprojectBoardPage({ params }: SubprojectBoardPag
   const { projectId, subprojectId } = await params;
   const session = await auth();
 
-  if (!session?.user) {
-    return null;
-  }
+  if (!session?.user) redirect("/login");
 
   const [subproject, activityEntries] = await Promise.all([
     getSubproject(subprojectId),

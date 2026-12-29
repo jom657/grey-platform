@@ -97,5 +97,5 @@ npm run db:seed      # Seed database with demo data
 NextAuth.js with Credentials provider:
 - Passwords hashed with bcryptjs
 - JWT session strategy
-- Protected routes check `auth()` and redirect to `/login` if unauthenticated
+- Protected routes check `auth()` and redirect to `/login` if unauthenticated. `auth()` reads the user row on every request, so a switched-off team member is out at once
 

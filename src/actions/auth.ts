@@ -116,7 +116,7 @@ export async function requestPasswordReset(
     // Always return success to avoid user enumeration
     const user = await prisma.user.findUnique({ where: { email } });
 
-    if (user) {
+    if (user?.isActive) {
       // Per-address rate limit, like sign-in codes (E2 review): at most
       // RESET_RATE_LIMIT_MAX links per address per 15 minutes. Over it, nothing
       // is sent but the answer stays the same, so it reveals nothing.

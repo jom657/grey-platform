@@ -67,14 +67,6 @@ async function ensureProjectAccess(projectId: string, userId: string) {
   return { ...project, role: user?.role ?? "MEMBER" };
 }
 
-async function ensureOrCreateOverview(projectId: string) {
-  const existing = await prisma.projectOverview.findUnique({
-    where: { projectId },
-  });
-  if (existing) return existing;
-  return prisma.projectOverview.create({ data: { projectId } });
-}
-
 // ---------------------------------------------------------------------------
 // Read
 // ---------------------------------------------------------------------------
@@ -526,6 +518,3 @@ export async function dismissBrandHint(projectId: string): Promise<ActionResult>
     return { success: false, error: e instanceof Error ? e.message : "Failed to update" };
   }
 }
-
-// Export helper for use by the upload API route
-export { ensureOrCreateOverview };

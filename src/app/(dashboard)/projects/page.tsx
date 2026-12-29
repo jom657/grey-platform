@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { listProjectsPage } from "@/lib/projects/list-page";
@@ -8,9 +9,7 @@ import { ProjectsTable } from "@/components/project/projects-table";
 export default async function ProjectsPage() {
   const session = await auth();
 
-  if (!session?.user) {
-    return null;
-  }
+  if (!session?.user) redirect("/login");
 
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },

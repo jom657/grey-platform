@@ -33,11 +33,11 @@ import { listAgencyItems, revealAgencyPassword, createLogin, syncVault, VaultBri
 import { ensureClientVaultCollection } from "@/lib/vault/collections";
 import { recordVaultAudit } from "@/lib/vault/audit";
 import { __resetRevealLimit } from "@/lib/vault/rate-limit";
+import { clearAgencyItems } from "@/lib/vault/agency-items";
 import {
   listAgencyCredentials,
   revealAgencyCredential,
   saveVaultLogin,
-  __resetAgencyCache,
 } from "@/actions/vault";
 
 const db = prisma as unknown as { vaultEntry: { create: jest.Mock } };
@@ -54,7 +54,7 @@ const item = (id: string, collection: "Agency/Company" | "Agency/Tools") => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  __resetAgencyCache();
+  clearAgencyItems();
   __resetRevealLimit();
   process.env = {
     ...env,
@@ -77,7 +77,7 @@ it("marks Company items revealable only for admins/managers, links only for admi
   expect(rows.map((r) => [r.id, r.canReveal])).toEqual([["t", true], ["c", false]]);
   expect(rows.every((r) => r.webUrl === null)).toBe(true);
 
-  __resetAgencyCache();
+  clearAgencyItems();
   asTeam("ADMIN");
   const adminRes = await listAgencyCredentials();
   if (!adminRes.ok) throw new Error(adminRes.error);

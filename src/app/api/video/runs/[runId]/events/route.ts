@@ -1,30 +1,26 @@
 import { NextResponse } from "next/server";
 import { rejectIfClient } from "@/lib/role-guards";
-import { isRunId, subscribeRun, unsubscribeRun, type RunSink } from "@/lib/agents/skills/run-broadcaster";
+import { activeTeamRole } from "@/lib/team-role";
+import { liveStreamResponse, sseData } from "@/lib/agents/skills/event-stream";
+import { isRunId, subscribeRun, unsubscribeRun } from "@/lib/agents/skills/run-broadcaster";
 
 export const dynamic = "force-dynamic";
 
 // SSE stream of live sidecar frames for one video editor run (any team role).
 // In-memory broadcaster → relies on the run + this route sharing one process
 // (single Railway instance); the project page also polls as a fallback.
-export async function GET(_req: Request, ctx: { params: Promise<{ runId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ runId: string }> }) {
   const s = await rejectIfClient();
   if (!s.ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { runId } = await ctx.params;
   if (!isRunId(runId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const encoder = new TextEncoder();
-  let sink: RunSink;
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      sink = { enqueue: (chunk) => controller.enqueue(chunk) };
+  return liveStreamResponse({
+    first: sseData({ type: "subscribed", runId }),
+    listen: (sink) => {
       subscribeRun(runId, sink);
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "subscribed", runId })}\n\n`));
+      return () => unsubscribeRun(runId, sink);
     },
-    cancel() {
-      if (sink) unsubscribeRun(runId, sink);
-    },
-  });
-  return new Response(stream, {
-    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" },
+    stillAllowed: async () => (await activeTeamRole(s.userId)) !== null,
+    signal: req.signal,
   });
 }

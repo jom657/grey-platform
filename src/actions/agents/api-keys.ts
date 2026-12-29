@@ -69,9 +69,3 @@ export async function setDefaultApiKey(id: string) {
   revalidatePath('/agents/settings/api-keys')
   return { success: true }
 }
-
-export async function getDecryptedApiKey(provider: AiProvider): Promise<string | null> {
-  const key = await prisma.apiKey.findFirst({ where: { provider, isDefault: true } })
-  if (!key) return null
-  return decryptKey(key.encryptedKey)
-}

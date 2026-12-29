@@ -15,7 +15,7 @@ function notFound() {
 // both 404. The first event is a snapshot of the latest reply, then the run's events
 // (eventStreamResponse). A reader who loses their place on our team, or the module going off, closes
 // it at the next ping.
-export async function GET(_req: Request, ctx: { params: Promise<{ buildId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ buildId: string }> }) {
   const me = await websiteUser();
   if (!me) return notFound();
   const { buildId } = await ctx.params;
@@ -26,6 +26,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ buildId: strin
   return eventStreamResponse({
     channel: websiteChannel(buildId),
     stillAllowed: async () => isModuleEnabled("websites") && (await teamMember(me.userId)) !== null,
+    signal: req.signal,
     snapshot: async () => {
       const latest = await prisma.websiteMessage.findFirst({
         where: { buildId, role: "ASSISTANT" },

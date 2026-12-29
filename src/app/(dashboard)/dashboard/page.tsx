@@ -1,6 +1,7 @@
 import { scopeIsWhiteLabel } from "@/lib/agencies/features";
 import { getAgencyScope, projectScopeWhere } from "@/lib/agencies/scope";
 import { auth } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 import {
@@ -87,9 +88,7 @@ export default async function DashboardPage() {
   await teamHomeRedirect();
   const session = await auth();
 
-  if (!session?.user) {
-    return null;
-  }
+  if (!session?.user) redirect("/login");
 
   const currentUser = await prisma.user.findUnique({
     where: { id: session.user.id },
