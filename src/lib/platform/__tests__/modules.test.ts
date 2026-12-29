@@ -27,6 +27,9 @@ const HIDDEN_PATHS = [
   "/admin/departments",
   "/admin/integrations/crm",
   "/admin/api-keys",
+  "/websites",
+  "/websites/b1",
+  "/api/websites/builds/b1/events",
 ];
 const KEPT_PATHS = [
   "/automations",
@@ -83,6 +86,11 @@ describe("hiddenModuleDecision (what the proxy does)", () => {
     expect(hiddenModuleDecision("/agents/skills", ["agents"])).toBe("pass");
     expect(hiddenModuleDecision("/tools/vault", ["billing"])).toBe("notfound");
   });
+
+  it.each(["/websites", "/websites/b1", "/api/websites/builds/b1/events"])(
+    "passes %s with PLATFORM_ENABLED_MODULES=websites",
+    (p) => expect(hiddenModuleDecision(p, enabledModuleKeys({ PLATFORM_ENABLED_MODULES: "websites" }))).toBe("pass"),
+  );
 });
 
 describe("sidebar menus", () => {
@@ -122,8 +130,9 @@ describe("sidebar menus", () => {
   it("switching modules back on shows them again", () => {
     const all = PLATFORM_MODULES.map((m) => m.key);
     const hrefs = hrefsOf(build("ADMIN", all));
-    // /plan is a CLIENT-only entry, checked below.
-    for (const m of PLATFORM_MODULES) for (const h of m.nav.filter((h) => h !== "/plan")) expect(hrefs).toContain(h);
+    // /plan is a CLIENT-only entry, checked below. /websites has no sidebar entry until its page exists.
+    const elsewhere = ["/plan", "/websites"];
+    for (const m of PLATFORM_MODULES) for (const h of m.nav.filter((h) => !elsewhere.includes(h))) expect(hrefs).toContain(h);
     expect(build("CLIENT", ["billing"]).accountItems.map((i) => i.href)).toEqual(["/plan"]);
   });
 });
