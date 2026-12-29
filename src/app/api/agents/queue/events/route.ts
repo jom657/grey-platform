@@ -53,7 +53,12 @@ export async function GET(req: Request) {
       // Next.js never cancels a response whose reader was gone before it was sent.
       if (req.signal.aborted) return end()
       req.signal.addEventListener('abort', end, { once: true })
-      await send()
+      try {
+        await send()
+      } catch (e) {
+        stop() // the stream has failed, so there is nothing left to close
+        throw e
+      }
     },
     cancel() {
       stop()

@@ -90,3 +90,17 @@ it.each([['left before it was ready', true], ['leaves while it is open', false]]
   expect(findRuns.mock.calls.length).toBeLessThanOrEqual(1)
   await reader.cancel()
 })
+
+it('leaves nothing behind when the first read fails', async () => {
+  findRuns.mockRejectedValue(new Error('down'))
+  const left = new AbortController()
+  const uncaught = jest.fn()
+  left.signal.addEventListener = ((_type: string, end: () => void) => {
+    left.signal.onabort = () => { try { end() } catch (e) { uncaught(e) } }
+  }) as typeof left.signal.addEventListener
+  const req = { signal: left.signal } as Request
+  await expect((await GET(req)).body!.getReader().read()).rejects.toThrow('down')
+  left.abort()
+  expect(uncaught).not.toHaveBeenCalled()
+  expect(jest.getTimerCount()).toBe(0)
+})
