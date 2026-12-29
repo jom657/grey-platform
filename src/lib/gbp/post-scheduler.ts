@@ -35,7 +35,7 @@ function usedImageIds(raw: unknown): string[] {
 }
 
 /**
- * Local-post sweep for enabled clients. Per due client: draft via the configured
+ * Local-post sweep for clients with the master switch (`enabled`) and `postsEnabled` both on. Per due client: draft via the configured
  * provider, pick a Drive image, create a GbpPost. If the client is fully-auto AND
  * an image exists, publish to Google now; otherwise queue for approval (this is
  * also the fallback when auto has no image — never a text-only post). Independent
@@ -49,7 +49,7 @@ export async function tickGbpPosts(): Promise<{
 }> {
   const now = new Date();
   const configs = await prisma.gbpAutomationConfig.findMany({
-    where: { postsEnabled: true, clientAccount: featureClientWhere("tool:gbp") },
+    where: { enabled: true, postsEnabled: true, clientAccount: featureClientWhere("tool:gbp") },
   });
   let ran = 0;
   let queued = 0;
@@ -189,7 +189,8 @@ async function duePostBlock(post: { clientAccountId: string; locationName: strin
  * first, at most 50 per tick. Each is re-checked (feature, client ACTIVE, login, location), claimed
  * SCHEDULED → PUBLISHED, then published. A failed check or a Google failure leaves it FAILED with the
  * error, never back to SCHEDULED, so it can't loop. Team scheduler code on raw prisma (like
- * tickGbpPosts); never import it from portal code.
+ * tickGbpPosts); never import it from portal code. The client's `enabled` switch isn't checked: a person
+ * approved each of these for a date, and clients never put on the tool can have them too.
  */
 export async function publishDueGbpPosts(now: Date = new Date()): Promise<{ published: number; failed: number }> {
   const due = await prisma.gbpPost.findMany({

@@ -70,6 +70,13 @@ it("never selects a secret field", async () => {
   }
 });
 
+it("shows posts as off when the client's Business Profile switch is off", async () => {
+  getAgencyFeatures.mockResolvedValue(["tool:gbp"]);
+  gbp.mockResolvedValue({ enabled: false, monitorEnabled: true, replyMode: "MANUAL", autoPostMinStars: 4, postsEnabled: true, postAutoPublish: true, postCadence: "WEEKLY" });
+  const posts = (await getPortalAutomations("B", "c1"))!.find((r) => r.key === "gbp-posts");
+  expect(posts).toMatchObject({ state: "off", details: [] });
+});
+
 it("describes each automation's state", async () => {
   getAgencyFeatures.mockResolvedValue(["tool:gbp", "tool:content", "tool:photos", "tool:seo-fixes"]);
   photo.mockResolvedValue(null);

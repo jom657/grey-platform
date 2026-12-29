@@ -145,7 +145,7 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
       status = cfg?.enabled ? "on" : "off";
     }
     const replyMode = REPLY_MODE[cfg?.replyMode ?? "MANUAL"] ?? REPLY_MODE.MANUAL;
-    const mode = replyMode(cfg?.autoPostMinStars ?? 4) + (cfg?.postsEnabled && !cfg?.postAutoPublish ? " · posts need approval" : "");
+    const mode = replyMode(cfg?.autoPostMinStars ?? 4) + (cfg?.enabled && cfg.postsEnabled && !cfg.postAutoPublish ? " · posts need approval" : "");
     return {
       clientAccountId: c.id,
       businessName: c.businessName,
@@ -154,7 +154,7 @@ async function clientRows(db: Reader, clients: Client[], now: Date): Promise<Too
       fixHref,
       last: later(lastPost.get(c.id) ?? null, lastReply.get(c.id) ?? null),
       // The next automatic post or the earliest scheduled one, whichever comes first.
-      next: earlier(cfg?.postsEnabled ? iso(cfg.nextPostAt) : null, nextScheduled.get(c.id) ?? null),
+      next: earlier(cfg?.enabled && cfg.postsEnabled ? iso(cfg.nextPostAt) : null, nextScheduled.get(c.id) ?? null),
       mode,
     };
   });

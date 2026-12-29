@@ -32,6 +32,8 @@ Each client row has: **status** (`on`, `off`, `setup`, `problem`), **last**, **n
 | SEO Fixes | every ACTIVE client (enabled = `SeoFixConfig.enabled`) | last scan, next weekly run, "Up to N fixes a week" | OPEN fixes by expected gain | DONE and SKIPPED fixes |
 | Map grids | clients with grids | newest scan, earliest next run, "N grids" | none (null) | PLATFORM scan runs |
 
+**GBP master switch:** `GbpAutomationConfig.enabled` gates replies, alerts and the automatic post sweep (`tickGbpPosts` needs `enabled` and `postsEnabled`). Posts a person scheduled for a date (`publishDueGbpPosts`) still go out.
+
 ## Feature keys
 
 Two kinds, both enforced on the server:
