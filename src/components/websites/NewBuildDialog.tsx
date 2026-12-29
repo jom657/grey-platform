@@ -5,16 +5,17 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
-import { createWebsiteBuild, listWebsiteBuilds, searchWebsiteClients } from "@/actions/websites";
+import { listWebsiteBuilds, searchWebsiteClients } from "@/actions/websites";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { BuildSummary, WebsiteClient } from "@/lib/websites/read";
 import { stageLabel } from "@/lib/websites/stages";
-import { FAILED } from "./use-website-build";
+import { clientsFound } from "./labels";
+import { startBuild } from "./start-build";
 
 const TYPING_MS = 250;
+const SEARCH_FAILED = "The search didn't work. Type again to retry.";
 
 export function NewBuildDialog({
   open,
@@ -22,6 +23,7 @@ export function NewBuildDialog({
   agencyId,
   client,
   fromAddress,
+  rereadList,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,6 +31,8 @@ export function NewBuildDialog({
   client: WebsiteClient | null;
   /** Opened by the address (?client=): going on replaces it, so Back doesn't open the dialog again. */
   fromAddress: boolean;
+  /** Reads the list behind the dialog again. */
+  rereadList: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -38,7 +42,7 @@ export function NewBuildDialog({
           <DialogDescription>Pick the client this website is for.</DialogDescription>
         </DialogHeader>
         {/* Inside the content, so every opening starts fresh. */}
-        <NewBuildForm agencyId={agencyId} client={client} fromAddress={fromAddress} />
+        <NewBuildForm agencyId={agencyId} client={client} fromAddress={fromAddress} rereadList={rereadList} />
       </DialogContent>
     </Dialog>
   );
@@ -48,10 +52,12 @@ export function NewBuildForm({
   agencyId,
   client,
   fromAddress,
+  rereadList,
 }: {
   agencyId: string | null;
   client: WebsiteClient | null;
   fromAddress: boolean;
+  rereadList: () => void;
 }) {
   const router = useRouter();
   const [picked, setPicked] = useState(client);
@@ -67,19 +73,13 @@ export function NewBuildForm({
   async function start() {
     if (!picked) return;
     setStarting(true);
-    try {
-      const res = await createWebsiteBuild({ clientAccountId: picked.id });
-      if ("error" in res) {
-        toast.error(res.error);
-        setStarting(false);
-        return;
-      }
-      // The button keeps spinning until the build's page is there. Someone who closed the dialog stays put.
-      if (here.current) router[fromAddress ? "replace" : "push"](`/websites/${encodeURIComponent(res.buildId)}`);
-    } catch {
-      toast.error(FAILED);
-      setStarting(false);
-    }
+    const started = await startBuild(picked.id, {
+      isOpen: () => here.current,
+      go: (buildId) => router[fromAddress ? "replace" : "push"](`/websites/${encodeURIComponent(buildId)}`),
+      rereadList,
+    });
+    // After a start the button keeps spinning until the build's page is there.
+    if (!started) setStarting(false);
   }
 
   return (
@@ -146,15 +146,19 @@ function ClientSearch({ agencyId, onPick }: { agencyId: string | null; onPick: (
         aria-label="Search clients"
         className="h-10"
       />
-      <div aria-live="polite" className="min-h-10">
+      {/* Read out by a screen reader: only this line, not every client in the list. */}
+      <p aria-live="polite" className="sr-only">
+        {found?.failed ? SEARCH_FAILED : found ? clientsFound(found.clients.length) : ""}
+      </p>
+      <div className="min-h-10">
         {searching && !found?.clients.length ? (
           <p className="flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Searching…
           </p>
         ) : found?.failed ? (
-          <p className="flex min-h-10 items-center text-sm text-destructive">The search didn&apos;t work. Type again to retry.</p>
+          <p className="flex min-h-10 items-center text-sm text-destructive">{SEARCH_FAILED}</p>
         ) : !found?.clients.length ? (
-          <p className="flex min-h-10 items-center text-sm text-muted-foreground">No active clients found</p>
+          <p className="flex min-h-10 items-center text-sm text-muted-foreground">{clientsFound(0)}</p>
         ) : (
           <ul className="max-h-72 overflow-y-auto rounded-md border border-border">
             {found.clients.map((c) => (

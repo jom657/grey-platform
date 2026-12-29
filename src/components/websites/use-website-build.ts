@@ -28,6 +28,12 @@ export type BuildState = {
   lost: boolean;
 };
 
+/** The build with no reply queued or running: what is left on screen when it can't be read any more. */
+const atRest = (view: BuildView): BuildView => {
+  const active = activeReply(view);
+  return { ...view, running: false, messages: view.messages.map((m) => (m === active ? { ...m, status: null } : m)) };
+};
+
 export function followBuild(first: BuildView) {
   const running = activeReply(first);
   let state: BuildState = { view: first, live: running && newLiveRun(running.id), lost: false };
@@ -106,6 +112,7 @@ export function followBuild(first: BuildView) {
 
   /** Reads the build again and shows it. A failed read is quiet: while a reply is live the timer tries again. */
   async function reload(): Promise<void> {
+    if (state.lost) return;
     const turn = ++asked;
     let res: Awaited<ReturnType<typeof getWebsiteBuild>>;
     try {
@@ -113,11 +120,11 @@ export function followBuild(first: BuildView) {
     } catch {
       return;
     }
-    if (!isOpen || turn <= shown) return;
+    if (!isOpen || state.lost || turn <= shown) return;
     shown = turn;
     if ("error" in res) {
       stopFollowing();
-      set({ live: null, lost: true });
+      set({ view: atRest(state.view), live: null, lost: true });
       return;
     }
     const active = activeReply(res);
@@ -153,7 +160,7 @@ export function followBuild(first: BuildView) {
     },
     /** A message was sent and this reply is queued: follow it and show it. */
     async sent(messageId: string) {
-      if (!isOpen) return;
+      if (!isOpen || state.lost) return;
       shown = asked;
       closeStream();
       set({ live: newLiveRun(messageId) });
@@ -200,8 +207,8 @@ export function useWebsiteBuild(initial: BuildView) {
     try {
       const res = await stopWebsiteRun(view.id);
       if ("error" in res) toast.error(res.error);
-      // Show the stopped reply now rather than waiting for the stream's event.
-      else await build.reload();
+      // Show the stopped reply (or that the build is gone) now rather than waiting for the stream's event.
+      await build.reload();
     } catch {
       toast.error(FAILED);
     } finally {

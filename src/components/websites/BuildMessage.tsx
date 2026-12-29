@@ -1,5 +1,5 @@
 // One message of a build's chat: who wrote it, its text and pictures, and for a reply that is still going
-// its last status line and Stop.
+// its last status line and Stop. A finished one says which of its files weren't saved.
 import { Loader2, Square } from "lucide-react";
 import { Markdown } from "@/components/agency-agents/Markdown";
 import { UsageLine } from "@/components/agency-agents/UsageLine";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { WebsiteMessageView } from "@/lib/websites/read";
 import { MessageFiles } from "./BuildFiles";
+import { notSavedLines } from "./labels";
 
 const By = ({ children }: { children: string }) => <p className="mb-1 px-1 text-xs font-medium text-muted-foreground">{children}</p>;
 
@@ -37,6 +38,8 @@ export function BuildMessage({
   // The saved text runs a little behind the stream, except when the stream was joined late.
   const text = active && live && live.text.length > m.content.length ? live.text : m.content;
 
+  const notSaved = active ? [] : notSavedLines(m.statusLines);
+
   return (
     <div className="flex flex-col items-start">
       <By>Website agent</By>
@@ -55,6 +58,15 @@ export function BuildMessage({
         )}
         {failed && <p className={cn("text-xs text-bad", text && "mt-2")}>{m.error || "The agent stopped before finishing. Please try again."}</p>}
         {m.files.length > 0 && <MessageFiles files={m.files} />}
+        {notSaved.length > 0 && (
+          <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            {notSaved.map((line, i) => (
+              <li key={i} className="break-words">
+                {line}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       {!active && m.usage && (
         <div className="mt-1.5">

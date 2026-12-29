@@ -17,7 +17,7 @@ const MAX_TEXT = 8_000;
 
 export function BuildChat({ initial }: { initial: BuildView }) {
   const { view, live, lost, running, sending, stopping, send, stop } = useWebsiteBuild(initial);
-  const { list, end, toEnd } = useKeepAtEnd();
+  const { list, end, composer, panel, toEnd } = useKeepAtEnd();
   const [draft, setDraft] = useState("");
   const off = running || sending;
   // A sent message whose build hasn't been read again yet.
@@ -51,7 +51,7 @@ export function BuildChat({ initial }: { initial: BuildView }) {
       </p>
 
       <div className="mt-5 grid flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[1fr] lg:gap-6">
-        <BuildPanel stage={view.stage} stagingUrl={view.stagingUrl} files={view.files} />
+        <BuildPanel ref={panel} stage={view.stage} stagingUrl={view.stagingUrl} files={view.files} />
 
         <section aria-label="Chat with the website agent" className="flex min-w-0 flex-col">
           <div className="flex-1 pb-4">
@@ -76,10 +76,10 @@ export function BuildChat({ initial }: { initial: BuildView }) {
                 </p>
               )}
             </div>
-            <div ref={end} className="scroll-mb-32" aria-hidden />
+            <div ref={end} aria-hidden />
           </div>
 
-          <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:px-0">
+          <div ref={composer} className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:px-0">
             {lost ? (
               <p role="alert" className="text-sm text-muted-foreground">
                 This build isn&apos;t available any more.

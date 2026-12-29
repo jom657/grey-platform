@@ -1,8 +1,10 @@
 // The files of a website build, in a message and in the panel: a picture opens full size in a new tab,
 // every other file downloads (both from /api/websites/files/<id>, for our team only).
+import { useSyncExternalStore } from "react";
 import { ImageIcon, Paperclip } from "lucide-react";
 import { fileSizeLabel } from "@/components/agency-agents/chat-state";
 import type { WebsiteFileView } from "@/lib/websites/read";
+import { savedOn } from "./labels";
 
 // The types the file route shows in the page; a file's type comes from its name (mimeTypeFor).
 const isPicture = (name: string) => /\.(png|jpe?g|webp)$/i.test(name);
@@ -10,13 +12,18 @@ const isPicture = (name: string) => /\.(png|jpe?g|webp)$/i.test(name);
 const fileUrl = (id: string) => `/api/websites/files/${encodeURIComponent(id)}`;
 const pictureUrl = (id: string) => `${fileUrl(id)}?inline=1`;
 
-// A fixed time zone, so the server and the browser write the same day.
-const savedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+const subscribeNever = () => () => {};
+
+/** UTC while rendering on the server and hydrating, so both write the same day; then the reader's own time zone. */
+function useTimeZone(): string | undefined {
+  return useSyncExternalStore(subscribeNever, () => undefined, () => "UTC");
+}
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** One line per file; the whole line is the link. */
 export function FileList({ files, withDate = false }: { files: WebsiteFileView[]; withDate?: boolean }) {
+  const timeZone = useTimeZone();
   return (
     <ul>
       {files.map((f) => {
@@ -36,7 +43,7 @@ export function FileList({ files, withDate = false }: { files: WebsiteFileView[]
                 </span>
                 <span className="block text-muted-foreground tabular-nums">
                   {fileSizeLabel(f.size)}
-                  {withDate && ` · ${savedOn(f.createdAt)}`}
+                  {withDate && ` · ${savedOn(f.createdAt, timeZone)}`}
                 </span>
               </span>
             </a>

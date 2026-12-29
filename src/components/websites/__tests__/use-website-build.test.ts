@@ -151,6 +151,15 @@ describe("a running build", () => {
     expect(b.state()).toMatchObject({ live: null, lost: true });
     expect(openSources()).toHaveLength(0);
     expect(jest.getTimerCount()).toBe(0);
+    // Nothing on screen may look as if it still runs: no spinner, no Stop.
+    expect(b.state().view.running).toBe(false);
+    expect(b.state().view.messages).toEqual([{ ...reply("RUNNING"), status: null }]);
+
+    // A send that was on its way doesn't start it again.
+    await b.sent("r2");
+    expect(b.state().live).toBeNull();
+    expect(openSources()).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });
 

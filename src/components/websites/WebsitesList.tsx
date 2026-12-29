@@ -1,19 +1,17 @@
 "use client";
 
-// Our team's website builds, newest work first. The page gives the rows; they are read again when the
-// list opens (going back can show an old page) and every RUN_POLL_MS while a build is working.
-import { useEffect, useState } from "react";
+// Our team's website builds, newest work first. The page gives the rows; useWebsiteBuilds keeps them fresh.
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistance } from "date-fns";
 import { Loader2, Plus } from "lucide-react";
-import { listWebsiteBuilds } from "@/actions/websites";
-import { RUN_POLL_MS } from "@/components/agency-agents/chat-state";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { BuildSummary, WebsiteClient } from "@/lib/websites/read";
 import { stageLabel } from "@/lib/websites/stages";
 import { NewBuildDialog } from "./NewBuildDialog";
+import { useWebsiteBuilds } from "./use-website-builds";
 
 const COLUMNS = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]";
 const COLUMNS_WITH_AGENCY = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]";
@@ -29,33 +27,7 @@ export function WebsitesList({
   /** The client named in the address, when a build can be started for it. */
   linkedClient: WebsiteClient | null;
 }) {
-  // A re-read belongs to the rows it started from: new rows from the page (another agency) drop it.
-  const [reread, setReread] = useState<{ from: BuildSummary[]; rows: BuildSummary[] } | null>(null);
-  const rows = reread?.from === builds ? reread.rows : builds;
-  const working = rows.some((b) => b.running);
-
-  useEffect(() => {
-    let left = false;
-    let busy = false;
-    const read = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const res = await listWebsiteBuilds({ agencyId: agencyId ?? undefined });
-        if (!left && Array.isArray(res)) setReread({ from: builds, rows: res });
-      } catch {
-        // Quiet: the rows on screen stay, and the next turn tries again.
-      } finally {
-        busy = false;
-      }
-    };
-    void read();
-    const timer = working ? setInterval(() => void read(), RUN_POLL_MS) : null;
-    return () => {
-      left = true;
-      if (timer) clearInterval(timer);
-    };
-  }, [builds, agencyId, working]);
+  const { rows, refused, now, reload } = useWebsiteBuilds(builds, agencyId);
 
   // The address opens the dialog too (?client=, from a client's page). Closing takes it out of the address,
   // so a reload or going back doesn't open it again.
@@ -85,7 +57,11 @@ export function WebsitesList({
         {rows.length > 0 && newBuild}
       </div>
 
-      {rows.length === 0 ? (
+      {refused !== null ? (
+        <p role="alert" className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+          {refused}
+        </p>
+      ) : rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-2xl border border-border bg-card p-6">
           <p className="text-sm text-muted-foreground">No websites yet.</p>
           {newBuild}
@@ -115,7 +91,7 @@ export function WebsitesList({
                   <span>{stageLabel(b.stage)}</span>
                   <span className="flex flex-wrap items-center gap-x-2">
                     {/* The clock moves between the server's render and the browser's. */}
-                    <span suppressHydrationWarning>{formatDistanceToNow(new Date(b.updatedAt), { addSuffix: true })}</span>
+                    <span suppressHydrationWarning>{formatDistance(new Date(b.updatedAt), now, { addSuffix: true })}</span>
                     {b.running && (
                       <span className="inline-flex items-center gap-1 text-foreground">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> working…
@@ -129,7 +105,14 @@ export function WebsitesList({
         </div>
       )}
 
-      <NewBuildDialog open={open || linked} onOpenChange={changeOpen} agencyId={agencyId} client={linked ? linkedClient : null} fromAddress={linked} />
+      <NewBuildDialog
+        open={refused === null && (open || linked)}
+        onOpenChange={changeOpen}
+        agencyId={agencyId}
+        client={linked ? linkedClient : null}
+        fromAddress={linked}
+        rereadList={() => void reload()}
+      />
     </div>
   );
 }

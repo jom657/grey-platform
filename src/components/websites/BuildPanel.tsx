@@ -2,7 +2,7 @@
 
 // Beside a build's chat: how far the site is, its staging address and every file so far. A column from lg
 // up; on a smaller screen it sits above the chat, folded, with the current stage in its header.
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { Check, ChevronDown, Circle, CircleDot, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,17 @@ const STEP: Record<StageStep["state"], { icon: typeof Check; iconClass: string; 
   next: { icon: Circle, iconClass: "text-muted-foreground", textClass: "text-muted-foreground", words: "(still to come)" },
 };
 
-export function BuildPanel({ stage, stagingUrl, files }: { stage: string | null; stagingUrl: string | null; files: WebsiteFileView[] }) {
+export function BuildPanel({
+  ref,
+  stage,
+  stagingUrl,
+  files,
+}: {
+  ref?: Ref<HTMLElement>;
+  stage: string | null;
+  stagingUrl: string | null;
+  files: WebsiteFileView[];
+}) {
   const [open, setOpen] = useState(false);
   const [allFiles, setAllFiles] = useState(false);
   const staging = safeStagingUrl(stagingUrl);
@@ -27,6 +37,7 @@ export function BuildPanel({ stage, stagingUrl, files }: { stage: string | null;
 
   return (
     <aside
+      ref={ref}
       aria-label="Build details"
       className="self-start rounded-2xl border border-border bg-card lg:sticky lg:top-6 lg:order-last lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto"
     >

@@ -68,7 +68,7 @@ describe("the list", () => {
 describe("the new build form", () => {
   it("starts with the client from the address", () => {
     const html = renderToStaticMarkup(
-      createElement(NewBuildForm, { agencyId: null, client: { id: "c1", name: "Ace Plumbing", agencyName: "North Star" }, fromAddress: true }),
+      createElement(NewBuildForm, { agencyId: null, client: { id: "c1", name: "Ace Plumbing", agencyName: "North Star" }, fromAddress: true, rereadList: () => {} }),
     );
     expect(html).toContain("Ace Plumbing");
     expect(html).toContain("North Star");
@@ -77,8 +77,10 @@ describe("the new build form", () => {
   });
 
   it("starts with the search when there is none", () => {
-    const html = renderToStaticMarkup(createElement(NewBuildForm, { agencyId: null, client: null, fromAddress: false }));
+    const html = renderToStaticMarkup(createElement(NewBuildForm, { agencyId: null, client: null, fromAddress: false, rereadList: () => {} }));
     expect(html).toContain("<input");
+    // Only the count is read out, not the whole list of clients.
+    expect(html.match(/<[^>]*aria-live[^>]*>[^<]*<\/[a-z]+>/g)).toEqual([expect.stringMatching(/^<p[^>]*class="sr-only"[^>]*><\/p>$/)]);
     expect(html).not.toContain("No active clients found");
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>[^<]*Start build/);
   });
@@ -114,6 +116,21 @@ describe("the chat", () => {
     expect(html).toContain("Drawing the homepage…");
     expect(html).toContain("Stop</button>");
     expect(html).toMatch(/<textarea[^>]* disabled=""/);
+  });
+
+  it("shows under a finished reply which files weren't saved, and no other status line", () => {
+    const statusLines = ["Writing a file…", "File not saved: video.mp4", "File not saved: ../bad.md (name not allowed)"];
+    const html = chat([message({ content: "Here it is", statusLines })]);
+    expect(html).toContain("File not saved: video.mp4");
+    expect(html).toContain("File not saved: ../bad.md (name not allowed)");
+    expect(html).not.toContain("Writing a file…");
+  });
+
+  it("has no spinner and no Stop for a reply whose build was lost", () => {
+    const html = chat([user(), message({ status: null, content: "Half a reply" })]);
+    expect(html).toContain("Half a reply");
+    expect(html).not.toContain("animate-spin");
+    expect(html).not.toContain("Stop</button>");
   });
 
   it("shows why a reply failed, and what it used", () => {
