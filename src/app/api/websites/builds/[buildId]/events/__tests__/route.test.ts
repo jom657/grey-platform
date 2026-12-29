@@ -160,7 +160,6 @@ describe("GET /api/websites/builds/[buildId]/events", () => {
     ["became an agency user", () => void (mockDb.row("user", "member").role = "AGENCY")],
     ["was switched off", () => void (mockDb.row("user", "member").isActive = false)],
     ["was deleted", () => void (mockDb.rows.user.length = 0)],
-    ["can't be checked", () => void mockDb.client.user.findUnique.mockRejectedValueOnce(new Error("database down"))],
     ["lost the module", () => void (process.env.PLATFORM_ENABLED_MODULES = "")],
   ])("closes an open stream at the next ping when its reader %s", async (_case, change) => {
     const error = jest.spyOn(console, "error").mockImplementation(() => {});

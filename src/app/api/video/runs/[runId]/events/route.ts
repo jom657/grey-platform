@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // SSE stream of live sidecar frames for one video editor run (any team role).
 // In-memory broadcaster → relies on the run + this route sharing one process
 // (single Railway instance); the project page also polls as a fallback.
-export async function GET(_req: Request, ctx: { params: Promise<{ runId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ runId: string }> }) {
   const s = await rejectIfClient();
   if (!s.ok) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const { runId } = await ctx.params;
@@ -21,5 +21,6 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
       return () => unsubscribeRun(runId, sink);
     },
     stillAllowed: async () => (await activeTeamRole(s.userId)) !== null,
+    signal: req.signal,
   });
 }

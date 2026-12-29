@@ -188,7 +188,7 @@ export const { handlers, signIn, signOut } = nextAuth;
  */
 export const baseAuth = nextAuth.auth;
 
-// One read per server request, however many times auth() is called (as portalAuth below).
+// One read while a page renders, however many times auth() is called; an action or route reads per call.
 const teamRoleNow = cache(activeTeamRole);
 
 /**

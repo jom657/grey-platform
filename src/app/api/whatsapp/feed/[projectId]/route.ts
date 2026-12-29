@@ -22,7 +22,7 @@ async function maySeeFeed(userId: string, projectId: string): Promise<boolean> {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
   const userId = (await auth())?.user?.id;
@@ -38,5 +38,6 @@ export async function GET(
       return () => unsubscribeFeed(projectId, sink);
     },
     stillAllowed: () => maySeeFeed(userId, projectId),
+    signal: req.signal,
   });
 }

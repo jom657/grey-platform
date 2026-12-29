@@ -26,9 +26,12 @@ jest.mock("@/lib/agencies/scope", () => ({
   projectScopeWhere: jest.fn(() => ({})),
 }));
 
-// The page's task window loads next-auth's browser build, which Jest can't read.
-jest.mock("@/components/task/task-modal", () => ({ TaskModal: () => null }));
-jest.mock("@/components/board/my-tasks-board", () => ({ MyTasksBoard: () => null }));
+// The pages' screens load next-auth's browser build, which Jest can't read.
+jest.mock("next-auth/react", () => ({ useSession: jest.fn(), signIn: jest.fn(), signOut: jest.fn() }));
+
+// Loading a page opens the job queues' connections, which would keep Jest running.
+jest.mock("ioredis", () => ({ __esModule: true, default: class { on() { return this; } } }));
+jest.mock("bullmq", () => ({ Queue: class { on() { return this; } }, Worker: class { on() { return this; } } }));
 
 import { agencyAuth, auth, clientAuth } from "@/lib/auth";
 
@@ -186,11 +189,18 @@ describe("a team member who was switched off", () => {
     expect(projectFindUnique).not.toHaveBeenCalled();
   });
 
-  it("is sent to sign-in from a page", async () => {
-    const { default: MyTasksPage } = await import("@/app/(dashboard)/my-tasks/page");
-    await expect((MyTasksPage as (p: unknown) => Promise<unknown>)({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({
-      digest: expect.stringContaining("/login"),
-    });
+  // Next.js doesn't run the layout again on a click between pages, so the page itself has to send them.
+  it.each([
+    ["my tasks", () => import("@/app/(dashboard)/my-tasks/page")],
+    ["the home page", () => import("@/app/(dashboard)/dashboard/page")],
+    ["projects", () => import("@/app/(dashboard)/projects/page")],
+    ["a project", () => import("@/app/(dashboard)/projects/[projectId]/page")],
+    ["a board", () => import("@/app/(dashboard)/projects/[projectId]/[subprojectId]/page")],
+    ["agencies", () => import("@/app/(dashboard)/admin/agencies/page")],
+  ])("is sent to sign-in from %s", async (_name, load) => {
+    const Page = (await load()).default as (p: unknown) => Promise<unknown>;
+    const props = { params: Promise.resolve({ projectId: "p1", subprojectId: "s1" }), searchParams: Promise.resolve({}) };
+    await expect(Page(props)).rejects.toMatchObject({ digest: expect.stringContaining("/login") });
   });
 
   it("is refused by the shared team checks", async () => {

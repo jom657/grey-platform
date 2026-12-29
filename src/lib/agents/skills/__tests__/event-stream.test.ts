@@ -7,11 +7,12 @@ const PING_MS = 25_000
 const decode = (v: Uint8Array | undefined) => new TextDecoder().decode(v)
 const channels = () => (globalThis as { __runChannels?: Map<string, unknown> }).__runChannels!
 
-async function open(stillAllowed: () => Promise<boolean>) {
+async function open(stillAllowed: () => Promise<boolean>, signal = new AbortController().signal) {
   const res = await eventStreamResponse({
     channel: 'c1',
     snapshot: async () => ({ type: 'snapshot', status: '', content: '' }),
     stillAllowed,
+    signal,
   })
   const reader = res.body!.getReader()
   await reader.read() // snapshot
@@ -40,12 +41,8 @@ it('stays open while the reader may still see it', async () => {
   await reader.cancel()
 })
 
-it.each([
-  ['says no', async () => false],
-  ['fails', async () => Promise.reject(new Error('database down'))],
-  ['throws at once', () => { throw new Error('boom') }],
-])('closes and lets go when the check %s', async (_case, check) => {
-  const reader = await open(check as () => Promise<boolean>)
+it('closes and lets go at the first no', async () => {
+  const reader = await open(async () => false)
   await jest.advanceTimersByTimeAsync(PING_MS)
   expect(channels().has('c1')).toBe(false)
   expect(jest.getTimerCount()).toBe(0)
@@ -53,11 +50,38 @@ it.each([
   expect((await reader.read()).done).toBe(true)
 })
 
-it('never asks twice at the same time, and still closes on the slow answer', async () => {
+const failing: [string, () => Promise<boolean>][] = [
+  ['fails', async () => Promise.reject(new Error('database down'))],
+  ['throws at once', () => { throw new Error('boom') }],
+  ['never answers', () => new Promise<boolean>(() => {})],
+]
+
+it.each(failing)('stays open when one check %s, and closes when the next does too', async (_case, check) => {
+  const reader = await open(check)
+  await jest.advanceTimersByTimeAsync(PING_MS)
+  expect(channels().has('c1')).toBe(true)
+  await jest.advanceTimersByTimeAsync(2 * PING_MS)
+  expect(channels().has('c1')).toBe(false)
+  expect(jest.getTimerCount()).toBe(0)
+  await reader.cancel()
+})
+
+it('forgets a failed check once one answers', async () => {
+  const allowed = jest.fn(async () => true)
+  const reader = await open(allowed)
+  for (let i = 0; i < 3; i++) {
+    allowed.mockRejectedValueOnce(new Error('database down'))
+    await jest.advanceTimersByTimeAsync(2 * PING_MS)
+  }
+  expect(channels().has('c1')).toBe(true)
+  await reader.cancel()
+})
+
+it('never asks twice at the same time', async () => {
   let answer!: (v: boolean) => void
   const allowed = jest.fn(() => new Promise<boolean>((r) => (answer = r)))
   const reader = await open(allowed)
-  await jest.advanceTimersByTimeAsync(3 * PING_MS)
+  await jest.advanceTimersByTimeAsync(2 * PING_MS)
   expect(allowed).toHaveBeenCalledTimes(1)
   answer(true)
   await jest.advanceTimersByTimeAsync(PING_MS)
@@ -65,6 +89,18 @@ it('never asks twice at the same time, and still closes on the slow answer', asy
   answer(false)
   await jest.advanceTimersByTimeAsync(0)
   expect(channels().has('c1')).toBe(false)
+  await reader.cancel()
+})
+
+// Next.js never cancels the body of a response whose reader was gone before it was sent.
+it.each([['left before it was ready', true], ['leaves while it is open', false]])('lets go when the reader %s', async (_case, before) => {
+  const left = new AbortController()
+  if (before) left.abort()
+  const reader = await open(async () => true, left.signal)
+  left.abort()
+  expect(channels().has('c1')).toBe(false)
+  expect(jest.getTimerCount()).toBe(0)
+  expect((await reader.read()).done).toBe(true)
   await reader.cancel()
 })
 

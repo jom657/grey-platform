@@ -17,7 +17,7 @@ function notFound() {
 // agency user) and a missing one all 404. While it is open only the viewer is asked again
 // (portalViewerActive): a chat's level never changes after it is created. The first event is a
 // snapshot of the latest reply, then the run's events (eventStreamResponse).
-export async function GET(_req: Request, ctx: { params: Promise<{ chatId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ chatId: string }> }) {
   const me = await portalAuth();
   if (!me) return notFound();
   const { chatId } = await ctx.params;
@@ -30,6 +30,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ chatId: string
   return eventStreamResponse({
     channel: chatChannel(chatId),
     stillAllowed: () => portalViewerActive(me),
+    signal: req.signal,
     snapshot: async () => {
       const latest = await db.agentChatMessage.findFirst({
         where: { chatId, role: "ASSISTANT" },

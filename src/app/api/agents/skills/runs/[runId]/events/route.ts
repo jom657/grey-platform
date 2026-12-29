@@ -14,7 +14,7 @@ const maySee = async (userId: string) => {
 // SSE stream of live events for a single skill run. The CLAUDE_CODE executor
 // branch relays sidecar frames here via broadcastRunEvent. In-memory broadcaster
 // → relies on the worker + this route sharing one process (single Railway instance).
-export async function GET(_req: Request, ctx: { params: Promise<{ runId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ runId: string }> }) {
   const userId = (await auth())?.user?.id
   if (!userId || !(await maySee(userId))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -29,5 +29,6 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
       return () => unsubscribeRun(runId, sink)
     },
     stillAllowed: () => maySee(userId),
+    signal: req.signal,
   })
 }

@@ -13,54 +13,65 @@ const encoder = new TextEncoder();
 /** One SSE message. */
 export const sseData = (event: unknown): string => `data: ${JSON.stringify(event)}\n\n`;
 
-/** May the reader still see this? A no, or a check that fails, closes the stream. There is no request
- *  any more when it runs, so it can't use auth(). */
-type StillAllowed = () => Promise<boolean>;
+type Reader = {
+  /** May they still see this? A no closes the stream, and so do two checks in a row that fail or don't
+   *  answer (one is let go: some screens don't come back by themselves after a short database hiccup).
+   *  There is no request any more when it runs, so it can't use auth(). */
+  stillAllowed: () => Promise<boolean>;
+  /** The request's signal. Next.js never cancels a response whose reader was gone before it was sent. */
+  signal: AbortSignal;
+};
 
 /** `first`, then whatever `listen` hands to the sink, until the reader leaves or may no longer see it. */
-export function liveStreamResponse(o: {
-  first: string;
-  /** Starts listening, and returns how to stop. */
-  listen: (sink: RunSink) => () => void;
-  stillAllowed: StillAllowed;
-}): Response {
-  let ping: ReturnType<typeof setInterval> | null = null;
+export function liveStreamResponse(
+  o: {
+    first: string;
+    /** Starts listening, and returns how to stop. */
+    listen: (sink: RunSink) => () => void;
+  } & Reader,
+): Response {
+  let ping: ReturnType<typeof setInterval> | undefined;
   let unlisten = () => {};
+  let over = false;
   const stop = () => {
-    if (ping) clearInterval(ping);
-    ping = null;
+    over = true;
+    clearInterval(ping);
     unlisten();
-  };
-
-  let asking = false;
-  const checkReader = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
-    if (asking) return;
-    asking = true;
-    let allowed = false;
-    try {
-      allowed = await o.stillAllowed();
-    } catch (e) {
-      console.error("[event-stream] reader not checked, stream closed:", e);
-    }
-    asking = false;
-    // No timer: the reader left while this was asked, and the stream is closed already.
-    if (allowed || !ping) return;
-    stop();
-    controller.close();
   };
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(encoder.encode(o.first));
-      unlisten = o.listen({ enqueue: (chunk) => controller.enqueue(chunk) });
-      ping = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(": ping\n\n"));
-        } catch {
-          stop();
+      const end = () => {
+        if (over) return;
+        stop();
+        controller.close();
+      };
+
+      let asking = false;
+      let missed = 0; // checks in a row without an answer
+      const checkReader = async () => {
+        if (asking) {
+          if (++missed > 1) end();
           return;
         }
-        void checkReader(controller);
+        asking = true;
+        try {
+          if (await o.stillAllowed()) missed = 0;
+          else end();
+        } catch (e) {
+          console.error("[event-stream] reader not checked:", e);
+          if (++missed > 1) end();
+        }
+        asking = false;
+      };
+
+      controller.enqueue(encoder.encode(o.first));
+      unlisten = o.listen({ enqueue: (chunk) => controller.enqueue(chunk) });
+      if (o.signal.aborted) return end();
+      o.signal.addEventListener("abort", end, { once: true });
+      ping = setInterval(() => {
+        controller.enqueue(encoder.encode(": ping\n\n"));
+        void checkReader();
       }, PING_MS);
     },
     cancel() {
@@ -79,14 +90,12 @@ export function liveStreamResponse(o: {
 }
 
 /** A snapshot first, then a channel's events. */
-export async function eventStreamResponse(o: {
-  channel: string;
-  snapshot: () => Promise<ChatEvent>;
-  stillAllowed: StillAllowed;
-}): Promise<Response> {
+export async function eventStreamResponse(
+  o: { channel: string; snapshot: () => Promise<ChatEvent> } & Reader,
+): Promise<Response> {
   // Subscribe before reading the snapshot, holding events until the snapshot is sent, so a
   // `done` or `error` broadcast between the read and the subscription isn't lost.
-  const { channel, stillAllowed } = o;
+  const { channel, stillAllowed, signal } = o;
   const held: Uint8Array[] = [];
   let forward: RunSink | null = null;
   const sink: RunSink = { enqueue: (chunk) => (forward ? forward.enqueue(chunk) : void held.push(chunk)) };
@@ -108,5 +117,6 @@ export async function eventStreamResponse(o: {
       return () => unsubscribeRun(channel, sink);
     },
     stillAllowed,
+    signal,
   });
 }

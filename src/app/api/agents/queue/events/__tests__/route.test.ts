@@ -12,7 +12,8 @@ jest.mock('@/lib/prisma', () => ({
 import { GET } from '../route'
 
 const REFRESH_MS = 3000
-const open = async () => (await GET()).body!.getReader()
+const get = (signal?: AbortSignal) => GET(new Request('http://x', { signal }))
+const open = async (signal?: AbortSignal) => (await get(signal)).body!.getReader()
 const text = (v: Uint8Array | undefined) => new TextDecoder().decode(v)
 
 beforeEach(() => {
@@ -31,7 +32,7 @@ it.each([
 ])('403s for %s, reading no runs', async (_who, session, user) => {
   auth.mockResolvedValue(session)
   findUser.mockResolvedValue(user)
-  expect((await GET()).status).toBe(403)
+  expect((await get()).status).toBe(403)
   expect(findRuns).not.toHaveBeenCalled()
 })
 
@@ -75,4 +76,17 @@ it('starts no timer when the viewer leaves before the first runs are read', asyn
   answer([])
   await jest.advanceTimersByTimeAsync(0)
   expect(jest.getTimerCount()).toBe(0)
+})
+
+// Next.js never cancels the body of a response whose reader was gone before it was sent.
+it.each([['left before it was ready', true], ['leaves while it is open', false]])('stops when the viewer %s', async (_case, before) => {
+  const left = new AbortController()
+  if (before) left.abort()
+  const reader = await open(left.signal)
+  await jest.advanceTimersByTimeAsync(0)
+  left.abort()
+  expect(jest.getTimerCount()).toBe(0)
+  await jest.advanceTimersByTimeAsync(2 * REFRESH_MS)
+  expect(findRuns.mock.calls.length).toBeLessThanOrEqual(1)
+  await reader.cancel()
 })

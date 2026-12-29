@@ -15,7 +15,7 @@ const maySee = async (userId: string) => {
 // SSE stream that pushes SkillRun status changes every 3 seconds.
 // Clients subscribe and get JSON snapshots of recent runs. The viewer is asked
 // again before every snapshot; a no, or a check that fails, closes the stream.
-export async function GET() {
+export async function GET(req: Request) {
   const userId = (await auth())?.user?.id
   if (!userId || !(await maySee(userId))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -24,6 +24,10 @@ export async function GET() {
   const encoder = new TextEncoder()
   let timer: ReturnType<typeof setTimeout> | undefined
   let left = false
+  const stop = () => {
+    left = true
+    clearTimeout(timer)
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -39,13 +43,20 @@ export async function GET() {
         } catch (e) {
           console.error('[agent runs] list not refreshed, stream closed:', e)
         }
-        if (!left) controller.close()
+        end()
       }
+      const end = () => {
+        if (left) return
+        stop()
+        controller.close()
+      }
+      // Next.js never cancels a response whose reader was gone before it was sent.
+      if (req.signal.aborted) return end()
+      req.signal.addEventListener('abort', end, { once: true })
       await send()
     },
     cancel() {
-      left = true
-      clearTimeout(timer)
+      stop()
     },
   })
 
