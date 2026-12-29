@@ -15,7 +15,7 @@
 // are completed, or whose project is COMPLETED or CANCELED, produce nothing.
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { queueEmailWithRoleCheck } from "@/actions/email";
+import { queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 import { getManagersForProject } from "@/lib/notification-permissions";
 
 type FiredReminder = { userId: string; taskId: string; projectId: string; isAssignee: boolean };

@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { EmailType } from "@prisma/client";
-import { queueEmailWithRoleCheck } from "@/actions/email";
+import { queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 
 // Decision notifications target the board creator + its assignees only (not
 // the whole team). Deduped; assignee-less boards fall back to creator only.

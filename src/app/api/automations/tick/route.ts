@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { cronAllowed } from '@/lib/platform/cron-auth'
 import { tickAutomations } from '@/lib/automations/scheduler'
 
 // External cron entrypoint for the automations scheduler. The in-process
@@ -13,13 +14,7 @@ import { tickAutomations } from '@/lib/automations/scheduler'
 export const dynamic = 'force-dynamic'
 
 async function handle(request: Request) {
-  const cronSecret = process.env.CRON_SECRET
-  const authHeader = request.headers.get('authorization')
-  if (process.env.NODE_ENV === 'production') {
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-  }
+  if (!cronAllowed(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
     const result = await tickAutomations()
     return NextResponse.json({ success: true, ...result })

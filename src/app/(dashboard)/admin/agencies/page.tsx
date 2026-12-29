@@ -11,6 +11,7 @@ import { ALWAYS_REQUIRED, DEFAULT_COMMON_FIELDS, commonCandidates } from "@/lib/
 import { loadIntakeCatalog } from "@/lib/intake/catalog";
 import { agentsLaunched } from "@/lib/agency-agents/launch";
 import { auth } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { agencyChecklists, onboardingMatrix } from "@/lib/platform-health/onboarding";
 import type { AgencyOnboardingData } from "@/components/health/AgencyOnboarding";
@@ -38,12 +39,11 @@ async function loadCommonRows(): Promise<CommonFieldRow[]> {
 }
 
 export default async function AgenciesPage({ searchParams }: { searchParams: Promise<{ platform?: string; open?: string }> }) {
-  const [agencies, session, { platform, open }] = await Promise.all([listAgencies(), auth(), searchParams]);
-  const user = session?.user?.id
-    ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { role: true } })
-    : null;
+  const session = await auth();
+  if (!session?.user) redirect("/login");
+  const [agencies, { platform, open }] = await Promise.all([listAgencies(), searchParams]);
   // The platform account is ADMIN only; the rest of the agency page is for the whole team.
-  const isAdmin = user?.role === "ADMIN";
+  const isAdmin = session.user.role === "ADMIN";
   const account = isAdmin ? await getPlatformAccount() : null;
   // The AI agents launch switch is ADMIN only (setAgentsLaunched checks the role again).
   const launched = isAdmin ? await agentsLaunched() : false;
@@ -54,7 +54,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
   const onboarding: Record<string, AgencyOnboardingData> = Object.fromEntries(
     matrix.map((a) => [a.agencyId, { ...a, checklist: checklistById.get(a.agencyId) ?? [] }]),
   );
-  const canEditOnboarding = user?.role === "ADMIN" || user?.role === "MANAGER";
+  const canEditOnboarding = session.user.role === "ADMIN" || session.user.role === "MANAGER";
   const commonRows = canEditOnboarding ? await loadCommonRows() : null;
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6 lg:p-8">

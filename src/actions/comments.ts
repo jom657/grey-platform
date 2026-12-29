@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
-import { queueEmail, queueEmailWithRoleCheck } from "./email";
+import { queueEmail, queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 import { createMentionNotifications, createRoleFilteredMentionNotifications } from "./notifications";
 import { filterRecipientsByRole, isContentClientSafe } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";

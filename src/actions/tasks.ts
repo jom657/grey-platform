@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { Priority } from "@prisma/client";
 import { syncTaskReminders } from "./reminders";
-import { queueEmail, queueEmailWithRoleCheck } from "./email";
+import { queueEmail, queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 import { getManagersForProject } from "@/lib/notification-permissions";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import { rejectIfClient } from "@/lib/role-guards";

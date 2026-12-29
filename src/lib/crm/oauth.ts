@@ -74,9 +74,9 @@ export function getRedirectUri(): string {
   return `${base}/api/integrations/crm/oauth/callback`;
 }
 
-/** Builds the consent URL that kicks off the install. The admin page
- *  renders a button that opens this in a new tab. */
-export function buildInstallUrl(state?: string): string {
+/** Builds the consent URL that kicks off the install. Only the start route
+ *  uses it: `state` also proves, on the way back, who started it. */
+export function buildInstallUrl(state: string): string {
   const clientId = process.env.GHL_CLIENT_ID;
   if (!clientId) throw new Error("GHL_CLIENT_ID is not set");
 
@@ -85,8 +85,8 @@ export function buildInstallUrl(state?: string): string {
     redirect_uri: getRedirectUri(),
     client_id: clientId,
     scope: REQUESTED_SCOPES.join(" "),
+    state,
   });
-  if (state) params.set("state", state);
 
   return `${AUTHORIZE_URL}?${params.toString()}`;
 }

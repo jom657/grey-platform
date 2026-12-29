@@ -3,6 +3,9 @@
 const rejectIfClient = jest.fn();
 jest.mock("@/lib/role-guards", () => ({ rejectIfClient: () => rejectIfClient() }));
 
+const findUser = jest.fn();
+jest.mock("@/lib/prisma", () => ({ __esModule: true, default: { user: { findUnique: (a: unknown) => findUser(a) } } }));
+
 import * as broadcaster from "@/lib/agents/skills/run-broadcaster";
 import { GET } from "../route";
 
@@ -33,3 +36,28 @@ it.each(["website:x", "agent-chat:x", "website%3Ax", "agent-chat%3Ax", "", "r".r
     expect(subscribe).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  ["switched off", { role: "MEMBER", isActive: false }],
+  ["made a client", { role: "CLIENT", isActive: true }],
+  ["deleted", null],
+])("closes at the next ping when the viewer is %s, and lets go", async (_case, user) => {
+  jest.useFakeTimers();
+  try {
+    const unsubscribe = jest.spyOn(broadcaster, "unsubscribeRun").mockClear();
+    findUser.mockResolvedValue({ role: "MEMBER", isActive: true });
+    const reader = (await get("r1")).body!.getReader();
+    await reader.read(); // subscribed
+    await jest.advanceTimersByTimeAsync(25_000);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(": ping\n\n");
+    expect(unsubscribe).not.toHaveBeenCalled();
+    findUser.mockResolvedValue(user);
+    await jest.advanceTimersByTimeAsync(25_000);
+    await reader.read(); // the ping that asked
+    expect((await reader.read()).done).toBe(true);
+    expect(findUser).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: "u1" } }));
+    expect(unsubscribe).toHaveBeenCalledWith("r1", expect.anything());
+  } finally {
+    jest.useRealTimers();
+  }
+});

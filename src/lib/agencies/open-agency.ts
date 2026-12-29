@@ -92,7 +92,7 @@ export function isPrefetchRequest(req: Request): boolean {
   return purpose.includes("prefetch");
 }
 
-/** An active team user: auth() plus the database role, re-read (it must still match the token). */
+/** An active team user (auth() re-reads the user on every request). */
 export async function isActiveTeamUser(): Promise<boolean> {
   const session = await auth();
   const userId = session?.user?.id;

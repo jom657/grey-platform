@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { unsubscribeByToken } from "@/actions/email";
+import { unsubscribeByToken } from "@/lib/notifications/email-queue";
 
 /**
  * POST /api/email/unsubscribe

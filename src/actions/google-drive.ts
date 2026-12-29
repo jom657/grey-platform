@@ -44,13 +44,6 @@ async function canManageProject(projectId: string): Promise<boolean> {
 }
 
 /**
- * Check if Google Drive integration is configured
- */
-export async function checkDriveConfigured(): Promise<boolean> {
-  return isDriveConfigured();
-}
-
-/**
  * Validate a Google Drive folder URL (any authenticated user)
  */
 export async function validateDriveFolder(url: string): Promise<ActionResult> {
@@ -192,6 +185,7 @@ export async function getProjectsWithDriveSettings(): Promise<
  * Get the system-level General Drive folder ID
  */
 export async function getGeneralDriveFolderId(): Promise<string | null> {
+  if (!(await auth())?.user) return null;
   const settings = await prisma.systemSettings.findUnique({
     where: { id: "singleton" },
     select: { generalDriveFolderId: true },

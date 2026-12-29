@@ -3,6 +3,8 @@
  */
 const m = {
   prefFind: jest.fn(),
+  prefFindMany: jest.fn(),
+  emailFindMany: jest.fn(),
   userFind: jest.fn(),
   userFindMany: jest.fn(),
   emailCreate: jest.fn(),
@@ -15,9 +17,9 @@ const m = {
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    userNotificationPreference: { findUnique: (...a: unknown[]) => m.prefFind(...a) },
+    userNotificationPreference: { findUnique: (...a: unknown[]) => m.prefFind(...a), findMany: (...a: unknown[]) => m.prefFindMany(...a) },
     user: { findUnique: (...a: unknown[]) => m.userFind(...a), findMany: (...a: unknown[]) => m.userFindMany(...a) },
-    emailQueue: { create: (...a: unknown[]) => m.emailCreate(...a), findFirst: (...a: unknown[]) => m.emailFindFirst(...a) },
+    emailQueue: { create: (...a: unknown[]) => m.emailCreate(...a), findFirst: (...a: unknown[]) => m.emailFindFirst(...a), findMany: (...a: unknown[]) => m.emailFindMany(...a) },
     notification: { create: (...a: unknown[]) => m.notifCreate(...a), createMany: (...a: unknown[]) => m.notifCreateMany(...a) },
     task: { findUnique: (...a: unknown[]) => m.taskFind(...a) },
     reminder: { create: (...a: unknown[]) => m.reminderCreate(...a) },
@@ -36,8 +38,9 @@ jest.mock("@/lib/email-context", () => ({}));
 jest.mock("@/lib/email-templates", () => ({}));
 jest.mock("@/lib/email-templates/base-layout", () => ({ withEmailBrand: jest.fn() }));
 
-import { queueEmail, queueEmailWithRoleCheck } from "../email";
-import { createNotification, createMentionNotifications, createRoleFilteredMentionNotifications, createRoleFilteredNotification } from "../notifications";
+import { sendEmail } from "@/lib/email";
+import { processEmailQueue, queueEmail, queueEmailWithRoleCheck, sendWeeklyDigests } from "@/lib/notifications/email-queue";
+import { createMentionNotifications, createRoleFilteredMentionNotifications } from "../notifications";
 import { createReminder } from "../reminders";
 
 const asAgency = (id: string) => ({ id, role: "AGENCY", isActive: true, email: `${id}@x.test`, name: id });
@@ -66,9 +69,20 @@ describe("team notifications skip agency users", () => {
     expect(m.emailCreate).not.toHaveBeenCalled();
   });
 
-  it("createNotification creates nothing for an agency user", async () => {
-    expect(await createNotification("agency", "t1", "CUSTOM", "a", "b")).toEqual({ success: true });
-    expect(m.notifCreate).not.toHaveBeenCalled();
+  it.each(["MENTION", "TASK_ASSIGNED"] as const)("queueEmail sends and queues no %s for a switched-off member", async (type) => {
+    m.userFind.mockResolvedValue({ id: "off", role: "MEMBER", isActive: false, email: "off@x.test", name: "Off" });
+    expect(await queueEmail("off", type, { projectId: "p1" })).toEqual({ success: true, queued: false, sent: false });
+    expect(m.emailCreate).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("the weekly summary and the waiting emails leave switched-off members out", async () => {
+    m.prefFindMany.mockResolvedValue([]);
+    m.emailFindMany.mockResolvedValue([]);
+    await sendWeeklyDigests();
+    expect(m.prefFindMany.mock.calls[0][0].where.user).toEqual({ isActive: true, role: { not: "AGENCY" } });
+    await processEmailQueue();
+    expect(m.emailFindMany.mock.calls[0][0].where.user).toEqual({ isActive: true });
   });
 
   it("mention helpers drop agency ids before creating rows", async () => {
@@ -80,13 +94,6 @@ describe("team notifications skip agency users", () => {
     m.notifCreateMany.mockClear();
     await createRoleFilteredMentionNotifications("t1", ["agency"]);
     expect(m.notifCreateMany).not.toHaveBeenCalled();
-  });
-
-  it("createRoleFilteredNotification drops agency ids", async () => {
-    await createRoleFilteredNotification("TASK_ASSIGNED" as never, ["agency", "team"], "t1", "CUSTOM" as never, "a", "b");
-    expect(m.notifCreateMany).toHaveBeenCalledTimes(1);
-    const rows = m.notifCreateMany.mock.calls[0][0].data;
-    expect(rows.map((d: { userId: string }) => d.userId)).toEqual(["team"]);
   });
 
   it("createReminder refuses an AGENCY session", async () => {

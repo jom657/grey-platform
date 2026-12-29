@@ -26,10 +26,11 @@ describe("auth()", () => {
     await expect(auth()).resolves.toBeNull();
   });
 
-  it("returns team sessions unchanged", async () => {
+  it("returns the session of an active team member", async () => {
     const s = session("MEMBER");
     mockBaseAuth.mockResolvedValue(s);
-    await expect(auth()).resolves.toBe(s);
+    userFindUnique.mockResolvedValue({ role: "MEMBER", isActive: true });
+    await expect(auth()).resolves.toEqual(s);
   });
 
   it("an existing auth()-guarded action treats an agency user as signed out, without reading data", async () => {

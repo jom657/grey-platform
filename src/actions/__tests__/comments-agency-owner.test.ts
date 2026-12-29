@@ -20,7 +20,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/auth", () => ({ auth: jest.fn(async () => ({ user: { id: "client1", role: "CLIENT" } })) }));
 jest.mock("@/lib/activity", () => ({ logActivity: jest.fn(), ActivityTypes: {} }));
-jest.mock("../email", () => ({
+jest.mock("@/lib/notifications/email-queue", () => ({
   queueEmail: jest.fn(),
   queueEmailWithRoleCheck: (...a: unknown[]) => m.queue(...a),
 }));

@@ -64,7 +64,8 @@ AGENT_ENCRYPTION_KEY="<64-hex>"   # legacy single key; ignored when AGENT_ENCRYP
 # the agency's own GOOGLE_GMAIL connection, else the grey account in the agency's
 # name, else it isn't sent. Magnet is an agency like any other.
 
-# Cron security - optional (used by /api/email/digest route auth)
+# Cron security. In production /api/email/digest, /api/email/send and /api/automations/tick
+# refuse everyone until this is set, then answer only "Authorization: Bearer <CRON_SECRET>".
 CRON_SECRET="your-cron-secret"
 
 # node-cron scheduler (src/lib/scheduler.ts) runs only when NODE_ENV=production.
