@@ -57,6 +57,10 @@ export async function runWebsiteBuilder(o: RunOptions): Promise<BuilderResult> {
   return withSidecarAbortErrors(o.signal, () => runInner(o));
 }
 
+/** The entries of a list from the builder that are objects with these texts. One bad entry must not cost the reply. */
+const entriesWith = <T>(list: unknown, ...texts: string[]): T[] =>
+  Array.isArray(list) ? list.filter((e) => typeof e === "object" && e !== null && texts.every((k) => typeof e[k] === "string")) : [];
+
 async function runInner(o: RunOptions): Promise<BuilderResult> {
   // Field by field: a caller's wider object must not send anything extra.
   const request: BuilderRequest = {
@@ -83,8 +87,8 @@ async function runInner(o: RunOptions): Promise<BuilderResult> {
   return {
     result: done.result as string,
     sessionId: typeof done.sessionId === "string" ? done.sessionId : null,
-    files: Array.isArray(done.files) ? (done.files as BuilderDone["files"]) : [],
-    skipped: Array.isArray(done.skipped) ? (done.skipped as BuilderDone["skipped"]) : [],
+    files: entriesWith<BuilderDone["files"][number]>(done.files, "name", "base64"),
+    skipped: entriesWith<BuilderDone["skipped"][number]>(done.skipped, "name"),
     stage: isWebsiteStage(build?.stage) ? build.stage : null,
     stagingUrl: safeStagingUrl(build?.stagingUrl),
   };

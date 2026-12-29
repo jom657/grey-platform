@@ -50,12 +50,12 @@ it("uses the email when the user has no name", async () => {
 });
 
 it.each([
-  ["an agency owner", { role: "AGENCY", isActive: true }],
-  ["a client", { role: "CLIENT", isActive: true }],
+  ["someone now an agency owner", { role: "AGENCY", isActive: true }],
+  ["someone now a client", { role: "CLIENT", isActive: true }],
   ["someone switched off", { role: "ADMIN", isActive: false }],
   ["a deleted user", null],
-])("refuses %s, whatever the session says", async (_who, row) => {
-  signedIn({ id: "u1", role: "ADMIN" });
+])("refuses %s whose old session still says MEMBER", async (_who, row) => {
+  signedIn({ id: "u1", role: "MEMBER" });
   dbUser(row);
   expect(await websiteUser()).toBeNull();
 });

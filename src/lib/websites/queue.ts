@@ -15,7 +15,8 @@ export type WebsiteJob = { messageId: string };
 const websiteQueue = new Queue<WebsiteJob>(WEBSITE_QUEUE, {
   connection: getRedisConnection(),
   // A job only throws before its reply is claimed (the database is away), so trying again for about
-  // 4 minutes never runs a step twice.
+  // 4 minutes never runs a step twice. After a last failed try nothing is written, as the database is
+  // still away: the reply stays QUEUED, and failStaleReplies (read.ts) ends it once it is 2 hours old.
   defaultJobOptions: { attempts: 8, backoff: { type: "exponential", delay: 2_000 }, removeOnComplete: 200, removeOnFail: 200 },
 });
 

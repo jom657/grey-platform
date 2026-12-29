@@ -122,6 +122,17 @@ describe("a finished step", () => {
     expect(reply()).toMatchObject({ status: "DONE", content: "The homepage is ready." });
   });
 
+  it("keeps the lines about files that weren't saved after more status lines than are stored", async () => {
+    run.mockImplementation(async (o) => {
+      for (let i = 0; i < 250; i++) o.onFrame?.({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write" }] } });
+      return result({ files: [file("../bad.md")], skipped: [{ name: "video.mp4", reason: "too large" }] });
+    });
+    await runWebsiteMessage("m2", { run });
+    const lines = reply().toolEvents as string[];
+    expect(lines).toHaveLength(200);
+    expect(lines.slice(-3)).toEqual(["Writing a file…", "File not saved: video.mp4", "File not saved: ../bad.md (name not allowed)"]);
+  });
+
   it("cuts a reply that is too long", async () => {
     run.mockResolvedValue(result({ result: "x".repeat(100_001) }));
     await runWebsiteMessage("m2", { run });
@@ -159,6 +170,22 @@ describe("a reply that ended meanwhile", () => {
     expect(reply()).toMatchObject({ status: "STOPPED", error: "Stopped." });
     saveNothing();
     expect(broadcast).toHaveBeenLastCalledWith("website:b1", { type: "error", message: "Stopped." });
+    expect(abortRun("m2")).toBe(false); // unregistered
+  });
+
+  it("isn't run when Stop came just after it was taken, before it could be aborted", async () => {
+    const take = mockDb.client.websiteMessage.updateMany.getMockImplementation()!;
+    mockDb.client.websiteMessage.updateMany.mockImplementationOnce(async (args) => {
+      const taken = await take(args);
+      expect(abortRun("m2")).toBe(false); // not registered yet, so Stop marks it itself
+      Object.assign(reply(), { status: "STOPPED", error: "Stopped." });
+      return taken;
+    });
+    await runWebsiteMessage("m2", { run });
+    expect(run).not.toHaveBeenCalled();
+    expect(reply()).toMatchObject({ status: "STOPPED", error: "Stopped." });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(rows.notification).toEqual([]);
     expect(abortRun("m2")).toBe(false); // unregistered
   });
 

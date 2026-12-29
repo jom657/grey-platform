@@ -84,6 +84,9 @@ export async function runWebsiteMessage(
   let notice: string | null = null;
 
   try {
+    // A Stop between the claim and registerRun found no run to abort and marked the reply itself.
+    const taken = await prisma.websiteMessage.findUnique({ where: { id: message.id }, select: { status: true } });
+    if (taken?.status !== "RUNNING") return;
     send({ type: "status", text: "Starting…" });
 
     const history = await prisma.websiteMessage.findMany({
@@ -154,7 +157,8 @@ export async function runWebsiteMessage(
           content,
           finishedAt: now(),
           error: null,
-          toolEvents: [...toolEvents, ...notSaved].slice(0, MAX_TOOL_EVENTS),
+          // The lines about files stay when there are too many: the reply shows them.
+          toolEvents: [...toolEvents.slice(0, Math.max(0, MAX_TOOL_EVENTS - notSaved.length)), ...notSaved].slice(0, MAX_TOOL_EVENTS),
           ...usageColumns(usage.total()),
         },
       });

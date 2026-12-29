@@ -24,17 +24,20 @@ const BRAIN_KEYS = [
   "competitorList",
 ];
 
-/** The folder name: safe for a disk, and the id's tail keeps two clients of one name apart. */
-export function websiteSlug(client: { id: string; businessName: string }, tail = client.id.slice(-6)): string {
-  const name = client.businessName
+/** Only a-z, 0-9 and single dashes, never at the ends. */
+const slugPart = (text: string, max?: number) =>
+  text
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-/, "")
-    .slice(0, 30)
+    .slice(0, max)
     .replace(/-$/, "");
-  return `${name || "site"}-${tail}`;
+
+/** The folder name: safe for a disk (always ^[a-z0-9-]+$), and the id's tail keeps two clients of one name apart. */
+export function websiteSlug(client: { id: string; businessName: string }, tail = client.id.slice(-6)): string {
+  return [slugPart(client.businessName, 30) || "site", slugPart(tail)].filter(Boolean).join("-");
 }
 
 /** The folder of a client's next build: always their first build's, also after a rename, and never another client's. */
@@ -45,6 +48,9 @@ export async function clientSlug(client: { id: string; businessName: string }): 
     select: { slug: true },
   });
   if (first) return first.slug;
+  // Not locked. Two first builds of one client at once get the same slug, unless the client is renamed
+  // in between. Two clients could share one only when their names (cut at 30) and the last 6 characters
+  // of their ids are the same and both start their first build in the same moment.
   const slug = websiteSlug(client);
   const taken = await prisma.websiteBuild.findFirst({ where: { slug, clientAccountId: { not: client.id } }, select: { id: true } });
   return taken ? websiteSlug(client, client.id) : slug;

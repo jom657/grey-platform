@@ -30,6 +30,9 @@ beforeEach(() => {
     mockDb.add("websiteFile", { id, name, mimeType, size: body.length, data: Buffer.from(body) });
   file("csv", "report.csv", "text/csv", "a,b\n1,2\n");
   file("png", "hero.png", "image/png", "png");
+  file("jpg", "hero.jpg", "image/jpeg", "jpg");
+  file("webp", "hero.webp", "image/webp", "webp");
+  file("svg", "logo.svg", "image/svg+xml", "<svg><script>x</script></svg>");
   file("html", "page.html", "text/html", "<script>x</script>");
   file("odd", 'x"\r\nSet-Cookie: a=b', "text/html\r\nX-Bad: 1", "odd");
   as("member");
@@ -92,8 +95,13 @@ describe("GET /api/websites/files/[fileId]", () => {
     expect(disposition(await get("png", "?inline=true"))).toMatch(/^attachment;/);
   });
 
-  it("html is a download even with ?inline=1", async () => {
-    const res = await get("html", "?inline=1");
+  it("opens a jpeg and a webp inline too", async () => {
+    expect(disposition(await get("jpg", "?inline=1"))).toMatch(/^inline; filename="hero.jpg"/);
+    expect(disposition(await get("webp", "?inline=1"))).toMatch(/^inline; filename="hero.webp"/);
+  });
+
+  it.each(["html", "svg"])("%s, which can hold a script, is a download even with ?inline=1", async (id) => {
+    const res = await get(id, "?inline=1");
     expect(disposition(res)).toMatch(/^attachment;/);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("cache-control")).toBe("private, no-store");

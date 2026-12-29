@@ -47,6 +47,12 @@ describe("websiteSlug", () => {
     expect(websiteSlug({ id: "clx0000000000abc123", businessName: "x".repeat(90) })).toMatch(/^x{30}-abc123$/);
   });
 
+  it("cleans the id like the name, so the folder is only a-z, 0-9 and dashes", () => {
+    expect(websiteSlug({ id: "old_AB/9.x", businessName: "Ace" })).toBe("ace-ab-9-x");
+    expect(websiteSlug({ id: "Old_AB/9.x", businessName: "Ace" }, "Old_AB/9.x")).toBe("ace-old-ab-9-x");
+    for (const id of ["______", "é", "a_b__", "../../x"]) expect(websiteSlug({ id, businessName: "Ace" })).toMatch(/^ace(-[a-z0-9]+)*$/);
+  });
+
   it("never doubles the dash where the name is cut", () => {
     expect(websiteSlug({ id: "clx0000000000abc123", businessName: `${"x".repeat(29)} plumbing` })).toBe(`${"x".repeat(29)}-abc123`);
   });

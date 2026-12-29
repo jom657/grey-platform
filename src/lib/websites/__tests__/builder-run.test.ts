@@ -100,6 +100,18 @@ describe("the answer", () => {
     expect(await runWith({ build: { stage, stagingUrl } })).toMatchObject({ stage: null, stagingUrl: null });
   });
 
+  it("drops files and skipped entries it can't read, and keeps the reply and the rest", async () => {
+    const good = { name: "brief.md", size: 1, base64: "eA==" };
+    const files = [null, "x", 7, ["a"], { name: "a.md" }, { base64: "eA==" }, { name: 5, base64: "eA==" }, { name: "b.md", base64: null }, good];
+    const skipped = [null, "x", {}, { name: 5 }, { name: "video.mp4", reason: "too large" }];
+    expect(await runWith({ files, skipped })).toMatchObject({ result: "built", files: [good], skipped: [{ name: "video.mp4", reason: "too large" }] });
+  });
+
+  it.each([[undefined], [5], [{ text: "x" }]])("keeps the last good done frame when a later one's result is %j", async (result) => {
+    post.mockResolvedValue(streamRes([{ type: "done", result: "first" }, { ...done, build: { stage: "brief" } }, { type: "done", result, build: { stage: "launch" } }]));
+    expect(await runWebsiteBuilder(base)).toMatchObject({ result: "built", sessionId: "s1", stage: "brief" });
+  });
+
   it("logs which skills release ran, with the run id", async () => {
     const r = await runWith({ version: "2026.12.1" });
     expect(log.mock.calls).toEqual([["[websites] run r1 used skills release 2026.12.1"]]);

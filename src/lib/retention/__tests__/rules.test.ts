@@ -59,6 +59,14 @@ describe("retention rules cover every model", () => {
     }
   });
 
+  it("a website build goes after 730 days, and never while it has a message from that time", () => {
+    const rule = RETENTION_RULES.find((r) => r.name === "WebsiteBuild.idle");
+    expect(rule).toMatchObject({ table: "WebsiteBuild", action: "delete", olderThan: { column: "updatedAt", days: 730 } });
+    expect(rule?.extraWhere).toBe(
+      `NOT EXISTS (SELECT 1 FROM "WebsiteMessage" m WHERE m."buildId" = "WebsiteBuild"."id" AND m."createdAt" >= $1)`,
+    );
+  });
+
   it("rule names are unique, batch is 5000 and every rule's table and time column exist in the schema", () => {
     expect(new Set(RETENTION_RULES.map((r) => r.name)).size).toBe(RETENTION_RULES.length);
     for (const r of RETENTION_RULES) {
