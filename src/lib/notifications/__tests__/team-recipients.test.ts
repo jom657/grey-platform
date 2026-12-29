@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { isAgencyUser, withoutAgencyUsers } from "../team-recipients";
+import { withoutAgencyUsers } from "../team-recipients";
 
 const findMany = jest.fn();
 const findUnique = jest.fn();
@@ -31,12 +31,5 @@ describe("team recipients", () => {
   it("does not query for an empty list", async () => {
     expect(await withoutAgencyUsers([])).toEqual([]);
     expect(findMany).not.toHaveBeenCalled();
-  });
-
-  it("isAgencyUser reads the role", async () => {
-    findUnique.mockResolvedValueOnce({ role: "AGENCY" }).mockResolvedValueOnce({ role: "ADMIN" }).mockResolvedValueOnce(null);
-    expect(await isAgencyUser("a")).toBe(true);
-    expect(await isAgencyUser("b")).toBe(false);
-    expect(await isAgencyUser("c")).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { ProjectKind } from "@prisma/client";
 import { HOUSE_AGENCY_ID } from "@/lib/agencies/constants";
-import { queueEmail, queueEmailWithRoleCheck } from "./email";
+import { queueEmail, queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 import {ClientAgencyConflictError,
   ensureClientAccount,

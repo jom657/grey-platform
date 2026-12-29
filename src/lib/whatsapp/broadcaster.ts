@@ -42,7 +42,10 @@ export function broadcastConnected(phoneNumber: string) {
 
 // ── Feed SSE clients (per-project message feed) ────────────────────────────
 type FeedSink = { enqueue: (chunk: Uint8Array) => void };
-const feedClients = new Map<string, Set<FeedSink>>();
+// Kept on globalThis: the production build loads this module once for pages and their actions (a message
+// sent from the chat panel) and once for API routes and background work (the feed itself).
+const g = globalThis as typeof globalThis & { __whatsappFeeds?: Map<string, Set<FeedSink>> };
+const feedClients = (g.__whatsappFeeds ??= new Map<string, Set<FeedSink>>());
 
 export function subscribeFeed(projectId: string, ctrl: FeedSink) {
   if (!feedClients.has(projectId)) feedClients.set(projectId, new Set());

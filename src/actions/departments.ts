@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { queueEmail } from "./email";
+import { queueEmail } from "@/lib/notifications/email-queue";
 
 export interface DepartmentState {
   error?: string;

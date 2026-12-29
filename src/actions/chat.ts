@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
-import { queueEmail } from "./email";
+import { queueEmail } from "@/lib/notifications/email-queue";
 
 // ---------------------------------------------------------------------------
 // Types

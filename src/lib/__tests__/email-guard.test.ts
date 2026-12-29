@@ -130,7 +130,7 @@ import { sendClientUpdate } from "@/actions/agents/project-invocation";
 import { requestClientCode } from "@/actions/client-auth";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 import { requestPasswordReset } from "@/actions/auth";
-import { sendDailyDigests } from "@/actions/email";
+import { sendDailyDigests } from "@/lib/notifications/email-queue";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const membership = requireProjectMembership as jest.Mock;

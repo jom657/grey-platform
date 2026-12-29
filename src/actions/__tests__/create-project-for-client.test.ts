@@ -17,7 +17,7 @@ jest.mock("@/lib/prisma", () => ({
     agency: { findUnique: jest.fn() },
   },
 }));
-jest.mock("../email", () => ({ queueEmail: jest.fn(), queueEmailWithRoleCheck: jest.fn() }));
+jest.mock("@/lib/notifications/email-queue", () => ({ queueEmail: jest.fn(), queueEmailWithRoleCheck: jest.fn() }));
 jest.mock("@/lib/activity", () => ({ logActivity: jest.fn(), ActivityTypes: {} }));
 jest.mock("@/lib/onboarding/services", () => ({
   ClientAgencyConflictError: class extends Error {},
