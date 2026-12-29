@@ -208,7 +208,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <a class="view a" href="#part-agency"><b>Agency portal</b><span>Each agency's own workspace. Clients, reports, tools, AI agent.</span></a>
   <a class="view c" href="#part-client"><b>Client view</b><span>The end client. Fills in a form, gives access, reads a report.</span></a>
 </div>
-<p>Looking for the AI agent? See <a href="#team-ai-agent">AI agent for our team</a> or <a href="#agency-agents">AI agent for agencies</a>.</p>
+<p>Looking for the AI agent? See <a href="#team-ai-agent">AI agent for our team</a> or <a href="#agency-agents">AI agent for agencies</a>. Setting up a tool? Go to <a href="#part-setup">Set up tools and automations</a>.</p>
 
 <!-- ============================================================ -->
 <section class="part" id="part-start">
@@ -475,7 +475,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p>Filter by due date (overdue, today, this week, no date) and toggle <b>Show completed</b> / <b>Hide completed</b>.</p>
 </section>
 
-<section class="topic" id="team-automations" data-updated="2026-12-11">
+<section class="topic" id="team-automations" data-updated="2026-12-29">
   <h3>Automations</h3>
   <p class="who"><span class="chip mgr">Admin + manager</span></p>
   <p class="lede">"Background agents that surface work for the team to act on." Each card shows when it last ran and runs next, what's new today, and an on/off switch.</p>
@@ -483,7 +483,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <figure class="shot"><img src="img/team-automations.jpg" width="1440" height="900" alt="Automations list" loading="lazy"><figcaption>The automations list.</figcaption></figure>
     <figure class="shot"><img src="img/team-automation-detail.jpg" width="1440" height="900" alt="An automation's runs" loading="lazy"><figcaption>One automation: counts at the top, then tabs.</figcaption></figure>
   </div>
-  <p>Open one for its tabs: <b>How it works</b>, <b>Review</b> (highlights only), <b>Results</b> or <b>Runs</b>, <b>Clients</b> and <b>Settings</b>. An automation an agency doesn't have shows "Not turned on for this agency".</p>
+  <p>Open one for its tabs: <b>How it works</b>, <b>Review</b> (highlights only), <b>Results</b> or <b>Runs</b>, <b>Clients</b> and <b>Settings</b>. An automation an agency doesn't have shows "Not turned on for this agency". To set one up, follow <a href="#setup-automations">Set up an automation</a>.</p>
   <aside class="note">Members see Automations in the sidebar, but clicking it sends them back to Health.</aside>
 </section>
 
@@ -608,7 +608,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 </section>
 
-<section class="topic" id="agency-settings-features" data-updated="2026-12-11">
+<section class="topic" id="agency-settings-features" data-updated="2026-12-29">
   <h3>Settings › Features</h3>
   <p class="who"><span class="chip agency">Agency: read only</span> <span class="chip mgr">Team: switches</span></p>
   <figure class="shot"><img src="img/agency-settings-features.jpg" width="1440" height="900" alt="Features tab with tool switches" loading="lazy"><figcaption>Features as the team sees it: switches per tool, with "Agency can press Run now" under each.</figcaption></figure>
@@ -616,6 +616,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Grouped under <b>Tools</b>, <b>Automations</b> and <b>AI agents</b>. AI agents is one switch for the whole AI agent.</li>
     <li>Agencies see On/Off pills. A feature that's off says "Contact your account manager to add this". One that's on but missing its login shows why, with a Connect link.</li>
     <li>Our team switches features on and off and decides per tool whether the "Agency can press Run now". That is off by default.</li>
+    <li>After switching a tool on, follow its steps in <a href="#part-setup">Set up tools and automations</a>.</li>
   </ul>
 </section>
 
@@ -788,7 +789,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <p>Pick a client from the dropdown at the top. On-demand panels: <b>Site Health</b>, <b>Rank tracker</b> and <b>Backlinks</b>; they show the last stored result and can be refreshed. <b>AI visibility</b> is checked monthly (see <a href="#agency-ai-visibility">AI visibility</a>).</p>
 </section>
 
-<section class="topic" id="agency-ai-visibility" data-updated="2026-12-11">
+<section class="topic" id="agency-ai-visibility" data-updated="2026-12-29">
   <h3>AI visibility</h3>
   <p class="who"><span class="chip agency">Agency</span> <span class="chip team">Team</span></p>
   <p class="lede">Do ChatGPT, Gemini and Google AI Mode recommend this client when customers ask for its services in its cities? Checked once a month, with a trend.</p>
@@ -808,6 +809,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   <h3>Tools</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <p class="lede">Every tool page has the same shape: <b>To review</b>, <b>Clients</b> and <b>History</b> tabs. <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) chooses which of your clients use the tool. It doesn't create new clients.</p>
+  <p>Setting one up for the first time? Follow the steps: <a href="#setup-gbp">Business Profile</a>, <a href="#setup-lsa">Local Services Ads</a>, <a href="#setup-content">Content</a>, <a href="#setup-seo-fixes">SEO Fixes</a> or <a href="#setup-map-grids">Map grids</a>.</p>
   <figure class="shot"><img src="img/agency-tool-gbp.jpg" width="1440" height="900" alt="Business Profile tool, Clients tab" loading="lazy"><figcaption>Business Profile › Clients: the counts and search on top, then one row per client with its switch, <b>Settings</b> and <b>Run now</b>. The clients in these pictures are made up.</figcaption></figure>
   <p>The Clients tab starts with how many clients are <b>On</b>, <b>Off</b>, <b>Needs setup</b> or have a <b>Problem</b>. Click one to see only those clients, or type a name in <b>Search clients</b>.</p>
   <ul>
@@ -952,15 +954,252 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 </section>
 
 <!-- ============================================================ -->
+<section class="part" id="part-setup">
+<header><h2>Set up tools and automations</h2><p>Step by step, one tool at a time: what to connect, which switches to use, and how to check it works.</p></header>
+
+<section class="topic" id="setup-first" data-updated="2026-12-29">
+  <h3>Before you set up any tool</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
+  <p class="lede">Every tool needs the same four things. Do these once and the steps for each tool are short.</p>
+  <ol class="steps">
+    <li><b>The tool is on for the agency.</b> Our team turns it on in the agency's <b>Settings › Features</b>. New agencies start with <b>GBP Automation</b> and <b>LSA Automation</b> on; the other tools below are off.</li>
+    <li><b>The login is connected.</b> In <b>Settings › Connected accounts</b>, sign in to the account the tool uses. See <a href="#agency-settings-accounts">Connected accounts</a>.</li>
+    <li><b>The client's account is linked.</b> On the client's page, <b>Setup</b> tab, check that the service says "Linked" under <b>Accounts</b>. If not, agencies press <b>Change accounts</b>; our team uses the <b>Data sources</b> card.</li>
+    <li><b>The client's Brain is filled in.</b> On the same tab, <b>Brain</b> › <b>Fill from website</b>, then check it and save. Replies, posts and fixes are written from it.</li>
+  </ol>
+  <table>
+    <tr><th>Tool</th><th>Account it needs</th><th>Who turns on a client</th><th>What runs by itself</th></tr>
+    <tr><td><a href="#setup-gbp">Business Profile</a></td><td>Google Business Profile</td><td>Agency or team</td><td>Review replies, alerts and posts</td></tr>
+    <tr><td><a href="#setup-lsa">Local Services Ads</a></td><td>Google Ads</td><td>Agency or team</td><td>Lead replies, follow-ups and lead ratings</td></tr>
+    <tr><td><a href="#setup-content">Content</a></td><td>WordPress (optional)</td><td>Team only</td><td>Blog posts on a schedule</td></tr>
+    <tr><td><a href="#setup-seo-fixes">SEO Fixes</a></td><td>Search Console</td><td>On unless switched off</td><td>A weekly scan for page fixes</td></tr>
+    <tr><td><a href="#setup-map-grids">Map grids</a></td><td>None</td><td>Agency or team</td><td>A monthly scan</td></tr>
+    <tr><td><a href="#setup-ai-visibility">AI visibility</a></td><td>None</td><td>Automatic</td><td>A monthly check</td></tr>
+  </table>
+  <aside class="warn"><b>Nothing runs or sends by itself yet.</b> Until the platform goes fully live you can set everything up, but scheduled runs, replies and posts wait. See <a href="#start-safe-mode">Why nothing is being sent yet</a>. Whatever you switch on now starts at launch, so leave the automatic options off for clients you haven't checked.</aside>
+</section>
+
+<section class="topic" id="setup-gbp" data-updated="2026-12-29">
+  <h3>Set up Business Profile (GBP): reviews and posts</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
+  <p class="lede">Watches a client's Google reviews, writes or posts replies, and drafts Business Profile posts. Reviews and posts are set up separately.</p>
+  <p class="where">Where: <b>Tools › Business Profile</b> in the agency portal. Team: <b>GBP</b> in the sidebar, then <b>Open</b> on the agency.</p>
+
+  <h4>1. Connect and turn on</h4>
+  <ol class="steps">
+    <li>In <b>Settings › Connected accounts</b>, find <b>Google Business Profile login</b> and press <b>Sign in with Google</b>. Tick every box on Google's screen.</li>
+    <li>On the client's <b>Setup</b> tab, link its <b>Business Profile</b> location.</li>
+    <li>Open <b>Tools › Business Profile</b>, tab <b>Clients</b>. A client that says "Needs setup" is still missing one of the two steps above: press <b>Fix</b>.</li>
+    <li>Press <b>Turn on clients</b>, tick the clients and confirm. A client used for the first time starts safely: replies by hand, no automatic posts.</li>
+  </ol>
+
+  <h4>2. Set up review replies</h4>
+  <figure class="shot"><img src="img/agency-tool-gbp-settings.jpg" width="1440" height="900" alt="Business Profile settings with Automation, Reply mode and Reply voice" loading="lazy"><figcaption>Press <b>Settings</b> on the client's row. Review settings are at the top.</figcaption></figure>
+  <ol class="steps">
+    <li>Under Automation, check that <b>Enabled</b> is on. It turns the client's review replies and alerts on or off.</li>
+    <li>Turn on <b>Background monitoring</b>. It looks for new reviews every 15 minutes. Without it, new reviews only come in when someone presses <b>Run now</b>.</li>
+    <li>Pick a <b>Reply mode</b>:
+      <ul>
+        <li><b>Manual</b>: nothing is written for you.</li>
+        <li><b>Auto-draft</b>: a reply is written and waits in <b>To review</b>. Start here.</li>
+        <li><b>Auto-post</b>: replies go straight to Google, only for reviews at or above "Auto-post only reviews ≥ ★".</li>
+      </ul>
+    </li>
+    <li>Under Reply voice, press <b>Learn from past replies</b>. It fills in <b>Signature</b> and <b>Style / do &amp; don't rules</b> from replies the client wrote on Google. Check them, or type your own, such as "Never mention pricing. Keep it friendly and local."</li>
+    <li>Under Alerts, turn on <b>Alerts enabled</b>, then <b>In-app</b>, <b>Email</b> or <b>WhatsApp</b> (to the client's linked group). Set what counts as a <b>Negative review</b>, for example 3 stars or less.</li>
+    <li>Press <b>Save settings</b>.</li>
+  </ol>
+  <aside class="warn"><b>Older reviews get replies too.</b> Auto-draft writes a reply for every review that has no reply yet, however old, up to 25 at a time. Use Auto-draft first and clear <b>To review</b> before you choose Auto-post, or those older replies are posted as well. Negative reviews are never posted automatically.</aside>
+
+  <h4>3. Set up posts</h4>
+  <figure class="shot narrow"><img src="img/agency-setup-gbp-posts.jpg" width="574" height="900" alt="Post settings with content source, cadence, call to action and publishing" loading="lazy"><figcaption>Post settings are further down the same panel, with their own <b>Save post settings</b> button.</figcaption></figure>
+  <ol class="steps">
+    <li>Turn on <b>Posts enabled</b>.</li>
+    <li>Pick a <b>Content source</b>. <b>Profile + angles</b> needs nothing else. <b>Topic calendar</b> uses your own list: type one topic per line.</li>
+    <li>Pick a <b>Cadence</b>: <b>Weekly</b>, <b>Twice / week</b>, <b>Every 2 weeks</b> or <b>Monthly</b>.</li>
+    <li>Pick a <b>CTA button</b> and enter the <b>CTA link</b>, usually the client's website or booking page. Add <b>Style / instructions</b> if you like.</li>
+    <li><b>Team only:</b> enter the <b>Drive photo folder ID</b>, the folder with the client's job photos. Each post uses a photo that hasn't been used yet.</li>
+    <li>Leave <b>Auto-publish (fully automatic)</b> off, so each post waits for you in <b>To review</b>. Turn it on once you're happy with the posts.</li>
+    <li>Press <b>Save post settings</b>.</li>
+  </ol>
+  <aside class="note"><b>Posts need a photo to publish by themselves.</b> With no photo folder, or no unused photos left, a post waits in To review even with Auto-publish on. Scheduled posts go to the client's first linked location only.</aside>
+  <aside class="warn"><b>Posts have their own switch.</b> Turning a client off on the Clients tab stops its review replies and alerts, but not its posts. To stop posts, turn off <b>Posts enabled</b> as well.</aside>
+
+  <h4>4. Check it works</h4>
+  <ol class="steps">
+    <li>Press <b>Run now</b> on the client's row to fetch reviews. You'll see "Checked for new reviews. Reply drafts follow within 15 minutes."</li>
+    <li>Open <b>To review</b>. Edit a reply if needed, then <b>Post reply</b> or <b>Discard</b>. For a post: <b>Approve &amp; publish</b>, <b>Regenerate</b> or <b>Discard</b>.</li>
+    <li>Look at <b>History</b> for what went out, and at the client's row for the last and next run.</li>
+  </ol>
+</section>
+
+<section class="topic" id="setup-lsa" data-updated="2026-12-29">
+  <h3>Set up Local Services Ads (LSA): auto-reply and lead ratings</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
+  <p class="lede">Replies to new Google message leads, follows up until they answer, and suggests which leads to rate or dispute. Phone call leads don't get replies.</p>
+  <p class="where">Where: <b>Tools › Local Services Ads</b> in the agency portal. Team: <b>LSA</b> in the sidebar, then <b>Open</b> on the agency.</p>
+
+  <h4>1. Connect and set up</h4>
+  <ol class="steps">
+    <li>In <b>Settings › Connected accounts</b>, connect the <b>Google Ads manager account</b>: enter the manager account ID, then <b>Sign in with Google</b>. The client's Local Services Ads account must be under that manager account.</li>
+    <li>Link the client's Google Ads account on its <b>Setup</b> tab. Our team does it on the <b>Data sources</b> card, under <b>Google Ads / LSA</b>, with the 10-digit customer id.</li>
+    <li>If the agency has no manager account, our team can use the platform's: enter the client's id and press <b>Send link request</b>. It works once the client accepts the request in Google Ads.</li>
+    <li>Open <b>Tools › Local Services Ads</b> and press <b>Set up clients</b>. Tick the clients. Each one gets a starter reply, with auto-reply still <b>off</b>.</li>
+  </ol>
+
+  <h4>2. Write the replies</h4>
+  <figure class="shot narrow"><img src="img/agency-setup-lsa-message.jpg" width="896" height="786" alt="Message Lead tab with the Auto-reply switch and reply templates" loading="lazy"><figcaption>Press <b>Settings</b> on the client's row. The <b>Message Lead</b> tab holds the default replies.</figcaption></figure>
+  <ol class="steps">
+    <li><b>Initial reply</b>: the client's default message for a new lead. Replace the starter text with the client's own words. The AI adjusts it slightly to fit what the lead wrote.</li>
+    <li><b>After-hours reply</b>: used outside business hours. <b>No-phone reply</b>: used when the lead left no phone number. Leave either empty to use the Initial reply.</li>
+    <li><b>Follow-up sequence</b>: press <b>Add follow-up</b> (up to 4). For each, set how many minutes to wait after the previous message, and the text. Follow-ups stop as soon as the lead answers.</li>
+    <li><b>Business hours &amp; timezone</b>: opening and closing hour on a 24-hour clock, and the timezone, such as America/New_York.</li>
+    <li><b>AI voice</b>: put services, hours and area in <b>Business info</b>, and tone or things to avoid in <b>Style rules</b>.</li>
+    <li>Press <b>Save configuration</b>, and leave <b>Auto-reply</b> off for now.</li>
+  </ol>
+  <aside class="note"><b>Don't use {name} in a reply.</b> The hint mentions it, but it isn't filled in reliably, so a lead could receive the text "{name}".</aside>
+
+  <h4>3. Turn on auto-reply</h4>
+  <ol class="steps">
+    <li>Read all the replies once more. They go to real customers in the client's name.</li>
+    <li>Press <b>Leads</b> on the client's row and look for messages nobody has answered yet.</li>
+    <li>Use the switch on the client's row. New message leads now get a reply within about 10 minutes. The <b>Undo</b> in the message turns it back off.</li>
+  </ol>
+  <aside class="warn"><b>Recent leads get a reply too.</b> When you switch it on, message leads from the last 3 days that nobody has answered also get the Initial reply. Reply to them yourself first if you don't want that.</aside>
+
+  <h4>4. Set up lead ratings (optional)</h4>
+  <figure class="shot narrow"><img src="img/agency-setup-lsa-rate.jpg" width="896" height="786" alt="Auto-Rate tab with the sweep switch, business info and rating intensity" loading="lazy"><figcaption>The <b>Auto-Rate</b> tab. A BAD rating disputes the lead with Google for a credit.</figcaption></figure>
+  <ol class="steps">
+    <li>On the <b>Auto-Rate</b> tab, turn on <b>Enable Auto-Rate sweep</b>. Every hour the AI suggests GOOD or BAD for new leads.</li>
+    <li>In <b>Business info for the rating AI</b>, write what makes a bad lead, such as "We do not offer drain cleaning."</li>
+    <li>Leave <b>Rating intensity</b> in the middle to start.</li>
+    <li>Leave <b>Auto-submit ratings to Google (no review)</b> off. Suggestions then wait in <b>To review</b>, where you press <b>Submit to Google</b> or <b>Dismiss</b>. Google takes one rating per lead, so it can't be changed afterwards.</li>
+    <li>Press <b>Save configuration</b>.</li>
+  </ol>
+  <p><b>Team only:</b> a <b>Call Leads</b> tab with <b>Call transcription</b> and <b>Call lead analysis (AI)</b>, <b>Message lead analysis</b> on the Auto-Rate tab (keep it on, or message leads aren't rated), and <b>Analyze leads</b> on a client's row to get suggestions straight away.</p>
+  <aside class="note"><b>WhatsApp lead alerts and the weekly report aren't working yet.</b> You can set them on the <b>Notifications</b> tab, but nothing is sent for now.</aside>
+
+  <h4>5. Check it works</h4>
+  <ol class="steps">
+    <li>The client's row should say <b>On</b>, with a recent last sync and "Every 10 min". "Problem" means the Ads account can't be reached: check steps 1 and 2 of "Connect and set up".</li>
+    <li>Press <b>Run now</b>, then <b>Leads</b>, to see the client's messages.</li>
+    <li>Open <b>History</b> to read the replies and ratings that were sent.</li>
+  </ol>
+</section>
+
+<section class="topic" id="setup-content" data-updated="2026-12-29">
+  <h3>Set up Content: blog posts</h3>
+  <p class="who"><span class="chip mgr">Team: admin + manager turn clients on</span> <span class="chip agency">Agency: WordPress, topics, review</span></p>
+  <p class="lede">Writes blog posts for a client's website on a schedule, for you to approve or to publish by itself.</p>
+  <p class="where">Where: <b>Tools › Content</b> in the agency portal. The schedule itself is the <b>Blog &amp; Social</b> automation.</p>
+
+  <h4>Our team</h4>
+  <ol class="steps">
+    <li>In the agency's <b>Settings › Features</b>, turn on <b>Content</b> under Tools and <b>Blog &amp; Social</b> under Automations. Both are needed.</li>
+    <li>Fill in the client's <b>Brain</b>, its services and its website. A client missing any of them shows "Finish this client's setup".</li>
+    <li>In <b>Tools › Content</b>, press <b>Turn on clients</b> and tick the clients.</li>
+    <li>Open the client's <b>Settings</b> and choose <b>How often</b> posts are written. <b>Make due now</b> makes the next post due straight away.</li>
+    <li>In <b>Automations</b>, open <b>Blog &amp; Social</b> and turn on its switch. One switch covers every agency; only clients that are turned on get posts.</li>
+  </ol>
+
+  <h4>Agency or team, for each client</h4>
+  <ol class="steps">
+    <li>In WordPress, open <b>Users › Profile</b> and create an <b>application password</b>. The normal WordPress password doesn't work here.</li>
+    <li>In the client's Content <b>Settings</b>, under WordPress, enter the <b>Site address</b>, <b>Username</b> and <b>App password</b>. Press <b>Test connection</b> and wait for "Connected as…". Then you can pick a category.</li>
+    <li>No WordPress? Leave it empty. Each post is saved to the client's Drive folder instead.</li>
+    <li>Under <b>Topic queue</b>, add topics, each with an optional keyword. The first one is written next. With an empty queue, the AI finds its own topics, or suggests ideas first if <b>Choose ideas before writing</b> is on.</li>
+    <li>Leave <b>Publish without review</b> off to start, so every draft waits in <b>To review</b>. Our team sees this switch as <b>Auto-publish</b>.</li>
+    <li>Save the settings.</li>
+  </ol>
+  <h4>Check it works</h4>
+  <ol class="steps">
+    <li>Press <b>Run now</b> to write the next post. It takes a few minutes and then shows in <b>To review</b>.</li>
+    <li>Press <b>Review</b>, read it, then <b>Publish now</b> or <b>Reject post</b>.</li>
+    <li>Open <b>History</b> and click the link to see the post on the website.</li>
+  </ol>
+</section>
+
+<section class="topic" id="setup-seo-fixes" data-updated="2026-12-29">
+  <h3>Set up SEO Fixes</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
+  <p class="lede">Scans a client's existing pages every week and writes ready-to-paste fixes. It never changes the website itself.</p>
+  <p class="where">Where: <b>Tools › SEO Fixes</b> in the agency portal. The weekly scan is the <b>SEO Autopilot</b> automation.</p>
+  <ol class="steps">
+    <li><b>Team:</b> in the agency's <b>Settings › Features</b>, turn on <b>SEO Fixes</b> under Tools and <b>SEO Autopilot</b> under Automations.</li>
+    <li><b>Team:</b> in <b>Automations</b>, open <b>SEO Autopilot</b> and turn on its switch. It runs once a week for every agency that has it.</li>
+    <li>In <b>Settings › Connected accounts</b>, sign in to <b>Google Analytics and Search Console</b>, then link the client's <b>Search Console</b> site on its Setup tab.</li>
+    <li>In the client's <b>Brain</b>, fill in "Services we perform". Without services, the scan has nothing to work from.</li>
+    <li>In <b>Tools › SEO Fixes</b>, tab <b>Clients</b>, check the switches. Every active client's <b>weekly scan</b> is on unless you switch it off.</li>
+    <li><b>Team:</b> open the client's settings to change <b>New fixes per scan</b> (1 to 20). The scan pauses while 10 or more fixes are open.</li>
+    <li>Press <b>Run now</b> for a first scan. The fixes appear in <b>To review</b>.</li>
+    <li>Open a fix, copy it into the website, then press <b>Mark done</b>. Results show about 5 weeks later.</li>
+  </ol>
+</section>
+
+<section class="topic" id="setup-map-grids" data-updated="2026-12-29">
+  <h3>Set up Map grids</h3>
+  <p class="who"><span class="chip agency">Agency</span> <span class="chip mgr">Team: admin + manager</span></p>
+  <p class="lede">Shows where a client ranks on Google Maps at points around the business. Scans once a month, and each scan is paid.</p>
+  <p class="where">Where: <b>Tools › Map grids</b>, or the client's <b>Results</b> tab</p>
+  <figure class="shot narrow"><img src="img/agency-setup-map-grid.jpg" width="774" height="624" alt="Set up a map rank grid form with the cost of each scan" loading="lazy"><figcaption>The form shows the cost of each scan before you save.</figcaption></figure>
+  <ol class="steps">
+    <li><b>Team:</b> turn on <b>Map rank grids</b> in the agency's <b>Settings › Features</b>.</li>
+    <li>In <b>Tools › Map grids</b>, press <b>Set up a grid</b> on the client's row.</li>
+    <li>Pick the client's linked Business Profile, or choose <b>Type a business name and city</b>. Press <b>Find business</b> and check that it's the right one.</li>
+    <li>Give it a <b>Label</b>, such as "Main location".</li>
+    <li>Choose the <b>Grid size</b> (3×3, 5×5 or 7×7) and the <b>Radius (miles)</b>, from 0.5 to 10.</li>
+    <li>Type up to 5 <b>Keywords</b>, one per line, such as "emergency plumber".</li>
+    <li>Check the cost, then press <b>Save and run now</b>, or <b>Save</b> to wait for the monthly scan. A scan usually takes 2 to 4 minutes.</li>
+  </ol>
+  <aside class="note"><b>Choose the size and area carefully.</b> Changing them later starts the before-and-after comparison again. <b>Pause</b> stops the monthly scans and keeps the results.</aside>
+</section>
+
+<section class="topic" id="setup-ai-visibility" data-updated="2026-12-29">
+  <h3>Set up AI visibility</h3>
+  <p class="who"><span class="chip mgr">Team turns it on</span> <span class="chip agency">Agency</span></p>
+  <p class="lede">Checks once a month whether AI assistants recommend the client. Each check is paid.</p>
+  <ol class="steps">
+    <li><b>Team:</b> turn on <b>AI visibility</b> in the agency's <b>Settings › Features</b>.</li>
+    <li>In each client's <b>Brain</b>, fill in the services and service areas. The questions are made from them.</li>
+    <li>Open <b>Analytics</b>, pick the client, open <b>AI Visibility</b> and press <b>Refresh</b> for the first check, or wait for the monthly one.</li>
+  </ol>
+  <p>How to read the results: <a href="#agency-ai-visibility">AI visibility</a>.</p>
+</section>
+
+<section class="topic" id="setup-automations" data-updated="2026-12-29">
+  <h3>Set up an automation (team)</h3>
+  <p class="who"><span class="chip mgr">Admin + manager</span></p>
+  <p class="lede">The Automations page holds the schedules that run across all agencies. Business Profile and Local Services Ads aren't on this page: they're set per client in their own tools.</p>
+  <p class="where">Where: <b>Automations</b> in the team sidebar</p>
+  <ol class="steps">
+    <li>Turn the automation on for the agency: its <b>Settings › Features</b>, under Automations.</li>
+    <li>In <b>Automations</b>, click the automation's name and read <b>How it works</b>.</li>
+    <li>On <b>Settings</b>, check <b>Schedule (cron)</b>, which sets when it runs. Leave <b>Instructions</b> and <b>Client context</b> alone unless you know what they change.</li>
+    <li>On <b>Clients</b>, find the client. If it shows under <b>Needs context</b>, add its AI context first. Then use its switch to enroll it.</li>
+    <li>Press the run button on the client's row to test one client. Open its log on the same row to see what happened.</li>
+    <li>When the test looks right, go back to <b>Automations</b> and turn on the automation's own switch. It now runs on schedule for every enrolled client.</li>
+  </ol>
+  <table>
+    <tr><th>Automation</th><th>Status</th><th>Set it up</th></tr>
+    <tr><td><b>Blog &amp; Social</b></td><td>Available</td><td>Turn clients on in Content, or on its Clients tab. See <a href="#setup-content">Content</a>.</td></tr>
+    <tr><td><b>SEO Autopilot</b></td><td>Available</td><td>No enrolling: clients are switched on or off in SEO Fixes. See <a href="#setup-seo-fixes">SEO Fixes</a>.</td></tr>
+    <tr><td><b>Monthly highlights</b></td><td>Not ready yet</td><td>Clients can't be enrolled. Use the <b>Report</b> tab on the client's page: <a href="#recipe-month-end">Month-end report routine</a>.</td></tr>
+    <tr><td><b>Photo Optimization</b></td><td>Not ready yet</td><td>The Photos tool, where photos are approved, is turned off for now.</td></tr>
+  </table>
+  <aside class="note"><b>Two switches, both needed.</b> The switch on the Automations list starts or stops the schedule for everyone. The one on a client's row decides whether that client is included. If an automation isn't in the list, it hasn't been installed yet: tell an admin.</aside>
+</section>
+</section>
+
+<!-- ============================================================ -->
 <section class="part" id="part-recipes">
 <header><h2>Walk-throughs</h2><p>Common jobs from start to finish.</p></header>
 
-<section class="topic" id="recipe-new-agency" data-updated="2026-12-11">
+<section class="topic" id="recipe-new-agency" data-updated="2026-12-29">
   <h3>Set up a new agency</h3>
   <p class="who"><span class="chip mgr">Admin + manager</span> <span class="chip agency">Agency</span></p>
   <ul class="check">
     <li><b>Agencies</b> › <b>Add agency</b> › name › <b>Create agency</b>. You're now in its portal.</li>
-    <li><b>Settings › Features</b>: turn on what they bought; decide whether they can press Run now.</li>
+    <li><b>Settings › Features</b>: turn on what they bought; decide whether they can press Run now. Then follow <a href="#part-setup">Set up tools and automations</a>.</li>
     <li><b>Settings › General</b>: name clients see, logo link, accent colour, <b>Client reply-to email</b>. <b>Save details</b>.</li>
     <li><b>Settings › Connected accounts</b>: their own Google logins (Analytics + Search Console, Business Profile, Gmail, Drive), Ads manager, Meta. Use <b>Get sign-in link</b> if the owner won't share a login.</li>
     <li><b>Settings › Team</b>: invite the owner first (they become the owner), then staff. Copy each link to them.</li>
@@ -970,7 +1209,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
   </ul>
 </section>
 
-<section class="topic" id="recipe-new-client" data-updated="2026-12-11">
+<section class="topic" id="recipe-new-client" data-updated="2026-12-29">
   <h3>Onboard one client</h3>
   <p class="who"><span class="chip agency">Agency</span></p>
   <ul class="check">
@@ -979,7 +1218,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
     <li>Setup tab › <b>Client access</b> › <b>Copy link</b> and send it. Wait for the rows to turn Done; pick a property where asked.</li>
     <li>Setup tab: write the goal and plan (<b>Save goals</b>), set the <b>Report day</b>, <b>Make report link</b>.</li>
     <li>Fill the <b>Brain</b> (<b>Fill from website</b>, then check and Save) if you use AI agents.</li>
-    <li>Add the client to the tools they get (each tool page › <b>Turn on clients</b>).</li>
+    <li>Set up the tools they get, one at a time: <a href="#part-setup">Set up tools and automations</a>.</li>
   </ul>
 </section>
 
@@ -1003,6 +1242,7 @@ mark { background: var(--warn-soft); color: inherit; border-radius: 3px; }
 <section class="topic" id="about-changes" data-updated="2026-12-29">
   <h3>What changed</h3>
   <ul>
+    <li><b>29 Dec 2026</b>: added <a href="#part-setup">Set up tools and automations</a>: step-by-step setup for Business Profile, Local Services Ads, Content, SEO Fixes, Map grids, AI visibility and the team's automations.</li>
     <li><b>29 Dec 2026</b>: on the <b>Tools</b> pages, <b>Add clients</b> is now <b>Turn on clients</b> (<b>Set up clients</b> on Local Services Ads) and has a search box. The Clients tab shows how many clients are on or off, with search, filters, sorting and a switch on each row. Business Profile settings now open for any client, even one that isn't turned on.</li>
     <li><b>29 Dec 2026</b>: new pictures across the guide, with made-up agency and client names.</li>
     <li><b>29 Dec 2026</b>: added <a href="#team-ai-agent">AI agent for our team</a>: how to open it, who sees which chats, who approves, and the limits, with screenshots of each place you can open it. The top of the guide now links to both AI agent topics, and links to a topic now land in the right place.</li>
