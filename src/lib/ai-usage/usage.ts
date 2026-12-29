@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma'
+import type { ReplyUsageView } from '@/lib/agency-agents/chat-read'
 
 export type RunUsage = {
   inputTokens: number
@@ -14,8 +15,10 @@ export type RunUsage = {
 /** Our team's agent chats, and its Brain fills from a client's website. */
 export const TEAM_CHAT_SOURCE = 'agent-chat-team'
 export const TEAM_FILL_SOURCE = 'brain-fill-team'
+/** Our team's website builds (src/lib/websites). */
+export const WEBSITE_SOURCE = 'website'
 /** An agency's report leaves these out: agencies never see that our team's runs exist. */
-export const TEAM_SOURCES = [TEAM_CHAT_SOURCE, TEAM_FILL_SOURCE]
+export const TEAM_SOURCES = [TEAM_CHAT_SOURCE, TEAM_FILL_SOURCE, WEBSITE_SOURCE]
 
 export type UsageContext = {
   source: string
@@ -160,6 +163,36 @@ export function createUsageAccumulator(opts: { resumed?: boolean } = {}) {
 /** New tokens: input + cache writes + output. Cache reads are counted separately. */
 export function newTokens(u: Pick<RunUsage, 'inputTokens' | 'outputTokens' | 'cacheWriteTokens'>): number {
   return u.inputTokens + u.outputTokens + u.cacheWriteTokens
+}
+
+type UsageRow = {
+  inputTokens: number | null
+  outputTokens: number | null
+  cacheReadTokens: number | null
+  cacheWriteTokens: number | null
+  costUsd: number | null
+  numTurns: number | null
+  startedAt: Date | null
+  finishedAt: Date | null
+}
+
+/** A reply's usage for the screen; null when the run recorded none. The cost is decided here, on the server. */
+export function toUsageView(r: UsageRow, showCost: boolean): ReplyUsageView | null {
+  if (r.inputTokens === null && r.outputTokens === null && r.cacheWriteTokens === null && r.cacheReadTokens === null) return null
+  const inputTokens = r.inputTokens ?? 0
+  const outputTokens = r.outputTokens ?? 0
+  const cacheWrites = r.cacheWriteTokens ?? 0
+  const view: ReplyUsageView = {
+    tokens: newTokens({ inputTokens, outputTokens, cacheWriteTokens: cacheWrites }),
+    cacheReads: r.cacheReadTokens ?? 0,
+    inputTokens,
+    outputTokens,
+    cacheWrites,
+    steps: r.numTurns,
+    seconds: r.startedAt && r.finishedAt ? Math.max(0, Math.round((r.finishedAt.getTime() - r.startedAt.getTime()) / 1000)) : null,
+  }
+  if (showCost && r.costUsd !== null) view.costUsd = r.costUsd
+  return view
 }
 
 /** Writes one AiUsageEvent. Never throws: measuring a call must not break it. */

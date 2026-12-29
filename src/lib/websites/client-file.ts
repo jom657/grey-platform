@@ -25,7 +25,7 @@ const BRAIN_KEYS = [
 ];
 
 /** The folder name: safe for a disk, and the id's tail keeps two clients of one name apart. */
-export function websiteSlug(client: { id: string; businessName: string }): string {
+export function websiteSlug(client: { id: string; businessName: string }, tail = client.id.slice(-6)): string {
   const name = client.businessName
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -34,7 +34,20 @@ export function websiteSlug(client: { id: string; businessName: string }): strin
     .replace(/^-/, "")
     .slice(0, 30)
     .replace(/-$/, "");
-  return `${name || "site"}-${client.id.slice(-6)}`;
+  return `${name || "site"}-${tail}`;
+}
+
+/** The folder of a client's next build: always their first build's, also after a rename, and never another client's. */
+export async function clientSlug(client: { id: string; businessName: string }): Promise<string> {
+  const first = await prisma.websiteBuild.findFirst({
+    where: { clientAccountId: client.id },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { slug: true },
+  });
+  if (first) return first.slug;
+  const slug = websiteSlug(client);
+  const taken = await prisma.websiteBuild.findFirst({ where: { slug, clientAccountId: { not: client.id } }, select: { id: true } });
+  return taken ? websiteSlug(client, client.id) : slug;
 }
 
 /** A stored value on one line, so it can't add a heading of its own. */
