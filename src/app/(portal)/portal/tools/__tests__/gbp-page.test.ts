@@ -87,7 +87,7 @@ it("passes the tab and page through and renders that tab only", async () => {
   expect(named(els, "GbpReviewQueue")).toHaveLength(0);
 });
 
-it("a read-only MEMBER gets the Add clients button disabled with the read-only note", async () => {
+it("a read-only MEMBER gets the Turn on clients button disabled with the read-only note", async () => {
   portalAuth.mockResolvedValue({ viewer: "team", agencyId: "agA", userId: "m1", teamRole: "MEMBER", canWrite: false });
   getPortalGbpPage.mockResolvedValue(data({ canWrite: false }));
   const add = named(await render(), "AddClientsDialog")[0];

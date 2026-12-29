@@ -11,7 +11,7 @@ import { TEAM_READ_ONLY } from "@/lib/portal/read-only";
 
 export const dynamic = "force-dynamic";
 
-/** Put clients on Blog & Social (the team's Add clients; the action refuses agency users). */
+/** Put clients on Blog & Social (the team's Turn on clients; the action refuses agency users). */
 async function addClients(ids: string[]) {
   "use server";
   return enrolPortalContentClients(ids, true);
@@ -43,11 +43,12 @@ export default async function PortalContentPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">Blog posts for your clients&apos; websites: review drafts, choose ideas and see what went live.</p>
             {me.viewer === "agency" ? (
-              <p className="text-sm text-muted-foreground">Ask your account manager to add clients.</p>
+              <p className="text-sm text-muted-foreground">Ask your account manager to turn on more clients.</p>
             ) : (
               <AddClientsDialog
                 candidates={data.candidates}
                 onAdd={addClients}
+                description="Picked clients get blog posts written on their schedule. Finish each client's setup afterwards."
                 disabledReason={!canWrite ? TEAM_READ_ONLY : !canEnrol ? "Automatic runs are off for this agency." : undefined}
               />
             )}
@@ -56,7 +57,7 @@ export default async function PortalContentPage({
       >
         {tab === "review" && data.review ? <ContentReviewQueue paged={data.review} canWrite={canWrite} host={host} /> : null}
         {tab === "clients" && data.clients ? (
-          <ContentClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} />
+          <ContentClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} notOn={data.candidates.length} />
         ) : null}
         {tab === "history" && data.history ? <ContentHistory paged={data.history} /> : null}
       </ToolPageShell>

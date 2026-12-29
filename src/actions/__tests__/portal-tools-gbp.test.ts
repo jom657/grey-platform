@@ -384,6 +384,17 @@ describe("reads", () => {
     expect(await getPortalGbpSettings(clientOfA)).toBeNull();
   });
 
+  it("getPortalGbpSettings: a client without saved settings opens with everything off, and nothing is stored", async () => {
+    t.gbpAutomationConfig = t.gbpAutomationConfig.filter((c) => c.clientAccountId !== clientOfA);
+    const before = t.gbpAutomationConfig.length;
+    expect(await getPortalGbpSettings(clientOfA)).toMatchObject({
+      clientAccountId: clientOfA, enabled: false, monitorEnabled: false, replyMode: "MANUAL", postsEnabled: false, postAutoPublish: false,
+    });
+    expect(t.gbpAutomationConfig).toHaveLength(before);
+    asAgency(B);
+    expect(await getPortalGbpSettings(clientOfA)).toBeNull();
+  });
+
   it("reads need a session", async () => {
     portalAuth.mockResolvedValue(null);
     await expect(getPortalGbpPage()).rejects.toThrow("Please sign in again.");

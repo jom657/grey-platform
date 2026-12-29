@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { runPortalGbpNow } from "@/actions/portal-tools/gbp";
+import { runPortalGbpNow, savePortalGbpSettings } from "@/actions/portal-tools/gbp";
 import { portalErrorText, type Paged, type ToolClientRow } from "@/lib/tool-pages/types";
 import { ToolClientsTable } from "../ToolClientsTable";
 import { GbpClientSettingsSheet } from "./GbpClientSettingsSheet";
@@ -38,10 +38,14 @@ export function GbpClientsTab({ paged, canWrite, canRunNow, host }: {
     <>
       <ToolClientsTable
         rows={paged.items}
-        paged={paged}
         canWrite={canWrite}
         canRunNow={canRunNow}
         onRunNow={runNow}
+        rowSwitch={{
+          label: "Business Profile",
+          save: (row, on) => savePortalGbpSettings(row.clientAccountId, { enabled: on }),
+          onHint: "Open Settings to choose replies, monitoring and posts.",
+        }}
         onOpen={(row) => setOpen({ id: row.clientAccountId, businessName: row.businessName })}
       />
       <GbpClientSettingsSheet client={open} onClose={() => setOpen(null)} host={host} readOnly={!canWrite} />

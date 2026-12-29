@@ -15,7 +15,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { agencyFeatures, portalMayRunNow } from "@/lib/agencies/features";
 import { RUN_NOW_REFUSED } from "@/lib/agencies/constants";
 import { isGbpConfigured } from "@/lib/gbp/oauth";
-import { GBP_AGENCY_FIELDS, updateGbpConfigWith, type GbpConfigInput } from "@/lib/gbp/config";
+import { GBP_AGENCY_FIELDS, unsavedGbpConfig, updateGbpConfigWith, type GbpConfigInput } from "@/lib/gbp/config";
 import { approveGbpPostWith, discardGbpPostWith, editGbpPostWith, regenerateGbpPostWith } from "@/lib/gbp/post-actions";
 import { discardGbpReplyDraftWith, postGbpReplyWith } from "@/lib/gbp/reply-actions";
 import { collectLearnExamples, LEARN_MIN } from "@/lib/gbp/voice-examples";
@@ -135,7 +135,8 @@ export async function getPortalGbpSettings(clientAccountId: string): Promise<Gbp
   if (!(await ownedClient(clientAccountId)(db))) return null;
   if (!(await hasGbp(me.agencyId))) return null;
   const config: GbpAutomationConfig | null = await db.gbpAutomationConfig.findFirst({ where: { clientAccountId } });
-  if (!config) return null;
+  // Not saved yet: the same settings with everything off, so any client opens straight to its settings.
+  if (!config) return unsavedGbpConfig(clientAccountId);
   // Agency users get the team-only fields blanked: the Drive folder, the Drive ids of used images and
   // the platform's Discord switch (R8). The saves strip them anyway.
   return me.viewer === "team" ? config : { ...config, postDriveFolderId: null, postUsedImageFileIds: null, notifyDiscord: false };

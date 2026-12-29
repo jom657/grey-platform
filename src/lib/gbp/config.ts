@@ -105,6 +105,45 @@ export async function getOrCreateGbpConfig(clientAccountId: string): Promise<Gbp
   return prisma.gbpAutomationConfig.create({ data: { clientAccountId } });
 }
 
+/**
+ * What a client without saved settings shows: everything off, the column defaults of
+ * GbpAutomationConfig. Not stored; the first save creates the row (`updateGbpConfigWith`).
+ */
+export function unsavedGbpConfig(clientAccountId: string): GbpAutomationConfig {
+  const never = new Date(0);
+  return {
+    id: "unsaved",
+    clientAccountId,
+    enabled: false,
+    monitorEnabled: false,
+    replyMode: "MANUAL",
+    autoPostMinStars: 4,
+    signature: null,
+    replyInstructions: null,
+    alertsEnabled: true,
+    notifyDiscord: false,
+    notifyInApp: true,
+    notifyEmail: false,
+    notifyWhatsapp: null,
+    negativeThreshold: 3,
+    timezone: "America/New_York",
+    monitorBaselineAt: null,
+    postsEnabled: false,
+    postAutoPublish: false,
+    postContentStrategy: "PROFILE_ANGLES",
+    postCadence: "WEEKLY",
+    nextPostAt: null,
+    postDriveFolderId: null,
+    postCtaType: "LEARN_MORE",
+    postCtaUrl: null,
+    postInstructions: null,
+    postTopics: null,
+    postUsedImageFileIds: null,
+    createdAt: never,
+    updatedAt: never,
+  };
+}
+
 /** What an agency may change (spec 6.2). Not the Drive folder: that is team-only. */
 export const GBP_AGENCY_FIELDS: readonly (keyof GbpConfigInput)[] = [
   "enabled",

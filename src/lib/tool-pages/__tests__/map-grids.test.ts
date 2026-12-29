@@ -12,7 +12,6 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/tenant/db", () => ({ tenantDb: (id: string) => fake.scoped(id) }));
 
 import { loadMapGridsPage, mapGridsCounts } from "../map-grids";
-import { PAGE_SIZE } from "../types";
 
 const A = "agA";
 const B = "agB";
@@ -132,13 +131,12 @@ describe("loadMapGridsPage: Clients", () => {
     expect(db.mapGridRun.findMany).toHaveBeenCalledTimes(1);
   });
 
-  it("pages clients at 50 and clamps the page", async () => {
+  it("sends every client at once (the tab searches and pages in the browser)", async () => {
     const t = tables();
     for (let i = 0; i < 60; i++) t.clientAccount.push({ id: `x${i}`, agencyId: A, businessName: `Zed ${String(i).padStart(2, "0")}`, status: "ACTIVE" });
     fake = fakeToolDb(t);
-    const p2 = (await loadMapGridsPage(A, "clients", 2, { rawErrors: false })).clients!;
-    expect([p2.page, p2.pages, p2.total, p2.items.length]).toEqual([2, 2, 64, 64 - PAGE_SIZE]);
-    expect((await loadMapGridsPage(A, "clients", 9, { rawErrors: false })).clients!.page).toBe(2);
+    const all = (await loadMapGridsPage(A, "clients", 2, { rawErrors: false })).clients!;
+    expect([all.page, all.pages, all.total, all.items.length]).toEqual([1, 1, 64, 64]);
   });
 });
 

@@ -31,7 +31,12 @@ export default async function PortalGbpPage({ searchParams }: { searchParams: Pr
         header={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">Google reviews and posts for your clients&apos; Business Profiles.</p>
-            <AddClientsDialog candidates={data.candidates} onAdd={addPortalGbpClients} disabledReason={canWrite ? undefined : TEAM_READ_ONLY} />
+            <AddClientsDialog
+              candidates={data.candidates}
+              onAdd={addPortalGbpClients}
+              disabledReason={canWrite ? undefined : TEAM_READ_ONLY}
+              description="Pick the clients to turn Business Profile on for. A client used for the first time starts with replies by hand and no automatic posts, until you change its settings."
+            />
           </div>
         }
       >

@@ -23,6 +23,7 @@ export function ContentClientsTab({
   canRunNow,
   host,
   openSettings,
+  notOn = 0,
 }: {
   paged: Paged<ToolClientRow>;
   canWrite: boolean;
@@ -30,6 +31,8 @@ export function ContentClientsTab({
   host: ContentHost;
   /** A client id from ?settings=, opened on load when it is one of these rows. */
   openSettings?: string;
+  /** How many of the agency's clients aren't on Content (the table lists only those that are). */
+  notOn?: number;
 }) {
   const router = useRouter();
   const first = openSettings ? paged.items.find((r) => r.clientAccountId === openSettings) : undefined;
@@ -53,9 +56,9 @@ export function ContentClientsTab({
     <>
       <ToolClientsTable
         rows={paged.items}
-        paged={paged}
         canWrite={canWrite}
         canRunNow={canRunNow}
+        note={notOn > 0 ? `${notOn} more ${notOn === 1 ? "client isn't" : "clients aren't"} using Content.` : undefined}
         onRunNow={runNow}
         onOpen={(row) => setOpen({ clientAccountId: row.clientAccountId, businessName: row.businessName })}
       />

@@ -100,10 +100,14 @@ export function LsaClientsTab({
     <>
       <ToolClientsTable
         rows={paged.items}
-        paged={paged}
         canWrite={canWrite}
         canRunNow={canRunNow}
         onRunNow={runNow}
+        rowSwitch={{
+          label: "Auto-reply",
+          save: (row, on) => savePortalLsaSettings(row.rowKey!, { enabled: on }),
+          onHint: "New message leads get the reply in this client's settings.",
+        }}
         onOpen={(row) => setOpen(openFor(row))}
         rowActions={(row) => (
           <>
