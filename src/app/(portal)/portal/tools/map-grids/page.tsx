@@ -26,14 +26,10 @@ export default async function PortalMapGridsPage({ searchParams }: { searchParam
         tab={tab}
         counts={data.counts}
         emptyText={{ history: "No scans yet." }}
-        header={
-          <p className="text-sm text-muted-foreground">
-            Where each client shows in Google Maps across a grid of points around the business.
-          </p>
-        }
+        description={<>Where each client shows in Google Maps across a grid of points around the business.</>}
       >
         {tab === "clients" && data.clients ? (
-          <MapGridsClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} />
+          <MapGridsClientsTab paged={data.clients} insights={data.insights} canWrite={canWrite} canRunNow={canRunNow} />
         ) : null}
         {tab === "history" && data.history ? <MapGridsHistory paged={data.history} /> : null}
       </ToolPageShell>

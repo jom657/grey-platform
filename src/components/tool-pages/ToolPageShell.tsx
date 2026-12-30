@@ -9,7 +9,10 @@ type Props = {
   /** A null review count hides the "To review" tab. */
   counts: { review: number | null; clients: number; history: number };
   automationOff?: boolean;
-  header?: ReactNode;
+  /** What the tool does, under the title. */
+  description?: ReactNode;
+  /** The page's main button, beside the title. */
+  action?: ReactNode;
   /** A page's own text for an empty tab, in place of the default. */
   emptyText?: Partial<Record<ToolTab, string>>;
   /** A second line under an empty tab's text, e.g. a known limitation. */
@@ -22,7 +25,7 @@ const EMPTY_TEXT: Partial<Record<ToolTab, string>> = {
   history: "Nothing published yet.",
 };
 
-export function ToolPageShell({ title, tab, counts, automationOff, header, emptyText, emptyHint, children }: Props) {
+export function ToolPageShell({ title, tab, counts, automationOff, description, action, emptyText, emptyHint, children }: Props) {
   const empty = emptyText?.[tab] ?? EMPTY_TEXT[tab];
   const tabs: { key: ToolTab; label: string; count: number }[] = [];
   if (counts.review !== null) tabs.push({ key: "review", label: "To review", count: counts.review });
@@ -31,13 +34,14 @@ export function ToolPageShell({ title, tab, counts, automationOff, header, empty
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-        {automationOff ? (
-          <p className="text-sm text-muted-foreground">Automatic runs are off for your plan.</p>
-        ) : null}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+          {description ? <p className="max-w-[70ch] text-sm text-muted-foreground">{description}</p> : null}
+          {automationOff ? <p className="text-sm text-muted-foreground">Automatic runs are off for your plan.</p> : null}
+        </div>
+        {action}
       </div>
-      {header}
       <nav aria-label={`${title} sections`} className="flex gap-1 border-b border-border">
         {tabs.map((t) => (
           <Link

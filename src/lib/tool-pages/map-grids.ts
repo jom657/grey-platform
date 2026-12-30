@@ -6,6 +6,7 @@
 import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { NEUTRAL_SCAN_ERROR } from "@/lib/map-grids/read";
+import { loadMapInsights, type MapInsights } from "./map-insights";
 import {
   PAGE_SIZE,
   allRows,
@@ -35,6 +36,8 @@ export type MapGridsPageData = {
   counts: { review: null; clients: number; history: number };
   clients?: Paged<ToolClientRow>;
   history?: Paged<MapGridRunRow>;
+  /** Only on the clients tab. */
+  insights?: MapInsights;
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -56,14 +59,14 @@ const clampTo = (page: number, total: number) => {
 const latest = (a: string | null, b: string | null) => (a && b ? (a > b ? a : b) : a ?? b);
 const earliest = (a: string | null, b: string | null) => (a && b ? (a < b ? a : b) : a ?? b);
 
-type GridInfo = { id: string; clientAccountId: string; label: string; active: boolean; nextRunAt: Date | null };
+type GridInfo = { id: string; clientAccountId: string; label: string; active: boolean; nextRunAt: Date | null; geometryVersion: number; keywords: string[] };
 
 /** Every grid of these clients (a few columns only), one query. */
 function loadGrids(db: Reader, clients: Client[]): Promise<GridInfo[]> {
   if (clients.length === 0) return Promise.resolve([]);
   return db.mapGrid.findMany({
     where: { clientAccountId: { in: clients.map((c) => c.id) } },
-    select: { id: true, clientAccountId: true, label: true, active: true, nextRunAt: true },
+    select: { id: true, clientAccountId: true, label: true, active: true, nextRunAt: true, geometryVersion: true, keywords: true },
     orderBy: { createdAt: "asc" },
   });
 }
@@ -145,7 +148,9 @@ export async function loadMapGridsPage(
   const data: MapGridsPageData = { counts: { review: null, clients: clients.length, history } };
 
   if (tab === "clients") {
-    data.clients = allRows(await clientRows(db, clients, grids, opts));
+    const [rows, insights] = await Promise.all([clientRows(db, clients, grids, opts), loadMapInsights(db, grids)]);
+    data.clients = allRows(rows);
+    data.insights = insights;
   }
 
   if (tab === "history") {

@@ -136,7 +136,7 @@ describe("loadContentPage", () => {
     await loadContentPage(A, "clients", 1, { rawErrors: false });
     const s = db.scoped(A);
     expect(s.clientAccount.findMany).toHaveBeenCalledTimes(1);
-    expect(s.blogAutomationConfig.findMany).toHaveBeenCalledTimes(1);
+    expect(s.blogAutomationConfig.findMany).toHaveBeenCalledTimes(2); // the rows, and the opened rows
     expect(s.blogContentRun.groupBy).toHaveBeenCalledTimes(1);
     expect(s.blogContentRun.findFirst).not.toHaveBeenCalled();
     expect(s.blogAutomationConfig.findFirst).not.toHaveBeenCalled();

@@ -20,7 +20,7 @@ const RAW = "DataForSEO 40501 quota exceeded at https://api.dataforseo.com/v3/se
 const day = (n: number) => new Date(Date.UTC(2026, 10, n, 12));
 
 const grid = (id: string, clientAccountId: string, over: Row = {}): Row => ({
-  id, clientAccountId, label: `Grid ${id}`, active: true, nextRunAt: null, address: GREY, createdAt: day(1), ...over,
+  id, clientAccountId, label: `Grid ${id}`, active: true, nextRunAt: null, address: GREY, createdAt: day(1), geometryVersion: 1, keywords: [], ...over,
 });
 const run = (id: string, gridId: string, status: string, ranAt: Date, over: Row = {}): Row => ({
   id, gridId, source: "PLATFORM", status, ranAt, error: null, points: [[1, 2]], competitors: [{ title: "Rival" }], ...over,
@@ -128,7 +128,7 @@ describe("loadMapGridsPage: Clients", () => {
     const db = fake.scoped(A) as any;
     expect(db.clientAccount.findMany).toHaveBeenCalledTimes(1);
     expect(db.mapGrid.findMany).toHaveBeenCalledTimes(1);
-    expect(db.mapGridRun.findMany).toHaveBeenCalledTimes(1);
+    expect(db.mapGridRun.findMany).toHaveBeenCalledTimes(2); // the rows, and the scans the map numbers compare
   });
 
   it("sends every client at once (the tab searches and pages in the browser)", async () => {

@@ -68,7 +68,7 @@ function elements(node: unknown, out: El[] = []): El[] {
   else if (node && typeof node === "object" && "type" in node) {
     const el = node as El;
     out.push(el);
-    for (const [k, v] of Object.entries(el.props ?? {})) if (k === "children" || k === "header") elements(v, out);
+    for (const [k, v] of Object.entries(el.props ?? {})) if (k === "children" || k === "action") elements(v, out);
   }
   return out;
 }

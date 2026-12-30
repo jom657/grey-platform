@@ -6,8 +6,9 @@ import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { featureClientWhere } from "@/lib/agencies/features";
 import { externalIdsByClient, type ClientIds } from "@/lib/platform/data-source-ids";
-import { lsaClientRowsFor } from "@/lib/lsa/clients";
+import { linkAllowsCalls, lsaClientRowsFor } from "@/lib/lsa/clients";
 import { humanizeService } from "@/lib/lsa/format";
+import { loadLsaInsights, type LsaInsights, type LsaReadiness } from "./lsa-insights";
 import {
   PAGE_SIZE,
   allRows,
@@ -50,6 +51,8 @@ export type LsaPageData = {
   counts: { review: number; clients: number; history: number };
   review?: Paged<LsaReviewItem>;
   clients?: Paged<ToolClientRow>;
+  /** With `clients`: 30 days of leads and each account's details, keyed by the row's `rowKey`. */
+  insights?: LsaInsights;
   history?: Paged<LsaHistoryItem>;
   /** The agency's ids without settings yet; `id` is the LSA customer id. */
   candidates: { id: string; businessName: string }[];
@@ -83,8 +86,11 @@ const openProposals = (ids: string[]) => ({
 });
 
 /** One row per id: status, fix link, last / next run and mode (definitions in the tool-pages plan, Task 5). */
-async function clientRows(byClient: ClientIds[], accounts: Account[]): Promise<ToolClientRow[]> {
-  if (accounts.length === 0) return [];
+async function clientRows(
+  byClient: ClientIds[],
+  accounts: Account[],
+): Promise<{ rows: ToolClientRow[]; readiness: Map<string, LsaReadiness> }> {
+  if (accounts.length === 0) return { rows: [], readiness: new Map() };
   const ids = accounts.map((a) => a.lsaCustomerId);
   const [lsaRows, configs, synced] = await Promise.all([
     lsaClientRowsFor(byClient),
@@ -129,7 +135,14 @@ async function clientRows(byClient: ClientIds[], accounts: Account[]): Promise<T
       rowKey: a.lsaCustomerId,
     };
   });
-  return sortClientRows(rows);
+  // Only an account reached through the platform's Ads manager needs the client to accept a link.
+  const readiness = new Map(
+    lsaRows.map((r) => [
+      r.lsaCustomerId,
+      { login: r.loginKind !== null, link: r.loginKind === "GREY" ? linkAllowsCalls(r.loginKind, r.linkStatus) : null },
+    ]),
+  );
+  return { rows: sortClientRows(rows), readiness };
 }
 
 export async function loadLsaPage(
@@ -167,7 +180,9 @@ export async function loadLsaPage(
   };
 
   if (tab === "clients") {
-    data.clients = allRows(await clientRows(byClient, accounts));
+    const { rows, readiness } = await clientRows(byClient, accounts);
+    data.clients = allRows(rows);
+    data.insights = await loadLsaInsights(ids, readiness);
   }
 
   if (tab === "review") {
@@ -279,7 +294,7 @@ export async function lsaCounts(agencyIds: string[] | "all"): Promise<ToolCounts
     : [];
   const accounts = accountsOf(byClient, new Map(clients.map((c) => [c.id, c.businessName])));
   const clientOfId = new Map(accounts.map((a) => [a.lsaCustomerId, a.clientAccountId]));
-  const [rows, proposals] = await Promise.all([
+  const [{ rows }, proposals] = await Promise.all([
     clientRows(byClient, accounts),
     accounts.length
       ? prisma.lsaLead.groupBy({ by: ["lsaCustomerId"], where: openProposals([...clientOfId.keys()]), _count: { _all: true } })

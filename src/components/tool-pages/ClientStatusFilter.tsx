@@ -29,21 +29,24 @@ export function ClientStatusFilter({ counts, value, onChange, note, children }: 
   ];
   return (
     <div className="space-y-3">
-      <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted">
-        {shown.map((s) =>
-          counts[s] > 0 ? (
-            <span
-              key={s}
-              style={{ flexGrow: counts[s] }}
-              className={cn(
-                "min-w-1.5 basis-0 transition-[flex-grow,opacity] duration-200 ease-out motion-reduce:transition-none",
-                STATUS_DOT[s],
-                value !== "all" && value !== s && "opacity-30",
-              )}
-            />
-          ) : null,
-        )}
-      </div>
+      {/* One status for everyone is not a split: the counts already say it. */}
+      {ORDER.filter((s) => counts[s] > 0).length > 1 ? (
+        <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted">
+          {shown.map((s) =>
+            counts[s] > 0 ? (
+              <span
+                key={s}
+                style={{ flexGrow: counts[s] }}
+                className={cn(
+                  "min-w-1.5 basis-0 transition-[flex-grow,opacity] duration-200 ease-out motion-reduce:transition-none",
+                  STATUS_DOT[s],
+                  value !== "all" && value !== s && "opacity-30",
+                )}
+              />
+            ) : null,
+          )}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-1">
           {options.map((o) => (
