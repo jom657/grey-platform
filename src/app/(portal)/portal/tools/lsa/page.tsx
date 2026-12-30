@@ -32,24 +32,22 @@ export default async function PortalLsaPage({
         title="Local Services Ads"
         tab={tab}
         counts={data.counts}
-        header={
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Lead replies and lead ratings for your clients&apos; Local Services Ads.</p>
-            <AddClientsDialog
-              candidates={data.candidates}
-              onAdd={addPortalLsaClients}
-              disabledReason={canWrite ? undefined : TEAM_READ_ONLY}
-              verb="Set up"
-              done="set up"
-              description="Picked clients get a starter reply. Auto-reply stays off until you switch it on."
-              emptyText="Every client is already set up."
-            />
-          </div>
+        description={<>Lead replies and lead ratings for your clients&apos; Local Services Ads.</>}
+        action={
+          <AddClientsDialog
+            candidates={data.candidates}
+            onAdd={addPortalLsaClients}
+            disabledReason={canWrite ? undefined : TEAM_READ_ONLY}
+            verb="Set up"
+            done="set up"
+            description="Picked clients get a starter reply. Auto-reply stays off until you switch it on."
+            emptyText="Every client is already set up."
+          />
         }
       >
         {tab === "review" && data.review ? <LsaProposalQueue paged={data.review} canWrite={canWrite} /> : null}
         {tab === "clients" && data.clients ? (
-          <LsaClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} />
+          <LsaClientsTab paged={data.clients} insights={data.insights} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} />
         ) : null}
         {tab === "history" && data.history ? <LsaHistory paged={data.history} /> : null}
       </ToolPageShell>

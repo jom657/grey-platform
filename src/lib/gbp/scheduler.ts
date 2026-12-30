@@ -1,26 +1,19 @@
 import { featureClientWhere } from "@/lib/agencies/features";
 import { locationUsableByClient } from "@/lib/agencies/google";
-import type { GbpAutomationConfig } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { replyToReview } from "./api";
 import { syncGbpReviewsForClient } from "./sync";
 import { draftReviewReply } from "./reply-drafter";
 import { pickVoiceExamples } from "./voice-examples";
 import { notifyGbpReview } from "./notify";
+import { canAutoPost } from "./reply-rule";
 
 /** A review at or below the client's negative threshold. */
 export function isNegative(stars: number, threshold: number): boolean {
   return stars <= threshold;
 }
 
-/** Guardrail: auto-post only in AUTO_POST mode, at/above minStars, and strictly
- *  above the negative threshold. Negatives are never auto-posted. */
-export function canAutoPost(
-  stars: number,
-  cfg: Pick<GbpAutomationConfig, "replyMode" | "autoPostMinStars" | "negativeThreshold">
-): boolean {
-  return cfg.replyMode === "AUTO_POST" && stars >= cfg.autoPostMinStars && stars > cfg.negativeThreshold;
-}
+export { canAutoPost };
 
 const AUTO_DRAFT_CAP = 25; // bound per-tick LLM cost
 

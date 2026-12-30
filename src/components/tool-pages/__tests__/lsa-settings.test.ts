@@ -36,6 +36,7 @@ jest.mock("@/actions/portal-tools/lsa", () => ({
 }));
 const tableProps: Record<string, unknown>[] = [];
 jest.mock("../ToolClientsTable", () => ({
+  ...jest.requireActual("../ToolClientsTable"),
   ToolClientsTable: (p: Record<string, unknown>) => {
     tableProps.push(p);
     return null;
@@ -104,7 +105,7 @@ it("the starter reply has no placeholders (nothing fills them in; the drafter ma
 
 describe("team-only LSA controls (Task 10 I1)", () => {
   type El = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
-  /** Elements of a row's actions (function components are not rendered). */
+  /** Elements of a row's menu (function components are not rendered). */
   const flat = (n: unknown, out: El[] = []): El[] => {
     if (Array.isArray(n)) n.forEach((x) => flat(x, out));
     else if (n && typeof n === "object" && "props" in n) {
@@ -113,12 +114,13 @@ describe("team-only LSA controls (Task 10 I1)", () => {
     }
     return out;
   };
-  const rowActions = (host: "team" | "portal") => {
+  const rowMenu = (host: "team" | "portal") => {
     tableProps.length = 0;
     renderToStaticMarkup(createElement(LsaClientsTab, { paged, canWrite: true, canRunNow: false, host }));
-    return flat((tableProps.at(-1)!.rowActions as (r: typeof row) => unknown)(row));
+    const menu = tableProps.at(-1)!.endActions as ((r: typeof row) => unknown) | undefined;
+    return menu ? flat(menu(row)) : [];
   };
-  const analyzeButton = (els: El[]) => els.find((e) => e.type === "button" && e.props.children === "Analyze leads");
+  const analyzeButton = (els: El[]) => els.find((e) => e.props.onSelect && flat(e.props.children).some((c) => c.props.children === "Analyze leads"));
 
   it("team host: the settings dialog can send the weekly report now", async () => {
     const { actions } = open("team");
@@ -131,14 +133,14 @@ describe("team-only LSA controls (Task 10 I1)", () => {
     expect(open("portal").actions.sendWeeklyReport).toBeUndefined();
   });
 
-  it("team host: each row has Analyze leads, which runs the team action for that LSA id", async () => {
-    const btn = analyzeButton(rowActions("team"));
+  it("team host: each row's menu has Analyze leads, which runs the team action for that LSA id", async () => {
+    const btn = analyzeButton(rowMenu("team"));
     expect(btn).toBeDefined();
-    await (btn!.props.onClick as () => Promise<void>)();
+    (btn!.props.onSelect as () => void)();
     expect(team.analyzeClientLsaLeads).toHaveBeenCalledWith("111");
   });
 
   it("portal host: no Analyze leads", () => {
-    expect(analyzeButton(rowActions("portal"))).toBeUndefined();
+    expect(analyzeButton(rowMenu("portal"))).toBeUndefined();
   });
 });

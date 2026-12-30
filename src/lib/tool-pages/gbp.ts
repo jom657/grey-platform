@@ -7,6 +7,7 @@ import { featureClientWhere } from "@/lib/agencies/features";
 import { externalIdsByClient } from "@/lib/platform/data-source-ids";
 import { isGbpSetUp } from "@/lib/gbp/oauth";
 import { checkClientLogins } from "@/lib/platform/client-login";
+import { loadGbpInsights, type GbpInsights } from "./gbp-insights";
 import {
   allRows,
   mergedPage,
@@ -50,6 +51,8 @@ export type GbpPageData = {
   review?: Paged<GbpReviewItem>;
   clients?: Paged<ToolClientRow>;
   history?: Paged<GbpHistoryItem>;
+  /** Only on the clients tab. */
+  insights?: GbpInsights;
   candidates: { id: string; businessName: string }[];
 };
 
@@ -196,7 +199,9 @@ export async function loadGbpPage(
   };
 
   if (tab === "clients") {
-    data.clients = allRows(await clientRows(db, clients, now));
+    const [rows, insights] = await Promise.all([clientRows(db, clients, now), loadGbpInsights(db, ids, now)]);
+    data.clients = allRows(rows);
+    data.insights = insights;
   }
 
   if (tab === "review") {

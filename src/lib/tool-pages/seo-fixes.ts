@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { tenantDb } from "@/lib/tenant/db";
 import { DEFAULT_CAP, SEO_AUTOPILOT_KEY } from "@/lib/seo-autopilot/constants";
 import { fixRowOf, type FixRow } from "@/lib/seo-autopilot/fix-actions";
+import { loadSeoInsights, type SeoInsights } from "./seo-insights";
 import {
   PAGE_SIZE,
   allRows,
@@ -24,6 +25,8 @@ export type SeoFixesPageData = {
   review?: Paged<FixRow>;
   clients?: Paged<SeoClientToolRow>;
   history?: Paged<FixRow>;
+  /** Only on the clients tab. */
+  insights?: SeoInsights;
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -140,7 +143,12 @@ export async function loadSeoFixesPage(
   const data: SeoFixesPageData = { counts: { review, clients: clients.length, history } };
 
   if (tab === "clients") {
-    data.clients = allRows(await clientRows(db, clients, { rawErrors: opts.rawErrors, next: await nextWeeklyRun(opts.automationOn) }));
+    const [rows, insights] = await Promise.all([
+      nextWeeklyRun(opts.automationOn).then((next) => clientRows(db, clients, { rawErrors: opts.rawErrors, next })),
+      loadSeoInsights(db, clients, new Date()),
+    ]);
+    data.clients = allRows(rows) as Paged<SeoClientToolRow>;
+    data.insights = insights;
   }
 
   if (tab === "review" || tab === "history") {

@@ -39,25 +39,23 @@ export default async function PortalContentPage({
         tab={tab}
         counts={data.counts}
         automationOff={automationOff}
-        header={
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Blog posts for your clients&apos; websites: review drafts, choose ideas and see what went live.</p>
-            {me.viewer === "agency" ? (
-              <p className="text-sm text-muted-foreground">Ask your account manager to turn on more clients.</p>
-            ) : (
-              <AddClientsDialog
-                candidates={data.candidates}
-                onAdd={addClients}
-                description="Picked clients get blog posts written on their schedule. Finish each client's setup afterwards."
-                disabledReason={!canWrite ? TEAM_READ_ONLY : !canEnrol ? "Automatic runs are off for this agency." : undefined}
-              />
-            )}
-          </div>
+        description={<>Blog posts for your clients&apos; websites: review drafts, choose ideas and see what went live.</>}
+        action={
+          me.viewer === "agency" ? (
+            <p className="text-sm text-muted-foreground">Ask your account manager to turn on more clients.</p>
+          ) : (
+            <AddClientsDialog
+              candidates={data.candidates}
+              onAdd={addClients}
+              description="Picked clients get blog posts written on their schedule. Finish each client's setup afterwards."
+              disabledReason={!canWrite ? TEAM_READ_ONLY : !canEnrol ? "Automatic runs are off for this agency." : undefined}
+            />
+          )
         }
       >
         {tab === "review" && data.review ? <ContentReviewQueue paged={data.review} canWrite={canWrite} host={host} /> : null}
         {tab === "clients" && data.clients ? (
-          <ContentClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} notOn={data.candidates.length} />
+          <ContentClientsTab paged={data.clients} insights={data.insights} canWrite={canWrite} canRunNow={canRunNow} host={host} openSettings={sp.settings} notOn={data.candidates.length} />
         ) : null}
         {tab === "history" && data.history ? <ContentHistory paged={data.history} /> : null}
       </ToolPageShell>

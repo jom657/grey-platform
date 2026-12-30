@@ -7,6 +7,7 @@ import { tenantDb } from "@/lib/tenant/db";
 import { readinessOf, type ClientReadiness } from "@/lib/blog/content-runs";
 import { BLOG_AUTOMATION_KEY } from "@/lib/blog/constants";
 import { SOCIAL_CHANNEL_LABELS, parseSocialResults, socialOutcomeText } from "@/lib/blog/social-posts";
+import { loadContentInsights, type ContentInsights } from "./content-insights";
 import {
   allRows,
   mergedPage,
@@ -58,6 +59,8 @@ export type ContentPageData = {
   review?: Paged<ContentReviewItem>;
   clients?: Paged<ToolClientRow>;
   history?: Paged<ContentHistoryItem>;
+  /** Only on the clients tab. */
+  insights?: ContentInsights;
   /** ACTIVE clients not on Blog & Social yet (for the team's Add clients). */
   candidates: { id: string; businessName: string }[];
 };
@@ -196,7 +199,12 @@ export async function loadContentPage(
   };
 
   if (tab === "clients") {
-    data.clients = allRows(await clientRows(db, clients, now));
+    const [rows, insights] = await Promise.all([
+      clientRows(db, clients, now),
+      loadContentInsights(db, clients.map((c) => ({ id: c.id, missing: readinessOf(c).missing })), now),
+    ]);
+    data.clients = allRows(rows);
+    data.insights = insights;
   }
 
   if (tab === "review") {

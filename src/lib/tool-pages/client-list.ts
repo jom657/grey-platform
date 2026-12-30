@@ -46,6 +46,19 @@ export function sortRows(rows: ToolClientRow[], sort: Sort): ToolClientRow[] {
   });
 }
 
+/** Sorted by a number of the tool's own, ties by name. Rows without one stay at the bottom both ways. */
+export function sortByValue(rows: ToolClientRow[], value: (r: ToolClientRow) => number | null, dir: Sort["dir"]): ToolClientRow[] {
+  const flip = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x === y) return a.businessName.localeCompare(b.businessName);
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return flip * (x - y);
+  });
+}
+
 /**
  * The rows in the order the page first showed them, so a client doesn't jump away when its switch
  * changes its status. Clients that weren't there before come first.

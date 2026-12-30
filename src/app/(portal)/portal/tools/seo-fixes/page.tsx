@@ -36,17 +36,13 @@ export default async function PortalSeoFixesPage({ searchParams }: { searchParam
         automationOff={automationOff}
         emptyText={{ history: "No fixes done or skipped yet." }}
         emptyHint={NOT_YET}
-        header={
-          <p className="text-sm text-muted-foreground">
-            Ready-to-paste fixes for your clients&apos; existing pages: better titles and descriptions, structured data and content refreshes.
-          </p>
-        }
+        description={<>Ready-to-paste fixes for your clients&apos; existing pages: better titles and descriptions, structured data and content refreshes.</>}
       >
         {(tab === "review" || tab === "history") && data[tab] ? (
           <SeoFixesList tab={tab} paged={data[tab]!} canWrite={canWrite} host={host} />
         ) : null}
         {tab === "clients" && data.clients ? (
-          <SeoFixesClientsTab paged={data.clients} canWrite={canWrite} canRunNow={canRunNow} host={host} />
+          <SeoFixesClientsTab paged={data.clients} insights={data.insights} canWrite={canWrite} canRunNow={canRunNow} host={host} />
         ) : null}
       </ToolPageShell>
     </div>

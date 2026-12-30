@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, type MouseEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Settings } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Loader2, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -15,6 +15,7 @@ import {
   filterRows,
   keepOrder,
   rowKeyOf,
+  sortByValue,
   sortRows,
   type Sort,
   type SortKey,
@@ -39,6 +40,17 @@ export type RowSwitch = {
   onHint?: string;
 };
 
+/** A tool's own column. With `columns` set they replace Last activity, Next run and Mode. */
+export type ToolColumn = {
+  key: string;
+  label: string;
+  cell: (row: ToolClientRow) => ReactNode;
+  /** Makes the column sortable, highest first. Rows without a value stay at the bottom. */
+  sortValue?: (row: ToolClientRow) => number | null;
+  /** Classes for the heading and the cells, e.g. when to hide it. */
+  className?: string;
+};
+
 type Props = {
   rows: ToolClientRow[];
   canWrite: boolean;
@@ -47,6 +59,13 @@ type Props = {
   onRunNow?: (clientAccountId: string, row: ToolClientRow) => Promise<void> | void;
   /** Opens the client: its name, the row and the Settings button do this. */
   onOpen?: (row: ToolClientRow) => void;
+  /** `onOpen` opens the row in place (`renderExpanded`): shows an arrow by the name. */
+  opensInPlace?: boolean;
+  columns?: ToolColumn[];
+  /** False when the open row says what is missing, so the Fix link would repeat it. */
+  fixLink?: boolean;
+  /** Extra actions after Run now, e.g. a menu. */
+  endActions?: (row: ToolClientRow) => ReactNode;
   /** False when the page has its own open button (Map grids). */
   settingsButton?: boolean;
   rowSwitch?: RowSwitch;
@@ -62,7 +81,7 @@ type Props = {
   note?: string;
 };
 
-function fmt(iso: string | null): string {
+export function formatRunTime(iso: string | null): string {
   if (!iso) return "-";
   const d = new Date(iso);
   // A plain text such as "Every 10 min" is shown as it is.
@@ -78,11 +97,15 @@ function fmt(iso: string | null): string {
   return `${when} UTC`;
 }
 
+/** A shared column, or one of the tool's own (`col:<key>`). */
+type AnySortKey = SortKey | `col:${string}`;
+type AnySort = { key: AnySortKey; dir: Sort["dir"] };
+
 function SortHead({ label, k, sort, onSort, className }: {
   label: string;
-  k: SortKey;
-  sort: Sort | null;
-  onSort: (k: SortKey) => void;
+  k: AnySortKey;
+  sort: AnySort | null;
+  onSort: (k: AnySortKey) => void;
   className?: string;
 }) {
   const active = sort?.key === k;
@@ -116,6 +139,10 @@ export function ToolClientsTable({
   canRunNow,
   onRunNow,
   onOpen,
+  opensInPlace = false,
+  columns,
+  fixLink = true,
+  endActions,
   settingsButton = true,
   rowSwitch,
   renderMode,
@@ -128,7 +155,7 @@ export function ToolClientsTable({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [sort, setSort] = useState<Sort | null>(null);
+  const [sort, setSort] = useState<AnySort | null>(null);
   const [page, setPage] = useState(1);
   const [order] = useState(() => new Map(rows.map((r, i) => [rowKeyOf(r), i])));
   const [running, setRunning] = useState<ReadonlyMap<string, true>>(new Map());
@@ -146,18 +173,25 @@ export function ToolClientsTable({
   }
 
   const found = filterRows(rows, query, status);
-  const sorted = sort ? sortRows(found, sort) : keepOrder(found, order);
+  const ownColumn = sort?.key.startsWith("col:") ? columns?.find((c) => `col:${c.key}` === sort.key) : undefined;
+  const sorted = !sort
+    ? keepOrder(found, order)
+    : ownColumn?.sortValue
+      ? sortByValue(found, ownColumn.sortValue, sort.dir)
+      : sortRows(found, sort as Sort);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const at = Math.min(page, pages);
   const visible = sorted.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
   const narrowed = query.trim() !== "" || status !== "all";
-  const columns = 6;
+  const switchable = (r: ToolClientRow) => !!rowSwitch && canWrite && (rowSwitch.canSwitch ? rowSwitch.canSwitch(r) : r.status !== "setup");
+  const anySwitch = visible.some(switchable);
+  const columnCount = 3 + (columns ? columns.length : 3);
 
   const search = (v: string) => { setQuery(v); setPage(1); };
   const filter = (v: StatusFilter) => { setStatus(v); setPage(1); };
-  // First click sorts A to Z (dates: newest or soonest first), the second flips it, the third goes back.
-  const sortBy = (key: SortKey) => {
-    const first = key === "last" ? "desc" : "asc";
+  // First click sorts A to Z (dates: newest or soonest first, a tool's own numbers: highest first), the second flips it, the third goes back.
+  const sortBy = (key: AnySortKey) => {
+    const first = key === "last" || key.startsWith("col:") ? "desc" : "asc";
     setSort((s) => (s?.key !== key ? { key, dir: first } : s.dir === first ? { key, dir: first === "asc" ? "desc" : "asc" } : null));
     setPage(1);
   };
@@ -217,15 +251,27 @@ export function ToolClientsTable({
           <Button size="sm" variant="outline" onClick={() => { search(""); filter("all"); }}>Show all clients</Button>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="@container overflow-hidden rounded-2xl border border-border bg-card max-sm:[&_td]:px-2.5 max-sm:[&_th]:px-2.5">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <SortHead label="Client" k="name" sort={sort} onSort={sortBy} />
                 <SortHead label="Status" k="status" sort={sort} onSort={sortBy} />
-                <SortHead label="Last activity" k="last" sort={sort} onSort={sortBy} className="hidden md:table-cell" />
-                <SortHead label="Next run" k="next" sort={sort} onSort={sortBy} className="hidden md:table-cell" />
-                <TableHead className="hidden lg:table-cell"><span className="normal-case tracking-normal">Mode</span></TableHead>
+                {columns ? (
+                  columns.map((c) =>
+                    c.sortValue ? (
+                      <SortHead key={c.key} label={c.label} k={`col:${c.key}`} sort={sort} onSort={sortBy} className={c.className} />
+                    ) : (
+                      <TableHead key={c.key} className={c.className}><span className="normal-case tracking-normal">{c.label}</span></TableHead>
+                    ),
+                  )
+                ) : (
+                  <>
+                    <SortHead label="Last activity" k="last" sort={sort} onSort={sortBy} className="hidden md:table-cell" />
+                    <SortHead label="Next run" k="next" sort={sort} onSort={sortBy} className="hidden md:table-cell" />
+                    <TableHead className="hidden lg:table-cell"><span className="normal-case tracking-normal">Mode</span></TableHead>
+                  </>
+                )}
                 <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -234,29 +280,41 @@ export function ToolClientsTable({
                 const key = rowKeyOf(r);
                 const target = switching.get(key);
                 const on = target ?? (rowSwitch?.isOn ? rowSwitch.isOn(r) : r.status === "on" || r.status === "problem");
-                const hasSwitch = !!rowSwitch && canWrite && (rowSwitch.canSwitch ? rowSwitch.canSwitch(r) : r.status !== "setup");
+                const hasSwitch = switchable(r);
                 const expanded = !!renderExpanded && expandedKey === key;
                 return (
                   <Fragment key={key}>
                     <TableRow className={cn(onOpen && "cursor-pointer", expanded && "bg-muted/50")} onClick={(e) => openFromRow(e, r)}>
-                      <TableCell className="font-medium text-foreground lg:min-w-60">
+                      <TableCell className="font-medium text-foreground @4xl:min-w-60">
                         {onOpen ? (
                           <button
                             type="button"
-                            className="rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                            className="group/name inline-flex items-center align-middle gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-expanded={opensInPlace ? expanded : undefined}
                             onClick={() => onOpen(r)}
                           >
+                            {opensInPlace ? (
+                              <ChevronRight
+                                aria-hidden
+                                className={cn(
+                                  "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
+                                  expanded && "rotate-90",
+                                )}
+                              />
+                            ) : null}
+                            <span className="group-hover/name:underline">
                             {r.businessName}
+                            </span>
                           </button>
                         ) : (
                           r.businessName
                         )}
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-3">
-                          {rowSwitch && canWrite ? (
+                        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+                          {rowSwitch && anySwitch ? (
                             // Rows without a switch keep its space, so the chips line up.
-                            <span className="inline-flex w-8 shrink-0">
+                            <span className={cn("w-8 shrink-0 sm:inline-flex", hasSwitch ? "inline-flex" : "hidden")}>
                               {hasSwitch ? (
                                 <Switch
                                   checked={on}
@@ -271,13 +329,19 @@ export function ToolClientsTable({
                           <ToolStatusChip status={r.status} problem={r.problem} />
                         </div>
                       </TableCell>
-                      <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{fmt(r.last)}</TableCell>
-                      <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{fmt(r.next)}</TableCell>
-                      <TableCell className="hidden text-muted-foreground lg:table-cell">{renderMode ? renderMode(r) : r.mode}</TableCell>
+                      {columns ? (
+                        columns.map((c) => <TableCell key={c.key} className={c.className}>{c.cell(r)}</TableCell>)
+                      ) : (
+                        <>
+                          <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{formatRunTime(r.last)}</TableCell>
+                          <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">{formatRunTime(r.next)}</TableCell>
+                          <TableCell className="hidden text-muted-foreground lg:table-cell">{renderMode ? renderMode(r) : r.mode}</TableCell>
+                        </>
+                      )}
                       <TableCell className="text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
                           {rowActions ? rowActions(r) : null}
-                          {r.fixHref ? (
+                          {fixLink && r.fixHref ? (
                             <Link href={r.fixHref} className="text-sm font-medium text-primary hover:underline">Fix</Link>
                           ) : null}
                           {onOpen && settingsButton ? (
@@ -297,12 +361,13 @@ export function ToolClientsTable({
                               {running.has(key) ? <><Loader2 aria-hidden className="animate-spin" />Running</> : "Run now"}
                             </Button>
                           ) : null}
+                          {endActions ? endActions(r) : null}
                         </div>
                       </TableCell>
                     </TableRow>
                     {expanded ? (
                       <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={columns} className="bg-muted/30">{renderExpanded(r)}</TableCell>
+                        <TableCell colSpan={columnCount} className="bg-muted/30">{renderExpanded(r)}</TableCell>
                       </TableRow>
                     ) : null}
                   </Fragment>
