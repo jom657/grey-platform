@@ -130,7 +130,7 @@ import { sendClientUpdate } from "@/actions/agents/project-invocation";
 import { requestClientCode } from "@/actions/client-auth";
 import { sendClientWelcomeEmail } from "@/lib/onboarding/client-invite-email";
 import { requestPasswordReset } from "@/actions/auth";
-import { sendDailyDigests } from "@/actions/email";
+import { sendDailyDigests } from "@/lib/notifications/email-queue";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const membership = requireProjectMembership as jest.Mock;
@@ -462,6 +462,12 @@ describe("requested mail is not held by the 7-day notice (E2 follow-up)", () => 
 
   it("no sender: a password reset isn't sent either (and still answers generically)", async () => {
     state.agencies[BRAVO].senderConnected = false;
+    await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a switched-off user gets no password reset, and the same answer", async () => {
+    db.user.findUnique.mockResolvedValue({ id: "E2_client_user", role: "CLIENT", isActive: false, agencyId: null, email: "owner@bravo-client.test", clientOf: [{ id: "E2_project_bravo", agencyId: BRAVO }] });
     await expect(requestPasswordReset({}, resetForm("owner@bravo-client.test"))).resolves.toEqual({ success: true });
     expect(sent).toHaveLength(0);
   });

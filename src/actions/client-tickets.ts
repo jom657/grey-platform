@@ -8,7 +8,7 @@ import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 import { Priority, EmailType } from "@prisma/client";
 import { ensureClientRequestsSubproject } from "@/lib/client-tickets/ensure-subproject";
 import { requireClientTicketAccess, canModifyClientTicket } from "@/lib/role-guards";
-import { queueEmailWithRoleCheck } from "./email";
+import { queueEmailWithRoleCheck } from "@/lib/notifications/email-queue";
 import { logActivity, ActivityTypes } from "@/lib/activity";
 
 const CATEGORY_VALUES = ["FEATURE", "BUG", "CONTENT", "SEO_CONCERN", "OTHER"] as const;

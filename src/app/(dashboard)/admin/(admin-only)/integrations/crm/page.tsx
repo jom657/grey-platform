@@ -1,13 +1,12 @@
 // Admin → Integrations → HighLevel.
 //
-// Server component: fetches the install URL (built off env config) and
-// the current list of connected sub-accounts. Renders the client
+// Server component: fetches the current list of connected sub-accounts. Renders the client
 // component for interactivity.
 
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { buildInstallUrl, isCrmConfigured } from "@/lib/crm/oauth";
+import { isCrmConfigured } from "@/lib/crm/oauth";
 import { listConnectedLocations } from "@/actions/crm";
 import { CrmIntegrationView } from "@/components/admin/CrmIntegrationView";
 
@@ -28,7 +27,7 @@ export default async function AdminCrmIntegrationPage({
   if (currentUser?.role !== "ADMIN") redirect("/dashboard");
 
   const configured = isCrmConfigured();
-  const installUrl = configured ? buildInstallUrl() : null;
+  const installUrl = configured ? "/api/integrations/crm/oauth/start" : null;
   const locations = configured ? await listConnectedLocations() : [];
   const { status, message } = await searchParams;
 

@@ -2,7 +2,7 @@
 // real email action chain (react-email templates, prisma client). Only the
 // pure resolveDecisionRecipients rule is exercised here.
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/actions/email", () => ({ queueEmailWithRoleCheck: jest.fn() }));
+jest.mock("@/lib/notifications/email-queue", () => ({ queueEmailWithRoleCheck: jest.fn() }));
 
 import { resolveDecisionRecipients } from "@/lib/approvals/notify";
 

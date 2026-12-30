@@ -4,7 +4,7 @@
 // forwards the failed attempt's own system/init and an error `result` frame first.
 import type { AgentAccess } from "@prisma/client";
 import { sidecarPost, sidecarRefusal } from "@/lib/agents/skills/sidecar-request";
-import { parseSseFrames } from "@/lib/agents/skills/sidecar";
+import { readSidecarStream, withSidecarAbortErrors } from "@/lib/agents/skills/sidecar-stream";
 import { isAgentFileName } from "@/lib/agency-agents/file-name";
 
 export type AgentChannel = "edge" | "stable";
@@ -79,18 +79,7 @@ export async function runAgencyAgent(o: {
   signal?: AbortSignal;
   timeoutMs?: number;
 }): Promise<AgentRunResult> {
-  try {
-    return await runInner(o);
-  } catch (err) {
-    const name = (err as { name?: string } | null)?.name;
-    if (name === "TimeoutError") throw new Error("Sidecar call timed out");
-    if (name === "AbortError") {
-      // The caller's own signal: a cancel (e.g. worker shutdown), not a timeout. Otherwise the
-      // abort can only have come from the timeout signal.
-      throw new Error(o.signal?.aborted ? "Sidecar call cancelled" : "Sidecar call timed out");
-    }
-    throw err;
-  }
+  return withSidecarAbortErrors(o.signal, () => runInner(o));
 }
 
 /** The sidecar answered with an HTTP error instead of a stream: the run never started. */
@@ -129,45 +118,12 @@ async function runInner(o: Parameters<typeof runAgencyAgent>[0]): Promise<AgentR
     { timeoutMs: o.timeoutMs ?? AGENT_SIDECAR_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) },
   );
   if (!res.ok) throw await refusal(res);
-  if (!res.body) throw new Error(sidecarRefusal(res));
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let done: AgentRunResult | null = null;
-  let errorMessage: string | null = null;
-
-  for (;;) {
-    const { done: eof, value } = await reader.read();
-    if (eof) break;
-    buffer += decoder.decode(value, { stream: true });
-    const parsed = parseSseFrames(buffer);
-    buffer = parsed.rest;
-    for (const frame of parsed.frames) {
-      o.onFrame?.(frame);
-      const rec = frame as {
-        type?: string;
-        result?: unknown;
-        sessionId?: unknown;
-        files?: unknown;
-        skipped?: unknown;
-        largeFiles?: unknown;
-        message?: unknown;
-      };
-      if (rec.type === "done" && typeof rec.result === "string") {
-        done = {
-          result: rec.result,
-          sessionId: typeof rec.sessionId === "string" ? rec.sessionId : null,
-          files: Array.isArray(rec.files) ? (rec.files as AgentRunResult["files"]) : [],
-          skipped: Array.isArray(rec.skipped) ? (rec.skipped as AgentRunResult["skipped"]) : [],
-          largeFiles: parseLargeFiles(rec.largeFiles),
-        };
-      } else if (rec.type === "error") {
-        errorMessage = typeof rec.message === "string" ? rec.message : "sidecar error";
-      }
-    }
-  }
-  if (errorMessage) throw new Error(errorMessage);
-  if (!done) throw new Error("Sidecar stream ended without a result");
-  return done;
+  const done = await readSidecarStream(res, o.onFrame);
+  return {
+    result: done.result as string,
+    sessionId: typeof done.sessionId === "string" ? done.sessionId : null,
+    files: Array.isArray(done.files) ? (done.files as AgentRunResult["files"]) : [],
+    skipped: Array.isArray(done.skipped) ? (done.skipped as AgentRunResult["skipped"]) : [],
+    largeFiles: parseLargeFiles(done.largeFiles),
+  };
 }

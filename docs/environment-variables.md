@@ -19,7 +19,7 @@ NEXT_PUBLIC_APP_URL="http://localhost:3000"
 OUTBOUND_MODE=off
 OUTBOUND_TEST_ALLOWLIST=""        # comma-separated emails / ids allowed in test
 # Modules hidden for now (menu links and a 404 from src/proxy.ts) are switched back on by key:
-# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, templates.
+# billing, agents, photos, video, vault, seo-utils, departments, crm, api-keys, templates, websites.
 # Unset/empty = all hidden. Registry: src/lib/platform/modules.ts.
 PLATFORM_ENABLED_MODULES=""
 PLATFORM_NAME=""                  # neutral platform name shown to agencies
@@ -64,7 +64,8 @@ AGENT_ENCRYPTION_KEY="<64-hex>"   # legacy single key; ignored when AGENT_ENCRYP
 # the agency's own GOOGLE_GMAIL connection, else the grey account in the agency's
 # name, else it isn't sent. Magnet is an agency like any other.
 
-# Cron security - optional (used by /api/email/digest route auth)
+# Cron security. In production /api/email/digest, /api/email/send and /api/automations/tick
+# refuse everyone until this is set, then answer only "Authorization: Bearer <CRON_SECRET>".
 CRON_SECRET="your-cron-secret"
 
 # node-cron scheduler (src/lib/scheduler.ts) runs only when NODE_ENV=production.

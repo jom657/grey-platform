@@ -52,8 +52,8 @@ export async function getProvider(
 ): Promise<LLMProvider> {
   if (!apiKey) {
     try {
-      const { getDecryptedApiKey } = await import('@/actions/agents/api-keys')
-      apiKey = (await getDecryptedApiKey(provider)) ?? undefined
+      const { savedProviderKey } = await import('@/lib/agents/security/provider-key')
+      apiKey = (await savedProviderKey(provider)) ?? undefined
     } catch {
       // Not in a server action context — use env only
     }

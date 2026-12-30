@@ -1,5 +1,5 @@
 import cron from "node-cron";
-import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
+import { sendDailyDigests, sendWeeklyDigests } from "@/lib/notifications/email-queue";
 import { tickScheduledSkills } from "@/lib/agents/skills/scheduler";
 import { tickAutomations } from "@/lib/automations/scheduler";
 import {

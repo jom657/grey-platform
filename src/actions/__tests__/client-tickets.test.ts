@@ -50,7 +50,7 @@ jest.mock("@/lib/client-tickets/ensure-subproject", () => ({
   CLIENT_TICKET_SUBPROJECT_NAME: "Client Requests",
 }));
 
-jest.mock("@/actions/email", () => ({
+jest.mock("@/lib/notifications/email-queue", () => ({
   queueEmailWithRoleCheck: jest.fn().mockResolvedValue({ success: true }),
 }));
 

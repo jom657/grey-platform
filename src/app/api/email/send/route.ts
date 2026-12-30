@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { processEmailQueue } from "@/actions/email";
+import { cronAllowed } from "@/lib/platform/cron-auth";
+import { processEmailQueue } from "@/lib/notifications/email-queue";
 
 /**
  * POST /api/email/send
@@ -8,17 +9,7 @@ import { processEmailQueue } from "@/actions/email";
  */
 export async function POST(request: Request) {
   try {
-    // Verify Vercel cron or custom secret
-    const cronSecret = process.env.CRON_SECRET;
-    const authHeader = request.headers.get("authorization");
-
-    // In production, require authentication
-    if (process.env.NODE_ENV === "production") {
-      // Check for Vercel cron header or custom secret
-      if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
-    }
+    if (!cronAllowed(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const result = await processEmailQueue();
 

@@ -1,19 +1,10 @@
 import { NextResponse } from "next/server";
-import { sendDailyDigests, sendWeeklyDigests } from "@/actions/email";
+import { cronAllowed } from "@/lib/platform/cron-auth";
+import { sendDailyDigests, sendWeeklyDigests } from "@/lib/notifications/email-queue";
 
 async function handleDigest(request: Request) {
   try {
-    const cronSecret = process.env.CRON_SECRET;
-    const authHeader = request.headers.get("authorization");
-    const isVercelCron = request.headers.get("x-vercel-cron") === "1";
-
-    // In production, require authentication via CRON_SECRET or Vercel cron header
-    if (process.env.NODE_ENV === "production") {
-      const validSecret = cronSecret && authHeader === `Bearer ${cronSecret}`;
-      if (!validSecret && !isVercelCron) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
-    }
+    if (!cronAllowed(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type") || "daily";

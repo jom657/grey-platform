@@ -1,5 +1,5 @@
-"use server";
-
+// Team and client notification email: what is queued, sent at once (mentions) or put in a digest.
+// Our own code calls it; it is not a server action, so a browser can't (it checks no sign-in).
 import prisma from "@/lib/prisma";
 import { getPlatformBrand } from "@/lib/platform/brand";
 import { sendEmail, getUnsubscribeUrl, getTaskUrl, getProjectUrl, getAppUrl } from "@/lib/email";
@@ -37,7 +37,6 @@ import {
   type NotificationEvent,
   type NotificationContext,
 } from "@/lib/notification-permissions";
-import { isAgencyUser } from "@/lib/notifications/team-recipients";
 
 interface QueueEmailData {
   taskId?: string;
@@ -172,8 +171,15 @@ export async function queueEmail(
   data: QueueEmailData
 ): Promise<{ success: boolean; queued: boolean; sent: boolean; error?: string }> {
   try {
-    // Agency staff never get team email.
-    if (await isAgencyUser(userId)) return { success: true, queued: false, sent: false };
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, name: true, role: true, isActive: true },
+    });
+    if (!user?.email) {
+      return { success: false, queued: false, sent: false, error: "User email not found" };
+    }
+    // Nobody who is switched off gets email, and agency staff never get team email.
+    if (!user.isActive || user.role === "AGENCY") return { success: true, queued: false, sent: false };
 
     // Get user preferences
     const prefs = await getUserEmailPreferences(userId);
@@ -188,16 +194,6 @@ export async function queueEmail(
     // batched into the daily digest so users aren't flooded — even if their
     // preference is INSTANT.
     const forceInstant = type === "MENTION";
-
-    // Get user email
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { email: true, name: true },
-    });
-
-    if (!user?.email) {
-      return { success: false, queued: false, sent: false, error: "User email not found" };
-    }
 
     // Get metadata for subject generation
     let metadata = data.metadata || {};
@@ -670,6 +666,7 @@ export async function processEmailQueue(): Promise<{ processed: number; success:
     where: {
       status: "PENDING",
       attempts: { lt: 3 },
+      user: { isActive: true },
     },
     include: {
       user: { select: { email: true, name: true } },
@@ -940,7 +937,7 @@ export async function sendWeeklyDigests(): Promise<{ sent: number; errors: numbe
       enableEmail: true,
       emailFrequency: "WEEKLY_DIGEST",
       // Agency staff (portal users) never get team digests.
-      user: { role: { not: "AGENCY" } },
+      user: { isActive: true, role: { not: "AGENCY" } },
     },
     include: {
       user: { select: { id: true, email: true, name: true } },

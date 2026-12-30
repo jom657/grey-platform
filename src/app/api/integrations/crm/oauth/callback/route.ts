@@ -5,21 +5,30 @@
 // tokens, fetch the location's display name, encrypt the tokens, and
 // upsert a `GhlLocation` row.
 //
+// Only for a signed-in ADMIN who started the install here, in this browser, in the last 10 minutes
+// (../start puts the proof in a cookie). An install begun on HighLevel's own site is refused.
+//
 // Path is `/api/integrations/crm/oauth/callback` (not `/ghl/`) — the
 // HighLevel Marketplace portal rejects any redirect URL containing
 // "ghl", "highlevel", "leadconnector". The route name has to dodge that
 // filter even though everything internal stays GHL-prefixed.
 
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 import { encryptKey } from "@/lib/agents/security/crypto";
 import prisma from "@/lib/prisma";
-import { appUrl } from "@/lib/app-url";
 import { exchangeCodeForToken, isCrmConfigured } from "@/lib/crm/oauth";
-
-/** Where the installer lands after a successful (or failed) connect. */
-const SETTINGS_URL = "/admin/integrations/crm";
+import { verifyOAuthState } from "@/lib/oauth-state";
+import { INSTALL_COOKIE, INSTALL_PURPOSE, installCookieOptions, redirectWithStatus, requireInstaller } from "../shared";
 
 export async function GET(req: NextRequest) {
+  const who = await requireInstaller();
+  if ("refused" in who) return who.refused;
+  const res = await finishInstall(req, who.userId);
+  res.cookies.set(INSTALL_COOKIE, "", { ...installCookieOptions, maxAge: 0 }); // used once
+  return res;
+}
+
+async function finishInstall(req: NextRequest, userId: string): Promise<NextResponse> {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   const error = url.searchParams.get("error");
@@ -29,21 +38,23 @@ export async function GET(req: NextRequest) {
   // consent or the install fails upstream. Forward that to the admin
   // page so it can render an actionable message.
   if (error) {
-    return redirectWithStatus(req, "error", errorDescription || error);
+    return redirectWithStatus("error", errorDescription || error);
+  }
+
+  const started = req.cookies.get(INSTALL_COOKIE)?.value ?? "";
+  const state = url.searchParams.get("state");
+  if (verifyOAuthState(INSTALL_PURPOSE, started)?.userId !== userId || (state && state !== started)) {
+    return redirectWithStatus("error", "This install wasn't started here, or it took longer than 10 minutes. Click Install on HighLevel again.");
   }
 
   if (!code) {
-    return redirectWithStatus(
-      req,
-      "error",
+    return redirectWithStatus("error",
       "Missing `code` in callback URL — try installing again."
     );
   }
 
   if (!isCrmConfigured()) {
-    return redirectWithStatus(
-      req,
-      "error",
+    return redirectWithStatus("error",
       "GHL_CLIENT_ID / GHL_CLIENT_SECRET / NEXT_PUBLIC_APP_URL not set on the server."
     );
   }
@@ -54,9 +65,7 @@ export async function GET(req: NextRequest) {
     if (!locationId) {
       // Neither field set — likely a misconfigured app type. Surface a
       // pointer so the admin knows which knob to flip.
-      return redirectWithStatus(
-        req,
-        "error",
+      return redirectWithStatus("error",
         "Install completed but GHL returned no locationId or companyId. Check the app's Target User / Distribution setting in the Marketplace portal."
       );
     }
@@ -95,14 +104,12 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    return redirectWithStatus(
-      req,
-      "success",
+    return redirectWithStatus("success",
       name ? `Connected ${name}` : `Connected location ${locationId}`
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return redirectWithStatus(req, "error", message);
+    return redirectWithStatus("error", message);
   }
 }
 
@@ -126,15 +133,4 @@ async function fetchLocationName(
   if (!res.ok) return null;
   const json = (await res.json()) as { location?: { name?: string } };
   return json.location?.name ?? null;
-}
-
-function redirectWithStatus(
-  req: NextRequest,
-  status: "success" | "error",
-  message: string
-): NextResponse {
-  const url = appUrl(SETTINGS_URL);
-  url.searchParams.set("status", status);
-  url.searchParams.set("message", message);
-  return NextResponse.redirect(url);
 }

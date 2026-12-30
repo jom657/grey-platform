@@ -3,13 +3,7 @@
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { NotificationWithTask } from "@/types/notifications";
-import { NotificationType } from "@prisma/client";
-import {
-  filterRecipientsByRole,
-  type NotificationEvent,
-  type NotificationContext,
-} from "@/lib/notification-permissions";
-import { isAgencyUser, withoutAgencyUsers } from "@/lib/notifications/team-recipients";
+import { withoutAgencyUsers } from "@/lib/notifications/team-recipients";
 
 export async function getNotifications(): Promise<NotificationWithTask[]> {
   const session = await auth();
@@ -156,48 +150,6 @@ export async function snoozeNotification(
     return { success: true };
   } catch {
     return { success: false, error: "Failed to snooze notification" };
-  }
-}
-
-export async function createNotification(
-  userId: string,
-  taskId: string | null,
-  type: "DUE_SOON" | "OVERDUE" | "RECURRING" | "CUSTOM",
-  title: string,
-  message: string
-): Promise<{ success: boolean; notification?: NotificationWithTask; error?: string }> {
-  try {
-    // Agency staff share the task tables but never get team notifications.
-    if (await isAgencyUser(userId)) return { success: true };
-    const notification = await prisma.notification.create({
-      data: {
-        userId,
-        taskId,
-        type,
-        title,
-        message,
-      },
-      include: {
-        task: {
-          select: {
-            id: true,
-            title: true,
-            projectId: true,
-            subprojectId: true,
-            project: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    return { success: true, notification: notification as NotificationWithTask };
-  } catch {
-    return { success: false, error: "Failed to create notification" };
   }
 }
 
@@ -355,44 +307,5 @@ export async function createRoleFilteredMentionNotifications(
   } catch (error) {
     console.error("Failed to create role-filtered mention notifications:", error);
     return { success: false, count: 0, error: "Failed to create mention notifications" };
-  }
-}
-
-/**
- * Create a role-filtered notification for multiple users
- * Filters recipients based on their role and the notification event
- */
-export async function createRoleFilteredNotification(
-  event: NotificationEvent,
-  userIds: string[],
-  taskId: string | null,
-  type: NotificationType,
-  title: string,
-  message: string,
-  context?: NotificationContext
-): Promise<{ success: boolean; count: number; error?: string }> {
-  try {
-    // Filter users based on their role
-    const filteredIds = await withoutAgencyUsers(await filterRecipientsByRole(event, userIds, context));
-
-    if (filteredIds.length === 0) {
-      return { success: true, count: 0 };
-    }
-
-    // Create notifications for filtered users
-    const notifications = await prisma.notification.createMany({
-      data: filteredIds.map((userId) => ({
-        userId,
-        taskId,
-        type,
-        title,
-        message,
-      })),
-    });
-
-    return { success: true, count: notifications.count };
-  } catch (error) {
-    console.error("Failed to create role-filtered notifications:", error);
-    return { success: false, count: 0, error: "Failed to create notifications" };
   }
 }

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { logActivity, ActivityTypes } from "@/lib/activity";
-import { queueEmail } from "./email";
+import { queueEmail } from "@/lib/notifications/email-queue";
 import { rejectIfClient } from "@/lib/role-guards";
 
 export interface SubtaskState {

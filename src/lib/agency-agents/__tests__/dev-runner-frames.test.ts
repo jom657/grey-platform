@@ -1,12 +1,16 @@
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import type { IncomingMessage } from "node:http";
 import {
   accessArg,
   agentArgs,
   folderIdFor,
   isJsonContentType,
   isLocalHost,
+  localPostRefusal,
+  readJsonBody,
   parseRequest,
   readSharedSkills,
   readSkillsFrom,
@@ -106,5 +110,35 @@ describe("dev runner frames", () => {
 
   it("quotes every Windows argument into one command string", () => {
     expect(windowsCommand("claude", ["-p", "Read(./**)"])).toBe('claude "-p" "Read(./**)"');
+  });
+});
+
+describe("the gate both local stand-ins use", () => {
+  const req = (o: { remote?: string; host?: string; method?: string; url?: string; type?: string } = {}) =>
+    ({
+      socket: { remoteAddress: o.remote ?? "127.0.0.1" },
+      headers: { host: o.host ?? "127.0.0.1:8791", "content-type": o.type ?? "application/json" },
+      method: o.method ?? "POST",
+      url: o.url ?? "/platform/x?y=1",
+    }) as unknown as IncomingMessage;
+
+  it.each([
+    [null, {}],
+    [null, { remote: "::ffff:127.0.0.1", host: "localhost:8791" }],
+    [403, { remote: "10.0.0.5" }],
+    [403, { host: "evil.example.com" }],
+    [404, { method: "GET" }],
+    [404, { url: "/platform/other" }],
+    [415, { type: "text/plain" }],
+  ])("answers %p for %p", (code, o) => {
+    expect(localPostRefusal(req(o), "/platform/x")).toBe(code);
+  });
+
+  const stream = (s: string) => Readable.from([Buffer.from(s)]) as unknown as IncomingMessage;
+
+  it("reads a JSON body and refuses a bad or a huge one", async () => {
+    await expect(readJsonBody(stream('{"a":1}'))).resolves.toEqual({ a: 1 });
+    await expect(readJsonBody(stream("{"))).rejects.toThrow("invalid json");
+    await expect(readJsonBody(stream(`"${"x".repeat(1_000_001)}"`))).rejects.toThrow("too large");
   });
 });

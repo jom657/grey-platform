@@ -16,7 +16,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { createAgentChat, getAgentChat, listAgentChats, sendAgentMessage, stopAgentRun } from '@/actions/agency-agent-chat'
 import type { ChatEvent } from '@/lib/agency-agents/chat-events'
 import type { ChatMessageView, ChatSummary, ChatView } from '@/lib/agency-agents/chat-read'
-import { formatCost, formatDuration, formatTokens } from '@/lib/ai-usage/format'
 import { TEAM_READ_ONLY } from '@/lib/portal/read-only'
 import { cn } from '@/lib/utils'
 import {
@@ -39,6 +38,7 @@ import { ChatTag, DeliverableCard, FileLinks } from './DeliverableCard'
 import { LargeFileList } from './LargeFileRow'
 import { Markdown } from './Markdown'
 import { ProposalCard } from './ProposalCard'
+import { UsageLine } from './UsageLine'
 
 const FAILED = 'Something went wrong. Please try again.'
 const RECONNECT_MS = 3_000
@@ -496,18 +496,5 @@ function MessageRow({
         <ActionCard key={`${a.id}:${a.version}:${a.status}`} action={a} {...rights} />
       ))}
     </div>
-  )
-}
-
-function UsageLine({ usage }: { usage: NonNullable<ChatMessageView['usage']> }) {
-  const parts = [`${formatTokens(usage.tokens)} tokens`]
-  if (usage.steps !== null && usage.steps > 0) parts.push(`${usage.steps} ${usage.steps === 1 ? 'step' : 'steps'}`)
-  if (usage.seconds !== null) parts.push(formatDuration(usage.seconds))
-  if (usage.costUsd !== undefined) parts.push(formatCost(usage.costUsd))
-  const title = `Input ${formatTokens(usage.inputTokens)} · Output ${formatTokens(usage.outputTokens)} · Cache writes ${formatTokens(usage.cacheWrites)} · Cache reads ${formatTokens(usage.cacheReads)}`
-  return (
-    <p className="px-1 text-xs text-muted-foreground" title={title}>
-      {parts.join(' · ')}
-    </p>
   )
 }

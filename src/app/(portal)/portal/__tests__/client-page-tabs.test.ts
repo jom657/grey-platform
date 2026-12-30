@@ -543,3 +543,31 @@ describe("AI agent", () => {
     }
   });
 });
+
+describe("the Websites link", () => {
+  const MODULES = process.env.PLATFORM_ENABLED_MODULES;
+  afterEach(() => {
+    if (MODULES === undefined) delete process.env.PLATFORM_ENABLED_MODULES;
+    else process.env.PLATFORM_ENABLED_MODULES = MODULES;
+  });
+  const link = async (viewer: "agency" | "team", modules: string) => {
+    process.env.PLATFORM_ENABLED_MODULES = modules;
+    // A team MEMBER reads the portal without writing.
+    portalAuth.mockResolvedValue({ ...owner, viewer, canWrite: viewer === "agency" });
+    const tree = await renderTree();
+    return { linked: hrefsOf(tree).includes("/websites?client=a1"), text: textOf(tree) };
+  };
+
+  it("is there for our team while the module is on", async () => {
+    expect((await link("team", "websites")).linked).toBe(true);
+    expect((await link("team", "")).linked).toBe(false);
+  });
+
+  it("is never there for the agency", async () => {
+    for (const modules of ["websites", ""]) {
+      const { linked, text } = await link("agency", modules);
+      expect(linked).toBe(false);
+      expect(text).not.toContain("Websites");
+    }
+  });
+});

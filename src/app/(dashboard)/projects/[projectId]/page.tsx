@@ -16,9 +16,7 @@ export default async function ProjectPage({ params, searchParams }: ProjectPageP
   const { taskId } = await searchParams;
   const session = await auth();
 
-  if (!session?.user) {
-    return null;
-  }
+  if (!session?.user) redirect("/login");
 
   // Deep-link compat: legacy Discord notifications used /projects/<id>?taskId=<t>
   // without the subprojectId. Resolve the task's subproject server-side and
